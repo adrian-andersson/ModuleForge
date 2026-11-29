@@ -102,9 +102,26 @@ function Get-MFFolderItemDetails
         $job = Start-Job -ScriptBlock $sblock -ArgumentList @($Path, $folderItems) -WorkingDirectory $Path
         $job|Wait-Job|out-null
         write-verbose 'Retrieving output and returning result'
-        $output = Receive-Job -Job $job
-
+        $jobErrors = $null
+        $output = Receive-Job -Job $job -ErrorVariable jobErrors -ErrorAction SilentlyContinue
+        $jobState = $job.State
         remove-job -job $job
+
+        #A file that can't be read or parsed would otherwise be left out of the build without failing it
+        if($jobState -ne 'Completed' -or $jobErrors.Count -ge 1)
+        {
+            $errorText = @($jobErrors).ForEach{ "  $($_.Exception.Message)" } -join "`n"
+            throw "Unable to read every source file (job state: $jobState). The build would be missing their content:`n$errorText"
+        }
+
+        [array]$expectedPaths = @($folderItems).ForEach{ $_.Path }
+        [array]$returnedPaths = @($output).ForEach{ $_.Path }
+        [array]$missingPaths = $expectedPaths.Where{ $_ -notin $returnedPaths }
+        if($missingPaths.Count -ge 1 -or $returnedPaths.Count -ne $expectedPaths.Count)
+        {
+            throw "Found $($expectedPaths.Count) source files but read $($returnedPaths.Count). Missing:`n  $($missingPaths -join "`n  ")"
+        }
+
         return $output
     }
 }

@@ -20,14 +20,25 @@ function Get-MFScriptDetails {
             $Path = $Path.Substring(0,$($Path.length-1))
             write-verbose "New Path $Path"
         }
-        $file = get-item $Path
-        if(!$file)
-        {
+        try{
+            $file = get-item $Path -ErrorAction Stop
+        }catch{
             throw "File not found at: $Path"
         }
     }
     process{
-        $AST = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+        $parseTokens = $null
+        $parseErrors = $null
+        #ParseFile throws when the file can't be read, such as when it's locked or mid-save, which stops the job so the build fails
+        $AST = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$parseTokens, [ref]$parseErrors)
+        #A type defined in another source file isn't loaded yet when this file is parsed on its own, so those errors are expected and the AST is still complete.
+        #Any other error, such as a missing brace, means the file can't be built as written
+        $syntaxErrors = @($parseErrors).Where{ $_ -and $_.ErrorId -notin 'TypeNotFound','CustomAttributeTypeNotFound' }
+        if($syntaxErrors.Count -ge 1)
+        {
+            $errorLines = $syntaxErrors.ForEach{ "  line $($_.Extent.StartLineNumber): $($_.Message)" }
+            throw "Unable to parse $($Path):`n$($errorLines -join "`n")"
+        }
 
         # FindAll returns every function at every nesting depth.
         # We only want top-level functions, so we filter out any function whose
@@ -170,7 +181,13 @@ $folderItems.ForEach{
     if($_.path -notlike $privateMatch -and $_.path -notlike $functionMatch)
     {
         # Dot-source non-function files so custom types are reflected correctly
-        . $_.Path
+        # Only used to recognise validator types, so a file that won't load warns rather than failing the build. Reading it below still fails the build
+        $typeFilePath = $_.Path
+        try{
+            . $typeFilePath
+        }catch{
+            Write-Warning "Unable to load types from $typeFilePath for dependency analysis: $($_.Exception.Message)"
+        }
     }
 }
 
