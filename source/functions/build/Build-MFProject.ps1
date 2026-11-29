@@ -518,6 +518,16 @@ function Build-MFProject
             [array]$splatManifest.FunctionsToExport = [array]@()
         }
 
+        #Check the build against the source, read separately, so a file left out can't ship.
+        #Pester has already passed by this point, so this is the last thing that can stop it
+        write-verbose 'Checking every source function is in the module, and every public function is exported'
+        $missingFunctions = Get-MFMissingBuildFunction -SourcePath $sourceFolder -ModuleFile $moduleFile -FunctionsToExport $functionsToExport.ToArray()
+        if($missingFunctions)
+        {
+            $missingText = $missingFunctions.ForEach{ "  $($_.Function) ($($_.File)): $($_.Problem)" } -join "`n"
+            throw "The build is missing functions from the source, so it was stopped:`n$missingText"
+        }
+
         #If we are exporting any of our enums, classes, validators into the Global Scope, we should do it here.
         # Ideally in the future a module manifest would have ClassesToExport, EnumsToExport - but I'm not gonna hold my breath for that
         if($scriptsToProcess.count -ge 1)

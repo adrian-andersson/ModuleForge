@@ -102,6 +102,54 @@ function Do-Other {
     }
 }
 
+Describe 'Get-MFFolderItemDetails - a file that cannot be read fails the build' {
+    BeforeAll {
+        $newSource = {
+            $root = Join-Path $TestDrive "source$([System.IO.Path]::GetRandomFileName())"
+            $null = New-Item -ItemType Directory -Path (Join-Path $root 'functions') -Force
+            $null = New-Item -ItemType Directory -Path (Join-Path $root 'classes') -Force
+            'function Get-Fine { }' | Set-Content (Join-Path $root 'functions' 'Get-Fine.ps1')
+            $root
+        }
+    }
+
+    It 'Should throw, naming the file, when a source file has a syntax error' {
+        $root = & $newSource
+        "function Get-Broken {`n    if(`$true){`n}" | Set-Content (Join-Path $root 'functions' 'Get-Broken.ps1')
+        { Get-MFFolderItemDetails -Path $root } | Should -Throw '*Get-Broken.ps1*'
+    }
+
+    It 'Should not throw when a class refers to a type defined in another file' {
+        $root = & $newSource
+        "class Zebra {`n    [string]`$Name`n}" | Set-Content (Join-Path $root 'classes' 'Zebra.ps1')
+        #Aardvark is read before Zebra, so Zebra isn't loaded when Aardvark is parsed
+        "class Aardvark {`n    [Zebra]`$Friend`n}" | Set-Content (Join-Path $root 'classes' 'Aardvark.ps1')
+        $result = Get-MFFolderItemDetails -Path $root
+        $result.Count | Should -Be 3
+        $result.ClassDetails.className | Should -Contain 'Aardvark'
+    }
+
+    It 'Should read classes as classes when the project is stored under a folder named private or functions' {
+        #macOS's temp folder is under /private/var, which a full-path match read as the private functions folder
+        $root = Join-Path $TestDrive 'private' 'functions' "source$([System.IO.Path]::GetRandomFileName())"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'classes') -Force
+        "class Badger {`n    [string]`$Name`n}" | Set-Content (Join-Path $root 'classes' 'Badger.ps1')
+        $result = Get-MFFolderItemDetails -Path $root
+        $result.ClassDetails.className | Should -Contain 'Badger'
+        $result.group | Should -Be 'classes'
+    }
+
+    It 'Should throw when a file found in the source folder can no longer be read' {
+        $sbPath = Join-Path $sourcePath 'resource' 'scriptBlocks' 'Get-MFFolderItemDetails.scriptblock.ps1'
+        [scriptblock]$sb = [scriptblock]::Create((Get-Content $sbPath -Raw))
+        $root = & $newSource
+        'function Get-Gone { }' | Set-Content (Join-Path $root 'functions' 'Get-Gone.ps1')
+        $items = Get-MFFolderItems -Path (Join-Path $root 'functions') -PSScriptsOnly
+        Remove-Item (Join-Path $root 'functions' 'Get-Gone.ps1')
+        { & $sb $root $items } | Should -Throw '*Get-Gone.ps1*'
+    }
+}
+
 Describe 'Get-MFFolderItemDetails scriptblock - class analysis' {
     BeforeAll {
         $sbPath = Join-Path $sourcePath 'resource' 'scriptBlocks' 'Get-MFFolderItemDetails.scriptblock.ps1'
