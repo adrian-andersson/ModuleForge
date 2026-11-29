@@ -53,6 +53,9 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('Auto','Full','Minimal','None')]
         [string]$SourceProvenance,
+        #Whether the Build Test workflow writes its result into the tested version's GitHub release notes. See New-MFProject
+        [Parameter()]
+        [bool]$BuildTestReleaseNotes,
         #Who are the primary module authors. Can expand later with add-mfmoduleAuthors command
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -153,6 +156,14 @@ function Update-MFProject
             write-verbose "Updating Module sourceProvenance from: $($config.sourceProvenance) -> $($SourceProvenance)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'sourceProvenance' -NotePropertyValue $SourceProvenance -Force
+        }
+
+        #Checked by whether it was passed, as $false is a value to set, not a missing one
+        if($PSBoundParameters.ContainsKey('BuildTestReleaseNotes'))
+        {
+            write-verbose "Updating Module buildTestReleaseNotes from: $($config.buildTestReleaseNotes) -> $($BuildTestReleaseNotes)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'buildTestReleaseNotes' -NotePropertyValue $BuildTestReleaseNotes -Force
         }
 
         if($ModuleAuthors)

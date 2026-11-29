@@ -268,6 +268,9 @@ Describe 'New-MFProject trims a trailing path separator' {
     It 'Should default sourceProvenance to Auto, so a private repository is not named in its modules' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).sourceProvenance | Should -Be 'Auto'
     }
+    It 'Should default buildTestReleaseNotes to on' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).buildTestReleaseNotes | Should -BeTrue
+    }
     It 'Should default the minimum PowerShell version to the current LTS' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).minimumPsVersion | Should -Be ([version]'7.6.0')
     }
