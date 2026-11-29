@@ -129,6 +129,16 @@ Describe 'Get-MFFolderItemDetails - a file that cannot be read fails the build' 
         $result.ClassDetails.className | Should -Contain 'Aardvark'
     }
 
+    It 'Should read classes as classes when the project is stored under a folder named private or functions' {
+        #macOS's temp folder is under /private/var, which a full-path match read as the private functions folder
+        $root = Join-Path $TestDrive 'private' 'functions' "source$([System.IO.Path]::GetRandomFileName())"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'classes') -Force
+        "class Badger {`n    [string]`$Name`n}" | Set-Content (Join-Path $root 'classes' 'Badger.ps1')
+        $result = Get-MFFolderItemDetails -Path $root
+        $result.ClassDetails.className | Should -Contain 'Badger'
+        $result.group | Should -Be 'classes'
+    }
+
     It 'Should throw when a file found in the source folder can no longer be read' {
         $sbPath = Join-Path $sourcePath 'resource' 'scriptBlocks' 'Get-MFFolderItemDetails.scriptblock.ps1'
         [scriptblock]$sb = [scriptblock]::Create((Get-Content $sbPath -Raw))

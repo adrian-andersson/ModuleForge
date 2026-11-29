@@ -174,11 +174,12 @@ function Get-MFScriptDetails {
     }
 }
 
-$privateMatch  = "*$([IO.Path]::DirectorySeparatorChar)private$([IO.Path]::DirectorySeparatorChar)*"
-$functionMatch = "*$([IO.Path]::DirectorySeparatorChar)functions$([IO.Path]::DirectorySeparatorChar)*"
+#Function files are known by the source folder they were listed from, not by their full path.
+#A path match also caught projects stored under any folder named private or functions, such as macOS's /private/var temp folder
+$functionFolders = 'functions','private'
 
 $folderItems.ForEach{
-    if($_.path -notlike $privateMatch -and $_.path -notlike $functionMatch)
+    if($_.folder -notin $functionFolders)
     {
         # Dot-source non-function files so custom types are reflected correctly
         # Only used to recognise validator types, so a file that won't load warns rather than failing the build. Reading it below still fails the build
@@ -197,7 +198,7 @@ $relPathBase = ".$([IO.Path]::DirectorySeparatorChar)$($thisPath.name)"
 $itemDetails = $folderItems.ForEach{
     $folderPath = join-path -path $_.folder -childpath $_.RelativePath.Substring(1)
     $relPath    = join-path -path $relPathBase -childpath $folderPath
-    if($_.path -like $privateMatch -or $_.path -like $functionMatch -or $_.folder -eq $functionMatch -or $_.folder -eq $privateMatch)
+    if($_.folder -in $functionFolders)
     {
         write-verbose "$($_.Path) matched on type: Function"
         Get-mfScriptDetails -Path $_.Path -RelativePath $relPath -type Function -folderGroup $_.folder
