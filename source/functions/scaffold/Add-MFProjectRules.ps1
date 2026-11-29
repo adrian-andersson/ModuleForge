@@ -18,6 +18,11 @@ function Add-MFProjectRules
               - NestedFunctions A custom rule that warns when a function is defined inside another function,
                                 as it can't be tested or reused. Functions in a script block, such as for a job,
                                 are left alone
+              - CrossPlatform   Custom rules that flag code that only works on some platforms: \ path separators,
+                                Windows-only environment variables, commands, modules, registry paths and names ending
+                                in .exe, Linux and macOS folders, environment variables and tools, and paths whose case
+                                doesn't match the project's files. One rule per check, so each can be suppressed.
+                                Information where a check such as $IsWindows might guard it, a Warning otherwise
 
             It then enables the Project Rules workflow in .github and the pipeline in .azuredevops, whichever exist,
             by renaming projectRules.yml.example to projectRules.yml, or adding it if it is missing. Azure DevOps
@@ -35,7 +40,8 @@ function Add-MFProjectRules
             #### OUTPUT
             PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
             PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
-            PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
+            PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -60,8 +66,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -104,6 +110,7 @@ function Add-MFProjectRules
             HelpExamples = @('rules/HelpExamples/HelpExamples.psm1')
             ArrayAddition = @('rules/ArrayAddition/ArrayAddition.psm1')
             NestedFunctions = @('rules/NestedFunctions/NestedFunctions.psm1')
+            CrossPlatform = @('rules/CrossPlatform/CrossPlatform.psm1')
         }
 
         #Where each CI platform keeps the Project Rules template, in the project and in ModuleForge's resources
