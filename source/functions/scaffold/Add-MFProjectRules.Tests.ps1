@@ -225,6 +225,167 @@ function Get-Collected {
     }
 }
 
+Describe 'CrossPlatform rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'crossPlatform' -Folders 'source/functions','source/resource'
+        'data' | Set-Content (Join-Path $path 'source/resource/data.txt')
+        Add-MFProjectRules -ModulePath $path -RuleSet CrossPlatform
+        $fixture = @'
+function Get-Paths {
+    $a = "$root\source"
+    $u = "$script:root\notes"
+    $w = '/tmp/build'
+    $y = '/api/v1/users'
+    $b = '.\notes\file.txt'
+    $c = 'C:\Temp\out.log'
+    $d = Join-Path $root 'source\functions'
+    $e = $full.Split('\')
+    $f = $full.Replace('\','/')
+    $g = $text -replace '\d+\.\d+', 'x'
+    $h = $text -match '^\w+\\\w+$'
+    $i = Join-Path $root 'source/functions'
+    $j = Select-String -Path $root -Pattern 'a\b'
+}
+function Get-Environment {
+    $k = $env:USERPROFILE
+    $l = $env:TEMP
+    $m = ${env:ProgramFiles(x86)}
+    $n = $HOME
+    $v = $env:USER
+    $o = $env:PATH -split ';'
+    $p = $env:PATH -split [IO.Path]::PathSeparator
+    $x = $env:PATH -split ':'
+    $env:PATH = "$tools;$env:PATH"
+    $env:PSModulePath = "$extra;$env:PSModulePath"
+}
+function Get-Commands {
+    Get-CimInstance Win32_OperatingSystem
+    Get-Service -Name 'thing'
+    Resolve-DnsName example.com
+    ls
+    Get-ChildItem
+    Import-Module ActiveDirectory
+    Get-ItemProperty 'HKLM:\SOFTWARE\Thing'
+    git.exe status
+    cmd /c dir
+    git status
+    grep 'launch' $root
+}
+function Get-Guarded {
+    if($IsWindows){ $q = $env:APPDATA }
+    if($IsLinux){ chmod +x $root }
+}
+function Get-EarlyGuard {
+    if(!$IsWindows){ throw 'Windows only' }
+    Get-Acl -Path $root
+}
+function Get-CarriesOn {
+    if($IsWindows){ $z = 'windows' }
+    $aa = $env:LOCALAPPDATA
+}
+function Get-Resource {
+    $r = Get-Content (Join-Path $PSScriptRoot 'Resource' 'data.txt')
+    $s = Get-Content (Join-Path $PSScriptRoot 'resource' 'data.txt')
+}
+function Get-Suppressed {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFCrossPlatformEnvironmentVariable', '', Justification = 'Windows only')]
+    param()
+    $t = $env:COMPUTERNAME
+    Get-HotFix
+}
+$ab = $env:WINDIR
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/CrossPlatform') -IncludeRule 'Measure-MFCrossPlatform*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $lines = ($fixture -split "`r?`n")
+        #Case-sensitive, so 'resource' and 'Resource' are different lines
+        $findingFor = { param($text) $findings | Where-Object { $lines[$_.Line - 1] -clike "*$text*" } }
+        #The check a line was reported for, from its rule name, and how severely, as 'Check:Severity'
+        $reportFor = { param($text) (& $findingFor $text).ForEach{ "$($_.RuleName -replace '^Measure-MFCrossPlatform',''):$($_.Severity)" } }
+    }
+    It 'Should add a CrossPlatform rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('Path','PathSeparator','EnvironmentVariable','Command','Registry','Exe','FileNameCase').ForEach{ "Measure-MFCrossPlatform$_" }
+    }
+    It 'Should run without errors, including the suppression' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about \ as a path separator, and Linux and macOS folders' {
+        & $reportFor '$a = ' | Should -Be 'Path:Warning'
+        & $reportFor '$u = ' | Should -Be 'Path:Warning'
+        & $reportFor '$w = ' | Should -Be 'Path:Warning'
+        (& $findingFor '$w = ').Message | Should -Match 'Windows doesn''t have it'
+        & $reportFor '$b = ' | Should -Be 'Path:Warning'
+        & $reportFor '$c = ' | Should -Be 'Path:Warning'
+        & $reportFor '$d = ' | Should -Be 'Path:Warning'
+        & $reportFor '$e = ' | Should -Be 'Path:Warning'
+        (& $findingFor '$a = ').Message | Should -Match 'Join-Path'
+    }
+    It 'Should not report replacing \ with /, regular expressions, a -Pattern, or / in a path' {
+        foreach($line in '$f = ','$g = ','$h = ','$i = ','$j = ','$y = ')
+        {
+            & $findingFor $line | Should -BeNullOrEmpty -Because $line
+        }
+    }
+    It 'Should warn about environment variables only one platform sets, and suggest what to use' {
+        & $reportFor '$k = ' | Should -Be 'EnvironmentVariable:Warning'
+        (& $findingFor '$k = ').Message | Should -Match '\$HOME'
+        (& $findingFor '$l = ').Message | Should -Match 'GetTempPath'
+        (& $findingFor '$m = ').Message | Should -Match 'PROGRAMFILES\(X86\)'
+        & $findingFor '$n = ' | Should -BeNullOrEmpty
+        & $reportFor '$v = ' | Should -Be 'EnvironmentVariable:Warning'
+        (& $findingFor '$v = ').Message | Should -Match 'only set on Linux and macOS.*UserName'
+    }
+    It 'Should warn about splitting or setting the PATH lists with ; or :' {
+        & $reportFor '$o = ' | Should -Be 'PathSeparator:Warning'
+        & $reportFor '$env:PSModulePath = ' | Should -Be 'PathSeparator:Warning'
+        & $findingFor '$p = ' | Should -BeNullOrEmpty
+        & $reportFor '$x = ' | Should -Be 'PathSeparator:Warning'
+        (& $findingFor '$x = ').Message | Should -Match "Windows separates them with ';'"
+        & $reportFor '$env:PATH = ' | Should -Be 'PathSeparator:Warning'
+    }
+    It 'Should warn about Windows-only commands, modules and aliases' {
+        & $reportFor 'Get-CimInstance' | Should -Be 'Command:Warning'
+        & $reportFor "Get-Service -Name 'thing'" | Should -Be 'Command:Warning'
+        (& $findingFor 'Resolve-DnsName').Message | Should -Match 'GetHostAddresses'
+        (& $findingFor '    ls').Message | Should -Match 'Get-ChildItem'
+        & $reportFor 'Import-Module ActiveDirectory' | Should -Be 'Command:Warning'
+        & $findingFor 'Get-ChildItem' | Where-Object { $lines[$_.Line - 1].Trim() -eq 'Get-ChildItem' } | Should -BeNullOrEmpty
+    }
+    It 'Should warn about registry paths, .exe, and tools only one platform has' {
+        & $reportFor 'HKLM:' | Should -Be 'Registry:Warning'
+        & $reportFor 'git.exe status' | Should -Be 'Exe:Warning'
+        & $reportFor 'cmd /c dir' | Should -Be 'Exe:Warning'
+        & $reportFor "grep 'launch'" | Should -Be 'Exe:Warning'
+        (& $findingFor "grep 'launch'").Message | Should -Match 'Select-String'
+        & $findingFor 'git status' | Where-Object { $lines[$_.Line - 1].Trim() -eq 'git status' } | Should -BeNullOrEmpty
+    }
+    It 'Should report code that a platform check, such as $IsWindows or $IsLinux, might guard as Information' {
+        & $reportFor '$q = ' | Should -Be 'EnvironmentVariable:Information'
+        & $reportFor 'Get-Acl' | Should -Be 'Command:Information'
+        & $reportFor 'chmod +x' | Should -Be 'Exe:Information'
+    }
+    It 'Should not treat an earlier platform check that carries on as guarding the code after it' {
+        & $reportFor '$aa = ' | Should -Be 'EnvironmentVariable:Warning'
+        & $reportFor '$ab = ' | Should -Be 'EnvironmentVariable:Warning' -Because 'a check that throws inside another function does not guard the file'
+        (& $findingFor '$q = ').Message | Should -Match 'might only run on some platforms'
+    }
+    It 'Should warn about a path whose case does not match the project' {
+        & $reportFor "'Resource'" | Should -Be 'FileNameCase:Warning'
+        (& $findingFor "'Resource'").Message | Should -Match "'Resource' is 'resource'"
+        & $findingFor "'resource'" | Should -BeNullOrEmpty
+    }
+    It 'Should not report a check the function suppresses, and still report the others' {
+        & $findingFor '$t = ' | Should -BeNullOrEmpty
+        & $reportFor 'Get-HotFix' | Should -Be 'Command:Warning'
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 31
+    }
+}
+
 Describe 'NestedFunctions rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
     BeforeAll {
         $path = New-TestProject -Name 'nestedFunctions' -Folders 'source/functions'
