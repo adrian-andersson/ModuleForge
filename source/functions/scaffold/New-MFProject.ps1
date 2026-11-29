@@ -73,6 +73,10 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('Auto','Full','Minimal','None')]
         [string]$SourceProvenance = 'Auto',
+        #Whether the Build Test workflow writes its result into the tested version's GitHub release notes, if Build Test
+        #is enabled. On by default. Set to $false to keep the release notes as Build and Release wrote them
+        [Parameter()]
+        [bool]$BuildTestReleaseNotes = $true,
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -185,6 +189,7 @@ function New-MFProject
             minimumPsVersion = $minimumPsVersion
             testDependencies = $TestDependencies
             sourceProvenance = $SourceProvenance
+            buildTestReleaseNotes = $BuildTestReleaseNotes
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags

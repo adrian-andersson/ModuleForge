@@ -24,6 +24,14 @@
 #
 # If your Build and Release workflow has a different name, change the
 # workflows: entry below to match it.
+#
+# RELEASE NOTES: the result is added to the tested version's GitHub release
+# notes, as a Build Test section, including when the tests fail. A second job
+# writes it, with only contents: write, and runs none of the module's code. It
+# replaces only its own section, so a re-run updates it and your own edits to
+# the notes are left alone. To turn it off, run
+# Update-MFProject -BuildTestReleaseNotes $false, which sets
+# buildTestReleaseNotes in moduleForgeConfig.xml.
 # =============================================================================
 
 name: Build Test
@@ -44,6 +52,15 @@ jobs:
     permissions:
       contents: read   # checkout
       packages: read   # read this repo's GitHub Packages NuGet feed
+    # Passed to the releaseNotes job. Set as soon as each is known, so a run that fails part way still reports what it got
+    outputs:
+      module_version: ${{ steps.tests.outputs.module_version }}
+      mf_version: ${{ steps.tests.outputs.mf_version }}
+      result: ${{ steps.tests.outputs.result }}
+      passed: ${{ steps.tests.outputs.passed }}
+      failed: ${{ steps.tests.outputs.failed }}
+      total: ${{ steps.tests.outputs.total }}
+      failed_files: ${{ steps.tests.outputs.failed_files }}
 
     steps:
       - name: Checkout repository
@@ -71,6 +88,7 @@ jobs:
           Get-PSResourceRepository | Select-Object Name,Uri,Trusted | Format-List
 
       - name: Install published module and run build tests
+        id: tests
         shell: pwsh
         if: success()
         env:
@@ -215,6 +233,7 @@ jobs:
           if(-not $selectedRelease){ throw "No published $moduleName found on GitHub Packages" }
           $moduleVersion = if($selectedRelease.Prerelease){ "$($selectedRelease.Version)-$($selectedRelease.Prerelease)" } else { "$($selectedRelease.Version)" }
           Write-Verbose "Latest published ${moduleName}: $moduleVersion"
+          "module_version=$moduleVersion" >> $env:GITHUB_OUTPUT
           $selectedRelease | Install-PSResource -Credential $credential
 
           # The "name fix" — correct module folder casing for case-sensitive Linux imports
@@ -240,6 +259,7 @@ jobs:
               Select-String -Pattern 'ModuleForge Version:' | Select-Object -First 1
             if($headerLine){ $mfBuiltVersion = ($headerLine.ToString() -replace '.*ModuleForge Version:\s*','').Trim() }
           }
+          "mf_version=$mfBuiltVersion" >> $env:GITHUB_OUTPUT
 
           # Run the black-box build test suite against the installed module
           Import-Module Pester -RequiredVersion $env:PESTER_VERSION
@@ -248,6 +268,13 @@ jobs:
           $config.Run.PassThru    = $true
           $config.Output.Verbosity = 'Detailed'
           $result = Invoke-Pester -Configuration $config
+
+          #For the release notes. Written before the result is checked, so a failed run still reports its counts
+          "result=$($result.Result)" >> $env:GITHUB_OUTPUT
+          "passed=$($result.PassedCount)" >> $env:GITHUB_OUTPUT
+          "failed=$($result.FailedCount)" >> $env:GITHUB_OUTPUT
+          "total=$($result.TotalCount)" >> $env:GITHUB_OUTPUT
+          "failed_files=$($result.FailedContainersCount)" >> $env:GITHUB_OUTPUT
 
           #Result also catches a test file that failed to load, which FailedCount does not count
           if($result.FailedCount -gt 0 -or $result.Result -ne 'Passed'){
@@ -259,3 +286,114 @@ jobs:
           Write-Host "   Module under test : $moduleName $moduleVersion"
           Write-Host "   Built with        : ModuleForge $mfBuiltVersion"
           Write-Host '=================================================='
+
+  releaseNotes:
+    # Writes the result into the tested version's release notes, including when the tests fail.
+    # Runs none of the module's code, so this is the only job with write access. Turn it off with
+    # Update-MFProject -BuildTestReleaseNotes $false
+    needs: buildTest
+    if: ${{ !cancelled() && needs.buildTest.result != 'skipped' && needs.buildTest.outputs.module_version != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # edit the release notes, and read moduleForgeConfig.xml
+    steps:
+      - name: Checkout the project settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: moduleForgeConfig.xml # The settings file only, so nothing else from the repository is here
+          sparse-checkout-cone-mode: false
+
+      - name: Write the Build Test section in the release notes
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_RESULT: ${{ needs.buildTest.result }}
+          MODULE_VERSION: ${{ needs.buildTest.outputs.module_version }}
+          MF_VERSION: ${{ needs.buildTest.outputs.mf_version }}
+          TEST_RESULT: ${{ needs.buildTest.outputs.result }}
+          PASSED: ${{ needs.buildTest.outputs.passed }}
+          FAILED: ${{ needs.buildTest.outputs.failed }}
+          TOTAL: ${{ needs.buildTest.outputs.total }}
+          FAILED_FILES: ${{ needs.buildTest.outputs.failed_files }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $VerbosePreference = 'Continue'
+
+          # On unless the project turns it off. Configs made before the setting existed don't have it, so they're on too
+          if(Test-Path ./moduleForgeConfig.xml){
+            $config = Import-Clixml ./moduleForgeConfig.xml
+            if($config.PSObject.Properties['buildTestReleaseNotes'] -and $config.buildTestReleaseNotes -eq $false){
+              Write-Host 'buildTestReleaseNotes is off in moduleForgeConfig.xml, so the release notes are left as they are'
+              return
+            }
+          }
+
+          # These values came from the test job, which ran the published module, so only the expected shapes are used:
+          # versions that look like versions, whole numbers, and a known result. Nothing else reaches the notes
+          $versionPattern = '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+          $moduleVersion = "$env:MODULE_VERSION"
+          if($moduleVersion -notmatch $versionPattern){
+            Write-Warning "The tested version '$moduleVersion' doesn't look like a version, so there's no release to update"
+            return
+          }
+          $mfVersion = if("$env:MF_VERSION" -match $versionPattern){ "$env:MF_VERSION" }else{ 'unknown' }
+          $toCount = { param($Value) $number = 0; if([int]::TryParse("$Value", [ref]$number) -and $number -ge 0){ $number }else{ 0 } }
+          $passed = & $toCount $env:PASSED
+          $failed = & $toCount $env:FAILED
+          $total = & $toCount $env:TOTAL
+          $failedFiles = & $toCount $env:FAILED_FILES
+
+          $summary = if($env:TEST_RESULT -eq 'Passed' -and $env:JOB_RESULT -eq 'success'){
+            "✅ **Passed**: $passed of $total tests passed against the published module."
+          }elseif($env:TEST_RESULT -eq 'Failed'){
+            $text = "❌ **Failed**: $failed of $total tests failed against the published module"
+            if($failedFiles -gt 0){ $text += ", and $failedFiles test files failed to load" }
+            "$text."
+          }else{
+            '⚠️ **Did not finish**: the tests did not run to the end. The run log says why.'
+          }
+          $runUrl = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID/attempts/$env:GITHUB_RUN_ATTEMPT"
+          $runName = if([int]$env:GITHUB_RUN_ATTEMPT -gt 1){ "run $env:GITHUB_RUN_ID, attempt $env:GITHUB_RUN_ATTEMPT" }else{ "run $env:GITHUB_RUN_ID" }
+
+          $startMarker = '<!-- buildtest:start -->'
+          $endMarker = '<!-- buildtest:end -->'
+          $section = @(
+            $startMarker
+            '## Build Test'
+            ''
+            $summary
+            ''
+            "- Built with ModuleForge $mfVersion"
+            "- Tested $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC, [$runName]($runUrl)"
+            $endMarker
+          ) -join "`n"
+
+          $headers = @{
+            Authorization          = "Bearer $env:GH_TOKEN"
+            Accept                 = 'application/vnd.github+json'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+          $api = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
+          try{
+            $release = Invoke-RestMethod -Uri "$api/releases/tags/v$moduleVersion" -Headers $headers
+          }catch{
+            Write-Warning "No release for v$moduleVersion, so there are no notes to update: $($_.Exception.Message)"
+            return
+          }
+
+          # Only the section between the markers is replaced, so the rest of the notes, and any edits to them, are kept
+          $body = "$($release.body)"
+          $start = $body.IndexOf($startMarker)
+          $end = $body.IndexOf($endMarker)
+          if($start -ge 0 -and $end -gt $start){
+            $body = $body.Substring(0, $start) + $section + $body.Substring($end + $endMarker.Length)
+          }else{
+            $body = $body.TrimEnd() + "`n`n" + $section
+          }
+          if($body -eq $release.body){
+            Write-Verbose "v$moduleVersion is already up to date"
+            return
+          }
+          $null = Invoke-RestMethod -Method Patch -Uri "$api/releases/$($release.id)" -Headers $headers -Body (@{ body = $body } | ConvertTo-Json) -ContentType 'application/json; charset=utf-8'
+          Write-Host "Wrote the Build Test section in the v$moduleVersion release notes"

@@ -123,6 +123,22 @@ Describe 'Update-MFProject' {
     It 'Should reject an unknown sourceProvenance setting' {
         { Update-MFProject -SourceProvenance Everything } | Should -Throw
     }
+
+    It 'Should turn buildTestReleaseNotes off and on again, including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('buildTestReleaseNotes')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -BuildTestReleaseNotes $false
+        (Import-Clixml -Path $moduleConfig).buildTestReleaseNotes | Should -BeFalse
+        Update-MFProject -BuildTestReleaseNotes $true
+        (Import-Clixml -Path $moduleConfig).buildTestReleaseNotes | Should -BeTrue
+    }
+
+    It 'Should leave buildTestReleaseNotes alone when it is not passed' {
+        Update-MFProject -BuildTestReleaseNotes $false
+        Update-MFProject -Description 'Something else'
+        (Import-Clixml -Path $moduleConfig).buildTestReleaseNotes | Should -BeFalse
+    }
     It 'Should change an existing testDependencies setting' {
         Update-MFProject -TestDependencies None
         (Import-Clixml -Path $moduleConfig).testDependencies | Should -Be 'None'

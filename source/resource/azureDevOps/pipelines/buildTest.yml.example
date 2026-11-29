@@ -28,6 +28,10 @@
 #      is not found, or finding the module fails with 401 or 403, give
 #      "<Project> Build Service" the Feed Reader role in the feed's settings,
 #      under Permissions. Organization-scoped feeds often need this
+#
+# SUMMARY: Azure DevOps has no release notes, so the result, the ModuleForge
+# version the module was built with, and when it was tested are shown on the
+# run's Extensions tab instead, including when the tests fail.
 # =============================================================================
 
 trigger: none
@@ -118,6 +122,8 @@ jobs:
       if(-not $selectedRelease){ throw "No published $moduleName found in feed ${{ parameters.feed_name }}. If this is a 401 or 403, see the setup notes at the top of this file" }
       $moduleVersion = if($selectedRelease.Prerelease){ "$($selectedRelease.Version)-$($selectedRelease.Prerelease)" } else { "$($selectedRelease.Version)" }
       Write-Verbose "Latest published ${moduleName}: $moduleVersion"
+      #For the summary step. Set as soon as each is known, so a run that fails part way still reports what it got
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_MODULE_VERSION]$moduleVersion"
       $selectedRelease | Install-PSResource -Credential $credential -TrustRepository -Quiet -ErrorAction Stop
 
       #A feed can lowercase the package id, which breaks Import-Module by name on case-sensitive Linux
@@ -138,6 +144,7 @@ jobs:
         $headerLine = Get-Content $psm1Path -TotalCount 6 | Select-String -Pattern 'ModuleForge Version:' | Select-Object -First 1
         if($headerLine){ $mfBuiltVersion = ($headerLine.ToString() -replace '.*ModuleForge Version:\s*','').Trim() }
       }
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_MF_VERSION]$mfBuiltVersion"
 
       Import-Module Pester -RequiredVersion $env:PESTER_VERSION
       $config = New-PesterConfiguration
@@ -145,6 +152,13 @@ jobs:
       $config.Run.PassThru = $true
       $config.Output.Verbosity = 'Detailed'
       $result = Invoke-Pester -Configuration $config
+
+      #For the summary step. Set before the result is checked, so a failed run still reports its counts
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_RESULT]$($result.Result)"
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_PASSED]$($result.PassedCount)"
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_FAILED]$($result.FailedCount)"
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_TOTAL]$($result.TotalCount)"
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_FAILED_FILES]$($result.FailedContainersCount)"
       if($result.FailedCount -gt 0 -or $result.Result -ne 'Passed'){
         throw "buildTest: $($result.FailedCount) test(s) failed against the published module"
       }
@@ -157,3 +171,41 @@ jobs:
     displayName: 'Install published module and run build tests'
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+
+      # These values came from the test step, which ran the published module, so only the expected shapes are used:
+      # versions that look like versions, whole numbers, and a known result. Nothing else reaches the summary
+      $versionPattern = '^\d+\.\d+\.\d+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'
+      $moduleVersion = if("$env:BUILDTEST_MODULE_VERSION" -match $versionPattern){ "$env:BUILDTEST_MODULE_VERSION" }else{ 'unknown' }
+      $mfVersion = if("$env:BUILDTEST_MF_VERSION" -match $versionPattern){ "$env:BUILDTEST_MF_VERSION" }else{ 'unknown' }
+      $toCount = { param($Value) $number = 0; if([int]::TryParse("$Value", [ref]$number) -and $number -ge 0){ $number }else{ 0 } }
+      $passed = & $toCount $env:BUILDTEST_PASSED
+      $failed = & $toCount $env:BUILDTEST_FAILED
+      $total = & $toCount $env:BUILDTEST_TOTAL
+      $failedFiles = & $toCount $env:BUILDTEST_FAILED_FILES
+
+      $summary = if($env:BUILDTEST_RESULT -eq 'Passed' -and $env:AGENT_JOBSTATUS -eq 'Succeeded'){
+        "✅ **Passed**: $passed of $total tests passed against the published module."
+      }elseif($env:BUILDTEST_RESULT -eq 'Failed'){
+        $text = "❌ **Failed**: $failed of $total tests failed against the published module"
+        if($failedFiles -gt 0){ $text += ", and $failedFiles test files failed to load" }
+        "$text."
+      }else{
+        '⚠️ **Did not finish**: the tests did not run to the end. The run log says why.'
+      }
+
+      $summaryPath = Join-Path $env:AGENT_TEMPDIRECTORY 'buildTest-summary.md'
+      @(
+        '## Build Test'
+        ''
+        $summary
+        ''
+        "- Module version $moduleVersion"
+        "- Built with ModuleForge $mfVersion"
+        "- Tested $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC"
+      ) -join "`n" | Set-Content -Path $summaryPath -Encoding utf8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+    displayName: 'Add the Build Test summary to the run'
+    condition: succeededOrFailed() #Runs when the tests fail too, so the summary shows the failure
