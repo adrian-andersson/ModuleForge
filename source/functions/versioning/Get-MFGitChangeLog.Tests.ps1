@@ -106,6 +106,45 @@ Describe 'Get-MFGitChangeLog ranges' {
     }
 }
 
+Describe 'Get-MFGitChangeLog tag order' {
+    BeforeAll{
+        $null = & $newRepository
+        & $commit 'chore: first commit'
+        git tag v1.0.0-prev001
+        & $commit 'feat: in prev002'
+        #Released twice from the same commit, as a rerun does, so both tags carry the same date
+        git tag v1.0.0-prev002
+        git tag v1.0.0-prev003
+        git tag not-a-version
+        & $commit 'fix: in prev004'
+        git tag v1.0.0-prev004
+        & $commit 'fix: since the last release'
+    }
+
+    It 'Should order releases by version, even when they tag the same commit' {
+        $versions = [regex]::Matches((Get-MFGitChangeLog -All), '(?m)^## Version: (\S+)').ForEach{ $_.Groups[1].Value }
+        $versions | Should -Be @('v1.0.0-prev004','v1.0.0-prev003','v1.0.0-prev002','v1.0.0-prev001')
+    }
+
+    It 'Should list changes under the first release that had them' {
+        Get-MFGitChangeLog -All | Should -BeLike '*## Version: v1.0.0-prev002*### New Features*- in prev002*## Version: v1.0.0-prev001*'
+    }
+
+    It 'Should start -FromLastTag at the newest version' {
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result | Should -BeLike '*- since the last release*'
+        $result | Should -Not -BeLike '*in prev004*'
+    }
+
+    It 'Should give the latest release by default' {
+        Get-MFGitChangeLog | Should -BeLike '*## Version: v1.0.0-prev003 --> v1.0.0-prev004*- in prev004*'
+    }
+
+    It 'Should leave out tags that are not versions' {
+        Get-MFGitChangeLog -All | Should -Not -BeLike '*not-a-version*'
+    }
+}
+
 Describe 'Get-MFGitChangeLog with one tag or none' {
     It 'Should give every commit when there is a single tag' {
         $null = & $newRepository

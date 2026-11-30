@@ -205,7 +205,13 @@ function Get-MFGitChangeLog
 
         write-verbose 'Get the Git Tags. Use the count of tags to determine if we are bundling for a release'
         #If you run this after tests and build, then creating a new release w/ tag, then you will KNOW that the tag is the new version
-        $tags = @(git tag --sort=-creatordate)
+        #Newest version first, as Get-MFGitLatestVersion orders them. Not by date: a lightweight tag takes its commit's date,
+        #so releases that tag the same commit, such as a rerun to test a new ModuleForge version, would tie.
+        #Tags that aren't versions are left out, as versions are what the changelog is built around
+        $tags = @(git tag --list | ForEach-Object {
+            $version = $null
+            if([semver]::TryParse(($_ -replace '^v',''), [ref]$version)){ [PSCustomObject]@{ Tag = $_; Version = $version } }
+        } | Sort-Object -Property Version -Descending | ForEach-Object { $_.Tag })
         $tagCount  = $tags.count
         write-verbose "Got $tagCount total tags; ($($tags -join ','))"
         if($All -and $tagCount -gt 1)
