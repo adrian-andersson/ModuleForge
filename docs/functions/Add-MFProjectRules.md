@@ -47,6 +47,17 @@ A Warning in a loop, Information elsewhere
                     as it can't be tested or reused.
 Functions in a script block, such as for a job,
                     are left alone
+  - CrossPlatform   Custom rules that flag code that only works on some platforms: \ path separators,
+                    Windows-only environment variables, commands, modules, registry paths and names ending
+                    in .exe, Linux and macOS folders, environment variables and tools, and paths whose case
+                    doesn't match the project's files.
+One rule per check, so each can be suppressed.
+                    Information where a check such as $IsWindows might guard it, a Warning otherwise
+  - SecretsScan     Custom rules that flag secrets in the code: tokens and API keys, such as GitHub, AWS,
+                    Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
+                    strings, as Errors, and literal values given to something named like a password,
+                    secret or token, as Warnings.
+Findings describe a secret without showing it
 
 It then enables the Project Rules workflow in .github and the pipeline in .azuredevops, whichever exist,
 by renaming projectRules.yml.example to projectRules.yml, or adding it if it is missing.
@@ -69,7 +80,9 @@ Adds every rule set to the PSScriptAnalyzer folder, and enables Project Rules in
 #### OUTPUT
 PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
 PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
-PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1, and an enabled projectRules.yml in
+PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
+PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
+PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1, and an enabled projectRules.yml in
 .github/workflows or .azuredevops/pipelines.
 
 ### EXAMPLE 2
@@ -160,7 +173,7 @@ Adds all of them by default
 
 ```yaml
 Type: System.String[]
-DefaultValue: "@('CLM','HelpExamples','ArrayAddition','NestedFunctions')"
+DefaultValue: "@('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan')"
 SupportsWildcards: false
 Aliases: []
 ParameterSets:

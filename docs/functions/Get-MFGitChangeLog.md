@@ -20,19 +20,19 @@ Generates a markdown changelog from Git commit messages between the latest and p
 ### Default (Default)
 
 ```
-Get-MFGitChangeLog [-ChangeLogTypes <hashtable>]
+Get-MFGitChangeLog [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
 ```
 
 ### FromLastTag
 
 ```
-Get-MFGitChangeLog -FromLastTag [-ChangeLogTypes <hashtable>]
+Get-MFGitChangeLog -FromLastTag [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
 ```
 
 ### All
 
 ```
-Get-MFGitChangeLog -All [-ChangeLogTypes <hashtable>]
+Get-MFGitChangeLog -All [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
 ```
 
 ## ALIASES
@@ -45,9 +45,41 @@ This cmdlet has the following aliases,
 This function retrieves Git commit messages between the latest and previous tags, categorizes them based on predefined types, and formats them into a markdown changelog.
 It ensures the Git environment is correctly set up and handles errors if Git is not recognized or tags are not found.
 
+Each commit subject is read as <type>(<scope>)!: <description>, where the scope and ! are optional:
+  - Breaking Changes come first.
+A ! after the type, or a BREAKING CHANGE: line in the body, lists the commit there
+  - Commits with a scope are listed under a bullet for the scope, such as feat(Get-Thing): add -Force
+  - Only the subject is shown.
+A skip-changelog: true line in the body leaves the commit out
+  - Squash merges keep their prefix: an Azure DevOps "Merged PR 12:" and a GitHub " (#12)" are read past
+
+With attribution on, through -Attribution or Update-MFProject -ChangelogAttribution $true, each entry ends with
+who wrote it and the pull request it came in through, or its commit, linked to the project's repository.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
+
+Get-MFGitChangeLog -FromLastTag -Attribution
+
+#### DESCRIPTION
+The changes since the last release, ending each entry with who wrote it and where it came in, linked to the
+repository in the project's projectUri.
+
+#### OUTPUT
+# Change Log
+
+## Breaking Changes
+
+- Get-TheThing
+  - Output is now an object, not a string _[by: Ada Lovelace in: [#12](https://github.com/owner/repo/pull/12)]_
+
+## New Features
+
+- Get-OtherThing
+  - Y now has tab completion _[by: Grace Hopper in: [#14](https://github.com/owner/repo/pull/14)]_
+
+### EXAMPLE 2
 
 Get-MFGitChangeLog
 
@@ -63,7 +95,7 @@ Version: v1.0.0 --> v1.1.0
 ## Bug Fixes
 - Fixed issue with user login
 
-### EXAMPLE 2
+### EXAMPLE 3
 
 Get-MFGitChangeLog -ChangeLogTypes @{
 'feat' = 'New Features'
@@ -87,7 +119,7 @@ Version: v1.0.0 --> v1.1.0
 ## Test Changes
 - Added test to user login function
 
-### EXAMPLE 3
+### EXAMPLE 4
 
 Get-MFGitChangeLog -All
 
@@ -109,7 +141,7 @@ Generates a full markdown changelog with all versions.
 ### New Features
 - Added function
 
-### EXAMPLE 4
+### EXAMPLE 5
 
 get-mfGitChangeLog -fromLastTag
 
@@ -143,6 +175,29 @@ ParameterSets:
 - Name: All
   Position: Named
   IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Attribution
+
+End each entry with who wrote it and the pull request or commit it came in through.
+Uses changelogAttribution
+in moduleForgeConfig.xml when not given, which Update-MFProject -ChangelogAttribution sets
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
@@ -210,6 +265,28 @@ ParameterSets:
 - Name: FromLastTag
   Position: Named
   IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ProjectUri
+
+The repository to link pull requests and commits to.
+Uses projectUri in moduleForgeConfig.xml when not given
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
