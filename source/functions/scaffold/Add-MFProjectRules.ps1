@@ -23,6 +23,10 @@ function Add-MFProjectRules
                                 in .exe, Linux and macOS folders, environment variables and tools, and paths whose case
                                 doesn't match the project's files. One rule per check, so each can be suppressed.
                                 Information where a check such as $IsWindows might guard it, a Warning otherwise
+              - SecretsScan     Custom rules that flag secrets in the code: tokens and API keys, such as GitHub, AWS,
+                                Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
+                                strings, as Errors, and literal values given to something named like a password,
+                                secret or token, as Warnings. Findings describe a secret without showing it
 
             It then enables the Project Rules workflow in .github and the pipeline in .azuredevops, whichever exist,
             by renaming projectRules.yml.example to projectRules.yml, or adding it if it is missing. Azure DevOps
@@ -41,7 +45,8 @@ function Add-MFProjectRules
             PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
             PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
             PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
-            PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
+            PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -66,8 +71,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -111,6 +116,7 @@ function Add-MFProjectRules
             ArrayAddition = @('rules/ArrayAddition/ArrayAddition.psm1')
             NestedFunctions = @('rules/NestedFunctions/NestedFunctions.psm1')
             CrossPlatform = @('rules/CrossPlatform/CrossPlatform.psm1')
+            SecretsScan = @('rules/SecretsScan/SecretsScan.psm1')
         }
 
         #Where each CI platform keeps the Project Rules template, in the project and in ModuleForge's resources
