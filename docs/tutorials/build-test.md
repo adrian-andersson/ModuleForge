@@ -48,6 +48,33 @@ It then runs after every successful Build and Release. It needs no branch policy
 
 ---
 
+## Results in your release notes
+
+Build Test adds a **Build Test** section to the tested version's GitHub release notes, whether its tests pass or fail:
+
+> ## Build Test
+>
+> ✅ **Passed**: 26 of 26 tests passed against the published module.
+>
+> - Built with ModuleForge 1.5.0-prev007
+> - Tested 2026-11-30 11:53 UTC, run 46413247592, linked to the run
+
+A failure says how many tests failed, and how many test files failed to load. A run that doesn't reach its tests says **Did not finish**, and the run's log says why.
+
+Running Build Test again replaces its section, and leaves the rest of the notes alone, including anything you've added. The section is written by a separate job that never runs your module's code: see the [CI Security Model](../Concepts/CISecurityModel.md#build-test-the-published-module-never-gets-write-access).
+
+It's on by default. To keep your release notes as Build and Release wrote them:
+
+```powershell
+Update-MFProject -BuildTestReleaseNotes $false
+```
+
+**Azure DevOps** has no release notes, so Build Test shows the same summary on the run's **Extensions** tab instead.
+
+> **Enabled Build Test before ModuleForge 1.5?** The release notes section comes with the new workflow template. [Update your workflows](./updating-scaffold.md) to get it.
+
+---
+
 ## Add your own tests
 
 Every `*.Tests.ps1` in `buildTest/` runs. Add files beside `Module.Build.Tests.ps1` that use your module the way a user would: import it by name and call its commands. Don't dot-source anything from `source/`, as the point is to test what was installed.
@@ -95,6 +122,7 @@ Invoke-Pester ./buildTest
 | **Azure DevOps:** *No feed named 'psPackages'* | The feed has another name, or the build service can't see it. Set `feed_name`, and give `<Project> Build Service` the **Feed Reader** role on the feed |
 | A test file fails to load and the run fails, with no failed tests | A `BeforeAll` or discovery error. Build Test fails on these deliberately, rather than reporting a pass |
 | Functions reported missing that you excluded on purpose | See the `.mfignore` note above |
+| **GitHub:** no Build Test section in the release notes | `buildTestReleaseNotes` is off in `moduleForgeConfig.xml`, your workflow predates 1.5, or there's no release for the tested version. The **Write the Build Test section** job's log says which |
 
 ---
 

@@ -28,6 +28,19 @@ Jobs that only compare numbers, such as the code coverage check, get no token at
 
 ---
 
+## Build Test: the published module never gets write access
+
+Build Test installs the module you just published and runs its tests, so it runs your module's code. It also writes its result into your release notes, which needs write access to the repository. The same split keeps those apart:
+
+| Job | Runs your module | Access |
+| --- | --- | --- |
+| **Tests the published module** | Yes | Read-only: `contents: read`, and `packages: read` to install from your feed |
+| **Writes the release notes** | Never. It checks out only `moduleForgeConfig.xml`, to see whether the setting is on | `contents: write`, to edit the release |
+
+The test job passes its results on as outputs, and the release notes job treats them as untrusted, since your module's code ran in that job: it only uses values of the expected shape. Versions must look like versions, counts must be whole numbers, and the result must be one of the known values. Anything else is shown as `unknown` or `0`, and nothing is copied into the notes as text.
+
+---
+
 ## Checkout keeps the token off disk
 
 By default, a GitHub checkout leaves the job's token in the repository's git config, where anything the job runs afterwards can read it. The scaffolded workflows turn that off (`persist-credentials: false`).

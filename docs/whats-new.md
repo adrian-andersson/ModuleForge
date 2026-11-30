@@ -10,6 +10,47 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ---
 
+## 1.5.0 (in prerelease)
+
+1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev007`, on PSGallery with `Install-PSResource ModuleForge -Prerelease`.
+
+**Release notes that say more**
+- **Breaking changes come first.** Mark a change with `!`, such as `feat!:`, or a `BREAKING CHANGE:` line in its body, and it heads the release notes under **Breaking Changes**.
+- **Scopes group related changes.** `feat(Get-Thing): add -Force` is listed under a `Get-Thing` bullet, with the other changes to it. Changes without a scope are listed as before.
+- **Credit each change, if you like.** `Update-MFProject -ChangelogAttribution $true` ends each entry with its author and the pull request it came in through, linked on GitHub and Azure DevOps.
+- `skip-changelog: true` in a commit's body leaves it out, and squash merges keep their prefix.
+- See [Commit Prefixes](./commit-prefixes.md) and [Making the Most of Releases](./tutorials/releases.md#after-the-run).
+
+**Build Test results in your release notes**
+- Build Test adds its result, the ModuleForge version that built the module, and a link to the run, to the tested version's GitHub release, including when tests fail. Azure DevOps shows the same summary on the run's Extensions tab. See [Testing the Published Module](./tutorials/build-test.md#results-in-your-release-notes).
+
+**Two more Project Rules**
+- **CrossPlatform** flags code that only works on some platforms: `\` in paths, Windows-only, or Linux and macOS-only, environment variables, commands and tools, registry paths, `.exe`, and paths whose case doesn't match your files.
+- **SecretsScan** flags tokens, API keys, private keys and passwords written into your code, without showing the secret in the report.
+- See [Project Rules](./Concepts/ProjectRules.md#crossplatform).
+
+**Builds you can trace back to their source**
+- The manifest records the commit, branch and CI run a module was built from, for builds in GitHub Actions or Azure Pipelines, in one `PrivateData.ModuleForge` section with the ModuleForge version, hashes and build date.
+- **`sourceProvenance`** keeps private repository names out of published modules by default. See [Release Integrity](./Concepts/ReleaseIntegrity.md#which-moduleforge-built-it-and-from-what).
+
+**Builds that can't silently drop a file**
+- A source file that can't be read or parsed, such as a locked file or a syntax error, now fails the build, naming the file and line. Before, its functions were left out and the build still succeeded.
+- The build also checks every source function made it into the module, and every public function is exported.
+
+**Fixes**
+- **`Get-MFGitChangeLog`** orders releases by version, not by date, so two releases from the same commit are no longer listed out of order, and lists sections in reading order.
+- The build reads class files as classes when the project is stored under a folder named `private` or `functions`, such as macOS's temporary folder.
+
+### Upgrading from 1.4.1
+
+- **Build provenance moved.** The manifest's `PrivateData.ModuleForgeBuildVersion` is now `PrivateData.ModuleForge.Version`, with the hashes and build date beside it. Update anything that reads it.
+- **A source file with a syntax error now fails the build**, rather than building a module that can't be imported.
+- **Your release notes may include more.** Commits with a scope or `!`, and Azure DevOps squash merges, were left out before.
+- **Build Test's release notes section needs the new workflow template.** [Update your workflows](./tutorials/updating-scaffold.md) to get it.
+- To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
+
+---
+
 ## 1.4.1 (November 2026)
 
 A release about the everyday experience of the workflows, and fixes.

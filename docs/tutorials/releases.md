@@ -81,7 +81,37 @@ Each run adds a release to your repository's **Releases** page on GitHub, with:
 
 - release notes built from your commit messages, which is why [commit prefixes](../commit-prefixes.md) matter,
 - SHA256 checksums of the built module, see [Release Integrity](../Concepts/ReleaseIntegrity.md),
-- the `.nupkg` package.
+- the `.nupkg` package,
+- if [Build Test](./build-test.md#results-in-your-release-notes) is enabled, its result, added once it has tested the published module.
+
+The release notes list breaking changes first, then new features, bug fixes and the rest. Changes with a scope, such as `feat(Get-Thing):`, are grouped under the scope:
+
+```markdown
+## Breaking Changes
+- Get-LaunchCredential
+  - reports the API key's length as ApiKeyCharacters, not ApiKeyLength
+
+## New Features
+- Get-LaunchSiteReport
+  - the report says when it was made
+
+## Documentation Changes
+- Get-LaunchSiteReport's help says what the report holds
+```
+
+To credit each change to its author, and link the pull request it came in through, turn on attribution:
+
+```powershell
+Update-MFProject -ChangelogAttribution $true
+```
+
+Each entry then ends like this, with the pull request linked:
+
+```markdown
+- the report says when it was made _[by: Ada Lovelace in: [#10](https://github.com/owner/repo/pull/10)]_
+```
+
+It shows the author's name from git, never an @mention, so nobody is notified each time the notes are posted. Links are built from the `ProjectUri` in your config, for GitHub and Azure DevOps repositories, and a change made straight on `main` links to its commit. Only a commit's subject is shown; the link leads to the full message.
 
 Prereleases are marked as pre-release there; a stable release becomes **Latest**. The package goes to your feed either way. Every run also starts its summary page with a release plan: the latest version, your choice, and the version it built.
 

@@ -23,7 +23,7 @@ It is optional, additive and advisory:
 Add-MFProjectRules
 ```
 
-This adds four ready-made rule sets to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) in whichever CI folders your project has, by renaming `projectRules.yml.example` to `projectRules.yml`. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
+This adds six ready-made rule sets to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) in whichever CI folders your project has, by renaming `projectRules.yml.example` to `projectRules.yml`. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
 
 Starting a new project? `New-MFProject -ProjectRules` does the same as part of creating it. Pass `-Scaffold` too, and the Project Rules workflow is enabled in the CI scaffold it adds, so one command sets up everything:
 
@@ -43,6 +43,14 @@ Add-MFProjectRules -RuleSet CLM
 | `HelpExamples` | `PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1` | Every public function, in `source/functions`, has at least one `.EXAMPLE` in its comment-based help. Your docs are generated from that help, and an example is the first thing most people look for |
 | `ArrayAddition` | `PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1` | Adding to an array with `+=`, which copies the whole array every time, and recommends a generic list instead. See [ArrayAddition](#arrayaddition) |
 | `NestedFunctions` | `PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1` | A function defined inside another function or a class method, which can't be tested or reused on its own. See [NestedFunctions](#nestedfunctions) |
+| `CrossPlatform` | `PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1` | Code that only works on some platforms: Windows-only paths, environment variables, commands and tools, and their Linux and macOS equivalents. See [CrossPlatform](#crossplatform) |
+| `SecretsScan` | `PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1` | Tokens, API keys, private keys and passwords written into your code. See [SecretsScan](#secretsscan) |
+
+To add the newer rule sets to a project that already has the others:
+
+```powershell
+Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan
+```
 
 Existing files are kept unless you pass `-Force`. A CLM finding is a prompt, not proof: a clean static check doesn't guarantee your module works under CLM, so test it there too if it matters.
 
@@ -51,6 +59,8 @@ To keep a finding on purpose, suppress it on the function it's in, with the rule
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFNestedFunction', '', Justification = 'Why')]
 ```
+
+`CrossPlatform` and `SecretsScan` have a rule for each check, so you can suppress one check and keep the rest. The finding's rule name is the one to use, such as `Measure-MFCrossPlatformEnvironmentVariable`.
 
 ### ArrayAddition
 
@@ -80,6 +90,41 @@ A function defined inside another can't be tested on its own, can't be reused, a
 
 Functions inside a script block, such as one passed to `Start-Job` or `Invoke-Command`, aren't reported, as that code runs somewhere the module's functions can't be seen. Functions inside a class method are reported, named as `Class::Method`.
 
+### CrossPlatform
+
+PowerShell 7 runs on Windows, Linux and macOS, but code written on one often assumes it. The scaffolded workflows run on Linux, so code that only works there passes CI and then fails for Windows users, and the reverse catches people developing on Windows. Each finding says what to use instead.
+
+| Rule | Flags | Use instead |
+| --- | --- | --- |
+| `Measure-MFCrossPlatformPath` | `\` in a path, such as `"$root\source"` or `'C:\Temp'`, and Linux and macOS folders, such as `'/tmp'` | `Join-Path`, or `/`, which works everywhere. `[IO.Path]::GetTempPath()` and `$HOME` |
+| `Measure-MFCrossPlatformPathSeparator` | Splitting or setting `$env:PATH` or `$env:PSModulePath` with `;` or `:` | `[IO.Path]::PathSeparator` |
+| `Measure-MFCrossPlatformEnvironmentVariable` | `$env:USERPROFILE`, `$env:TEMP`, `$env:COMPUTERNAME` and others only Windows sets, and `$env:HOME`, `$env:USER` and others only Linux and macOS set | `$HOME`, `[IO.Path]::GetTempPath()`, `[Environment]::MachineName`, `[Environment]::UserName` |
+| `Measure-MFCrossPlatformCommand` | Windows-only commands and modules, such as `Get-CimInstance`, `Get-Service` and `ActiveDirectory`, and aliases such as `ls` and `cat`, which run the native command on Linux and macOS, not the cmdlet | The cmdlet's full name, or a cross-platform alternative |
+| `Measure-MFCrossPlatformRegistry` | Registry paths, such as `HKLM:\`, and the registry classes | An `$IsWindows` check |
+| `Measure-MFCrossPlatformExe` | `.exe` in a command or file name, Windows-only tools such as `cmd` and `robocopy`, and Linux and macOS tools such as `grep`, `sed` and `chmod` | The name without `.exe`, or the PowerShell command, such as `Select-String` for `grep` |
+| `Measure-MFCrossPlatformFileNameCase` | A path whose case doesn't match your project's files, such as `'Resource'` for `source/resource`. Windows and macOS don't mind, Linux does | The case the file or folder has |
+
+Code inside a platform check, such as `if($IsWindows){ ... }`, or after a check that stops the function, such as `if(!$IsWindows){ throw 'Windows only' }`, might be deliberate, so it's reported as Information. Everything else is a Warning. Regular expressions aren't read as paths, and replacing `\` with `/` isn't flagged, as that's what cross-platform code should do.
+
+### SecretsScan
+
+A secret written into your code is in every copy of the repository and every package built from it, and stays in the git history after you remove it. SecretsScan checks your strings, comments and bare arguments for them:
+
+| Rule | Flags | Severity |
+| --- | --- | --- |
+| `Measure-MFSecretsScanToken` | Tokens and API keys with a recognisable shape: GitHub, AWS, Azure AD and Azure DevOps, NuGet and PowerShell Gallery, npm, PyPI, Slack, Google and Stripe, and JSON web tokens | Error |
+| `Measure-MFSecretsScanPrivateKey` | A private key block, such as `-----BEGIN RSA PRIVATE KEY-----` followed by the key. A header on its own, such as in documentation, isn't reported | Error |
+| `Measure-MFSecretsScanConnectionString` | Azure `AccountKey=`, `SharedAccessKey=` and SAS signatures in a connection string, and `Password=` | Error, and Warning for `Password=` |
+| `Measure-MFSecretsScanPassword` | A literal value given to something named like a secret: a variable, parameter default or hashtable key ending in `Password`, `Secret`, `Token`, `ApiKey` or similar, and `ConvertTo-SecureString -AsPlainText` given a literal | Warning |
+
+Placeholders, such as `'<token>'`, `'xxxx'` and `'your-password'`, aren't reported.
+
+**Findings never show the secret.** They're posted in pull request comments, so each one names the kind of secret, its first four characters and its length, and nothing more.
+
+**If it finds a real secret, removing it isn't enough.** It's in the git history and in any package already built. Revoke or rotate it first, then read it at runtime from a secret store or an environment variable, or pass it in as a `[SecureString]` or `[PSCredential]`.
+
+SecretsScan checks your module's source, as all Project Rules do, so it doesn't see your tests, scripts or workflow files. It's a check on the code you ship, not a replacement for your platform's own secret scanning, such as GitHub secret scanning and push protection.
+
 ---
 
 ## How it decides what to run
@@ -91,7 +136,7 @@ The files in `PSScriptAnalyzer/` decide everything. Each one is a **rule set**, 
 | `PSScriptAnalyzer/*.psd1` | A [settings file](https://learn.microsoft.com/powershell/utility-modules/psscriptanalyzer/using-scriptanalyzer) naming the rules to run, in `IncludeRules` or `Rules` |
 | `PSScriptAnalyzer/rules/<Name>/` | A custom rule module |
 
-With no files, Project Rules does nothing and posts no comment. With all four ready-made rule sets, the comment on a pull request looks like this:
+With no files, Project Rules does nothing and posts no comment. With ready-made rule sets, the comment on a pull request looks like this:
 
 ![Project Rules pull request comment with a line for each rule set, its type, status and number of findings](./img/projectRulesComment.png)
 

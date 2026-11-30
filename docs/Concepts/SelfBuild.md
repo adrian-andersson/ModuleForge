@@ -53,6 +53,8 @@ This is commonly known as dogfooding -> every function in the build chain is exe
 
 Because the builder is always the *previous* release, changes to the build functions themselves are not self-tested (outside of Pester) until after they ship. During active development on core pipeline functions, the running version of ModuleForge may not yet have the capability being tested.
 
+You can see it in ModuleForge's own release notes. They're written by the builder, so a change to how release notes are written shows up one release late. `1.5.0-prev007` added scopes to the changelog, and every change in it used one, but it was built by `1.5.0-prev006`, which didn't understand scopes and left them all out. Its notes were filled in by hand, and every release after it gets them automatically. The [test repositories](./IntegrationTesting.md) don't have this delay, as they build with the version being tested.
+
 This is a known trade-off, not a gap in the design -> it is the same constraint any self-hosting tool faces. To try and reduce the risks, ModuleForge has a comprehensive Pester suite and around 90% code coverage across both its exported and private functions.
 
 See [Writing Pester Tests](./Pester.md) for what that scope includes and excludes.
