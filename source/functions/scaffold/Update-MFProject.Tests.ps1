@@ -134,6 +134,22 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).buildTestReleaseNotes | Should -BeTrue
     }
 
+    It 'Should turn changelogAttribution on and off again, including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('changelogAttribution')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -ChangelogAttribution $true
+        (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeTrue
+        Update-MFProject -ChangelogAttribution $false
+        (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeFalse
+    }
+
+    It 'Should leave changelogAttribution alone when it is not passed' {
+        Update-MFProject -ChangelogAttribution $true
+        Update-MFProject -Description 'Something else again'
+        (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeTrue
+    }
+
     It 'Should leave buildTestReleaseNotes alone when it is not passed' {
         Update-MFProject -BuildTestReleaseNotes $false
         Update-MFProject -Description 'Something else'
