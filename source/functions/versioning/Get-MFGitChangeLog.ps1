@@ -7,6 +7,35 @@ function Get-MFGitChangeLog
     .DESCRIPTION
         This function retrieves Git commit messages between the latest and previous tags, categorizes them based on predefined types, and formats them into a markdown changelog. It ensures the Git environment is correctly set up and handles errors if Git is not recognized or tags are not found.
 
+        Each commit subject is read as <type>(<scope>)!: <description>, where the scope and ! are optional:
+          - Breaking Changes come first. A ! after the type, or a BREAKING CHANGE: line in the body, lists the commit there
+          - Commits with a scope are listed under a bullet for the scope, such as feat(Get-Thing): add -Force
+          - Only the subject is shown. A skip-changelog: true line in the body leaves the commit out
+          - Squash merges keep their prefix: an Azure DevOps "Merged PR 12:" and a GitHub " (#12)" are read past
+
+        With attribution on, through -Attribution or Update-MFProject -ChangelogAttribution $true, each entry ends with
+        who wrote it and the pull request it came in through, or its commit, linked to the project's repository.
+
+    .EXAMPLE
+        Get-MFGitChangeLog -FromLastTag -Attribution
+
+        #### DESCRIPTION
+        The changes since the last release, ending each entry with who wrote it and where it came in, linked to the
+        repository in the project's projectUri.
+
+        #### OUTPUT
+        # Change Log
+
+        ## Breaking Changes
+
+        - Get-TheThing
+          - Output is now an object, not a string _[by: Ada Lovelace in: [#12](https://github.com/owner/repo/pull/12)]_
+
+        ## New Features
+
+        - Get-OtherThing
+          - Y now has tab completion _[by: Grace Hopper in: [#14](https://github.com/owner/repo/pull/14)]_
+
     .EXAMPLE
         Get-MFGitChangeLog
     
@@ -114,7 +143,14 @@ function Get-MFGitChangeLog
         [switch]$All,
         #Switch to get the changelog from the last tag until this point.
         [Parameter(ParameterSetName = 'FromLastTag', Mandatory)]
-        [switch]$FromLastTag
+        [switch]$FromLastTag,
+        #End each entry with who wrote it and the pull request or commit it came in through. Uses changelogAttribution
+        #in moduleForgeConfig.xml when not given, which Update-MFProject -ChangelogAttribution sets
+        [Parameter()]
+        [switch]$Attribution,
+        #The repository to link pull requests and commits to. Uses projectUri in moduleForgeConfig.xml when not given
+        [Parameter()]
+        [string]$ProjectUri
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -145,79 +181,68 @@ function Get-MFGitChangeLog
             throw 'Git not recognised as inside work tree'
         }
 
+        write-verbose 'Reading the project settings for attribution and links, unless they were passed in'
+        if(!$PSBoundParameters.ContainsKey('Attribution') -or !$PSBoundParameters.ContainsKey('ProjectUri'))
+        {
+            $projectRoot = git rev-parse --show-toplevel
+            $configPath = if($projectRoot){ Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml' }
+            if($configPath -and (Test-Path -LiteralPath $configPath))
+            {
+                try{
+                    $config = Import-Clixml -LiteralPath $configPath
+                    if(!$PSBoundParameters.ContainsKey('Attribution')){ $Attribution = [bool]($config.changelogAttribution -eq $true) }
+                    if(!$PSBoundParameters.ContainsKey('ProjectUri')){ $ProjectUri = "$($config.projectUri)" }
+                }catch{
+                    write-warning "Unable to read $configPath, so the changelog has no attribution: $($_.Exception.Message)"
+                }
+            }
+        }
+        $sectionSplat = @{
+            ChangeLogTypes = $ChangeLogTypes
+            Attribution    = $Attribution
+            ProjectUri     = $ProjectUri
+        }
+
         write-verbose 'Get the Git Tags. Use the count of tags to determine if we are bundling for a release'
         #If you run this after tests and build, then creating a new release w/ tag, then you will KNOW that the tag is the new version
         $tags = @(git tag --sort=-creatordate)
         $tagCount  = $tags.count
         write-verbose "Got $tagCount total tags; ($($tags -join ','))"
-        if($tagCount -gt 1 -and -not $FromLastTag)
+        if($All -and $tagCount -gt 1)
         {
-            if($All)
+            write-verbose 'AllFlag set. Getting complete Change Log'
+            for($tagRef = 0; $tagRef -lt $tagCount; $tagRef++)
             {
-                write-verbose 'AllFlag set. Getting complete Change Log'
-                $tagRef = 1 #We need a marker to know what the next tag is. Since we start at 0, the ref should start at 1
-                
-                $tags.foreach{
-                    write-verbose "Getting contents for $_. Reference: $tagRef"
-                    $t1 = $_
-                    $markDown.add("## Version: $t1`n")
-                    if($tagRef -eq $tagCount){
-                        write-verbose 'Last Entry?'
-                        write-verbose "git log `"$($t1)`" --pretty=format:`"%s`""
-                        $commitMessages = git log "$($t1)" --pretty=format:"%s"
-                    }else{
-                        $t2 = $tags[$tagRef]
-                        write-verbose "git log `"$($t2)..$($t1)`" --pretty=format:`"%s`""
-                        $commitMessages = git log "$($t2)..$($t1)" --pretty=format:"%s"
-                    }
-                        
-                    $commitObjects = $commitMessages.forEach{if($_ -like '*:*'){$s = $_ -split ':',2;[PSCustomObject]@{Type = $s[0].trim();Message = $s[1].trim()}}}
-                    $grouped = $commitObjects.where{$_.type -in $ChangeLogTypes.getEnumerator().name} | group-object -property 'type'
-                    $grouped.forEach{
-                        $markDown.Add("`n### $($ChangeLogTypes.$($_.name))`n")
-                        $_.group.Message.ForEach{
-                            $markDown.Add("- $_")
-                        }
-                        $markDown.Add("`n")
-                    }
-                    
-                    $tagRef++
-                }
-            }else{
-                #Only get between the latest and previous release based on tag
-                write-verbose "Found $tagCount total tags. Sorting to get latest and previous"
-                $commitMessages = git log "$($tags[1])..$($tags[0])" --pretty=format:"%s"
-                $markDown.add("## Version: $($tags[1]) --> $($tags[0])`n")
+                $thisTag = $tags[$tagRef]
+                #The oldest tag holds everything before it
+                $range = if($tagRef -eq $tagCount - 1){ $thisTag }else{ "$($tags[$tagRef + 1])..$thisTag" }
+                write-verbose "Getting contents for $thisTag from $range"
+                $markDown.Add("## Version: $thisTag`n")
+                $sections = @(ConvertTo-MFChangeLogMarkdown -Commit @(Get-MFGitCommit -Range $range) -HeadingLevel 3 @sectionSplat)
+                $sections.ForEach{ $markDown.Add($_) }
+                if($sections.Count -gt 0){ $markDown.Add("`n") }
             }
-        }elseIf($FromLastTag -and $tagCount -gt 0){
-                write-verbose "fromLastTag set. Getting changelog from the last tagging event until now"
-                write-verbose "Found $tagCount total tags. Sorting to get latest and previous"
-                $commitMessages = git log "$($tags[0])..HEAD" --pretty=format:"%s"
         }else{
-            #Get all and assume this is the first tag
-            write-verbose 'Either Single Tag found or no tags found. Get all Commit messages to this point'
-            $commitMessages = git log --pretty=format:"%s"
+            $range = $null
+            if($FromLastTag -and $tagCount -gt 0)
+            {
+                write-verbose 'fromLastTag set. Getting changelog from the last tagging event until now'
+                $range = "$($tags[0])..HEAD"
+            }elseif(!$FromLastTag -and $tagCount -gt 1){
+                write-verbose 'Getting the changelog between the latest and previous release, by tag'
+                $range = "$($tags[1])..$($tags[0])"
+                $markDown.Add("## Version: $($tags[1]) --> $($tags[0])`n")
+            }else{
+                write-verbose 'Either Single Tag found or no tags found. Get all Commit messages to this point'
+            }
+            @(ConvertTo-MFChangeLogMarkdown -Commit @(Get-MFGitCommit -Range $range) -HeadingLevel 2 @sectionSplat).ForEach{ $markDown.Add($_) }
         }
 
-        if(!$All -and $commitMessages)
-        {
-            write-verbose 'Getting Commit Objects, grouping and parsing based on changeLogTypes variable'
-            $commitObjects = $commitMessages.forEach{if($_ -like '*:*'){$s = $_ -split ':',2;[PSCustomObject]@{Type = $s[0].trim();Message = $s[1].trim()}}}
-            $grouped = $commitObjects.where{$_.type -in $ChangeLogTypes.getEnumerator().name} | group-object -property 'type'
-            $grouped.forEach{
-                $markDown.Add("`n## $($ChangeLogTypes.$($_.name))`n")
-                $_.group.Message.ForEach{
-                    $markDown.Add("- $_")
-                }
-            }    
-        }
-        
         write-verbose 'Converting to Markdown String'
-        $markDownText = $markDown -join "`n" 
+        $markDownText = $markDown -join "`n"
         write-verbose "markDownLines = $($markDown.count)"
-        #Check we have enough relevant commit messages to return a changelog
-        #Basically, markDown should be gt 1, as the first line will be # changeLog.
-        if($markDownText -and $markDown.count -gt 1){
+        #Check there are entries to return. The first line is always the # Change Log heading, and -All adds a heading per version
+        if($markDown.Where{ $_ -match '^\s*- ' }.Count -gt 0){
             return $markDownText
         }else{
             return "# No relevant commit messages to convert to changelog"

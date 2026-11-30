@@ -4,626 +4,208 @@ param()
 BeforeAll{
 
     $WarningPreference = 'SilentlyContinue'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+
+    #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFGitCommit.ps1'
+        'ConvertTo-MFChangeLogMarkdown.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
     #Load This File
+    $functionName = 'Get-MFGitChangeLog'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
 
-}
-
-Describe 'Git Mocking' {
-    BeforeAll{
-        #https://pester.dev/docs/usage/mocking/
-        #Mocking a command line is apparently not so straight forwards.
-        #If I make a function though and alias git to it, then it should in theory serve the correct purpose
-        #Not a true MOCK, but good enough
-        #Need a way to handle potentially multiple param arguments, out of order, in different formats, this is my approach
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return @('v1.1.0', 'v1.0.0') -join "`n" }
-                    'log v1.0.0..v1.1.0 --pretty=format:"%s"' { return @('feat: Added new feature', 'fix: Fixed bug', 'docs: Updated documentation') }
-                    'log v1.0.0..v1.1.0 --pretty=format:%s' { return @('feat: Added new feature', 'fix: Fixed bug', 'docs: Updated documentation') }
-                    'log --pretty=format:"%s"' { return @('feat: Initial commit') }
-                    'log --pretty=format:%s' { return @('feat: Initial commit') }
-                    '--one --two' { return 'Multi Param Mocked' }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-    }
-    
-
-    It 'should Mock Git Version Correctly' {
-        $test = git --version
-        $test | should -be 'git version 2.30.0.mock'
-    }
-
-    It 'should Mock Git MultiParam Correctly' {
-        $test = git --one --two
-        $test | should -be 'Multi Param Mocked'
-    }
-
-    It 'should Mock Git rev-parse Correctly' {
-        $test = git rev-parse --is-inside-work-tree
-        $test | should -be 'true'
-    }
-
-    It 'should Mock Git format correctly' {
-        $test = git log --pretty=format:"%s"
-        $test | should -be 'feat: Initial commit'
-    }
-
-    AfterAll{
-        remove-alias git
-    }
-
-}
-
-# Define the Pester tests
-Describe 'get-mfGitChangeLog for Multi Tag' {
-    # Mock the git version command
-    BeforeAll{
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-
-
-                $tags = @(
-                    'v1.0.1-prev006',
-                    'v1.0.1-prev005',
-                    'v1.0.1-prev004',
-                    'v1.0.1-prev003',
-                    'v1.0.1-prev002',
-                    'v1.0.1-prev001'
-                )
-
-                $prettyLog = @(
-                    'feat: errors are now a feature'
-                    'test: threw spaget at wall to see what stuck'
-                    'fix: Added bandaid to small memory leak'
-                    'fix: Fixed bug that was stuck on fly paper by removing fly paper'
-                    'test: Added true test of patience'
-                    'feat: Added another hello world example'
-                    'feat: Added new feature'
-                    'chore: mopped the floor'
-                    'chore: washed the dishes'
-                    'fix: Removed the throw command and changed to Write-verbose so error is now a feature'
-                    'perf: Removed artificial sleep timer to drastically improve performance'
-                    'perf: increased caffiene dossage by ordering strong flatwhite instead of regular flatwhite'
-                    'docs: Updated documentation by switching from single spacing to 1.5 spacing and changing font to comic-sans'
-                    'refactor: changed ritual sacrifice from jane to jenny '
-                )
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return $tags }
-                    'log v1.0.1-prev005..v1.0.1-prev006 --pretty=format:"%s"' { return $prettyLog }
-                    'log v1.0.1-prev005..v1.0.1-prev006 --pretty=format:%s' { return $prettyLog }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-
-        $result = get-mfGitChangeLog
-
-        write-verbose $result
-    
-    }
-
-    # Test case for multiple tags
-    It 'should generate changelog for multiple tags' {
-
-        $result | Should -BeLike '*# Change Log*'
-        $result | Should -BeLike '*Version: v1.0.1-prev005 --> v1.0.1-prev006*'
-        $result | Should -BeLike '*## New Features*'
-        $result | Should -BeLike '*- Added new feature*'
-        $result | Should -BeLike '*## Bug Fixes*'
-        $result | Should -BeLike '*- Fixed bug*'
-        $result | Should -BeLike '*## Documentation Changes*'
-        $result | Should -BeLike '*- Updated documentation*'
-        $result | should -belike '*## Code Rewrite/Refactor*'
-        $result | should -Not -BeLike '*## Chore*'
-        #>
-    }
-
-    
-    AfterAll{
-        remove-alias git
-    }
-
-
-}
-
-# Define the Pester tests
-Describe 'get-mfGitChangeLog for Single Tag' {
-    # Mock the git version command
-    BeforeAll{
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-
-
-                $tags = @(
-                    'v1.0.1-prev001'
-                )
-
-                $prettyLog = @(
-                    'feat: errors are now a feature'
-                    'test: threw spaget at wall to see what stuck'
-                    'fix: Added bandaid to small memory leak'
-                    'fix: Fixed bug that was stuck on fly paper by removing fly paper'
-                    'test: Added true test of patience'
-                    'feat: Added another hello world example'
-                    'feat: Added new feature'
-                    'chore: mopped the floor'
-                    'chore: washed the dishes'
-                    'fix: Removed the throw command and changed to Write-verbose so error is now a feature'
-                    'perf: Removed artificial sleep timer to drastically improve performance'
-                    'perf: increased caffiene dossage by ordering strong flatwhite instead of regular flatwhite'
-                    'docs: Updated documentation by switching from single spacing to 1.5 spacing and changing font to comic-sans'
-                    'refactor: changed ritual sacrifice from jane to jenny '
-                )
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return $tags }
-                    'log --pretty=format:"%s"' { return $prettyLog }
-                    'log --pretty=format:%s' { return $prettyLog }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-
-        $result = get-mfGitChangeLog
-
-        write-verbose $result
-    
-    }
-
-    # Test case for multiple tags
-    It 'should generate changelog for Single tags' {
-
-        $result | Should -BeLike '*# Change Log*'
-        $result | Should -BeLike '*## New Features*'
-        $result | Should -BeLike '*- Added new feature*'
-        $result | Should -BeLike '*## Bug Fixes*'
-        $result | Should -BeLike '*- Fixed bug*'
-        $result | Should -BeLike '*## Documentation Changes*'
-        $result | Should -BeLike '*- Updated documentation*'
-        $result | should -belike '*## Code Rewrite/Refactor*'
-        $result | should -Not -BeLike '*## Chore*'
-        #>
-    }
-
-    
-    AfterAll{
-        remove-alias git
-    }
-
-
-}
-
-
-Describe 'get-mfGitChangeLog for Custom changeLogTypes' {
-    # Mock the git version command
-    BeforeAll{
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-
-
-                $tags = @(
-                    'v1.0.1-prev001'
-                )
-
-                $prettyLog = @(
-                    'feat: errors are now a feature'
-                    'test: threw spaget at wall to see what stuck'
-                    'fix: Added bandaid to small memory leak'
-                    'fix: Fixed bug that was stuck on fly paper by removing fly paper'
-                    'test: Added true test of patience'
-                    'feat: Added another hello world example'
-                    'feat: Added new feature'
-                    'chore: mopped the floor'
-                    'chore: washed the dishes'
-                    'fix: Removed the throw command and changed to Write-verbose so error is now a feature'
-                    'perf: Removed artificial sleep timer to drastically improve performance'
-                    'perf: increased caffiene dossage by ordering strong flatwhite instead of regular flatwhite'
-                    'docs: Updated documentation by switching from single spacing to 1.5 spacing and changing font to comic-sans'
-                    'refactor: changed ritual sacrifice from jane to jenny '
-                )
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return $tags }
-                    'log --pretty=format:"%s"' { return $prettyLog }
-                    'log --pretty=format:%s' { return $prettyLog }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-
-        $changeLogTypes = @{
-            'chore' = 'Chore and Pipeline work'
-            'test' = 'Testing'
-        }
-
-        $result = get-mfGitChangeLog -changeLogTypes $changeLogTypes
-
-        write-verbose $result
-    
-    }
-
-    # Test case for multiple tags
-    It 'should generate changelog for Single tags' {
-
-        $result | Should -BeLike '*# Change Log*'
-        $result | Should -Not -BeLike '*## New Features*'
-        $result | Should -Not -BeLike '*- Added new feature*'
-        $result | Should -Not -BeLike '*## Bug Fixes*'
-        $result | Should -Not -BeLike '*- Fixed bug*'
-        $result | Should -Not -BeLike '*## Documentation Changes*'
-        $result | Should -Not -BeLike '*- Updated documentation*'
-        $result | should -Not -belike '*## Code Rewrite/Refactor*'
-        $result | should -BeLike '*## Chore*'
-        $result | should -BeLike '*## Testing*'
-        #>
-    }
-
-    
-    AfterAll{
-        remove-alias git
-    }
-}
-
-Describe 'get-mfGitChangeLog for Multi Tag with -All' {
-
-    # Mock the git version command
-    BeforeAll{
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-
-
-                $tags = @(
-                    'v1.0.1',
-                    'v1.0.1-prev002',
-                    'v1.0.1-prev001'
-                )
-
-                $prettyLog1 = @(
-                    'feat: errors are now a feature'
-                    'test: threw spaget at wall to see what stuck'
-                    'fix: Added bandaid to small memory leak'
-                    'fix: Fixed bug that was stuck on fly paper by removing fly paper'
-                )
-                $prettyLog2 = @(
-                    'test: Added true test of patience'
-                    'feat: Added another hello world example'
-                    'feat: Added new feature'
-                )
-                $prettyLog3 = @(
-                    'chore: mopped the floor'
-                    'chore: washed the dishes'
-                    'fix: Removed the throw command and changed to Write-verbose so error is now a feature'
-                    'perf: Removed artificial sleep timer to drastically improve performance'
-                    'perf: increased caffiene dossage by ordering strong flatwhite instead of regular flatwhite'
-                    'docs: Updated documentation by switching from single spacing to 1.5 spacing and changing font to comic-sans'
-                    'refactor: changed ritual sacrifice from jane to jenny '
-                )
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return $tags }
-                    'log v1.0.1-prev002..v1.0.1 --pretty=format:%s' { return $prettyLog1 }
-                    'log v1.0.1-prev001..v1.0.1-prev002 --pretty=format:%s' { return $prettyLog2 }
-                    'log v1.0.1-prev001 --pretty=format:%s' { return $prettyLog3 }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-
-        $result = get-mfGitChangeLog -all
-
-        write-verbose $result
-    
-    }
-
-    # Test case for multiple tags
-    It 'should generate changelog for All Switch' {
-
-        $result | Should -BeLike '*# Change Log*'
-        $result | Should -BeLike '*## Version: v1.0.1*'
-        $result | Should -BeLike '*## Version: v1.0.1-prev002*'
-        $result | Should -BeLike '*## Version: v1.0.1-prev001*'
-        $result | Should -BeLike '*### New Features*'
-        $result | Should -BeLike '*- Added new feature*'
-        $result | Should -BeLike '*### Bug Fixes*'
-        $result | Should -BeLike '*- Fixed bug*'
-        $result | Should -BeLike '*### Documentation Changes*'
-        $result | Should -BeLike '*- Updated documentation*'
-        $result | should -belike '*### Code Rewrite/Refactor*'
-        $result | should -Not -BeLike '*## Chore*'
-        #>
-    }
-
-    
-    AfterAll{
-        remove-alias git
-    }
-}
-
-Describe 'get-mfGitChangeLog with -fromLastTag and single tag' {
-    # Mock the git version command
-    BeforeAll{
-        function invoke-GitCommand{
-            [CmdletBinding()]
-            PARAM(
-                [Parameter(Position = 0)]
-                [Alias("p0")]
-                [string]$Param0,
-                [Parameter(Position = 1)]
-                [Alias("p1")]
-                [string]$Param1,
-                [Parameter(Position = 2)]
-                [Alias("p2")]
-                [string]$Param2,
-                [Parameter(Position = 3)]
-                [Alias("p3")]
-                [string]$Param3,
-                [Parameter(Position = 4)]
-                [Alias("p4")]
-                [string]$Param4,
-                [Parameter(Position = 5)]
-                [Alias("p5")]
-                [string]$Param5,
-                [Parameter(Position = 6)]
-                [Alias("p6")]
-                [string]$Param6
-            )
-
-            begin{
-                $commandLine = "$Param0 $Param1 $Param2 $Param3 $Param4 $Param5 $Param6"
-                $commandLine = $commandLine.trim()
-
-
-                $tags = @(
-                    'v1.0.1',
-                    'v1.0.1-prev002',
-                    'v1.0.1-prev001'
-                )
-
-                $prettyLog1 = @(
-                    'feat: errors are now a feature'
-                    'test: threw spaget at wall to see what stuck'
-                    'fix: Added bandaid to small memory leak'
-                    'fix: Fixed bug that was stuck on fly paper by removing fly paper'
-                    'feat: this feature is untagged'
-                )
-            }
-            
-            process{
-                Write-Verbose "Command provided: $commandLine"
-                switch -Wildcard ($commandLine) {
-                    '--version' { return 'git version 2.30.0.mock' }
-                    'rev-parse --is-inside-work-tree' { return 'true' }
-                    'tag --sort=-creatordate' { return $tags }
-                    'log v1.0.1..HEAD --pretty=format:%s' { return $prettyLog1 }
-                    default { throw "Unexpected git command: $commandLine" }
-                }
-            }
-        }
-
-        Set-Alias -name 'git' -Value invoke-GitCommand
-
-        $result = get-mfGitChangeLog -fromLastTag
-
-        write-verbose $result
-    
-    }
-
-    # Test case for multiple tags
-    It 'should generate changelog for -fromLastTag Switch' {
-
-        $result | Should -BeLike '*# Change Log*'
-        $result | Should -BeLike '*## New Features*'
-        $result | Should -BeLike '*- errors are now a feature*'
-        $result | Should -BeLike '*- this feature is untagged*'
-        $result | Should -BeLike '*## Bug Fixes*'
-        $result | Should -BeLike '*- Fixed bug*'
-        #>
-    }
-
-    
-    AfterAll{
-        remove-alias git
-    }
-}
-
-Describe 'get-mfGitChangeLog with colons in the commit description' {
-    BeforeAll{
-        Push-Location $TestDrive
-        git init --quiet
+    #A new repository in its own folder, which the test then works in
+    $newRepository = {
+        $path = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+        $null = New-Item -ItemType Directory -Path $path
+        Set-Location $path
+        git -c init.defaultBranch=main init --quiet
         git config user.email 'test@example.com'
-        git config user.name 'test'
-        git commit --quiet --allow-empty -m 'chore: first commit'
+        git config user.name 'Ada Lovelace'
+        git config commit.gpgsign false
+        $path
+    }
+    #Each commit a minute after the last, as tags are sorted by date and commits made in the same second would tie
+    $clock = @{ Time = [datetimeoffset]'2026-01-01T00:00:00+00:00' }
+    $commit = {
+        param([string]$Subject,[string]$Body)
+        $clock.Time = $clock.Time.AddMinutes(1)
+        $env:GIT_AUTHOR_DATE = $clock.Time.ToString('o')
+        $env:GIT_COMMITTER_DATE = $env:GIT_AUTHOR_DATE
+        if($Body){ git commit --quiet --allow-empty -m $Subject -m $Body }else{ git commit --quiet --allow-empty -m $Subject }
+    }
+    $startLocation = Get-Location
+}
+
+AfterAll{
+    Set-Location $startLocation
+    Remove-Item env:GIT_AUTHOR_DATE,env:GIT_COMMITTER_DATE -ErrorAction Ignore
+    #Git makes its object files read-only, which Pester can't clear from TestDrive, so remove the repositories here
+    Get-ChildItem -LiteralPath $TestDrive -Directory | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function directly, not from an imported module' {
+        (get-command $functionName).source | should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-MFGitChangeLog ranges' {
+    BeforeAll{
+        $null = & $newRepository
+        & $commit 'chore: first commit'
+        & $commit 'feat: the first feature'
         git tag v1.0.0
-        git commit --quiet --allow-empty -m 'fix: bad path: C:\temp'
+        & $commit 'fix: a fix in the release'
+        & $commit 'chore: housekeeping in the release'
+        & $commit 'docs: a doc in the release'
+        & $commit 'test: a test in the release'
         git tag v1.1.0
-        git commit --quiet --allow-empty -m 'feat: add options: one, two: three'
+        & $commit 'feat: untagged feature'
     }
 
-    It 'should keep the full description with -fromLastTag' {
-        Get-MFGitChangeLog -FromLastTag | Should -BeLike '*- add options: one, two: three*'
+    It 'Should give the changes between the latest and previous release by default' {
+        $result = Get-MFGitChangeLog
+        $result | Should -BeLike '# Change Log*'
+        $result | Should -BeLike '*## Version: v1.0.0 --> v1.1.0*'
+        $result | Should -BeLike '*## Bug Fixes*- a fix in the release*'
+        $result | Should -BeLike '*## Documentation Changes*- a doc in the release*'
+        $result | Should -Not -BeLike '*the first feature*'
+        $result | Should -Not -BeLike '*untagged feature*'
     }
 
-    It 'should keep the full description with -All' {
-        Get-MFGitChangeLog -All | Should -BeLike '*- bad path: C:\temp*'
+    It 'Should leave out chore: and test: by default' {
+        $result = Get-MFGitChangeLog
+        $result | Should -Not -BeLike '*housekeeping*'
+        $result | Should -Not -BeLike '*a test in the release*'
     }
 
-    AfterAll{
-        Pop-Location
+    It 'Should give the changes since the last tag with -FromLastTag' {
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result | Should -BeLike '*## New Features*- untagged feature*'
+        $result | Should -Not -BeLike '*a fix in the release*'
+        $result | Should -Not -BeLike '*Version:*'
+    }
+
+    It 'Should give every release with -All, newest first, with the oldest release holding everything before it' {
+        $result = Get-MFGitChangeLog -All
+        $result | Should -BeLike '*## Version: v1.1.0*### Bug Fixes*- a fix in the release*## Version: v1.0.0*### New Features*- the first feature*'
+    }
+
+    It 'Should use the changelog types given' {
+        $result = Get-MFGitChangeLog -ChangeLogTypes @{ chore = 'Chores'; test = 'Testing' }
+        $result | Should -BeLike '*## Chores*- housekeeping in the release*'
+        $result | Should -BeLike '*## Testing*- a test in the release*'
+        $result | Should -Not -BeLike '*Bug Fixes*'
+    }
+}
+
+Describe 'Get-MFGitChangeLog with one tag or none' {
+    It 'Should give every commit when there is a single tag' {
+        $null = & $newRepository
+        & $commit 'feat: a feature'
+        git tag v1.0.0
+        & $commit 'fix: after the tag'
+        $result = Get-MFGitChangeLog
+        $result | Should -BeLike '*- a feature*'
+        $result | Should -BeLike '*- after the tag*'
+    }
+
+    It 'Should say so when there is nothing for the changelog' {
+        $null = & $newRepository
+        & $commit 'chore: housekeeping'
+        & $commit 'test: more tests'
+        Get-MFGitChangeLog | Should -Be '# No relevant commit messages to convert to changelog'
+    }
+
+    It 'Should say so when -All finds nothing for the changelog in any release' {
+        $null = & $newRepository
+        & $commit 'chore: housekeeping'
+        git tag v1.0.0
+        & $commit 'chore: more housekeeping'
+        git tag v1.0.1
+        Get-MFGitChangeLog -All | Should -Be '# No relevant commit messages to convert to changelog'
+    }
+}
+
+Describe 'Get-MFGitChangeLog commit messages' {
+    BeforeAll{
+        $null = & $newRepository
+        & $commit 'chore: first commit'
+        git tag v1.0.0
+        & $commit 'fix: bad path: C:\temp'
+        & $commit 'feat: add options: one, two: three'
+        & $commit 'feat(Get-Thing)!: output is now an object'
+        & $commit 'refactor: rename -Path' 'BREAKING CHANGE: -Path is now -LiteralPath'
+        & $commit 'feat(Get-Thing): add -Force'
+        & $commit 'feat: not for the changelog' 'skip-changelog: true'
+        $result = Get-MFGitChangeLog -FromLastTag
+    }
+
+    It 'Should keep the full description, colons and all' {
+        $result | Should -BeLike '*- add options: one, two: three*'
+        $result | Should -BeLike '*- bad path: C:\temp*'
+    }
+
+    It 'Should put Breaking Changes first, from ! or a BREAKING CHANGE line' {
+        $result | Should -BeLike "*# Change Log*## Breaking Changes`n`n- rename -Path`n- Get-Thing`n  - output is now an object*## New Features*"
+    }
+
+    It 'Should group commits under their scope' {
+        $result | Should -BeLike "*## New Features`n`n- add options: one, two: three`n- Get-Thing`n  - add -Force*"
+    }
+
+    It 'Should leave out a commit with skip-changelog: true' {
+        $result | Should -Not -BeLike '*not for the changelog*'
+    }
+}
+
+Describe 'Get-MFGitChangeLog attribution' {
+    BeforeAll{
+        $repository = & $newRepository
+        & $commit 'chore: first commit'
+        git tag v1.0.0
+        git switch --quiet -c feature/thing
+        & $commit 'feat(Get-Thing): from a pull request'
+        git switch --quiet main
+        git merge --quiet --no-ff feature/thing -m 'Merge pull request #12 from someone/feature/thing'
+        & $commit 'fix: straight on main'
+        $configPath = Join-Path $repository 'moduleForgeConfig.xml'
+        $writeConfig = { param([hashtable]$Settings) [PSCustomObject]$Settings | Export-Clixml -Path $configPath }
+    }
+
+    AfterEach{
+        Remove-Item $configPath -ErrorAction Ignore
+    }
+
+    It 'Should not add attribution when the project has no config' {
+        Get-MFGitChangeLog -FromLastTag | Should -Not -BeLike '*by:*'
+    }
+
+    It 'Should not add attribution when the config leaves it off' {
+        & $writeConfig @{ moduleName = 'Test'; projectUri = 'https://github.com/owner/repo' }
+        Get-MFGitChangeLog -FromLastTag | Should -Not -BeLike '*by:*'
+    }
+
+    It 'Should add linked attribution when the config turns it on' {
+        & $writeConfig @{ moduleName = 'Test'; changelogAttribution = $true; projectUri = 'https://github.com/owner/repo' }
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result.Contains("- Get-Thing`n  - from a pull request _[by: Ada Lovelace in: [#12](https://github.com/owner/repo/pull/12)]_") | Should -BeTrue
+        $result | Should -Match '- straight on main _\[by: Ada Lovelace in: \[[0-9a-f]{7}\]\(https://github\.com/owner/repo/commit/[0-9a-f]{40}\)\]_'
+    }
+
+    It 'Should let -Attribution:$false turn the config off' {
+        & $writeConfig @{ moduleName = 'Test'; changelogAttribution = $true; projectUri = 'https://github.com/owner/repo' }
+        Get-MFGitChangeLog -FromLastTag -Attribution:$false | Should -Not -BeLike '*by:*'
+    }
+
+    It 'Should let -Attribution and -ProjectUri work without a config' {
+        Get-MFGitChangeLog -FromLastTag -Attribution -ProjectUri 'https://dev.azure.com/org/project/_git/repo' | Should -BeLike '*pull request _`[by: Ada Lovelace in: `[!12`](https://dev.azure.com/org/project/_git/repo/pullrequest/12)`]_*'
     }
 }

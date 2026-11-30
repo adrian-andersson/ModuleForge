@@ -8,6 +8,16 @@ BeforeAll{
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
     #The help describes this function, so the tests check one against the other
     . $PSCommandPath.Replace('Get-MFGitPrefixHelp.Tests.ps1','Get-MFGitChangeLog.ps1')
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+    #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFGitCommit.ps1'
+        'ConvertTo-MFChangeLogMarkdown.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
 
 }
 
@@ -145,9 +155,6 @@ Describe 'Gotchas are true of Get-MFGitChangeLog' {
         @{subject = 'feature: unknown long form'}
         @{subject = 'bugfix: unknown long form'}
         @{subject = 'ci: not a prefix'}
-        @{subject = 'feat!: unknown bang form'}
-        @{subject = 'feat(build): unsupported scope'}
-        @{subject = 'Merged PR 11: fix: squashed in azure devops'}
     ) {
         Get-ChangeLogFor -Subject $subject | Should -Match 'No relevant commit messages'
     }
@@ -156,7 +163,25 @@ Describe 'Gotchas are true of Get-MFGitChangeLog' {
         Get-ChangeLogFor -Subject 'chore: housekeeping','test: more tests' | Should -Match 'No relevant commit messages'
     }
 
-    It 'Should ignore a BREAKING CHANGE note in the commit body' {
+    It 'Should only show the subject, not a BREAKING CHANGE note in the body' {
         Get-ChangeLogFor -Subject "feat: new thing`n`nBREAKING CHANGE: removed old thing" | Should -Not -Match 'removed old thing'
+    }
+
+    It 'Should list a commit with a BREAKING CHANGE note under Breaking Changes' {
+        Get-ChangeLogFor -Subject "feat: new thing`n`nBREAKING CHANGE: removed old thing" | Should -Match '(?s)## Breaking Changes.*- new thing'
+    }
+
+    It 'Should list <subject> under <heading>' -ForEach @(
+        @{subject = 'feat!: changed the output'; heading = 'Breaking Changes'; entry = '- changed the output'}
+        @{subject = 'feat(Get-Thing): add -Force'; heading = 'New Features'; entry = "- Get-Thing`n  - add -Force"}
+        @{subject = 'Merged PR 11: fix: squashed in azure devops'; heading = 'Bug Fixes'; entry = '- squashed in azure devops'}
+    ) {
+        $changeLog = Get-ChangeLogFor -Subject $subject
+        $changeLog | Should -Match "## $heading"
+        $changeLog | Should -BeLike "*$entry*"
+    }
+
+    It 'Should leave out a commit with skip-changelog: true in the body' {
+        Get-ChangeLogFor -Subject "feat: hidden`n`nskip-changelog: true",'fix: shown' | Should -Not -Match 'hidden'
     }
 }

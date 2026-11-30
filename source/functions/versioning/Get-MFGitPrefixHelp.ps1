@@ -19,7 +19,7 @@ function Get-MFGitPrefixHelp
         Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
         FORMAT
-          <prefix>: <short description in imperative mood>
+          <prefix>(<scope>)!: <short description in imperative mood>
         ...
 
     .EXAMPLE
@@ -33,7 +33,7 @@ function Get-MFGitPrefixHelp
         Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
         GOTCHAS
-          Unknown prefixes are dropped without warning: feature:, bugfix:, feat!:
+          Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.
         ...
 
     .OUTPUTS
@@ -76,8 +76,10 @@ function Get-MFGitPrefixHelp
         $sections = [ordered]@{
             Format = @(
                 'FORMAT'
-                '  <prefix>: <short description in imperative mood>'
+                '  <prefix>(<scope>)!: <short description in imperative mood>'
                 '  Should complete "If applied, this commit will...". Under 72 characters.'
+                '  (<scope>) is optional, and lists the entry under a bullet for the scope.'
+                '  ! is optional, and lists it first, under Breaking Changes.'
             )
             Prefixes = @(
                 'PREFIXES'
@@ -88,6 +90,8 @@ function Get-MFGitPrefixHelp
             Examples = @(
                 'EXAMPLES'
                 $($prefixes.foreach{"  $($_.Prefix): $($_.Example)"})
+                '  feat(Get-Thing): add -Force to skip the confirmation'
+                '  fix(Get-Thing)!: return objects, not strings'
             )
             Release = @(
                 'RELEASE'
@@ -101,14 +105,13 @@ function Get-MFGitPrefixHelp
             )
             Gotchas = @(
                 'GOTCHAS'
-                '  Unknown prefixes are dropped without warning: feature:, bugfix:, ci:,'
-                '    feat!:. Use chore: for CI changes.'
-                '  Scopes are not supported yet, so feat(build): is dropped too.'
-                '  Only the subject line is read. A BREAKING CHANGE: note in the body has'
-                '    no effect, so start a New Prerelease Series: major yourself.'
-                '  Prefixes do not choose the version. They only guide the release you pick.'
-                '  Azure DevOps squash merges start with "Merged PR 11:", which hides the'
-                '    prefix. Edit the squash message so that it starts with the prefix.'
+                '  Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.'
+                '    Use chore: for CI changes.'
+                '  Only the subject is shown. Two lines in the body are read:'
+                '    BREAKING CHANGE: <note>  lists it under Breaking Changes, as ! does'
+                '    skip-changelog: true     leaves it out of the changelog'
+                '  Prefixes and ! do not choose the version. They only guide the release'
+                '    you pick, so start a New Prerelease Series: major for a breaking change.'
                 '  If only chore: and test: commits exist, the changelog has no entries.'
                 '  A custom -ChangeLogTypes replaces the defaults, so list every prefix.'
             )
