@@ -6,7 +6,7 @@ nav_order: 7
 
 # Commit Prefixes
 
-Commit messages in ModuleForge follow a prefix convention that drives two things automatically: changelog generation via `Get-MFGitChangeLog` and the choice of semantic version increment at release time.
+Commit messages in ModuleForge follow a prefix convention that does two things: it builds your release notes, through `Get-MFGitChangeLog`, and it guides the Release choice you make in Build and Release. Prefixes never choose the version themselves.
 
 A well-prefixed commit history produces accurate, zero-effort release notes on every tag - no manual changelog writing required.
 
@@ -35,10 +35,12 @@ The **Type of change** column matches the pull request template. Any other prefi
 ## Commit Format
 
 ```
-<prefix>: <short description in imperative mood>
+<prefix>(<scope>)!: <short description in imperative mood>
 ```
 
-The description should complete the sentence "If applied, this commit will…". Keep it under 72 characters.
+The scope and `!` are optional, so most commits are just `<prefix>: <description>`. The description should complete the sentence "If applied, this commit will…". Keep it under 72 characters.
+
+Only the first line, the subject, appears in the release notes. The body is yours for the detail, and the notes can [link to each change](./tutorials/releases.md#after-the-run), so readers can find it.
 
 ---
 
@@ -121,12 +123,83 @@ Excluded from the default changelog. No version bump.
 
 ---
 
+## Scopes
+
+Put the part of your module a change is about in brackets after the prefix, usually the function's name:
+
+```
+feat(Get-LaunchSiteReport): the report says when it was made
+fix(Get-LaunchSiteReport): count only the search paths that aren't empty
+docs: add a tutorial for private feeds
+```
+
+The release notes group changes by scope, under each section:
+
+```markdown
+## New Features
+- Get-LaunchSiteReport
+  - the report says when it was made
+
+## Bug Fixes
+- Get-LaunchSiteReport
+  - count only the search paths that aren't empty
+
+## Documentation Changes
+- add a tutorial for private feeds
+```
+
+Changes without a scope are listed first, as they are. Scopes are optional, so use them where grouping helps a reader.
+
+---
+
+## Breaking changes
+
+Mark a change that breaks something released as stable with `!` after the prefix, or its scope:
+
+```
+feat(Get-LaunchCredential)!: report the API key's length as ApiKeyCharacters, not ApiKeyLength
+```
+
+Or add a `BREAKING CHANGE:` line to the commit's body:
+
+```
+refactor: rename -Path to -LiteralPath
+
+BREAKING CHANGE: -Path is now -LiteralPath
+```
+
+Either way, the change is listed under **Breaking Changes**, at the top of the release notes, whatever its prefix, and not again under its own section. A change only to something released in the current prerelease series isn't breaking, as prereleases make no compatibility promise.
+
+Marking a change as breaking doesn't choose the version. Start a **New Prerelease Series: major** yourself, as below.
+
+---
+
+## Leaving a commit out
+
+Add `skip-changelog: true` as a line in the body to leave a commit out of the release notes, whatever its prefix:
+
+```
+feat: the launch site report has a type name, for formatting later
+
+Only groundwork, so it isn't worth a line in the release notes.
+
+skip-changelog: true
+```
+
+---
+
+## Squash merges
+
+Squash merges keep their prefix. Azure DevOps starts a squash commit with `Merged PR 12:`, and GitHub ends one with ` (#12)`. The changelog reads past both, and keeps the pull request number for its links. With a squash, the pull request's title is the commit's subject, so give the title a prefix too.
+
+---
+
 ## How Prefixes Connect to the Build Pipeline
 
 Each prefix is a type of change, as in the pull request template, and the highest-impact type since the last stable release decides the Release choice in Build and Release:
 
 - The first `feat:` commit since the last stable release → **New Prerelease Series: minor**
-- The first breaking change since the last stable release → **New Prerelease Series: major** (add a `BREAKING CHANGE:` note in the commit body)
+- The first breaking change since the last stable release → **New Prerelease Series: major** (mark it with `!`, or a `BREAKING CHANGE:` line in the body, so it heads the release notes)
 - Anything else, including `fix:`, `refactor:` and `perf:` commits, or a series that's already started → **Next Prerelease**
 - `docs:`, `chore:` and `test:` commits don't change the module, so they don't need a release on their own
 
