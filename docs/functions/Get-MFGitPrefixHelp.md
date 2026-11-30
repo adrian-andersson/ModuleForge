@@ -48,7 +48,7 @@ ModuleForge commit prefixes
 Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
 FORMAT
-  <prefix>: <short description in imperative mood>
+  <prefix>(<scope>)!: <short description in imperative mood>
 ...
 
 ### EXAMPLE 2
@@ -63,7 +63,7 @@ ModuleForge commit prefixes
 Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
 GOTCHAS
-  Unknown prefixes are dropped without warning: feature:, bugfix:, feat!:
+  Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.
 ...
 
 ## PARAMETERS
