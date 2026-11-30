@@ -56,6 +56,9 @@ function Update-MFProject
         #Whether the Build Test workflow writes its result into the tested version's GitHub release notes. See New-MFProject
         [Parameter()]
         [bool]$BuildTestReleaseNotes,
+        #Whether the changelog ends each entry with who wrote it and the pull request or commit it came in through. See New-MFProject
+        [Parameter()]
+        [bool]$ChangelogAttribution,
         #Who are the primary module authors. Can expand later with add-mfmoduleAuthors command
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -164,6 +167,14 @@ function Update-MFProject
             write-verbose "Updating Module buildTestReleaseNotes from: $($config.buildTestReleaseNotes) -> $($BuildTestReleaseNotes)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'buildTestReleaseNotes' -NotePropertyValue $BuildTestReleaseNotes -Force
+        }
+
+        #Checked by whether it was passed, as $false is a value to set, not a missing one
+        if($PSBoundParameters.ContainsKey('ChangelogAttribution'))
+        {
+            write-verbose "Updating Module changelogAttribution from: $($config.changelogAttribution) -> $($ChangelogAttribution)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'changelogAttribution' -NotePropertyValue $ChangelogAttribution -Force
         }
 
         if($ModuleAuthors)

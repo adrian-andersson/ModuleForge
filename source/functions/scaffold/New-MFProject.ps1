@@ -77,6 +77,10 @@ function New-MFProject
         #is enabled. On by default. Set to $false to keep the release notes as Build and Release wrote them
         [Parameter()]
         [bool]$BuildTestReleaseNotes = $true,
+        #Whether the changelog ends each entry with who wrote it and the pull request or commit it came in through,
+        #linked to the repository in ProjectUri. Off by default
+        [Parameter()]
+        [bool]$ChangelogAttribution = $false,
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -190,6 +194,7 @@ function New-MFProject
             testDependencies = $TestDependencies
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
+            changelogAttribution = $ChangelogAttribution
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags
