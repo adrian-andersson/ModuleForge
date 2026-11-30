@@ -386,6 +386,116 @@ $ab = $env:WINDIR
     }
 }
 
+Describe 'SecretsScan rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'secretsScan' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet SecretsScan
+        #Fake secrets, put together here so this public repository never holds one in the shape a secret scanner looks for
+        $fake = @{
+            GitHub   = 'gh' + 'p_' + ('Ab1' * 12)
+            Aws      = 'AK' + 'IA' + 'Z7Q4X9W2V6T3R8P5'
+            NuGet    = 'oy' + '2' + ('a1b2c3d4e5' * 5).Substring(0,43)
+            Jwt      = 'ey' + 'JhbGciOiJIUzI1NiJ9' + '.ey' + 'JzdWIiOiIxMjM0NSJ9' + '.' + 'c2lnbmF0dXJlLXZhbHVl'
+            PemStart = '-----BEGIN ' + 'RSA PRIVATE KEY-----'
+            PemBody  = 'MIIEow' + ('IBAAKCAQEAvB3' * 5)
+            Account  = 'AccountKey=' + ('Zm9vYmFy' * 11)
+            Password = 'Pass' + 'word=' + 'Sup3rS' + 'ecret!'
+        }
+        $fixture = @"
+function Get-Secrets {
+    `$a = '$($fake.GitHub)'
+    # the deploy key is $($fake.Aws)
+    `$b = "$($fake.PemStart)``n$($fake.PemBody)"
+    Publish-PSResource -Path . -ApiKey $($fake.NuGet)
+    `$c = 'DefaultEndpointsProtocol=https;AccountName=thing;$($fake.Account)'
+    `$d = 'Server=db;User Id=sa;$($fake.Password)'
+    `$e = '$($fake.Jwt)'
+    `$password = 'Hunter2Hunter2'
+    `$GitHubToken = '$($fake.GitHub)'
+    `$settings = @{ ClientSecret = 'Zx9-q8Lm2' }
+    `$secure = ConvertTo-SecureString -String 'Pl4inText!' -AsPlainText -Force
+    `$tokenType = 'Bearer'
+    `$f = 'your-password'
+    `$apiKey = `$env:API_KEY
+    `$pwd = 'C:\work'
+    `$g = 'ghp_short'
+    # a header on its own isn't a key: $($fake.PemStart)
+}
+function Connect-Thing {
+    param([string]`$ApiKey = 'k3y-v4lue-123')
+}
+function Get-Suppressed {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFSecretsScanPassword', '', Justification = 'A test value')]
+    param()
+    `$password = 'Hunter3Hunter3'
+}
+"@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/SecretsScan') -IncludeRule 'Measure-MFSecretsScan*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $lines = ($fixture -split "`r?`n")
+        #A literal, case-sensitive match, as fixture lines hold [ ] and other wildcard characters
+        $findingFor = { param($text) $findings | Where-Object { $lines[$_.Line - 1].Contains($text) } }
+        $reportFor = { param($text) (& $findingFor $text).ForEach{ "$($_.RuleName -replace '^Measure-MFSecretsScan',''):$($_.Severity)" } }
+    }
+    It 'Should add a SecretsScan rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('Token','PrivateKey','ConnectionString','Password').ForEach{ "Measure-MFSecretsScan$_" }
+    }
+    It 'Should run without errors, including the suppression' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should report tokens and API keys as Errors, in strings, comments and bare arguments' {
+        & $reportFor '$a = ' | Should -Be 'Token:Error'
+        & $reportFor 'the deploy key' | Should -Be 'Token:Error'
+        & $reportFor 'Publish-PSResource' | Should -Be 'Token:Error'
+        & $reportFor '$e = ' | Should -Be 'Token:Error'
+        (& $findingFor '$a = ').Message | Should -Match 'GitHub token'
+        (& $findingFor 'the deploy key').Message | Should -Match 'AWS access key'
+        (& $findingFor 'Publish-PSResource').Message | Should -Match 'PowerShell Gallery API key'
+    }
+    It 'Should never show the secret in the message' {
+        foreach($value in $fake.GitHub,$fake.Aws,$fake.NuGet,$fake.Jwt,'Hunter2Hunter2')
+        {
+            $findings.Message -join "`n" | Should -Not -BeLike "*$value*"
+        }
+        (& $findingFor '$a = ').Message | Should -Match 'starting ghp_, 40 characters'
+    }
+    It 'Should report a private key, but not a header on its own' {
+        & $reportFor '$b = ' | Should -Be 'PrivateKey:Error'
+        & $findingFor "isn't a key" | Should -BeNullOrEmpty
+    }
+    It 'Should report secrets in connection strings: keys as Errors, passwords as Warnings' {
+        & $reportFor '$c = ' | Should -Be 'ConnectionString:Error'
+        & $reportFor '$d = ' | Should -Be 'ConnectionString:Warning'
+    }
+    It 'Should warn about literal values given to something named like a secret' {
+        & $reportFor "`$password = 'Hunter2" | Should -Be 'Password:Warning'
+        & $reportFor 'ClientSecret' | Should -Be 'Password:Warning'
+        & $reportFor 'ConvertTo-SecureString' | Should -Be 'Password:Warning'
+        & $reportFor 'param([string]$ApiKey' | Should -Be 'Password:Warning'
+    }
+    It 'Should report a known token once, as what it is, not again as a password' {
+        & $reportFor '$GitHubToken = ' | Should -Be 'Token:Error'
+    }
+    It 'Should not report <case>' -ForEach @(
+        @{ case = 'a name that only starts like a secret'; text = '$tokenType = ' }
+        @{ case = 'a placeholder'; text = '$f = ' }
+        @{ case = 'a value read from the environment'; text = '$apiKey = ' }
+        @{ case = '$pwd, the current folder'; text = '$pwd = ' }
+        @{ case = 'something too short to be a token'; text = '$g = ' }
+    ) {
+        & $findingFor $text | Should -BeNullOrEmpty
+    }
+    It 'Should not report a check the function suppresses' {
+        & $findingFor 'Hunter3' | Should -BeNullOrEmpty
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 12
+    }
+}
+
 Describe 'NestedFunctions rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
     BeforeAll {
         $path = New-TestProject -Name 'nestedFunctions' -Folders 'source/functions'
