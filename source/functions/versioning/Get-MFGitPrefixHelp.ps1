@@ -33,7 +33,7 @@ function Get-MFGitPrefixHelp
         Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
         GOTCHAS
-          Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.
+          Unknown prefixes are dropped without warning: feature:, bugfix:.
         ...
 
     .OUTPUTS
@@ -58,16 +58,18 @@ function Get-MFGitPrefixHelp
         #Return the sent variables when running debug
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
-        #Sections should match the defaults in Get-MFGitChangeLog. The tests compare the two so they cannot drift
-        $prefixes = @(
-            [PSCustomObject]@{Prefix = 'feat'; ChangeLog = 'New Features'; Type = 'Feature'; Example = 'add -IncludeChangeLog switch to Write-MFModuleDocs'}
-            [PSCustomObject]@{Prefix = 'fix'; ChangeLog = 'Bug Fixes'; Type = 'Fix'; Example = 'handle empty commit history in Get-MFGitChangeLog'}
-            [PSCustomObject]@{Prefix = 'docs'; ChangeLog = 'Documentation Changes'; Type = 'Non-module'; Example = 'update tutorial to use PSResourceGet syntax'}
-            [PSCustomObject]@{Prefix = 'refactor'; ChangeLog = 'Code Rewrite/Refactor'; Type = 'Fix'; Example = 'simplify dependency resolution logic'}
-            [PSCustomObject]@{Prefix = 'perf'; ChangeLog = 'Performance Improvements'; Type = 'Fix'; Example = 'reduce redundant git calls in Get-MFGitLatestVersion'}
-            [PSCustomObject]@{Prefix = 'chore'; ChangeLog = '(excluded)'; Type = 'Non-module'; Example = 'update GitHub Actions runner to ubuntu-24.04'}
-            [PSCustomObject]@{Prefix = 'test'; ChangeLog = '(excluded)'; Type = 'Non-module'; Example = 'add coverage for empty parameter set in New-MFProject'}
-        )
+        #The prefixes Get-MFGitChangeLog uses, from the same defaults, with the project's changeLogTypes when run in a project
+        $projectTypes = $null
+        try{
+            $configPath = Join-Path -Path (Get-MFProjectRoot -ErrorAction Stop) -ChildPath 'moduleForgeConfig.xml'
+            $projectTypes = (Import-Clixml -LiteralPath $configPath -ErrorAction Stop).changeLogTypes
+        }catch{
+            write-verbose "Not in a ModuleForge project, or its config can't be read, so showing the default prefixes: $($_.Exception.Message)"
+        }
+        $changeSplat = if($projectTypes -is [hashtable] -and $projectTypes.Count){ @{ Change = $projectTypes } }else{ @{} }
+        $prefixes = @(Get-MFChangeLogPrefix @changeSplat | ForEach-Object {
+            [PSCustomObject]@{Prefix = $_.Prefix; ChangeLog = $(if($_.Included){ $_.Heading }else{ '(excluded)' }); Type = $_.Type; Example = $_.Example}
+        })
     }
 
     process{
@@ -86,10 +88,11 @@ function Get-MFGitPrefixHelp
                 $($rowFormat -f 'Prefix','Changelog section','Type of change')
                 $($rowFormat -f '------','-----------------','--------------')
                 $($prefixes.foreach{$rowFormat -f "$($_.Prefix):",$_.ChangeLog,$_.Type})
+                $(if($changeSplat.Count){ '  As changed by this project''s changeLogTypes, in moduleForgeConfig.xml.' })
             )
             Examples = @(
                 'EXAMPLES'
-                $($prefixes.foreach{"  $($_.Prefix): $($_.Example)"})
+                $($prefixes.where{$_.Example}.foreach{"  $($_.Prefix): $($_.Example)"})
                 '  feat(Get-Thing): add -Force to skip the confirmation'
                 '  fix(Get-Thing)!: return objects, not strings'
             )
@@ -105,15 +108,17 @@ function Get-MFGitPrefixHelp
             )
             Gotchas = @(
                 'GOTCHAS'
-                '  Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.'
-                '    Use chore: for CI changes.'
+                '  Unknown prefixes are dropped without warning: feature:, bugfix:.'
+                '  (excluded) prefixes are known, but left out of the changelog. List one,'
+                '    or add your own, for releases and docs, in moduleForgeConfig.xml:'
+                '    Update-MFProject -ChangeLogTypes @{ ci = $true; security = ''Security'' }'
                 '  Only the subject is shown. Two lines in the body are read:'
                 '    BREAKING CHANGE: <note>  lists it under Breaking Changes, as ! does'
                 '    skip-changelog: true     leaves it out of the changelog'
                 '  Prefixes and ! do not choose the version. They only guide the release'
                 '    you pick, so start a New Prerelease Series: major for a breaking change.'
-                '  If only chore: and test: commits exist, the changelog has no entries.'
-                '  A custom -ChangeLogTypes replaces the defaults, so list every prefix.'
+                '  If only (excluded) commits exist, the changelog has no entries.'
+                '  Get-MFGitChangeLog -ChangeLogTypes replaces all of these, for that call.'
             )
         }
 

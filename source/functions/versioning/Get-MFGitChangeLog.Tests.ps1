@@ -13,6 +13,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
+        'Get-MFChangeLogPrefix.ps1'
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFChangeLogMarkdown.ps1'
     )
@@ -343,5 +344,82 @@ Describe 'Get-MFGitChangeLog attribution' {
 
     It 'Should let -Attribution and -ProjectUri work without a config' {
         Get-MFGitChangeLog -FromLastTag -Attribution -ProjectUri 'https://dev.azure.com/org/project/_git/repo' | Should -BeLike '*pull request _`[by: Ada Lovelace in: `[!12`](https://dev.azure.com/org/project/_git/repo/pullrequest/12)`]_*'
+    }
+}
+
+Describe 'Get-MFGitChangeLog prefixes from the project' {
+    BeforeAll{
+        $repository = & $newRepository
+        & $commit 'chore: first commit'
+        git tag v1.0.0
+        & $commit 'feat: a feature'
+        & $commit 'docs: a doc'
+        & $commit 'ci: a pipeline change'
+        & $commit 'security: a security fix'
+        & $commit 'chore: housekeeping'
+        $configPath = Join-Path $repository 'moduleForgeConfig.xml'
+        $writeConfig = { param([hashtable]$Settings) [PSCustomObject]$Settings | Export-Clixml -Path $configPath }
+    }
+
+    AfterEach{
+        Remove-Item $configPath -ErrorAction Ignore
+    }
+
+    It 'Should use the defaults when the project has no config' {
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result | Should -BeLike '*## New Features*- a feature*## Documentation Changes*- a doc*'
+        $result | Should -Not -BeLike '*pipeline change*'
+        $result | Should -Not -BeLike '*security fix*'
+        $result | Should -Not -BeLike '*housekeeping*'
+    }
+
+    It 'Should use the defaults when the config has no changeLogTypes' {
+        & $writeConfig @{ moduleName = 'Test' }
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result | Should -BeLike '*- a doc*'
+        $result | Should -Not -BeLike '*pipeline change*'
+    }
+
+    It 'Should apply the project''s changes over the defaults' {
+        & $writeConfig @{ moduleName = 'Test'; changeLogTypes = @{ ci = $true; docs = $false; security = 'Security Fixes' } }
+        $result = Get-MFGitChangeLog -FromLastTag
+        $result | Should -BeLike '*## New Features*- a feature*'
+        $result | Should -BeLike '*## CI and Pipeline Changes*- a pipeline change*'
+        $result | Should -BeLike '*## Security Fixes*- a security fix*'
+        $result | Should -Not -BeLike '*- a doc*'
+        $result | Should -Not -BeLike '*housekeeping*'
+    }
+
+    It 'Should let -ChangeLogTypes replace the defaults and the project''s changes' {
+        & $writeConfig @{ moduleName = 'Test'; changeLogTypes = @{ ci = $true } }
+        $result = Get-MFGitChangeLog -FromLastTag -ChangeLogTypes @{ chore = 'Chores' }
+        $result | Should -BeLike '*## Chores*- housekeeping*'
+        $result | Should -Not -BeLike '*a feature*'
+        $result | Should -Not -BeLike '*pipeline change*'
+    }
+
+    It 'Should still read the project''s attribution when -ChangeLogTypes is given' {
+        & $writeConfig @{ moduleName = 'Test'; changelogAttribution = $true; projectUri = 'https://github.com/owner/repo' }
+        Get-MFGitChangeLog -FromLastTag -ChangeLogTypes @{ feat = 'New Features' } | Should -BeLike '*a feature _`[by: Ada Lovelace*'
+    }
+
+    It 'Should warn, and use what it can, when a change can''t be applied' {
+        & $writeConfig @{ moduleName = 'Test'; changeLogTypes = @{ security = $true; ci = $true } }
+        #The warning comes from Get-MFChangeLogPrefix, which -WarningVariable doesn't collect, so read the stream.
+        #-WarningAction Continue, as this file silences warnings, and the helper inherits that
+        $output = @(Get-MFGitChangeLog -FromLastTag -WarningAction Continue 3>&1)
+        $warnings = $output.Where{ $_ -is [Management.Automation.WarningRecord] }
+        $result = $output.Where{ $_ -isnot [Management.Automation.WarningRecord] } -join "`n"
+        "$warnings" | Should -BeLike "*isn't a known prefix*"
+        $result | Should -BeLike '*- a pipeline change*'
+        $result | Should -Not -BeLike '*security fix*'
+    }
+
+    It 'Should warn, and use the defaults, when changeLogTypes isn''t a hashtable' {
+        & $writeConfig @{ moduleName = 'Test'; changeLogTypes = 'ci' }
+        $result = Get-MFGitChangeLog -FromLastTag -WarningVariable warnings -WarningAction SilentlyContinue
+        "$warnings" | Should -BeLike '*should be a hashtable*'
+        $result | Should -BeLike '*- a doc*'
+        $result | Should -Not -BeLike '*pipeline change*'
     }
 }
