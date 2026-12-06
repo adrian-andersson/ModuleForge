@@ -33,6 +33,18 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 ---
 
+## Getting set up
+
+You need PowerShell 7.6 or newer, and git. Then, from the project root, install the modules this project builds and tests with, at the versions CI uses:
+
+```powershell
+./scripts/Install-MFBuildDependencies.ps1
+```
+
+It installs what `BuildDependencies.psd1` pins: ModuleForge, Pester, PSScriptAnalyzer and anything else listed there, from the repositories it names. Then `Get-MFProject` should show the project's facts, and `Invoke-MFPreFlight` should pass on a fresh copy of `main`.
+
+---
+
 ## Project layout
 
 | Path | Holds |
@@ -50,6 +62,16 @@ This file is yours to change, apart from the Project facts block below, which Mo
 | `build/` | Build output. **Don't edit it, don't commit it** |
 | `moduleForgeConfig.xml` | The project's settings. Change them with `Update-MFProject`, not by hand |
 | `BuildDependencies.psd1` | The versions CI installs. Change a pin on purpose, in its own pull request |
+
+### Dependencies and the manifest
+
+**There's no module manifest, `.psd1`, in `source/`.** The build writes it, from `moduleForgeConfig.xml` and the source, and takes the version from the git tags. So don't create one, or set a version anywhere: change the settings with `Update-MFProject`, and let Build and Release choose the version.
+
+To depend on another module:
+
+1. **Add it to the manifest's `RequiredModules`**, with `Update-MFProject -RequiredModules`, a module name or `@{ ModuleName = 'Other'; ModuleVersion = '1.2.0' }`. Installing this module then installs it too.
+2. **Pin it in `BuildDependencies.psd1`**, so CI and `./scripts/Install-MFBuildDependencies.ps1` install the same version.
+3. **For unit tests, mock its commands**, so tests don't need it. If they must call it for real, `Update-MFProject -TestDependencies All` has the Pester workflow install everything in `BuildDependencies.psd1`. Tests that need it working for real belong in `buildTest/`.
 
 ---
 
@@ -90,6 +112,8 @@ Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, 
 
 If the module is meant to run on Linux and macOS, add them to the operating systems the Pester workflow runs on, so every pull request is tested on each.
 
+**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources.
+
 ### Testing the published module
 
 Unit tests load functions straight from `source/`, so they can't see what the build changes, or how the module behaves once installed with the modules it depends on. Those tests go in `buildTest/`:
@@ -119,6 +143,8 @@ Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcomm
 - **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).
 - **Breaking changes:** `feat(Get-Thing)!:`, or a `BREAKING CHANGE:` line in the body, only for something released as stable that callers rely on. A change to something new in the current prerelease series isn't breaking.
 - **Leave a commit out** of the release notes with a `skip-changelog: true` line in its body, such as a fix to something new in the series.
+- **Work on a branch from an up-to-date `main`**, one change per branch, and open a pull request into `main`. Don't commit straight to `main`.
+- **Fill in the pull request template:** notes for reviewers, the type of change, and the Release choice to make after it merges. `Invoke-MFPreFlight` says which.
 - **Merge pull requests with a merge commit**, not a squash, so every commit, and its scope, reaches the release notes.
 
 ### Scopes
@@ -200,7 +226,7 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 
   `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`. To drop a rule set, delete its folder.
 
-**In this project, Project Rules findings are: advisory.** They comment on a pull request, and never block it. *Change this line to **binding**, and say which rule sets, if their findings must be fixed or suppressed before a pull request merges.*
+**In this project, Lint and Project Rules findings are: advisory.** They comment on a pull request, and never block it, but explain or fix any you add. *Change this line to **binding**, and say which, such as lint Errors or particular rule sets, if their findings must be fixed or suppressed before a pull request merges.*
 
 To keep a finding on purpose, suppress it on the function, by the rule's name, with a reason:
 
@@ -243,7 +269,7 @@ Both scaffolds add the same workflows: Pester and lint on each pull request, and
 
 A change is ready for a pull request when `Invoke-MFPreFlight` shows:
 
-- [ ] **Tests** passed, with each new or changed function tested
+- [ ] **Tests** passed, with each new or changed function tested, and coverage at the figure in [Tests](#tests)
 - [ ] **Commits** passed, with each subject in the release notes
 - [ ] **Lint** and **ProjectRules** have nothing new you didn't mean
 - [ ] **Build** and **BuildTest** passed, with tests in `buildTest/` for anything that needs the installed module or its dependencies
