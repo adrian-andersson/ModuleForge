@@ -1,0 +1,257 @@
+---
+layout: default
+title: Add-MFProjectWorkflow
+parent: Functions
+document type: cmdlet
+external help file: ModuleForge-Help.xml
+HelpUri: ''
+Module Name: ModuleForge
+PlatyPS schema version: 2024-05-01
+---
+
+# Add-MFProjectWorkflow
+
+## SYNOPSIS
+
+Turns on one of ModuleForge's optional workflows in a project, by name
+
+## SYNTAX
+
+### All parameter sets
+
+```
+Add-MFProjectWorkflow [-Name] <string[]> [[-Platform] <string[]>] [[-ModulePath] <string>]
+ [[-ConfigFile] <string>] [-Force] [-WhatIf] [-Confirm]
+```
+
+## ALIASES
+
+This cmdlet has the following aliases,
+  {{Insert list of aliases}}
+
+## DESCRIPTION
+
+Adds an optional workflow, or pipeline on Azure DevOps, for each platform the project uses:
+  BuildTest                     installs the module just published, and checks it exports what the source declares
+  DocsUpdate                    updates the docs site from the module's help, on GitHub
+  PSGalleryRelease              publishes a release to PSGallery, on GitHub
+  ProjectRules                  runs the project's own PSScriptAnalyzer rules on pull requests.
+See Add-MFProjectRules
+  DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
+  PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
+
+A project that still has a workflow's .example file, from an earlier ModuleForge, has it renamed, keeping any
+changes made to it.
+A workflow that's already there is left alone, unless it's an unchanged ModuleForge template
+being swapped, such as the short pull request template for the detailed one.
+-Force replaces it anyway.
+
+On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
+Get-MFProjectTemplate shows which are turned on.
+
+## EXAMPLES
+
+### EXAMPLE 1
+
+Add-MFProjectWorkflow -Name BuildTest
+
+#### DESCRIPTION
+Turns on Build Test, for GitHub, Azure DevOps or both, as the project uses.
+
+#### OUTPUT
+Path                                  Action
+----                                  ------
+.github/workflows/buildTest.yml       Added
+
+### EXAMPLE 2
+
+Add-MFProjectWorkflow -Name PSGalleryRelease,DocsUpdate -Platform GitHub
+
+#### DESCRIPTION
+Turns on publishing to PSGallery and the docs update, for GitHub.
+
+#### OUTPUT
+Path                                    Action
+----                                    ------
+.github/workflows/psgalleryRelease.yml  Added
+.github/workflows/docsUpdate.yml        Added
+
+## PARAMETERS
+
+### -ConfigFile
+
+Module Config reference
+
+```yaml
+Type: System.String
+DefaultValue: moduleForgeConfig.xml
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 3
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Confirm
+
+Prompts you for confirmation before running the cmdlet.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: ''
+SupportsWildcards: false
+Aliases:
+- cf
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Force
+
+Replace the workflow even if it's there and changed
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ModulePath
+
+Root path of the module.
+Uses the current working directory by default
+
+```yaml
+Type: System.String
+DefaultValue: $(Get-Location).Path
+SupportsWildcards: false
+Aliases:
+- Path
+ParameterSets:
+- Name: (All)
+  Position: 2
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Name
+
+The workflows to turn on
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 0
+  IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Platform
+
+The platforms to add them for.
+By default, each platform the project already has ModuleForge's workflows for
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 1
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -WhatIf
+
+Runs the command in a mode that only reports what would happen without performing the actions.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: ''
+SupportsWildcards: false
+Aliases:
+- wi
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### CommonParameters
+
+This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable,
+-InformationAction, -InformationVariable, -OutBuffer, -OutVariable, -PipelineVariable,
+-ProgressAction, -Verbose, -WarningAction, and -WarningVariable. For more information, see
+[about_CommonParameters](https://go.microsoft.com/fwlink/?LinkID=113216).
+
+## INPUTS
+
+## OUTPUTS
+
+### System.Management.Automation.PSObject
+
+{{ Fill in the Description }}
+
+## NOTES
+
+Author: Adrian Andersson
+
+
+## RELATED LINKS
+
+{{ Fill in the related links here }}
+
+

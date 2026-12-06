@@ -59,8 +59,10 @@ One rule per check, so each can be suppressed.
                     secret or token, as Warnings.
 Findings describe a secret without showing it
 
-It then enables the Project Rules workflow in .github and the pipeline in .azuredevops, whichever exist,
-by renaming projectRules.yml.example to projectRules.yml, or adding it if it is missing.
+It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
+project uses, with Add-MFProjectWorkflow -Name ProjectRules.
+A projectRules.yml.example from an earlier
+ModuleForge is renamed, keeping any changes made to it.
 Azure DevOps
 still needs a pipeline creating for the file.
 It also adds any missing project scripts, as the workflow

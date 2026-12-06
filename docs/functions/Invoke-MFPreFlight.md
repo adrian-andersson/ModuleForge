@@ -1,0 +1,237 @@
+---
+layout: default
+title: Invoke-MFPreFlight
+parent: Functions
+document type: cmdlet
+external help file: ModuleForge-Help.xml
+HelpUri: ''
+Module Name: ModuleForge
+PlatyPS schema version: 2024-05-01
+---
+
+# Invoke-MFPreFlight
+
+## SYNOPSIS
+
+Runs the checks a pull request and a release will, locally, before you open the pull request.
+
+## SYNTAX
+
+### All parameter sets
+
+```
+Invoke-MFPreFlight [[-ModulePath] <string>] [[-Skip] <string[]>] [[-ReleaseNotes] <string>]
+ [[-ConfigFile] <string>] [-FailOnError]
+```
+
+## ALIASES
+
+This cmdlet has the following aliases,
+  {{Insert list of aliases}}
+
+## DESCRIPTION
+
+Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
+  ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
+                 A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+  Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
+                 reports.
+A Warning when any are outdated or missing
+  Commits        the branch's commits, since it left the default branch, or since the last release on the
+                 default branch.
+A Warning for a subject with no prefix, or one the project doesn't know, as
+                 it's left out of the release notes.
+A subject over 120 characters is noted in the Detail, as
+                 it reads poorly as a line in the notes, without changing the status
+  Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
+  Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
+Findings are advisory, as there
+  ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1.
+Findings are advisory, as there
+  Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
+  BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
+  NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
+                 release: New Prerelease Series: major for a breaking change, minor for a new feature, or
+                 Next Prerelease, when the series is already at that level, or the changes need neither
+  ReleaseNotes   the next release's notes, with the title Build and Release gives them
+
+Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
+change the result, and your session is left as it was.
+-Skip leaves checks out.
+
+Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), a
+Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+-FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
+
+## EXAMPLES
+
+### EXAMPLE 1
+
+Invoke-MFPreFlight
+
+#### DESCRIPTION
+Every check, for the project in the current folder.
+
+#### OUTPUT
+Step         Status   Summary
+----         ------   -------
+ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+Templates    Passed   14 current, 1 changed by you
+Commits      Warning  1 of 3 commits since it left main would be left out of the release notes by mistake
+Tests        Passed   37 passed, 0 failed, coverage 97%
+Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
+ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
+Build        Passed   0.0.0-zprev004
+BuildTest    Passed   27 passed, 0 failed, against 0.0.0-zprev004
+NextRelease  Passed   Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested.
+2 new features since v1.1.0
+ReleaseNotes Passed   Prerelease Change Log since v1.2.0-prev003: 4 entries
+
+### EXAMPLE 2
+
+(Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
+
+#### DESCRIPTION
+The notes a Promote to Stable would give now, after checking the build.
+
+#### OUTPUT
+# Complete Series Change Log
+_Everything since v1.1.0, the last stable release._
+
+## New Features
+...
+
+## PARAMETERS
+
+### -ConfigFile
+
+Name of the ModuleForge config file
+
+```yaml
+Type: System.String
+DefaultValue: moduleForgeConfig.xml
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 3
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -FailOnError
+
+Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ModulePath
+
+Root path of the module.
+Searches upward from the current working directory if not supplied
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases:
+- Path
+ParameterSets:
+- Name: (All)
+  Position: 0
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ReleaseNotes
+
+The release notes to preview: a prerelease's, since the last release, or a stable release's, since the last stable one
+
+```yaml
+Type: System.String
+DefaultValue: Prerelease
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 2
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Skip
+
+Checks to leave out
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 1
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### CommonParameters
+
+This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable,
+-InformationAction, -InformationVariable, -OutBuffer, -OutVariable, -PipelineVariable,
+-ProgressAction, -Verbose, -WarningAction, and -WarningVariable. For more information, see
+[about_CommonParameters](https://go.microsoft.com/fwlink/?LinkID=113216).
+
+## INPUTS
+
+## OUTPUTS
+
+### System.Management.Automation.PSObject
+
+{{ Fill in the Description }}
+
+## NOTES
+
+Author: Adrian Andersson
+
+
+## RELATED LINKS
+
+{{ Fill in the related links here }}
+
+
