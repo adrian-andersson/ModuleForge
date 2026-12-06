@@ -26,6 +26,7 @@ Reference documentation for all exported ModuleForge functions.
 - [Get-MFNextSemver](./Get-MFNextSemver.md)
 - [Get-MFScriptAnalyzerSummary](./Get-MFScriptAnalyzerSummary.md)
 - [Invoke-MFBuildPreRelease](./Invoke-MFBuildPreRelease.md)
+- [New-MFFunction](./New-MFFunction.md)
 - [New-MFProject](./New-MFProject.md)
 - [Register-MFLocalPsResourceRepository](./Register-MFLocalPsResourceRepository.md)
 - [Remove-MFLocalPsResourceRepository](./Remove-MFLocalPsResourceRepository.md)
