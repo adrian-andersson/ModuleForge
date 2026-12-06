@@ -93,6 +93,30 @@ Describe 'New-MFFunction places each type' {
         Join-Path $path 'tests/Get-Report.Tests.ps1' | Should -Exist
     }
 
+    It 'Should put an exported function in source/public when that is the preferred folder' {
+        $path = & $newTestProject @{ preferredPublicFolder = 'Public' }
+        $null = New-MFFunction -Name Get-Thing -ModulePath $path
+        Join-Path $path 'source/public/Get-Thing.ps1' | Should -Exist
+        Join-Path $path 'source/functions/Get-Thing.ps1' | Should -Not -Exist
+    }
+
+    It 'Should treat -Type Public as another name for Functions' {
+        $path = & $newTestProject
+        $null = New-MFFunction -Name Get-Thing -Type Public -ModulePath $path
+        Join-Path $path 'source/functions/Get-Thing.ps1' | Should -Exist
+    }
+
+    It 'Should refuse a name already used in the other exported folder' {
+        $path = & $newTestProject @{ preferredPublicFolder = 'Public' }
+        $null = New-Item -ItemType File -Path (Join-Path $path 'source/functions/Get-Thing.ps1') -Force
+        { New-MFFunction -Name Get-Thing -ModulePath $path } | Should -Throw '*Get-Thing.ps1 already exists*'
+    }
+
+    It 'Should throw for a preferredPublicFolder it does not know' {
+        $path = & $newTestProject @{ preferredPublicFolder = 'Exported' }
+        { New-MFFunction -Name Get-Thing -ModulePath $path } | Should -Throw '*Functions or Public*'
+    }
+
     It 'Should throw for a preferredTestFileLocation it does not know' {
         $path = & $newTestProject @{ preferredTestFileLocation = 'Elsewhere' }
         { New-MFFunction -Name Get-Thing -ModulePath $path } | Should -Throw '*SideBySide or TestsFolder*'

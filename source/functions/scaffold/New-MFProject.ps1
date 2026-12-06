@@ -86,6 +86,11 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
         [string]$PreferredTestFileLocation = 'SideBySide',
+        #The folder for exported functions: source/functions or source/public. The build reads both, so this decides
+        #which one the project starts with, and where New-MFFunction puts an exported function
+        [Parameter()]
+        [ValidateSet('Functions','Public')]
+        [string]$PreferredPublicFolder = 'Functions',
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -179,7 +184,7 @@ function New-MFProject
 
 
         write-verbose 'Create Folder Scaffold'
-        Add-MFFilesAndFolders -moduleRoot $ModulePath
+        Add-MFFilesAndFolders -moduleRoot $ModulePath -PublicFolder $PreferredPublicFolder.ToLowerInvariant()
 
 
         #Should we use JSON for this, or CLIXML.
@@ -201,6 +206,7 @@ function New-MFProject
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution
             preferredTestFileLocation = $PreferredTestFileLocation
+            preferredPublicFolder = $PreferredPublicFolder
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags

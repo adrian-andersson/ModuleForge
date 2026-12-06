@@ -19,6 +19,9 @@ function New-MFFunction
             Where the test goes comes from preferredTestFileLocation in moduleForgeConfig.xml: SideBySide, the default,
             or TestsFolder. Set it with Update-MFProject -PreferredTestFileLocation.
 
+            An exported function goes in source/functions or source/public, from preferredPublicFolder in
+            moduleForgeConfig.xml. The build reads both. Set it with Update-MFProject -PreferredPublicFolder.
+
             It won't create a file whose name is already used anywhere under source, as the build and the tests both find
             files by name. A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
 
@@ -29,7 +32,8 @@ function New-MFFunction
             Adds a public function, exported by the module, and its test.
 
             #### OUTPUT
-            source/functions/Get-Thing.ps1 and source/functions/Get-Thing.Tests.ps1
+            source/functions/Get-Thing.ps1 and source/functions/Get-Thing.Tests.ps1, or in source/public, when that's the
+            project's preferredPublicFolder
 
         .EXAMPLE
             New-MFFunction -Name Format-ThingSize -Type Private -Folder reports
@@ -64,10 +68,10 @@ function New-MFFunction
         [Parameter(Mandatory, Position = 0)]
         [ValidatePattern('^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)?$')]
         [string]$Name,
-        #What to add, which decides the source folder: Functions, the default, which are exported; Private helper functions;
-        #Classes; Enums; or ValidationClasses, for validation attributes
+        #What to add, which decides the source folder: Functions, the default, which are exported, and also called Public;
+        #Private helper functions; Classes; Enums; or ValidationClasses, for validation attributes
         [Parameter()]
-        [ValidateSet('Functions','Private','Classes','Enums','ValidationClasses')]
+        [ValidateSet('Functions','Public','Private','Classes','Enums','ValidationClasses')]
         [string]$Type = 'Functions',
         #A subfolder to group it in, such as reports, under the type's folder
         [Parameter()]
@@ -135,6 +139,16 @@ function New-MFFunction
             throw "No moduleForgeConfig.xml in $ModulePath. Run this from the root of a ModuleForge project, or use -ModulePath"
         }
         $config = Import-Clixml -Path $configPath
+
+        #Exported functions go in the project's preferred folder. The build reads both. Configs made before the setting existed use functions
+        $preferredPublic = if($config.preferredPublicFolder){ "$($config.preferredPublicFolder)" }else{ 'Functions' }
+        if($preferredPublic -notin 'Functions','Public')
+        {
+            throw "preferredPublicFolder in moduleForgeConfig.xml is '$preferredPublic'. It should be Functions or Public. Set it with Update-MFProject -PreferredPublicFolder"
+        }
+        $types.Functions.Folder = $preferredPublic.ToLowerInvariant()
+        #Public is another name for Functions
+        if($Type -eq 'Public'){ $Type = 'Functions' }
         $typeDetail = $types[$Type]
 
         if($typeDetail.Kind -eq 'function')
