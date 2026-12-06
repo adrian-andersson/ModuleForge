@@ -15,7 +15,7 @@ BeforeAll{
 }
 
 Describe 'Template history' {
-    It 'Should be up to date with every release tag. Run ./ManualIntervention/Update-MFTemplateHistory.ps1 after a release' -Skip:(!$hasTags) {
+    It 'Should have every released version of each template. Run ./ManualIntervention/Update-MFTemplateHistory.ps1 after a release that changed one' -Skip:(!$hasTags) {
         & (Join-Path $projectRoot 'ManualIntervention/Update-MFTemplateHistory.ps1') -Check -WarningAction SilentlyContinue | Should -BeTrue
     }
 

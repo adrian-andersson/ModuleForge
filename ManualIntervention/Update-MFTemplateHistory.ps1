@@ -2,9 +2,10 @@
 #it ModuleForge has released, and the first and last releases that had it. Get-MFProjectTemplate reads it to tell an outdated copy
 #of a template from a customised one.
 #
-#Run it after each release, as the release's templates are only history once it's tagged:
+#Run it after a release that changed a template, as the release's templates are only history once it's tagged:
 #    ./ManualIntervention/Update-MFTemplateHistory.ps1
-#tests/TemplateHistory.Tests.ps1 fails until it has been run. -Check only says whether the file is up to date.
+#tests/TemplateHistory.Tests.ps1 fails until it has been run. -Check only says whether the file has every released
+#version of each template, which a release that changes none of them doesn't affect.
 [CmdletBinding()]
 param(
     #Say whether the file is up to date, without writing it
@@ -95,9 +96,18 @@ $text = ($lines -join "`r`n") + "`r`n"
 
 if($Check)
 {
-    $current = if(Test-Path -LiteralPath $historyPath){ [IO.File]::ReadAllText($historyPath) -replace "`r`n", "`n" }
-    $upToDate = $current -eq ($text -replace "`r`n", "`n")
-    if(!$upToDate){ Write-Warning "$historyPath is out of date. Run ./ManualIntervention/Update-MFTemplateHistory.ps1" }
+    #Compares each template version and the first release that had it, not the last release. A release that leaves the
+    #templates as they were only moves the current versions' last release, which nothing reads, as a project with the
+    #current version is Current. When a release changes a template, the new version is missing here, and regenerating
+    #then also records the last release of the version it replaced
+    $describe = {
+        param([hashtable]$History)
+        @(foreach($path in $History.Keys){ foreach($hash in $History[$path].Keys){ "$path|$hash|$(@($History[$path][$hash])[0])" } }) | Sort-Object
+    }
+    $saved = if(Test-Path -LiteralPath $historyPath){ Import-PowerShellDataFile -LiteralPath $historyPath }else{ @{} }
+    $missing = @(Compare-Object -ReferenceObject @(& $describe $history) -DifferenceObject @(& $describe $saved))
+    $upToDate = $missing.Count -eq 0
+    if(!$upToDate){ Write-Warning "$historyPath is missing template versions from a release, or has some no release had. Run ./ManualIntervention/Update-MFTemplateHistory.ps1" }
     return $upToDate
 }
 
