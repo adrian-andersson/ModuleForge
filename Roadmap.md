@@ -104,6 +104,12 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - `Invoke-MFPreFlight` runs what a pull request and a release will: the ModuleForge version against the pin, the project's own `Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, lint with the pipeline's settings, a local build, Build Test against it, and the next release notes, with `-ReleaseNotes Stable` for a Promote to Stable. Each runs in a new process, so the session is left as it was. It warns when CI would build with a different ModuleForge, such as a prerelease the pin doesn't allow, the cause of prev009's short notes
   - New projects get a root `.gitignore` with `build/` and `coverage.xml`, as a local build otherwise shows as untracked files
   - The template history test now only fails after a release that changed a template, not after every release
+- [x] **About topics, and preflight checks for AI-assisted work** (1.5.0-prev011). **Done:**
+  - `source/about/<culture>/about_*.help.txt` ships beside the manifest, where `Get-Help` looks, for every project. New projects get `source/about/en-US`, which PowerShell falls back to for any culture without its own folder, en-AU included. A folder not named for a culture, or in the wrong case, which Linux wouldn't find, is left out with a warning. Build Test checks each topic ships and `Get-Help` finds it
+  - `about_ModuleForge` is the workflow, for people and AI: the daily loop, the command for each step, and what to leave to the pipelines. It ships from the first release a builder with this support builds, so the builder pin has to move first, as below
+  - `Invoke-MFPreFlight` checks the branch's commits against the project's prefixes, says which Release choice the changes since the last stable release need, naming the commits that decided it, and warns when templates are outdated or missing. `-FailOnError` throws when a check failed, for hooks and scripts
+  - The CrossPlatform rule no longer reads a web address in a string as a path with the wrong case
+  - **Decide before 1.5.0 goes stable:** NextRelease says ModuleForge's own changes since 1.4.1 need New Prerelease Series: major, from two `!` commits: `600553f` (build provenance moved to `PrivateData.ModuleForge`) and `8169c2f` (strict semver tags, which we count as housekeeping). Release as 1.5.0, accepting the provenance move as a small break, or as 2.0.0
 
 ## v1.6.0
 
