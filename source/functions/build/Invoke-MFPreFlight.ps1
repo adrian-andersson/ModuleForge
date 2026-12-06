@@ -199,47 +199,10 @@ function Invoke-MFPreFlight
                 }
                 'NextRelease' {
                     try{
-                        Push-Location -LiteralPath $root
-                        $tags = @(Get-MFGitVersionTag -ErrorAction Stop)
-                        $latest = $tags[0]
-                        $stable = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0]
-                        $commits = @(Get-MFGitCommit -Range $(if($stable){ "$($stable.Tag)..HEAD" }))
-                        #What the changes since the last stable release add up to. A skip-changelog commit, such as a fix to
-                        #something new in this series, doesn't count, as it isn't a change to anything released
-                        $counted = @($commits.Where({ "$($_.Body)" -notmatch '(?im)^skip-changelog:\s*true\s*$' }))
-                        $breakingCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and ($Matches.breaking -or "$($_.Body)" -match '(?m)^BREAKING[ -]CHANGE:\s*\S') }))
-                        $featureCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and $Matches.type -eq 'feat' }))
-                        $breaking = $breakingCommits.Count
-                        $features = $featureCommits.Count
-                        $since = if($stable){ "since $($stable.Tag)" }else{ 'so far' }
-                        $needs = if($breaking){ 'major' }elseif($features){ 'minor' }else{ $null }
-                        #A series already started at the level the changes need carries on with Next Prerelease
-                        $seriesStarted = $latest -and $latest.Version.PreReleaseLabel
-                        $seriesLevel = if(!$seriesStarted){ $null }
-                            elseif(!$stable -or $latest.Version.Major -gt $stable.Version.Major){ 'major' }
-                            elseif($latest.Version.Minor -gt $stable.Version.Minor){ 'minor' }
-                            else{ 'patch' }
-                        $rank = @{ patch = 0; minor = 1; major = 2 }
-                        $choice = if(!$latest){
-                            'Next Prerelease, for the first release'
-                        }elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
-                            "New Prerelease Series: $needs"
-                        }elseif($seriesStarted){
-                            "Next Prerelease, carrying on $($latest.Tag), or Promote to Stable once it's tested"
-                        }else{
-                            'Next Prerelease'
-                        }
-                        $why = if($breaking){ "$breaking breaking change$(if($breaking -ne 1){ 's' }) $since" }elseif($features){ "$features new feature$(if($features -ne 1){ 's' }) $since" }else{ "no new features or breaking changes $since" }
-                        & $newResult $step 'Passed' "$choice. $($why.Substring(0,1).ToUpper() + $why.Substring(1))" ([PSCustomObject]@{
-                            Choice = $choice; LastStable = $stable.Tag; Latest = $latest.Tag
-                            #The commits that decided it, so a choice that looks wrong can be traced to its commit
-                            Breaking = @($breakingCommits | ForEach-Object { "$($_.ShortHash) $($_.Subject)" })
-                            Features = @($featureCommits | ForEach-Object { "$($_.ShortHash) $($_.Subject)" })
-                        })
+                        $next = Get-MFNextRelease -ModulePath $root
+                        & $newResult $step 'Passed' $next.Summary $next
                     }catch{
                         & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
-                    }finally{
-                        Pop-Location
                     }
                 }
                 'ModuleForge' {

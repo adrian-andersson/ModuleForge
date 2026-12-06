@@ -16,6 +16,7 @@ BeforeAll{
         'Get-MFGitVersionTag.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFGitCommit.ps1'
+        'Get-MFNextRelease.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Stand-ins, mocked in each test, for what the release notes check calls

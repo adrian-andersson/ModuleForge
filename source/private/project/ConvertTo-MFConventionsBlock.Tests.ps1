@@ -1,0 +1,94 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFChangeLogPrefix.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
+    #Load This File
+    $functionName = 'ConvertTo-MFConventionsBlock'
+    . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+
+    #Facts as Get-MFProjectFacts gives them, with any given changed
+    $factsWith = {
+        param([hashtable]$Change = @{})
+        $facts = [ordered]@{
+            ModuleName = 'BlockModule'; Description = 'Does things'; ModulePath = $TestDrive
+            ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
+            Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
+            ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false
+            ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
+        }
+        foreach($key in $Change.Keys){ $facts[$key] = $Change[$key] }
+        [PSCustomObject]$facts
+    }
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function directly, not from an imported module' {
+        (Get-Command $functionName).Source | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'ConvertTo-MFConventionsBlock' {
+    BeforeAll{
+        $block = ConvertTo-MFConventionsBlock -Facts (& $factsWith)
+    }
+
+    It 'Should start and end with the markers, so it can be found and replaced' {
+        $block | Should -BeLike '<!-- moduleforge:start*'
+        $block | Should -BeLike '*<!-- moduleforge:end -->'
+        $block | Should -Not -Match "`r"
+    }
+
+    It 'Should give the project''s facts' {
+        $block.Contains('| Module | `BlockModule`: Does things |') | Should -Be $true
+        $block.Contains('| Exported functions | `source/functions` |') | Should -Be $true
+        $block.Contains('| Tests | Beside each function') | Should -Be $true
+        $block.Contains('| CI | GitHub Actions |') | Should -Be $true
+        $block.Contains('with `BuildTest` |') | Should -Be $true
+        $block.Contains('| Project Rules | `CLM`, `HelpExamples` |') | Should -Be $true
+        $block.Contains('ModuleForge `[1.5.0, 2.0.0)`, from `BuildDependencies.psd1`') | Should -Be $true
+    }
+
+    It 'Should list the prefixes in the release notes, and the ones left out' {
+        $block.Contains('| `feat:` | New Features |') | Should -Be $true
+        $block.Contains('`chore:`, `ci:`, `test:` are left out') | Should -Be $true
+    }
+
+    It 'Should give the commands for each step' {
+        foreach($command in 'Get-MFProject','New-MFFunction','Invoke-MFBuildPreRelease -Import','Invoke-MFPreFlight','Update-MFProjectTemplate'){ $block | Should -BeLike "*$command*" }
+    }
+
+    It 'Should say both export folders are in use, and which new functions go in' {
+        $both = ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ExportFolders = @('functions','public'); PreferredPublicFolder = 'Public' })
+        $both.Contains('`source/functions`, `source/public`, both built and exported. New ones go in `source/public`') | Should -Be $true
+    }
+
+    It 'Should say how to add what''s missing, <Case>' -ForEach @(
+        @{ Case = 'with no CI'; Change = @{ Platforms = @(); OptionalWorkflows = @() }; Expected = '| CI | None yet. `Add-MFGithubScaffold`' }
+        @{ Case = 'with no Project Rules'; Change = @{ RuleSets = @() }; Expected = '| Project Rules | None. `Add-MFProjectRules` adds them |' }
+        @{ Case = 'with no pin'; Change = @{ ModuleForgePin = $null }; Expected = 'The latest ModuleForge' }
+    ) {
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith $Change)).Contains($Expected) | Should -BeTrue
+    }
+
+    It 'Should mention attribution only when it''s on' {
+        $block.Contains('names who wrote it') | Should -Be $false
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ChangelogAttribution = $true })).Contains('names who wrote it') | Should -Be $true
+    }
+
+    It 'Should give the same block for the same facts, so it only goes out of date when they change' {
+        ConvertTo-MFConventionsBlock -Facts (& $factsWith) | Should -BeExactly $block
+    }
+
+    It 'Should keep a | in the description from breaking the table' {
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ Description = 'In | out' })).Contains('In \| out') | Should -Be $true
+    }
+}

@@ -1,0 +1,87 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    $WarningPreference = 'SilentlyContinue'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+    $mockPsScriptRoot = $sourcePath
+
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFProjectRoot.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFProjectPlatform.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectFacts.ps1'
+        'ConvertTo-MFConventionsBlock.ps1'
+        'Get-MFProjectTemplate.ps1'
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
+        'Get-MFGitCommit.ps1'
+        'Get-MFNextRelease.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
+    #Load This File
+    $functionName = 'Get-MFProject'
+    . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+
+    $newProject = {
+        param([string]$Name)
+        $root = Join-Path $TestDrive $Name
+        $null = New-Item -ItemType Directory -Path (Join-Path $root 'source/functions') -Force
+        $null = New-Item -ItemType Directory -Path (Join-Path $root '.github/workflows') -Force
+        [PSCustomObject]@{ moduleName = 'ProjectModule'; description = 'A project' } | Export-Clixml (Join-Path $root 'moduleForgeConfig.xml')
+        $root
+    }
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function directly, not from an imported module' {
+        (Get-Command $functionName).Source | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-MFProject' {
+    BeforeAll{
+        Mock Get-MFNextRelease { [PSCustomObject]@{ Choice = 'Next Prerelease'; Summary = 'Next Prerelease. No new features or breaking changes since v1.0.0'; LastStable = 'v1.0.0'; Latest = 'v1.0.1-prev002'; Breaking = @(); Features = @() } }
+        $root = & $newProject 'project'
+        $subFolder = Join-Path $root 'source/functions'
+        $project = Get-MFProject -ModulePath $subFolder
+    }
+
+    It 'Should find the project from a folder inside it' {
+        $project.ModulePath | Should -Be $root
+        $project.ModuleName | Should -Be 'ProjectModule'
+    }
+
+    It 'Should give the project''s facts, with defaults filled in' {
+        $project.PreferredPublicFolder | Should -Be 'Functions'
+        $project.Platforms | Should -Be @('GitHub')
+        @($project.ChangeLogPrefixes).Count | Should -BeGreaterThan 0
+    }
+
+    It 'Should give the versions and the next release' {
+        $project.LatestRelease | Should -Be 'v1.0.1-prev002'
+        $project.LastStableRelease | Should -Be 'v1.0.0'
+        $project.NextRelease | Should -BeLike 'Next Prerelease.*'
+        $project.NextReleaseDetail.Choice | Should -Be 'Next Prerelease'
+    }
+
+    It 'Should summarise the templates, pointing to Update-MFProjectTemplate when some are missing' {
+        $project.Templates | Should -BeLike '*missing. Update-MFProjectTemplate updates them'
+        @($project.TemplateDetail).Count | Should -BeGreaterThan 0
+    }
+
+    It 'Should still give the facts when git can''t read the history' {
+        Mock Get-MFNextRelease { throw 'fatal: not a git repository' }
+        $noGit = Get-MFProject -ModulePath (& $newProject 'noGit')
+        $noGit.ModuleName | Should -Be 'ProjectModule'
+        $noGit.NextRelease | Should -BeLike "Unknown, as git couldn't read the history*not a git repository*"
+        $noGit.LatestRelease | Should -BeNullOrEmpty
+    }
+}
