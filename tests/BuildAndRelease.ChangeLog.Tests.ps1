@@ -41,3 +41,104 @@ Describe 'Build and Release release notes in the <Name>' -ForEach $workflows {
         ([regex]::Matches($text, 'get-mfGitChangeLog -(fromLastTag|FromLastStable)')).Count | Should -Be 2
     }
 }
+
+Describe 'Build and Release release notes titles in the <Name>' -ForEach $workflows {
+    BeforeAll{
+        $text = Get-Content -Path $Path -Raw
+        #The workflow's own changelog and title lines, from deciding stable or not to the titled changelog, run as they are
+        $lines = $text -split '\r?\n'
+        $first = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('$isStableRelease = ') })
+        $last = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('$changeLog = "$title') })
+        $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
+        $code = ($lines[$first..$last] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
+
+        #A real repository, as the block reads its tags with git
+        $repo = Join-Path ([IO.Path]::GetTempPath()) "mfTitles-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType Directory -Path $repo
+        Push-Location $repo
+        git init -q
+        git config user.email 'test@example.invalid'
+        git config user.name 'Test'
+        git commit -q --allow-empty -m 'feat: first'
+        Pop-Location
+
+        #Runs the block for a version, with these tags, and a Get-MFGitChangeLog that has or lacks -FromLastStable
+        $invokeTitle = {
+            param([string]$NextVersion, [string[]]$Tags, [switch]$OldModuleForge, [switch]$NoChanges)
+            Push-Location $repo
+            try{
+                git tag --list | ForEach-Object { git tag -d $_ } | Out-Null
+                $Tags.ForEach{ git tag $_ }
+                $body = if($NoChanges){ '# No relevant commit messages to convert to changelog' }else{ "# Change Log`n`n## New Features`n- a feature" }
+                $fake = if($OldModuleForge){
+                    "function Get-MFGitChangeLog { param([switch]`$fromLastTag) '$body' }"
+                }else{
+                    "function Get-MFGitChangeLog { param([switch]`$fromLastTag, [switch]`$FromLastStable) '$body' }"
+                }
+                & ([scriptblock]::Create("$fake`n`$nextVersion = '$NextVersion'`n$code`n`$changeLog")) 3>$null
+            }finally{
+                Pop-Location
+            }
+        }
+    }
+
+    AfterAll{
+        Remove-Item -Path $repo -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'Should title a prerelease''s notes, and say they start at the last release' {
+        $notes = & $invokeTitle -NextVersion '1.1.0-prev002' -Tags 'v1.0.0','v1.1.0-prev001'
+        ($notes -split "`n")[0] | Should -Be '# Prerelease Change Log'
+        $notes.Contains('_Changes since v1.1.0-prev001. The stable release will list the whole series._') | Should -BeTrue
+    }
+
+    It 'Should title a stable release''s notes as the whole series, since the last stable release, counting its prereleases' {
+        $notes = & $invokeTitle -NextVersion '1.1.0' -Tags 'v1.0.0-prev003','v1.0.0','v1.1.0-prev001','v1.1.0-prev002'
+        ($notes -split "`n")[0] | Should -Be '# Complete Series Change Log'
+        $notes.Contains('_Everything since v1.0.0, the last stable release, across 2 prereleases._') | Should -BeTrue
+    }
+
+    It 'Should leave out the version being released, so a rerun reads the same' {
+        $notes = & $invokeTitle -NextVersion '1.1.0' -Tags 'v1.0.0','v1.1.0-prev001','v1.1.0'
+        $notes.Contains('_Everything since v1.0.0, the last stable release, across 1 prerelease._') | Should -BeTrue
+    }
+
+    It 'Should say when a stable release is the first' {
+        $notes = & $invokeTitle -NextVersion '1.0.1' -Tags 'v1.0.1-prev001','v1.0.1-prev002','v1.0.1-prev003'
+        $notes.Contains('_Everything so far, as this is the first stable release, across 3 prereleases._') | Should -BeTrue
+    }
+
+    It 'Should say when a stable release has no prereleases before it' {
+        $notes = & $invokeTitle -NextVersion '1.0.1' -Tags 'v1.0.0'
+        $notes.Contains('_Everything since v1.0.0, the last stable release._') | Should -BeTrue
+    }
+
+    It 'Should say when it''s the first release' {
+        $notes = & $invokeTitle -NextVersion '0.1.0-prev001' -Tags @()
+        $notes.Contains('_Everything so far, as this is the first release._') | Should -BeTrue
+    }
+
+    It 'Should not claim the whole series when the ModuleForge used has no -FromLastStable' {
+        $notes = & $invokeTitle -NextVersion '1.1.0' -Tags 'v1.0.0','v1.1.0-prev001' -OldModuleForge
+        ($notes -split "`n")[0] | Should -Be '# Change Log'
+        $notes.Contains('_Changes since v1.1.0-prev001 only._') | Should -BeTrue
+    }
+
+    It 'Should replace Get-MFGitChangeLog''s own heading, so there''s one title' {
+        $notes = & $invokeTitle -NextVersion '1.1.0-prev002' -Tags 'v1.1.0-prev001'
+        @($notes -split "`n" | Where-Object { $_ -match '^# ' }).Count | Should -Be 1
+        $notes.Contains('## New Features') | Should -BeTrue
+    }
+
+    It 'Should say so when there are no changes to list' {
+        $notes = & $invokeTitle -NextVersion '1.1.0-prev002' -Tags 'v1.1.0-prev001' -NoChanges
+        $notes.Contains('_No conventional commits in this range._') | Should -BeTrue
+        $notes.Contains('No relevant commit messages') | Should -BeFalse
+    }
+}
+
+Describe 'Build and Release GitHub release names in the <Name>' -ForEach ($workflows | Where-Object { $_.Name -ne 'Azure DevOps template' }) {
+    It 'Should name a prerelease as one, so the releases list tells them apart' {
+        (Get-Content -Path $Path -Raw) | Should -Match ([regex]::Escape('$releaseName = if($ver -like ''*-*''){ "Prerelease $ver" }else{ "Release $ver" }'))
+    }
+}
