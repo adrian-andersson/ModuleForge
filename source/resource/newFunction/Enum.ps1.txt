@@ -1,0 +1,6 @@
+enum {{Name}}
+{
+    #One name per line. Values count up from 0 unless set, such as Second = 2
+    First
+    Second
+}

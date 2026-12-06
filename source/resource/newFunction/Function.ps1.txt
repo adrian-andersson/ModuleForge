@@ -1,0 +1,38 @@
+function {{Name}}
+{
+    <#
+        .SYNOPSIS
+            One line on what {{Name}} does.
+
+        .DESCRIPTION
+            What it does in more detail: what it reads, what it changes, and what it returns.
+
+        .EXAMPLE
+            {{Name}}
+
+            #### DESCRIPTION
+            What this example does.
+
+            #### OUTPUT
+            What it returns.
+
+        .NOTES
+            Author: {{Author}}
+    #>
+
+    [CmdletBinding()]
+    PARAM(
+        #Each parameter has a comment like this one above it, which becomes its help. Such as:
+        #[Parameter(Mandatory)]
+        #[string]$Name
+    )
+    begin{
+        #Return the script name when running verbose, makes it tidier
+        write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
+        #Return the sent variables when running debug
+        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+    }
+    process{
+        write-verbose 'Starting'
+    }
+}
