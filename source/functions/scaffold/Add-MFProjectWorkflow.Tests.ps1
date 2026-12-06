@@ -104,6 +104,31 @@ Describe 'Add-MFProjectWorkflow' {
         $result.Action | Should -Be 'Replaced'
     }
 
+    It 'Should swap the detailed pull request template back for the short one, as it''s unchanged' {
+        $files = $gitHubProject.Clone()
+        $files['.github/PULL_REQUEST_TEMPLATE.md'] = 'detailed template v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'backToShort' -Files $files
+        $result = Add-MFProjectWorkflow -Name PullRequestTemplate -ModulePath $project
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'short template v2'
+        $result.Action | Should -Be 'Replaced'
+    }
+
+    It 'Should add the short pull request template, not rename an earlier ModuleForge''s .example, which is the detailed one' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'shortWithExample' -Files @{
+            '.github/workflows/pesterTest.yml'         = 'name: pester v2'
+            '.github/PULL_REQUEST_TEMPLATE.md.example' = 'detailed template v1'
+        }
+        $result = Add-MFProjectWorkflow -Name PullRequestTemplate -ModulePath $project
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'short template v2'
+        Test-Path (Join-Path $project '.github/PULL_REQUEST_TEMPLATE.md.example') | Should -BeTrue
+        $result.Action | Should -Be 'Added'
+    }
+
+    It 'Should do nothing for the short pull request template when the project has it' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'alreadyShort' -Files $gitHubProject
+        Add-MFProjectWorkflow -Name PullRequestTemplate -ModulePath $project | Should -BeNullOrEmpty
+    }
+
     It 'Should not swap a pull request template with changes, unless -Force' {
         $files = $gitHubProject.Clone()
         $files['.github/PULL_REQUEST_TEMPLATE.md'] = 'my own template'

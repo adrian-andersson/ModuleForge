@@ -12,7 +12,8 @@ function Get-MFTemplateCatalog
               Kind          Workflow, PullRequestTemplate, Script, BuildTest or ProjectRule
               RuleSet       for Project Rules, the rule set it belongs to, such as CLM or SecretsScan
               Optional      for a workflow that's only there when a project enables it, from its .example name in ModuleForge
-              Name          an optional workflow's name for Add-MFProjectWorkflow, such as BuildTest
+              Name          its name for Add-MFProjectWorkflow: an optional workflow's, such as BuildTest, or
+                            PullRequestTemplate for the short pull request template, which has a second choice
               Source        the file in the resource folder
               Alternative   another template for the same path, with its own Name and Source: the detailed pull request template
 
@@ -98,6 +99,9 @@ function Get-MFTemplateCatalog
             {
                 $baseName = [IO.Path]::GetFileNameWithoutExtension($projectPath)
                 if($workflowNames.ContainsKey($baseName)){ $workflowNames[$baseName] }else{ $baseName.Substring(0,1).ToUpper() + $baseName.Substring(1) }
+            }elseif($alternative){
+                #The usual choice for a path that has a second one, so Add-MFProjectWorkflow can switch back to it by name
+                'PullRequestTemplate'
             }
 
             [PSCustomObject]@{

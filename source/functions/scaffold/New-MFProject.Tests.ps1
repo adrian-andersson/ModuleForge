@@ -27,6 +27,10 @@ BeforeAll{
         'Get-MFProjectTemplate.ps1'
         'Add-MFProjectWorkflow.ps1'
         'Add-MFProjectRules.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectFacts.ps1'
+        'ConvertTo-MFConventionsBlock.ps1'
+        'Add-MFConventions.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #The scaffold commands read their templates from source/resource when not running from the module
@@ -234,6 +238,19 @@ Describe 'New-MFProject -ProjectRules' {
         $null = new-item -ItemType Directory -Path $whatIfRulesPath -Force
         New-MFProject -ModuleName 'WhatIfRulesModule' -description 'WhatIf' -ModulePath $whatIfRulesPath -ProjectRules -WhatIf
         Test-Path (join-path $whatIfRulesPath 'PSScriptAnalyzer') | Should -Be $false
+    }
+    It 'Should add CONVENTIONS.md and AGENTS.md with -AddConventions, with facts that include the scaffold and rules' {
+        $conventionsPath = join-path $testPath -ChildPath 'withConventions'
+        $null = new-item -ItemType Directory -Path $conventionsPath -Force
+        New-MFProject -ModuleName 'ConventionsModule' -description 'Conventions' -ModulePath $conventionsPath -Scaffold GitHub -ProjectRules -AddConventions
+        $conventions = Get-Content (join-path $conventionsPath 'CONVENTIONS.md') -Raw
+        $conventions.Contains('# Conventions for ConventionsModule') | Should -BeTrue
+        $conventions.Contains('| CI | GitHub Actions |') | Should -BeTrue
+        $conventions.Contains('`SecretsScan`') | Should -BeTrue
+        Test-Path (join-path $conventionsPath 'AGENTS.md') | Should -Be $true
+    }
+    It 'Should add no conventions when -AddConventions is not passed' {
+        Test-Path (join-path (join-path $testPath -ChildPath 'noRules') 'CONVENTIONS.md') | Should -Be $false
     }
     AfterAll{
         Set-Location $currentPath

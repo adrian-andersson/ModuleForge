@@ -12,6 +12,9 @@ function Update-MFProjectTemplate
                            buildandrelease.yml.new, to compare and bring across what you need. Then delete the .new file
               Current and NotEnabled files are left alone. Add-MFProjectWorkflow turns on an optional workflow.
 
+            In CONVENTIONS.md, only the block of project facts between ModuleForge's markers is updated, so it matches the
+            project's settings again. The rest of the file is yours, and isn't touched.
+
             So an update needs a review only where you've changed a file. A project that kept the detailed pull request
             template gets the detailed one's update.
 
@@ -70,8 +73,24 @@ function Update-MFProjectTemplate
             switch($template.Status)
             {
                 'Outdated' {
-                    if($PSCmdlet.ShouldProcess($template.Path, "Update to ModuleForge's template"))
+                    if($template.Kind -eq 'Conventions')
                     {
+                        #Only the block between the markers, keeping the rest of the file, and its line endings
+                        if($PSCmdlet.ShouldProcess($template.Path, 'Update the project facts between the ModuleForge markers'))
+                        {
+                            $text = [IO.File]::ReadAllText($template.FullPath)
+                            $newline = if($text.Contains("`r`n")){ "`r`n" }else{ "`n" }
+                            $block = $template.Block -replace "`n", $newline
+                            $text = [regex]::Replace($text, '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->', { $block }, 'None')
+                            #Keep a UTF-8 byte order mark if the file had one, as ReadAllText drops it
+                            $head = [byte[]]::new(3)
+                            $stream = [IO.File]::OpenRead($template.FullPath)
+                            try{ $null = $stream.Read($head, 0, 3) }finally{ $stream.Dispose() }
+                            $hasBom = $head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF
+                            [IO.File]::WriteAllText($template.FullPath, $text, [Text.UTF8Encoding]::new($hasBom))
+                            $action = 'Updated'
+                        }
+                    }elseif($PSCmdlet.ShouldProcess($template.Path, "Update to ModuleForge's template")){
                         Copy-Item -LiteralPath $template.Source -Destination $template.FullPath -Force
                         $action = 'Updated'
                     }

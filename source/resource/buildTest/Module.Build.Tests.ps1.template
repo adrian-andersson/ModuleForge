@@ -3,7 +3,8 @@
 
     Unit tests load your functions straight from source/, so they can't see what the build changes: the
     manifest's export lists, the compiled .psm1, and how the package installs. This checks the installed
-    module exports every public function in source/functions or source/public, and every alias declared there, and nothing else.
+    module exports every public function in source/functions or source/public, and every alias declared there, and nothing else,
+    and that it ships the about topics in source/about, where Get-Help finds them.
     It reads the source itself rather than asking ModuleForge, so a build bug can't hide itself.
 
     The Build Test workflow (GitHub) or pipeline (Azure DevOps) installs the version Build and Release just
@@ -59,6 +60,21 @@ BeforeDiscovery{
     }
     $functions = @($sourceFunctions | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
     $aliases = @($sourceAliases | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
+
+    #About topics in source/about, in a folder for each culture, which the build copies beside the manifest for Get-Help,
+    #by their path inside the culture folder, leaving out the names its .mfignore lists, as the build does
+    $aboutFolder = Join-Path -Path $projectRoot -ChildPath 'source' -AdditionalChildPath 'about'
+    $aboutTopics = @(foreach($cultureFolder in Get-ChildItem -Path $aboutFolder -Directory -ErrorAction SilentlyContinue)
+    {
+        $ignorePath = Join-Path -Path $cultureFolder.FullName -ChildPath '.mfignore'
+        $ignored = @(if(Test-Path -Path $ignorePath){ Get-Content -Path $ignorePath | Where-Object { $_.Length -gt 1 } | ForEach-Object { $_.ToLower() } })
+        foreach($file in Get-ChildItem -Path $cultureFolder.FullName -Recurse -Filter 'about_*.help.txt' -File)
+        {
+            if($file.Name.ToLower() -in $ignored){ continue }
+            $relative = [IO.Path]::GetRelativePath($cultureFolder.FullName, $file.FullName)
+            @{ Name = $relative; Culture = $cultureFolder.Name; Topic = $file.Name -replace '\.help\.txt$', ''; TopLevel = $relative -eq $file.Name }
+        }
+    })
 }
 
 BeforeAll{
@@ -107,6 +123,17 @@ Describe 'Published module <moduleName>' -ForEach @{ moduleName = $moduleName; f
 
         It 'Exports no other aliases' {
             $module.ExportedAliases.Count | Should -Be $aliasCount
+        }
+    }
+
+    Context 'About topics from source/about' {
+        It 'Ships <Name> for <Culture>' -ForEach $aboutTopics -AllowNullOrEmptyForEach {
+            Join-Path -Path $module.ModuleBase -ChildPath $Culture -AdditionalChildPath $Name | Should -Exist
+        }
+
+        #Get-Help only looks directly in the culture folder
+        It 'Get-Help finds <Topic>' -ForEach @($aboutTopics | Where-Object { $_.Culture -eq 'en-US' -and $_.TopLevel }) -AllowNullOrEmptyForEach {
+            (Get-Help -Name $Topic -ErrorAction SilentlyContinue | Out-String).Trim() | Should -Not -BeNullOrEmpty
         }
     }
 }

@@ -645,6 +645,66 @@ Describe 'Build-MFProject with exported functions in source/public' {
     }
 }
 
+Describe 'Build-MFProject with about topics in source/about' {
+    BeforeAll {
+        $aboutProject = Join-Path $testPath 'aboutTopics'
+        $null = New-Item -ItemType Directory -Path $aboutProject -Force
+        Set-Location $aboutProject
+        New-MFProject -ModuleName 'AboutModule' -Description 'About topics' -ModulePath $aboutProject 6>$null
+        'function Get-AboutThing { [CmdletBinding()] param() ''thing'' }' | Set-Content (Join-Path $aboutProject 'source/functions/Get-AboutThing.ps1')
+        $aboutSource = Join-Path $aboutProject 'source/about'
+        "TOPIC`n    about_AboutModule`n`nSHORT DESCRIPTION`n    Says what AboutModule is for." | Set-Content (Join-Path $aboutSource 'en-US/about_AboutModule.help.txt')
+        #en-us is the same folder as en-US where the file system ignores case, as Windows' and macOS' do by default
+        $null = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'caseCheck') -Force
+        $caseSensitive = !(Test-Path (Join-Path $TestDrive 'CASECHECK'))
+        $folders = @('de-DE','notACulture') + @(if($caseSensitive){ 'en-us' })
+        foreach($folder in $folders)
+        {
+            $null = New-Item -ItemType Directory -Path (Join-Path $aboutSource $folder) -Force
+            "TOPIC`n    about_AboutModule" | Set-Content (Join-Path $aboutSource "$folder/about_AboutModule.help.txt")
+        }
+        Build-MFProject -Version '1.0.0' -ModulePath $aboutProject -NoBuildProvenance -WarningVariable buildWarnings -WarningAction SilentlyContinue 6>$null
+        $builtFolder = Join-Path $aboutProject 'build/AboutModule'
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should start a project with source/about/en-US' {
+        Test-Path (Join-Path $aboutSource 'en-US') | Should -BeTrue
+    }
+
+    It 'Should put each culture''s about topics beside the manifest' {
+        Test-Path (Join-Path $builtFolder 'en-US/about_AboutModule.help.txt') | Should -BeTrue
+        Test-Path (Join-Path $builtFolder 'de-DE/about_AboutModule.help.txt') | Should -BeTrue
+    }
+
+    It 'Should leave out the files that keep the folder in git' {
+        @(Get-ChildItem (Join-Path $builtFolder 'en-US') -Force).Name | Should -Be @('about_AboutModule.help.txt')
+    }
+
+    It 'Should leave out, with a warning, a folder that isn''t named for a culture' {
+        Test-Path (Join-Path $builtFolder 'notACulture') | Should -BeFalse
+        "$buildWarnings" | Should -BeLike "*source/about/notACulture isn't named for a culture*"
+    }
+
+    It 'Should leave out, with a warning naming the right one, a culture folder in the wrong case, as Linux wouldn''t find it' {
+        if(!$caseSensitive){ Set-ItResult -Skipped -Because 'this file system ignores case, so en-us is en-US'; return }
+        @(Get-ChildItem $builtFolder -Directory).Name.Where({ $_ -ceq 'en-us' }) | Should -BeNullOrEmpty
+        "$buildWarnings" | Should -BeLike '*source/about/en-us should be named en-US*'
+    }
+
+    It 'Should make the topic one Get-Help finds once the module is on PSModulePath' {
+        $previous = $env:PSModulePath
+        try{
+            $env:PSModulePath = (Join-Path $aboutProject 'build') + [IO.Path]::PathSeparator + $env:PSModulePath
+            (Get-Help about_AboutModule -ErrorAction SilentlyContinue | Out-String) | Should -BeLike '*Says what AboutModule is for*'
+        }finally{
+            $env:PSModulePath = $previous
+        }
+    }
+}
+
 afterAll {
 
     Set-Location $currentPath

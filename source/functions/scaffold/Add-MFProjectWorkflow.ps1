@@ -11,6 +11,7 @@ function Add-MFProjectWorkflow
               PSGalleryRelease              publishes a release to PSGallery, on GitHub
               ProjectRules                  runs the project's own PSScriptAnalyzer rules on pull requests. See Add-MFProjectRules
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
+              PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
 
             A project that still has a workflow's .example file, from an earlier ModuleForge, has it renamed, keeping any
             changes made to it. A workflow that's already there is left alone, unless it's an unchanged ModuleForge template
@@ -51,7 +52,7 @@ function Add-MFProjectWorkflow
     PARAM(
         #The workflows to turn on
         [Parameter(Mandatory)]
-        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','DetailedPullRequestTemplate')]
+        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','DetailedPullRequestTemplate','PullRequestTemplate')]
         [string[]]$Name,
         #The platforms to add them for. By default, each platform the project already has ModuleForge's workflows for
         [Parameter()]
@@ -140,7 +141,8 @@ function Add-MFProjectWorkflow
                         Copy-Item -LiteralPath $source -Destination $destination -Force
                         $action = 'Replaced'
                     }
-                }elseif(Test-Path -LiteralPath $example -PathType Leaf){
+                }elseif($workflow -ne 'PullRequestTemplate' -and (Test-Path -LiteralPath $example -PathType Leaf)){
+                    #Not for the short pull request template, as an earlier ModuleForge's .example of it is the detailed one
                     #Rename rather than copy, to keep any changes made to the example
                     if($PSCmdlet.ShouldProcess($template.ProjectPath, "Turn on by renaming its .example file"))
                     {
