@@ -55,6 +55,17 @@ Describe 'Get-MFMissingBuildFunction' {
         Get-MFMissingBuildFunction -SourcePath $testSource -ModuleFile $module -FunctionsToExport 'Get-Thing','Set-Thing' | Should -BeNullOrEmpty
     }
 
+    It 'Should check exported functions in source/public too' {
+        $publicSource = Join-Path $TestDrive 'publicSource'
+        $null = New-Item -ItemType Directory -Path (Join-Path $publicSource 'public') -Force
+        'function Get-Public { }' | Set-Content (Join-Path $publicSource 'public' 'Get-Public.ps1')
+        $module = & $writeModule 'Get-Public'
+        $result = Get-MFMissingBuildFunction -SourcePath $publicSource -ModuleFile $module -FunctionsToExport @()
+        $result.Function | Should -Be 'Get-Public'
+        $result.Problem | Should -Be 'Not exported'
+        Get-MFMissingBuildFunction -SourcePath $publicSource -ModuleFile $module -FunctionsToExport 'Get-Public' | Should -BeNullOrEmpty
+    }
+
     It 'Should report a public function missing from the module' {
         $module = & $writeModule 'Get-Thing','Get-Helper'
         $result = Get-MFMissingBuildFunction -SourcePath $testSource -ModuleFile $module -FunctionsToExport 'Get-Thing','Set-Thing'

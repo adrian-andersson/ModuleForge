@@ -176,7 +176,7 @@ function Get-MFScriptDetails {
 
 #Function files are known by the source folder they were listed from, not by their full path.
 #A path match also caught projects stored under any folder named private or functions, such as macOS's /private/var temp folder
-$functionFolders = 'functions','private'
+$functionFolders = 'functions','public','private'
 
 $folderItems.ForEach{
     if($_.folder -notin $functionFolders)

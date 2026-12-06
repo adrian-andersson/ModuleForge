@@ -284,7 +284,8 @@ function Build-MFProject
                     throw 'DSC Classes currently not supported, sorry!'
                 }
 
-                'functions' {
+                #Exported functions, from source/functions or source/public
+                { $_ -in 'functions','public' } {
                     Write-Information "Processing $($item.name) as a Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($item.name) as a Function"
 
