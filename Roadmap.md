@@ -98,6 +98,12 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - `Test-MFProjectWorkflows` reports each file as current, outdated, customised or missing, without changing anything. ModuleForge ships the hashes of every template version it has released, generated from the history of `source/resource` (including old file names), with line endings normalised. No setup is needed in existing projects, including ones updated by hand for 1.4.1
   - Updating overwrites files that match a known template, and writes a `.new` file beside customised ones with a warning, so most updates need no review
   - Rewrite the tutorial around it
+- [x] **Local builds and a preflight check** (1.5.0-prev011). **Done:**
+  - Functions, not more scripts in `scripts/`: the scripts there are what CI runs without ModuleForge installed, while building needs ModuleForge anyway. A function is found with `Get-Command` and help, is tested here, and updates with ModuleForge, where a script would need `Update-MFProjectTemplate` after every change
+  - `Invoke-MFBuildPreRelease` builds `0.0.0-zprev001`, then `zprev002` and on, so a local build sorts below every release and can't clash with one. Before, it built the project's next prerelease, such as `1.2.0-prev004`. `-Import` replaces the module in the session, and warns, when it was already loaded, that classes and enums aren't reloaded. `-Version` chooses the version
+  - `Invoke-MFPreFlight` runs what a pull request and a release will: the ModuleForge version against the pin, the project's own `Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, lint with the pipeline's settings, a local build, Build Test against it, and the next release notes, with `-ReleaseNotes Stable` for a Promote to Stable. Each runs in a new process, so the session is left as it was. It warns when CI would build with a different ModuleForge, such as a prerelease the pin doesn't allow, the cause of prev009's short notes
+  - New projects get a root `.gitignore` with `build/` and `coverage.xml`, as a local build otherwise shows as untracked files
+  - The template history test now only fails after a release that changed a template, not after every release
 
 ## v1.6.0
 
