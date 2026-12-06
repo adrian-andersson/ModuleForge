@@ -7,6 +7,10 @@ title: ModuleForge
 description: PowerShell module scaffolding and build tool
 baseurl: "/ModuleForge"
 
+#The sidebar logo, and the image jekyll-seo-tag gives shared links. The favicon is in _includes/head_custom.html
+logo: "/assets/images/ModuleForge-icon-transparent.svg"
+image: "/assets/images/ModuleForge-icon-512.png"
+
 color_scheme: dark
 
 aux_links:
