@@ -60,7 +60,7 @@ Start from the [function sample](#a-function), or `New-MFFunction`. What it show
 - **`[CmdletBinding()]`**, so `-Verbose`, `-Debug` and `-ErrorAction` work.
 - **A help block with `.SYNOPSIS`, `.DESCRIPTION` and `.EXAMPLE`.** Each example shows the command, then what it does and what it returns.
 - **`Write-Verbose` as progress markers**, between sections of code and in loops long enough to matter.
-- **Comments say why, not what.** `#Done this way because Linux file names are case-sensitive` is useful, while `#Loop through the files` isn't.
+- **Comments say why, not what.** `#Done this way because Linux file names are case-sensitive` is useful, while `#Loop through the files` isn't. Where the reason matters at runtime too, say it with `Write-Verbose`, or `Write-Warning` if the user should act on it.
 - **Aliases** go on the function, with `[Alias('gt')]`.
 - **Argument completers must use a public function.** A completer runs outside the module, so it can only find what the module exports.
 
@@ -88,6 +88,8 @@ Start from the [test sample](#a-test). What it shows, and why:
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
 
+If the module is meant to run on Linux and macOS, add them to the operating systems the Pester workflow runs on, so every pull request is tested on each.
+
 ### Testing the published module
 
 Unit tests load functions straight from `source/`, so they can't see what the build changes, or how the module behaves once installed with the modules it depends on. Those tests go in `buildTest/`:
@@ -105,7 +107,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 - `$null = $list.Add($item)`, so `.Add()`'s return value doesn't end up in the output.
 - A generic list, not `+=` on an array, in a loop: `[System.Collections.Generic.List[string]]::new()`.
 - `Join-Path`, or `/`, for paths. Never a hard-coded `\`, as it breaks on Linux and macOS.
-- PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`).
+- PowerShell 7.6 or newer, and PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`).
 
 ---
 
@@ -123,12 +125,25 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`, where a major release breaks something, a minor one adds features, and a patch fixes things. ModuleForge works best with **iterative prereleases driving towards a stable release**: start a series once, build a prerelease, such as `1.3.0-prev001`, as often as you like while you test and refine it, then promote the last one to stable, `1.3.0`. Prereleases make no compatibility promise, so a series can change freely until it's promoted, and the stable release's notes list the whole series.
 
-- **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand.
-- **Build and Release is run by hand, and asks for a Release choice.** `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need:
-  - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
-  - **Next Prerelease**, for each build after that.
-  - **Promote to Stable**, when the prerelease is tested.
-- **Pester must have passed for the newest commit on `main`.** Merge one pull request, let its Pester run finish, then build.
+- **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand, or use `v` tags for anything else.
+- **Commit prefixes don't choose the version.** They write the release notes, and guide the Release choice a person makes.
+
+### Build and Release is run by hand
+
+Nothing is built, tagged, released or published when a pull request merges. A person decides when a version is ready, and runs **Build and Release**: on GitHub from the Actions tab, with **Run workflow**, and on Azure DevOps by running its pipeline. AI assistants don't run it.
+
+Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need:
+
+- **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
+- **Next Prerelease**, for each build after that, as often as you like.
+- **Promote to Stable**, when the latest prerelease is tested and ready. It builds the same changes as a stable version.
+
+Before you run it:
+
+- **Pester must have passed on the newest commit on `main`.** Build and Release checks this first, and stops if not. So merge one pull request, let its Pester run finish, then build. If several pull requests merge in a row, let Pester finish on the last, or rebase each onto `main` before merging it.
+- **Try a dry run** when unsure. It works out the version and builds, without tagging, releasing or publishing anything.
+
+Each run starts its summary with a **release plan**, the latest version, the choice, and the version it builds, then tags the commit, publishes the package, and, on GitHub, adds a release with the notes. A rerun of a run that already tagged its commit finishes that version, rather than making another.
 
 ---
 
@@ -203,6 +218,7 @@ and each new public function has help with an `.EXAMPLE`.
 ## Don't touch
 
 - `build/`: build output
+- `docs/functions/`, if the project has a docs site: generated from the help in your functions, so change the help instead
 - the files ModuleForge manages, such as the workflows and `scripts/`, except deliberately. `Update-MFProjectTemplate` updates them, and writes a `.new` file beside any you've changed
 - the Project facts block in this file: change the settings instead, with `Update-MFProject`
 - the pins in `BuildDependencies.psd1`, unless that's the change
@@ -213,8 +229,11 @@ and each new public function has help with an `.EXAMPLE`.
 ## Gotchas
 
 - **Classes and enums aren't reloaded** in a session that has already imported the module. Start a new session to try changes to them.
+- **Classes and load order.** Classes are built into the module before functions, in file order. A class that uses one in another file can show `TypeNotFound` in your editor, and in the build's notes, even when it works. Classes that depend on each other load most reliably in one file.
 - **Pester discovery runs before `BeforeAll`.** Variables set at the top of a test file aren't there when the tests run.
 - **`.Add()` returns a value.** Use `$null = $list.Add($item)`.
+- **`Write-Host` can't be captured or silenced** the way the other streams can, which is why the [Rules](#rules) avoid it.
+- **Merging two pull requests in a row stops Build and Release** at its Pester check. See [Build and Release is run by hand](#build-and-release-is-run-by-hand).
 - **A file that can't be parsed fails the build**, naming the file and line.
 
 ---
@@ -328,9 +347,9 @@ Describe 'Get-Thing' {
 
 - Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
 - Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Report what it says, including Findings and Warnings.
-- Use the commands in the [Project facts](#commands), rather than doing their work by hand.
+- Use the commands in the [Project facts](#commands), rather than doing their work by hand, and copy the [samples](#samples) rather than writing from scratch. Both match what the build, the docs and Project Rules expect.
 - Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope.
-- Don't release or publish. Build and Release is run by hand.
+- Don't release or publish, or run Build and Release. A person runs it by hand, when they decide a version is ready: see [Build and Release is run by hand](#build-and-release-is-run-by-hand). Say which Release choice the changes need, from `Invoke-MFPreFlight`, instead.
 - If a rule here seems wrong for the task, ask rather than work around it.
 
 ---
