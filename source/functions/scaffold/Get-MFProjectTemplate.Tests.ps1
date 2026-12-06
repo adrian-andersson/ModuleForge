@@ -12,6 +12,9 @@ BeforeAll{
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectFacts.ps1'
+        'ConvertTo-MFConventionsBlock.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -150,5 +153,32 @@ Describe 'Get-MFProjectTemplate with ModuleForge''s own templates' {
         $mockPsScriptRoot = $realRoot
         $results = @(Get-MFProjectTemplate -ModulePath $project)
         $results.Where({ $_.Status -notin 'Current','NotEnabled' }).Path | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-MFProjectTemplate CONVENTIONS.md' {
+    BeforeAll{
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files @{ '.github/workflows/pesterTest.yml' = 'name: pester v2' }
+        [PSCustomObject]@{ moduleName = 'FactModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $catalog = @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $mockPsScriptRoot 'resource'))
+        $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $project -Catalog $catalog)
+        $conventions = Join-Path $project 'CONVENTIONS.md'
+    }
+
+    It 'Should be Current when its block matches the project''s settings, with CRLF line endings too' {
+        [IO.File]::WriteAllText($conventions, (("# Our rules`n`n" + $block + "`n`nMore of ours.`n") -replace "`n", "`r`n"))
+        $row = & $statusOf @(Get-MFProjectTemplate -ModulePath $project) 'CONVENTIONS.md'
+        $row.Status | Should -Be 'Current'
+        $row.Kind | Should -Be 'Conventions'
+    }
+
+    It 'Should be Outdated when the settings have changed since' {
+        [IO.File]::WriteAllText($conventions, "# Our rules`n`n" + ($block -replace 'FactModule', 'OldName') + "`n")
+        (& $statusOf @(Get-MFProjectTemplate -ModulePath $project) 'CONVENTIONS.md').Status | Should -Be 'Outdated'
+    }
+
+    It 'Should leave out a CONVENTIONS.md without the block, as it''s all the project''s own' {
+        [IO.File]::WriteAllText($conventions, "# Our rules`n")
+        @(Get-MFProjectTemplate -ModulePath $project).Path | Should -Not -Contain 'CONVENTIONS.md'
     }
 }

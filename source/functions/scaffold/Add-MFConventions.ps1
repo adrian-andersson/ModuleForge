@@ -1,0 +1,133 @@
+function Add-MFConventions
+{
+    <#
+        .SYNOPSIS
+            Adds CONVENTIONS.md, the project's rules and facts for people and AI assistants, and an AGENTS.md pointing to it
+
+        .DESCRIPTION
+            Adds a CONVENTIONS.md to the project root: how the module is built, tested and released, with rules, samples and
+            a definition of done, for contributors and for AI coding assistants to read before they change anything.
+
+            The file is yours to change, apart from one block of Project facts between <!-- moduleforge:start --> and
+            <!-- moduleforge:end -->, which ModuleForge writes from the project's settings: where functions and tests go,
+            the CI and Project Rules in use, the commit prefixes, and the commands for each step. Update-MFProjectTemplate
+            keeps that block up to date, and touches nothing else in the file.
+
+            Also adds an AGENTS.md, which many AI tools read first, saying to read and follow CONVENTIONS.md. An AGENTS.md
+            the project already has is left alone, with a warning if it doesn't mention CONVENTIONS.md.
+
+            A CONVENTIONS.md the project already has keeps its text. Its block is brought up to date, or added at the end
+            when it hasn't got one. -Force replaces the whole file with ModuleForge's.
+
+        .EXAMPLE
+            Add-MFConventions
+
+            #### DESCRIPTION
+            Adds CONVENTIONS.md and AGENTS.md to the project in the current folder.
+
+            #### OUTPUT
+            Path           Action
+            ----           ------
+            CONVENTIONS.md Added
+            AGENTS.md      Added
+
+        .NOTES
+            Author: Adrian Andersson
+    #>
+
+    [CmdletBinding(SupportsShouldProcess)]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Conventions is one set of rules, as CONVENTIONS.md is one file')]
+    [OutputType([PSCustomObject])]
+    PARAM(
+        #Root path of the module. Uses the current working directory by default
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [alias('Path')]
+        [string]$ModulePath = $(Get-Location).Path,
+        #Replace an existing CONVENTIONS.md with ModuleForge's, rather than only bringing its block up to date
+        [switch]$Force,
+        #Module Config reference
+        [Parameter(DontShow)]
+        [string]$ConfigFile = 'moduleForgeConfig.xml'
+    )
+    begin{
+        #Return the script name when running verbose, makes it tidier
+        write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
+        #Return the sent variables when running debug
+        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+
+        if($mockPsScriptRoot)
+        {
+            #Assume we are in pester test, and use the $mockPsScriptRoot param
+            write-verbose 'Assuming PSScriptRoot from $mockPsScriptRoot. This should only be done for testing'
+            $resourceFolder = Join-Path -Path $mockPsScriptRoot -ChildPath 'resource'
+        }else{
+            $resourceFolder = Join-Path -Path $PSScriptRoot -ChildPath 'resource'
+        }
+        $conventionsFolder = Join-Path -Path $resourceFolder -ChildPath 'conventions'
+        if(!(Test-Path -LiteralPath $conventionsFolder))
+        {
+            throw 'Unable to find the conventions templates in the ModuleForge module'
+        }
+        $blockPattern = '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->'
+    }
+    process{
+        $root = (Resolve-Path -LiteralPath $ModulePath -ErrorAction Stop).ProviderPath
+        if(!(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)))
+        {
+            throw "No ModuleForge config found in $root. Please check your module path"
+        }
+        $facts = Get-MFProjectFacts -ModulePath $root -Catalog @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder) -ConfigFile $ConfigFile
+        $block = ConvertTo-MFConventionsBlock -Facts $facts
+
+        #CONVENTIONS.md: ModuleForge's, or the project's own with its block brought up to date
+        $conventions = Join-Path -Path $root -ChildPath 'CONVENTIONS.md'
+        $exists = Test-Path -LiteralPath $conventions -PathType Leaf
+        if(!$exists -or $Force)
+        {
+            $template = [IO.File]::ReadAllText((Join-Path -Path $conventionsFolder -ChildPath 'CONVENTIONS.md'))
+            #Replace, not -replace, as the block and the module name are text, not patterns
+            $text = $template.Replace('{{ModuleName}}', $facts.ModuleName).Replace('{{ModuleForgeBlock}}', $block)
+            $text = ($text -replace '\r?\n', "`n").TrimEnd() + "`n"
+            if($PSCmdlet.ShouldProcess('CONVENTIONS.md', $(if($exists){ 'Replace with ModuleForge''s' }else{ 'Add' })))
+            {
+                [IO.File]::WriteAllText($conventions, $text)
+                [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = $(if($exists){ 'Replaced' }else{ 'Added' }) }
+            }
+        }else{
+            $text = [IO.File]::ReadAllText($conventions)
+            $newline = if($text.Contains("`r`n")){ "`r`n" }else{ "`n" }
+            $newBlock = $block -replace "`n", $newline
+            $current = [regex]::Match($text, $blockPattern)
+            if($current.Success -and ($current.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim())
+            {
+                write-verbose 'CONVENTIONS.md and its Project facts are up to date'
+            }elseif($current.Success){
+                if($PSCmdlet.ShouldProcess('CONVENTIONS.md', 'Update the Project facts between the ModuleForge markers'))
+                {
+                    [IO.File]::WriteAllText($conventions, [regex]::Replace($text, $blockPattern, { $newBlock }))
+                    [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = 'Updated' }
+                }
+            }else{
+                if($PSCmdlet.ShouldProcess('CONVENTIONS.md', 'Add the Project facts at the end, keeping the rest'))
+                {
+                    [IO.File]::WriteAllText($conventions, $text.TrimEnd() + $newline + $newline + $newBlock + $newline)
+                    Write-Warning 'CONVENTIONS.md had no ModuleForge block, so the Project facts are added at the end. Move the block anywhere in the file, and Update-MFProjectTemplate keeps it up to date there'
+                    [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = 'BlockAdded' }
+                }
+            }
+        }
+
+        #AGENTS.md: many AI tools read it first, so point it to CONVENTIONS.md, without changing one the project has
+        $agents = Join-Path -Path $root -ChildPath 'AGENTS.md'
+        if(!(Test-Path -LiteralPath $agents -PathType Leaf))
+        {
+            if($PSCmdlet.ShouldProcess('AGENTS.md', 'Add, pointing to CONVENTIONS.md'))
+            {
+                Copy-Item -LiteralPath (Join-Path -Path $conventionsFolder -ChildPath 'AGENTS.md') -Destination $agents
+                [PSCustomObject]@{ Path = 'AGENTS.md'; Action = 'Added' }
+            }
+        }elseif([IO.File]::ReadAllText($agents) -notmatch 'CONVENTIONS\.md'){
+            Write-Warning 'AGENTS.md is the project''s own, so it''s left as it is, but it doesn''t mention CONVENTIONS.md. Add a line such as: Read and follow CONVENTIONS.md'
+        }
+    }
+}

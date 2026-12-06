@@ -32,15 +32,17 @@ function New-MFProject
             The project scaffold, plus a .github folder with workflows and a pull request template.
 
         .EXAMPLE
-            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -Scaffold GitHub,AzureDevOps -ProjectRules
+            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -Scaffold GitHub,AzureDevOps -ProjectRules -AddConventions
 
             #### DESCRIPTION
-            Sets up everything in one step: the project, the GitHub and Azure DevOps scaffolds, and every Project Rules
-            rule set with the Project Rules workflow enabled, as Add-MFProjectRules does. Azure DevOps still needs a
-            pipeline creating for each pipeline file.
+            Sets up everything in one step: the project, the GitHub and Azure DevOps scaffolds, every Project Rules rule
+            set with the Project Rules workflow enabled, as Add-MFProjectRules does, and CONVENTIONS.md and AGENTS.md for
+            contributors and AI assistants, as Add-MFConventions does. Azure DevOps still needs a pipeline creating for
+            each pipeline file.
 
             #### OUTPUT
-            The project scaffold, .github and .azuredevops folders, and a PSScriptAnalyzer folder of Project Rules.
+            The project scaffold, .github and .azuredevops folders, a PSScriptAnalyzer folder of Project Rules, and
+            CONVENTIONS.md and AGENTS.md.
 
         .NOTES
             Author: Adrian Andersson
@@ -133,7 +135,10 @@ function New-MFProject
         [string[]]$Scaffold,
         #Add every Project Rules rule set too, as Add-MFProjectRules does, and enable the Project Rules workflow in the CI scaffold. For only some rule sets, use Add-MFProjectRules -RuleSet afterwards
         [Parameter()]
-        [switch]$ProjectRules
+        [switch]$ProjectRules,
+        #Add CONVENTIONS.md, the project's rules and facts for people and AI assistants, and an AGENTS.md pointing to it, as Add-MFConventions does
+        [Parameter()]
+        [switch]$AddConventions
 
     )
     begin{
@@ -245,6 +250,7 @@ function New-MFProject
             Write-Host '  Start a function, with its test, with New-MFFunction -Name Get-Thing.' -ForegroundColor Gray
             Write-Host '  Run the Get-MFGitPrefixHelp function for git commit message guidance.' -ForegroundColor Gray
             Write-Host '  Keep your workflows current with Get-MFProjectTemplate and Update-MFProjectTemplate.' -ForegroundColor Gray
+            Write-Host '  Get-MFProject shows where the project stands. Add-MFConventions adds rules for AI assistants.' -ForegroundColor Gray
             Write-Host '  Happy forging PowerShell.' -ForegroundColor Yellow
             Write-Host ''
 
@@ -262,6 +268,12 @@ function New-MFProject
             if($ProjectRules)
             {
                 Add-MFProjectRules -ModulePath $ModulePath
+            }
+
+            #Last, so its Project facts include the scaffold and the Project Rules
+            if($AddConventions)
+            {
+                $null = Add-MFConventions -ModulePath $ModulePath
             }
         }
     }

@@ -17,6 +17,10 @@ function Get-MFProjectTemplate
               Missing      not there, though the project should have it
               NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
 
+            CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
+            its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers. That block is Current when it matches the
+            project's settings, and Outdated when they've changed, such as a workflow turned on, or a prefix added.
+
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
 
@@ -149,6 +153,35 @@ function Get-MFProjectTemplate
                 Name       = $template.Name
                 FullPath   = $fullPath
                 Source     = $source
+                Block      = $null
+            }
+        }
+
+        #CONVENTIONS.md is the project's own, apart from the block of facts between ModuleForge's markers, which is
+        #checked against what the project's settings give now
+        $conventions = Join-Path -Path $root -ChildPath 'CONVENTIONS.md'
+        if(Test-Path -LiteralPath $conventions -PathType Leaf)
+        {
+            $text = [IO.File]::ReadAllText($conventions)
+            $found = [regex]::Match($text, '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->')
+            if($found.Success)
+            {
+                $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $root -Catalog $catalog -ConfigFile $ConfigFile)
+                $isCurrent = ($found.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim()
+                [PSCustomObject]@{
+                    PSTypeName = 'ModuleForge.ProjectTemplate'
+                    Path       = 'CONVENTIONS.md'
+                    Status     = $(if($isCurrent){ 'Current' }else{ 'Outdated' })
+                    Version    = $null
+                    Platform   = 'Any'
+                    Kind       = 'Conventions'
+                    Name       = $null
+                    FullPath   = $conventions
+                    Source     = $null
+                    Block      = $block
+                }
+            }else{
+                write-verbose 'CONVENTIONS.md has no ModuleForge block, so it''s all the project''s own'
             }
         }
     }

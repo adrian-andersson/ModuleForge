@@ -16,9 +16,16 @@ LONG DESCRIPTION
 
   START A PROJECT
     New-MFProject -ModuleName MyModule -Description 'What it does' `
-        -Scaffold GitHub -ProjectRules
+        -Scaffold GitHub -ProjectRules -AddConventions
         Makes the folders, the config, the scripts the pipelines run, the
-        workflows, and Project Rules. -Scaffold AzureDevOps for Azure DevOps.
+        workflows, Project Rules, and CONVENTIONS.md and AGENTS.md for
+        contributors and AI assistants. -Scaffold AzureDevOps for Azure
+        DevOps. Add-MFConventions adds the conventions to a project later.
+
+    Get-MFProject
+        Shows where the project stands, in about a second: its settings, the
+        latest and last stable versions, the Release choice the changes need,
+        and whether its workflows are up to date. A good first command.
 
     The parts of a project:
         source/functions or source/public   exported functions, one per file
@@ -85,14 +92,17 @@ LONG DESCRIPTION
         outdated or changed by you.
     Update-MFProjectTemplate
         Updates outdated ones, and writes a .new file beside each one you've
-        changed, to compare.
+        changed, to compare. Also brings the Project facts in CONVENTIONS.md
+        up to date, leaving the rest of that file alone.
     Add-MFProjectWorkflow -Name BuildTest
         Turns on an optional workflow. Others are DocsUpdate,
         PSGalleryRelease and ProjectRules. DetailedPullRequestTemplate and
         PullRequestTemplate switch between the long and short templates.
 
   FOR AI ASSISTANTS
-    Read CONVENTIONS.md in the project root first, if there is one.
+    Read CONVENTIONS.md in the project root first, if there is one. Its
+    Project facts block is kept up to date by Update-MFProjectTemplate.
+    Run Get-MFProject at the start of a session.
     - Add functions with New-MFFunction, not by hand, so the file, its test
       and its folder follow the project's settings.
     - Run Invoke-MFPreFlight before saying work is done, and report what it

@@ -13,6 +13,9 @@ BeforeAll{
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectFacts.ps1'
+        'ConvertTo-MFConventionsBlock.ps1'
         'Get-MFProjectTemplate.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -96,5 +99,24 @@ Describe 'Update-MFProjectTemplate -WhatIf' {
         & $textOf $project '.github/workflows/buildandrelease.yml' | Should -Be 'name: release v1'
         Test-Path (Join-Path $project '.github/PULL_REQUEST_TEMPLATE.md.new') | Should -BeFalse
         Test-Path (Join-Path $project 'scripts') | Should -BeFalse
+    }
+}
+
+Describe 'Update-MFProjectTemplate CONVENTIONS.md' {
+    It 'Should bring only the block up to date, keeping the rest of the file and its line endings' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files @{ '.github/workflows/pesterTest.yml' = 'name: pester v2' }
+        [PSCustomObject]@{ moduleName = 'FactModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $catalog = @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $mockPsScriptRoot 'resource'))
+        $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $project -Catalog $catalog)
+        $conventions = Join-Path $project 'CONVENTIONS.md'
+        [IO.File]::WriteAllText($conventions, (("# Our rules`n`n" + ($block -replace 'FactModule', 'OldName') + "`n`nMore of ours.`n") -replace "`n", "`r`n"))
+        $result = @(Update-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'CONVENTIONS.md' })
+        $result.Action | Should -Be 'Updated'
+        $text = [IO.File]::ReadAllText($conventions)
+        $text.StartsWith("# Our rules`r`n") | Should -BeTrue
+        $text.Contains("More of ours.`r`n") | Should -BeTrue
+        $text.Contains('OldName') | Should -BeFalse
+        $text.Contains(($block -replace "`n", "`r`n")) | Should -BeTrue
+        @(Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'CONVENTIONS.md' }).Status | Should -Be 'Current'
     }
 }

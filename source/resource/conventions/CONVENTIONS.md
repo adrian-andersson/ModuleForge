@@ -1,0 +1,272 @@
+# Conventions for {{ModuleName}}
+
+How this module is built, tested and released, for people and for AI coding assistants. **Read the [Rules](#rules) first, and follow them.** The sections after them explain why, and give samples to copy.
+
+{{ModuleName}} is built with [ModuleForge](https://adrian-andersson.github.io/ModuleForge/), which compiles `source/` into a module, versions it from git tags, and writes release notes from commit messages. Most of these conventions exist because ModuleForge relies on them. `Get-Help about_ModuleForge` sets out its workflow.
+
+This file is yours to change, apart from the Project facts block below, which ModuleForge writes from the project's settings and keeps up to date.
+
+{{ModuleForgeBlock}}
+
+---
+
+## Rules
+
+1. **Add functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates.
+2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`.
+3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go.
+4. **Tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
+5. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
+6. **Never edit `build/`.** It's output, rebuilt every time.
+7. **Every commit subject starts with a prefix,** from the [Project facts](#commit-prefixes), and reads as a line in the release notes.
+8. **Run `Invoke-MFPreFlight` before a pull request**, and deal with what it reports.
+9. **Single quotes**, unless the string needs expanding.
+10. **No `Write-Host`.** Use `Write-Verbose`, `Write-Information` or `Write-Warning`, and don't let values fall into the pipeline by accident.
+11. **Approved verbs and singular nouns:** `Get-Thing`, not `Fetch-Things`. `Get-Verb` lists the approved verbs.
+12. **Renaming a parameter keeps the old name as an alias**, so it isn't a breaking change.
+
+---
+
+## Project layout
+
+| Path | Holds |
+| --- | --- |
+| `source/functions/` or `source/public/` | Exported functions, one per file. See the [Project facts](#project-facts) for which this project uses |
+| `source/private/` | Helper functions. Built into the module, not exported |
+| `source/classes/`, `enums/`, `validationClasses/` | Types, built into the module before the functions |
+| `source/resource/` | Files the module reads at runtime. Copied into the module as they are |
+| `source/bin/` | Binaries the module ships with |
+| `source/about/en-US/` | About topics, `about_*.help.txt`, which `Get-Help` finds |
+| `tests/` | Tests that don't belong beside one function |
+| `buildTest/` | Tests run against the *published* module, after Build and Release |
+| `scripts/` | What the pipelines run, which you can run locally too |
+| `PSScriptAnalyzer/` | Project Rules: this project's own lint rules |
+| `build/` | Build output. **Don't edit it, don't commit it** |
+| `moduleForgeConfig.xml` | The project's settings. Change them with `Update-MFProject`, not by hand |
+| `BuildDependencies.psd1` | The versions CI installs. Change a pin on purpose, in its own pull request |
+
+---
+
+## Functions
+
+Start from the [function sample](#a-function), or `New-MFFunction`. What it shows, and why:
+
+- **`[CmdletBinding()]`**, so `-Verbose`, `-Debug` and `-ErrorAction` work.
+- **A help block with `.SYNOPSIS`, `.DESCRIPTION` and `.EXAMPLE`.** Each example shows the command, then what it does and what it returns.
+- **`Write-Verbose` as progress markers**, between sections of code and in loops long enough to matter.
+- **Comments say why, not what.** `#Done this way because Linux file names are case-sensitive` is useful, while `#Loop through the files` isn't.
+- **Aliases** go on the function, with `[Alias('gt')]`.
+- **Argument completers must use a public function.** A completer runs outside the module, so it can only find what the module exports.
+
+### Resources
+
+Large blocks of text, such as templates, go in a file in `source/resource/`, not in the code. Read them relative to the module:
+
+```powershell
+$resourceFolder = if($mockPsScriptRoot){ Join-Path $mockPsScriptRoot 'resource' }else{ Join-Path $PSScriptRoot 'resource' }
+$template = Get-Content -Path (Join-Path $resourceFolder 'welcome.txt') -Raw
+```
+
+`$PSScriptRoot` is the module's folder once it's built. A test sets `$mockPsScriptRoot` to the `source` folder instead.
+
+---
+
+## Tests
+
+Start from the [test sample](#a-test). What it shows, and why:
+
+- **It finds the project root by walking up to `moduleForgeConfig.xml`**, so it runs the same from any folder.
+- **It loads its dependencies by file name** with `scripts/Get-MFTestDependency.ps1`, which finds each one anywhere under `source/`. Files can move between folders without breaking tests.
+- **It checks the function came from the file, not an installed copy of the module**, which would pass for the wrong reason.
+- **Mock anything that reaches outside the function:** other modules, the network, the file system outside `$TestDrive`, and the date and time when results depend on them.
+
+Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
+
+---
+
+## Style
+
+- Single quotes unless the string expands: `'Get-Thing'`, but `"Found $count things"`.
+- `$null = $list.Add($item)`, so `.Add()`'s return value doesn't end up in the output.
+- A generic list, not `+=` on an array, in a loop: `[System.Collections.Generic.List[string]]::new()`.
+- `Join-Path`, or `/`, for paths. Never a hard-coded `\`, as it breaks on Linux and macOS.
+- PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`).
+
+---
+
+## Commits and pull requests
+
+- **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
+- **Scope:** `feat(Get-Thing):` groups the change under `Get-Thing` in the release notes. Use the function's name.
+- **Breaking changes:** `feat(Get-Thing)!:`, or a `BREAKING CHANGE:` line in the body, only for something released as stable that callers rely on. A change to something new in the current prerelease series isn't breaking.
+- **Leave a commit out** of the release notes with a `skip-changelog: true` line in its body, such as a fix to something new in the series.
+- **Merge pull requests with a merge commit**, not a squash, so every commit, and its scope, reaches the release notes.
+
+---
+
+## Releases and versions
+
+- **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand.
+- **Build and Release is run by hand, and asks for a Release choice.** `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need:
+  - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
+  - **Next Prerelease**, for each build after that.
+  - **Promote to Stable**, when the prerelease is tested.
+- **Pester must have passed for the newest commit on `main`.** Merge one pull request, let its Pester run finish, then build.
+
+---
+
+## Definition of done
+
+A change is ready for a pull request when `Invoke-MFPreFlight` shows:
+
+- [ ] **Tests** passed, with each new or changed function tested
+- [ ] **Commits** passed, with each subject in the release notes
+- [ ] **Lint** and **ProjectRules** have nothing new you didn't mean
+- [ ] **Build** and **BuildTest** passed
+- [ ] **Templates** has nothing outdated or missing
+
+and each new public function has help with an `.EXAMPLE`.
+
+---
+
+## Don't touch
+
+- `build/`: build output
+- the files ModuleForge manages, such as the workflows and `scripts/`, except deliberately. `Update-MFProjectTemplate` updates them, and writes a `.new` file beside any you've changed
+- the Project facts block in this file: change the settings instead, with `Update-MFProject`
+- the pins in `BuildDependencies.psd1`, unless that's the change
+- version tags
+
+---
+
+## Gotchas
+
+- **Classes and enums aren't reloaded** in a session that has already imported the module. Start a new session to try changes to them.
+- **Pester discovery runs before `BeforeAll`.** Variables set at the top of a test file aren't there when the tests run.
+- **`.Add()` returns a value.** Use `$null = $list.Add($item)`.
+- **A file that can't be parsed fails the build**, naming the file and line.
+
+---
+
+## Samples
+
+### A function
+
+```powershell
+function Get-Thing
+{
+    <#
+        .SYNOPSIS
+            Gets the things in a folder.
+
+        .DESCRIPTION
+            Returns one object per thing, with its name and size. Reads the folder only, never changes it.
+
+        .EXAMPLE
+            Get-Thing -Path ./things
+
+            #### DESCRIPTION
+            Gets every thing in ./things.
+
+            #### OUTPUT
+            Name      Size
+            ----      ----
+            first.txt  120
+
+        .NOTES
+            Author: Your Name
+    #>
+
+    [CmdletBinding()]
+    [Alias('gt')]
+    [OutputType([PSCustomObject])]
+    PARAM(
+        #The folder to read
+        [Parameter(Mandatory, ValueFromPipeline)]
+        [Alias('Folder')] #Its name before 2.0, kept so scripts using it still work
+        [string]$Path
+    )
+    begin{
+        #Return the script name when running verbose, makes it tidier
+        write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
+        #Return the sent variables when running debug
+        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+    }
+    process{
+        write-verbose "Reading $Path"
+        foreach($file in Get-ChildItem -Path $Path -File)
+        {
+            [PSCustomObject]@{
+                Name = $file.Name
+                Size = $file.Length
+            }
+        }
+    }
+}
+```
+
+### A test
+
+```powershell
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #Functions reading source/resource use this in place of the built module's folder
+    $mockPsScriptRoot = $sourcePath
+
+    #The function under test, and anything it needs, by file name anywhere under source/, loaded in this order
+    $functionName = 'Get-Thing'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Format-ThingSize.ps1'
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function from its file, not from an installed module' {
+        (Get-Command $functionName).Source | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-Thing' {
+    BeforeAll {
+        'abc' | Set-Content -Path (Join-Path $TestDrive 'first.txt')
+        $result = Get-Thing -Path $TestDrive
+    }
+
+    It 'Should return one object per file' {
+        @($result).Count | Should -Be 1
+    }
+
+    It 'Should give each file its name and size' {
+        $result.Name | Should -Be 'first.txt'
+        $result.Size | Should -BeGreaterThan 0
+    }
+}
+```
+
+---
+
+## For AI coding assistants
+
+- Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
+- Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Report what it says, including Findings and Warnings.
+- Use the commands in the [Project facts](#commands), rather than doing their work by hand.
+- Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope.
+- Don't release or publish. Build and Release is run by hand.
+- If a rule here seems wrong for the task, ask rather than work around it.
+
+---
+
+## Links
+
+- [ModuleForge documentation](https://adrian-andersson.github.io/ModuleForge/)
+- [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html)
+- [Making the Most of Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/releases.html)
+- [Project Rules](https://adrian-andersson.github.io/ModuleForge/Concepts/ProjectRules.html)
