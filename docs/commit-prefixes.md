@@ -20,15 +20,16 @@ A well-prefixed commit history produces accurate, zero-effort release notes on e
 | --- | --- | --- | --- |
 | `feat:` | New Features | Yes | Feature |
 | `fix:` | Bug Fixes | Yes | Fix |
-| `docs:` | Documentation Changes | Yes | Non-module |
-| `refactor:` | Code Rewrite/Refactor | Yes | Fix |
 | `perf:` | Performance Improvements | Yes | Fix |
-| `chore:` | *(excluded)* | No | Non-module |
-| `test:` | *(excluded)* | No | Non-module |
+| `refactor:` | Code Rewrite/Refactor | Yes | Fix |
+| `docs:` | Documentation Changes | Yes | Non-module |
+| `chore:` | Chores | No | Non-module |
+| `ci:` | CI and Pipeline Changes | No | Non-module |
+| `test:` | Testing | No | Non-module |
 
-`chore` and `test` are excluded from the default changelog output. This keeps release notes focused on user-facing changes. They can be included by passing a custom `ChangeLogTypes` hashtable to `Get-MFGitChangeLog` - see [Including chore and test](#including-chore-and-test) below.
+`chore`, `ci` and `test` are known, but left out of the release notes by default, to keep them about what changed in the module. Each project can change that: list any of them, leave out any of the others, or add prefixes of its own. See [Choosing the prefixes for your project](#choosing-the-prefixes-for-your-project) below.
 
-The **Type of change** column matches the pull request template. Any other prefix, such as `ci:`, `feature:` or `bugfix:`, is dropped from the changelog without a warning, so use `chore:` for CI changes. `Get-MFGitPrefixHelp` shows this table, and the other gotchas, from the command line.
+The **Type of change** column matches the pull request template. Any other prefix, such as `feature:` or `bugfix:`, is dropped from the changelog without a warning. `Get-MFGitPrefixHelp` shows this table, as your project has it, and the other gotchas, from the command line.
 
 ---
 
@@ -104,11 +105,22 @@ Appears under **Performance Improvements** in the changelog. Signals a patch ver
 ### `chore:` - Pipeline, tooling, or housekeeping
 
 ```
-chore: update GitHub Actions runner to ubuntu-24.04
+chore: tidy the .gitignore
 chore: bump required PSScriptAnalyzer version to 1.24.0
 ```
 
 Excluded from the default changelog. No version bump.
+
+---
+
+### `ci:` - Workflows and pipelines
+
+```
+ci: update GitHub Actions runner to ubuntu-24.04
+ci: Pester runs stop after 30 minutes, so a hung test fails rather than holding a runner
+```
+
+Excluded from the default changelog, listed under **CI and Pipeline Changes** if your project turns it on. No version bump.
 
 ---
 
@@ -186,6 +198,8 @@ Only groundwork, so it isn't worth a line in the release notes.
 skip-changelog: true
 ```
 
+It's also worth adding to a fix for something new in the current prerelease series. A stable release's notes list its whole series, so the fix would appear under **Bug Fixes** although no stable release ever had the bug.
+
 ---
 
 ## Squash merges
@@ -201,7 +215,7 @@ Each prefix is a type of change, as in the pull request template, and the highes
 - The first `feat:` commit since the last stable release → **New Prerelease Series: minor**
 - The first breaking change since the last stable release → **New Prerelease Series: major** (mark it with `!`, or a `BREAKING CHANGE:` line in the body, so it heads the release notes)
 - Anything else, including `fix:`, `refactor:` and `perf:` commits, or a series that's already started → **Next Prerelease**
-- `docs:`, `chore:` and `test:` commits don't change the module, so they don't need a release on their own
+- `docs:`, `chore:`, `ci:` and `test:` commits don't change the module, so they don't need a release on their own
 
 When the prerelease is tested, **Promote to Stable**. See [Making the Most of Releases](./tutorials/releases.md) for the full rhythm.
 
@@ -209,20 +223,28 @@ See [Commit Strategy and PR Process](./Concepts/CommitStrategy_And_PRProcess.md)
 
 ---
 
-## Including chore and test
+## Choosing the prefixes for your project
 
-To include `chore` and `test` in the changelog, pass a custom `ChangeLogTypes` hashtable:
+`Update-MFProject -ChangeLogTypes` changes which prefixes your release notes list. It's kept in `moduleForgeConfig.xml`, so Build and Release, and the changelog in your docs, both follow it, with no change to your workflows:
 
 ```powershell
-Get-MFGitChangeLog -ChangeLogTypes @{
-    'feat'     = 'New Features'
-    'fix'      = 'Bug Fixes'
-    'docs'     = 'Documentation Changes'
-    'refactor' = 'Code Rewrite/Refactor'
-    'perf'     = 'Performance Improvements'
-    'chore'    = 'Chore and Pipeline Work'
-    'test'     = 'Test Changes'
+Update-MFProject -ChangeLogTypes @{
+    ci       = $true             # list ci: commits, under CI and Pipeline Changes
+    docs     = $false            # leave docs: commits out
+    security = 'Security Fixes'  # add a prefix of your own, with its heading
 }
 ```
 
-This overrides the default type map entirely, so include all prefixes you want in the output. To use this automatically in the pipeline, update the `Get-MFGitChangeLog` call in your `buildAndRelease.yml`.
+Only the changes are kept, not the whole list, so the defaults you haven't changed stay as they are, including any added in later versions of ModuleForge:
+
+- `$true` lists a known prefix under its usual heading
+- `$false` leaves a prefix out
+- text lists a prefix under that heading, renaming a known one, such as `fix = 'Fixes'`, or adding your own
+
+Each call replaces the project's earlier changes, and `Update-MFProject -ChangeLogTypes @{}` goes back to the defaults. A change that can't be used, such as `$true` for a prefix ModuleForge doesn't know, is refused, as it would have no heading. Run `Get-MFGitPrefixHelp` to see the result.
+
+For a one-off changelog, `Get-MFGitChangeLog -ChangeLogTypes` takes the full list of prefixes and headings, and lists exactly those, in place of the defaults and the project's changes:
+
+```powershell
+Get-MFGitChangeLog -FromLastTag -ChangeLogTypes @{ feat = 'New Features'; fix = 'Bug Fixes'; test = 'Testing' }
+```
