@@ -30,6 +30,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 12. **Approved verbs and singular nouns:** `Get-Thing`, not `Fetch-Things`. `Get-Verb` lists the approved verbs. Where a familiar or shorter name helps, such as one people know from another tool, add it as an alias with `[Alias('gt')]`, rather than naming the function with an unapproved verb.
 13. **Renaming a parameter keeps the old name as an alias**, so it isn't a breaking change.
+14. **Write code to run on Windows, Linux and macOS**, unless the project is Windows-only: it targets Windows PowerShell 5.1, as the Project facts' **Runs on** would say, or its purpose is, such as a module that manages Windows features or depends on a Windows-only module. That means `Join-Path` or `/` for paths, no Windows-only commands, registry paths or `.exe` names without a check, and environment variables every platform has. The CrossPlatform Project Rules flag what doesn't, and code behind a platform check, such as `if($IsWindows)`, is fine. If the project is Windows-only, say so here.
 
 ---
 
