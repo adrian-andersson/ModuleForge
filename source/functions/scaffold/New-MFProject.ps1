@@ -81,6 +81,11 @@ function New-MFProject
         #linked to the repository in ProjectUri. Off by default
         [Parameter()]
         [bool]$ChangelogAttribution = $false,
+        #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
+        #project's tests folder
+        [Parameter()]
+        [ValidateSet('SideBySide','TestsFolder')]
+        [string]$PreferredTestFileLocation = 'SideBySide',
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -195,6 +200,7 @@ function New-MFProject
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution
+            preferredTestFileLocation = $PreferredTestFileLocation
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags

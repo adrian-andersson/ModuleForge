@@ -59,6 +59,10 @@ function Update-MFProject
         #Whether the changelog ends each entry with who wrote it and the pull request or commit it came in through. See New-MFProject
         [Parameter()]
         [bool]$ChangelogAttribution,
+        #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
+        [Parameter()]
+        [ValidateSet('SideBySide','TestsFolder')]
+        [string]$PreferredTestFileLocation,
         #Who are the primary module authors. Can expand later with add-mfmoduleAuthors command
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -175,6 +179,13 @@ function Update-MFProject
             write-verbose "Updating Module changelogAttribution from: $($config.changelogAttribution) -> $($ChangelogAttribution)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'changelogAttribution' -NotePropertyValue $ChangelogAttribution -Force
+        }
+
+        if($PreferredTestFileLocation)
+        {
+            write-verbose "Updating Module preferredTestFileLocation from: $($config.preferredTestFileLocation) -> $($PreferredTestFileLocation)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'preferredTestFileLocation' -NotePropertyValue $PreferredTestFileLocation -Force
         }
 
         if($ModuleAuthors)

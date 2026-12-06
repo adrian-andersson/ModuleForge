@@ -144,6 +144,20 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeFalse
     }
 
+    It 'Should set preferredTestFileLocation, including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('preferredTestFileLocation')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -PreferredTestFileLocation TestsFolder
+        (Import-Clixml -Path $moduleConfig).preferredTestFileLocation | Should -Be 'TestsFolder'
+        Update-MFProject -PreferredTestFileLocation SideBySide
+        (Import-Clixml -Path $moduleConfig).preferredTestFileLocation | Should -Be 'SideBySide'
+    }
+
+    It 'Should reject an unknown preferredTestFileLocation' {
+        { Update-MFProject -PreferredTestFileLocation Elsewhere } | Should -Throw
+    }
+
     It 'Should leave changelogAttribution alone when it is not passed' {
         Update-MFProject -ChangelogAttribution $true
         Update-MFProject -Description 'Something else again'
