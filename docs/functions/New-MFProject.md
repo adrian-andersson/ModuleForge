@@ -27,7 +27,8 @@ New-MFProject [-ModuleName] <string> [-Description] <string> [[-MinimumPsVersion
  [[-ModuleTags] <string[]>] [[-ModulePath] <string>] [[-ProjectUri] <string>] [[-IconUri] <string>]
  [[-LicenseUri] <string>] [[-ConfigFile] <string>] [[-RequiredModules] <Object[]>]
  [[-ExternalModuleDependencies] <string[]>] [[-DefaultCommandPrefix] <string>]
- [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>] [-ProjectRules] [-WhatIf] [-Confirm]
+ [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>] [-ProjectRules] [-AddConventions] [-WhatIf]
+ [-Confirm]
 ```
 
 ## ALIASES
@@ -73,18 +74,41 @@ The project scaffold, plus a .github folder with workflows and a pull request te
 
 ### EXAMPLE 3
 
-New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -Scaffold GitHub,AzureDevOps -ProjectRules
+New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -Scaffold GitHub,AzureDevOps -ProjectRules -AddConventions
 
 #### DESCRIPTION
-Sets up everything in one step: the project, the GitHub and Azure DevOps scaffolds, and every Project Rules
-rule set with the Project Rules workflow enabled, as Add-MFProjectRules does.
-Azure DevOps still needs a
-pipeline creating for each pipeline file.
+Sets up everything in one step: the project, the GitHub and Azure DevOps scaffolds, every Project Rules rule
+set with the Project Rules workflow enabled, as Add-MFProjectRules does, and CONVENTIONS.md and AGENTS.md for
+contributors and AI assistants, as Add-MFConventions does.
+Azure DevOps still needs a pipeline creating for
+each pipeline file.
 
 #### OUTPUT
-The project scaffold, .github and .azuredevops folders, and a PSScriptAnalyzer folder of Project Rules.
+The project scaffold, .github and .azuredevops folders, a PSScriptAnalyzer folder of Project Rules, and
+CONVENTIONS.md and AGENTS.md.
 
 ## PARAMETERS
+
+### -AddConventions
+
+Add CONVENTIONS.md, the project's rules and facts for people and AI assistants, and an AGENTS.md pointing to it, as Add-MFConventions does
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -BuildTestReleaseNotes
 
