@@ -139,7 +139,6 @@ jobs:
         git tag -d $existingTag
         $latest = $existingTag.TrimStart('v')
         $nextVersion = [semver]$existingTag.TrimStart('v')
-        $changeLog = get-mfGitChangeLog -fromLastTag
       }else{
       $latest = get-mfGitLatestVersion
       #Work out the release type and increment from the release choice. Only the text before the bracket counts
@@ -173,8 +172,17 @@ jobs:
         Write-Verbose 'Stable Release'
         $nextVerSplat.stablerelease = $true
       }
-      $changeLog = get-mfGitChangeLog -fromLastTag
       $nextVersion = Get-mfNextSemver @nextVerSplat
+      }
+      #A stable release describes its whole prerelease series, and a prerelease what is new since the last release.
+      #ModuleForge before 1.5.0 has no -FromLastStable, so with it, stable release notes only cover the last prerelease
+      $isStableRelease = !([semver]"$nextVersion").PreReleaseLabel
+      if($isStableRelease -and (Get-Command Get-MFGitChangeLog).Parameters.ContainsKey('FromLastStable'))
+      {
+        $changeLog = get-mfGitChangeLog -FromLastStable
+      }else{
+        if($isStableRelease){ write-warning 'This ModuleForge has no Get-MFGitChangeLog -FromLastStable, so these release notes only cover changes since the last prerelease. Update the ModuleForge pin in BuildDependencies.psd1' }
+        $changeLog = get-mfGitChangeLog -fromLastTag
       }
       Write-Verbose "NEXT VERSION SHOULD BE: $nextVersion"
       #Say what this run will do before building, at the top of the run's summary page, and name the run after the version
