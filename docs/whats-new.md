@@ -12,7 +12,23 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ## 1.5.0 (in prerelease)
 
-1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev007`, on PSGallery with `Install-PSResource ModuleForge -Prerelease`.
+1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev009`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+
+**Stable release notes that describe the whole series**
+- A stable release's notes list everything since the last stable release, across all of its prereleases, under **Complete Series Change Log**. Before, Promote to Stable listed only what was new since the last prerelease, which was often nothing.
+- A prerelease's notes stay what's new since the last release, under **Prerelease Change Log**, and each says where it starts. On GitHub, prereleases are named **Prerelease vX**.
+- **`Get-MFGitChangeLog -FromLastStable`**, **`-FromTag`** and **`-ToTag`** give any range, such as a past release's notes to write again. See [Making the Most of Releases](./tutorials/releases.md#after-the-run).
+
+**`New-MFFunction`**
+- Makes a function, private function, class, enum or validator, with its test, ready to fill in: `New-MFFunction -Name Get-Thing`. It refuses a name already in your project, and an unapproved verb, suggesting the nearest approved ones. See [Getting Started](./getting-started.md#writing-your-first-function).
+- **`Update-MFProject -PreferredTestFileLocation TestsFolder`** puts new tests in a `tests` folder rather than beside each function.
+
+**`source/public` for exported functions**
+- Exported functions can be in `source/functions`, `source/public`, or both. The build, tests, linting and Project Rules read both, so you can move across gradually. **`Update-MFProject -PreferredPublicFolder Public`** makes `New-MFFunction` use it. `public` becomes the default for new projects in 1.6.
+
+**Choose which commits your release notes list**
+- **`Update-MFProject -ChangeLogTypes @{ ci = $true }`** lists `ci:` commits, `@{ docs = $false }` leaves `docs:` out, and `@{ security = 'Security Fixes' }` adds a prefix of your own. It's kept in your config, so releases and the docs changelog both follow it, with no change to your workflows. See [Commit Prefixes](./commit-prefixes.md#choosing-the-prefixes-for-your-project).
+- **`ci:` is a known prefix**, left out by default like `chore:` and `test:`.
 
 **Release notes that say more**
 - **Breaking changes come first.** Mark a change with `!`, such as `feat!:`, or a `BREAKING CHANGE:` line in its body, and it heads the release notes under **Breaking Changes**.
@@ -40,6 +56,7 @@ The headline features of each ModuleForge release. Every release, including prer
 **Fixes**
 - **`Get-MFGitChangeLog`** orders releases by version, not by date, so two releases from the same commit are no longer listed out of order, and lists sections in reading order.
 - The build reads class files as classes when the project is stored under a folder named `private` or `functions`, such as macOS's temporary folder.
+- **Only semantic versions count as releases.** Version tags are read exactly as [Semantic Versioning](https://semver.org) writes them, such as `v1.2.0` or `v1.2.0-prev002`. Tags such as `v1.2`, `01.2.0` or `v1.2.0.0` are ignored, where before `v1.2` could be taken as the newest release, and `v1.2.0.0` stopped `Get-MFGitLatestVersion`. `Get-MFNextSemver -Version` likewise refuses `1.2` and `1.2.0.0`.
 
 ### Upgrading from 1.4.1
 
@@ -47,6 +64,9 @@ The headline features of each ModuleForge release. Every release, including prer
 - **A source file with a syntax error now fails the build**, rather than building a module that can't be imported.
 - **Your release notes may include more.** Commits with a scope or `!`, and Azure DevOps squash merges, were left out before.
 - **Build Test's release notes section needs the new workflow template.** [Update your workflows](./tutorials/updating-scaffold.md) to get it.
+- **Stable notes for the whole series, and the new titles, need the new Build and Release template**, and ModuleForge 1.5.0 or newer pinned in `BuildDependencies.psd1`. With an older pin, the run warns, and stable notes cover only the last prerelease.
+- **`source/public` needs ModuleForge 1.5.0 or newer to build, and the new Pester and lint workflows,** the new `scripts/Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, and, with Build Test, the new `buildTest/Module.Build.Tests.ps1`. Until then, functions in `public` aren't built, tested or linted.
+- **Tests that load other files by folder break if you move a function to `source/public`,** such as a test that loads `New-Thing.ps1` from `functions`. Load it by file name, as tests made by `New-MFFunction` do, with `scripts/Get-MFTestDependency.ps1`, so it's found wherever it is.
 - To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
 
 ---
