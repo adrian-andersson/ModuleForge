@@ -94,11 +94,12 @@ if(-not $root)
 }
 
 Write-Verbose "Project root: $root"
-$functionsPath = Join-Path $root 'source' 'functions'
+#Exported functions can be in source/functions, source/public or both
+$functionsPaths = @('functions','public' | ForEach-Object { Join-Path $root 'source' $_ } | Where-Object { Test-Path $_ })
 
-if(!(Test-Path $functionsPath))
+if($functionsPaths.Count -eq 0)
 {
-    throw "Functions folder not found at: $functionsPath"
+    throw "No source/functions or source/public folder found under: $root"
 }
 
 $privatePath = Join-Path $root 'source' 'private'
@@ -111,7 +112,7 @@ if($TestPath)
 }
 else
 {
-    $runPaths = @($functionsPath)
+    $runPaths = @($functionsPaths)
     # source\private is always discovered too, so private tests can live alongside their function
     if(Test-Path $privatePath)
     {
@@ -141,7 +142,7 @@ else
 {
     # Coverage spans source\functions and source\private (the project's PowerShell logic). Classes,
     # enums, validationClasses, bin, lib and resource are deliberately excluded - see header notes.
-    $coverageFolders = @($functionsPath)
+    $coverageFolders = @($functionsPaths)
     if(Test-Path $privatePath){ $coverageFolders += $privatePath }
     $coveragePaths = (Get-ChildItem $coverageFolders -Filter '*.ps1' -Recurse).Where{
         $_.Name -notmatch '\.Tests\.ps1$' -and

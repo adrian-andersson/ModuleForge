@@ -10,7 +10,7 @@
 # *.Tests.ps1 in the buildTest folder against it.
 #
 # buildTest/Module.Build.Tests.ps1 checks every public function and alias in
-# source/functions is exported, and nothing else. Add your own black-box tests
+# source/functions or source/public is exported, and nothing else. Add your own black-box tests
 # beside it.
 #
 # TO ENABLE:

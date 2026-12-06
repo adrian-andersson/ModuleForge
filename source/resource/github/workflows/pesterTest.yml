@@ -51,10 +51,11 @@ jobs:
             if(!$moduleVersion){ throw "$moduleName was not installed" }
             Import-Module -Name $moduleName -RequiredVersion $moduleVersion -ErrorAction Stop
           }
-          $functionsPath = $(join-path -path (join-path -path . -childpath 'source') -childpath 'functions')
+          #Exported functions can be in source/functions, source/public or both. Only folders that exist, as a missing one would fail the step
+          $functionsPaths = @('functions','public' | ForEach-Object { join-path -path (join-path -path . -childpath 'source') -childpath $_ } | Where-Object { test-path $_ })
           $privatePath = $(join-path -path (join-path -path . -childpath 'source') -childpath 'private')
-          # Discover tests alongside functions AND private; if a root 'tests' folder exists (case-insensitive), also discover it. Coverage stays on source/functions only.
-          $runPaths = @($functionsPath)
+          # Discover tests alongside the functions AND private; if a root 'tests' folder exists (case-insensitive), also discover it. Coverage covers the functions and private.
+          $runPaths = @($functionsPaths)
           if(test-path $privatePath){ $runPaths += $privatePath }
           $testsFolder = Get-ChildItem -LiteralPath . -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'tests' } | Select-Object -First 1
           if($testsFolder){ $runPaths += $testsFolder.FullName }
@@ -65,7 +66,7 @@ jobs:
               }
               CodeCoverage = @{
                   Enabled = $true
-                  Path = $(if(test-path $privatePath){ @($functionsPath,$privatePath) }else{ $functionsPath })
+                  Path = $(if(test-path $privatePath){ @($functionsPaths) + $privatePath }else{ @($functionsPaths) })
               }
               Output = @{
                   Verbosity = 'Detailed'

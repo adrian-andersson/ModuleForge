@@ -145,6 +145,20 @@ Describe 'Add-MFProjectRules rules run with Project Rules' {
         $findings = Invoke-ScriptAnalyzer -Path (Join-Path $path 'source') -Recurse -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExample'
         $findings.RuleName | Should -Contain 'Measure-MFHelpExample'
     }
+    It 'Should check functions in source/public as well' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+        $path = New-TestProject -Name 'endToEndPublic' -Folders 'source/public'
+        Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
+        'function Get-NoExample { param() 1 }' | Set-Content (Join-Path $path 'source/public/Get-NoExample.ps1')
+        $findings = Invoke-ScriptAnalyzer -Path (Join-Path $path 'source/public/Get-NoExample.ps1') -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExample'
+        $findings.RuleName | Should -Contain 'Measure-MFHelpExample'
+    }
+    It 'Should not check private functions in a project stored under a folder named functions' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+        $path = New-TestProject -Name 'functions' -Folders 'source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
+        'function Get-Helper { param() 1 }' | Set-Content (Join-Path $path 'source/private/Get-Helper.ps1')
+        $findings = Invoke-ScriptAnalyzer -Path (Join-Path $path 'source/private/Get-Helper.ps1') -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExample'
+        $findings | Should -BeNullOrEmpty
+    }
 }
 
 Describe 'ArrayAddition rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {

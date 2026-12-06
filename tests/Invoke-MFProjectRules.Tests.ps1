@@ -193,6 +193,13 @@ Describe 'Invoke-MFProjectRules scanning' {
         }
         (Invoke-TestProject $project).RuleSets.Findings.ScriptName | Should -Contain 'MyClass.ps1'
     }
+    It 'Should scan exported functions in source/public' {
+        $project = New-TestProject @{
+            'PSScriptAnalyzer/clm.psd1' = $clmSettings
+            'source/public/Get-Thing.ps1' = 'function Get-Thing { [PSCustomObject]@{ Name = 1 } }'
+        }
+        (Invoke-TestProject $project).RuleSets.Findings.ScriptName | Should -Contain 'Get-Thing.ps1'
+    }
     It 'Should not count parser notes about classes in other files as findings' {
         #Each file is analysed alone, so a class from another file is reported as TypeNotFound by PSScriptAnalyzer
         $project = New-TestProject @{

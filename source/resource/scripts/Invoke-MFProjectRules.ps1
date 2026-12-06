@@ -308,7 +308,7 @@ else
 $analyzerVersion = (Get-Module PSScriptAnalyzer | Sort-Object -Property Version -Descending | Select-Object -First 1).Version.ToString()
 $knownRules = @((Get-ScriptAnalyzerRule).RuleName)
 
-$sourceFolders = 'functions','private','classes','enums','validationClasses'
+$sourceFolders = 'functions','public','private','classes','enums','validationClasses'
 $sourcePath = Get-MFChildFolder -Path $ProjectPath -Name 'source'
 $sourceFiles = @(foreach($folder in $sourceFolders)
 {
