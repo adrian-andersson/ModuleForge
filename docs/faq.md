@@ -145,31 +145,21 @@ If your addition would benefit other ModuleForge users, consider [contributing i
 
 ### How do I upgrade my workflows and scripts to a newer ModuleForge version?
 
-The CI/CD workflow/pipeline files, the PR template, and the helper scripts in `scripts/` (such as `Invoke-MFPester.ps1`) are **copied into your project at scaffold time**. They are static snapshots, not live references to the installed module, so updating the ModuleForge module itself does **not** refresh them. To pick up improvements to these files you have to re-scaffold.
-
-Update ModuleForge, then re-run the relevant scaffold command with `-Force`:
+The CI/CD workflow/pipeline files, the PR template, the helper scripts in `scripts/` (such as `Invoke-MFPester.ps1`), Build Test and Project Rules are **copied into your project**. Updating the ModuleForge module itself doesn't refresh them. Since ModuleForge 1.5, two commands do:
 
 ```powershell
-Update-PSResource -Name ModuleForge   # or: Install-PSResource -Name ModuleForge -Reinstall
+Update-PSResource -Name ModuleForge   # then start a new session
 
-Add-MFGithubScaffold      -Force   # GitHub Actions workflows + PR template
-Add-MFAzureDevOpsScaffold -Force   # Azure DevOps pipelines (if you use Azure DevOps)
-Add-MFProjectScripts      -Force   # scripts/ (Invoke-MFPester.ps1, etc.)
+Get-MFProjectTemplate                 # what's current, outdated, missing, or changed by you
+Update-MFProjectTemplate -WhatIf      # what an update would do
+Update-MFProjectTemplate              # update it
 ```
 
-> **Run them without `-Force` first.** By default these commands **skip** any file that already exists and add only what's missing. That's how you pick up new files, such as `BuildDependencies.psd1`, new scripts and new `.example` templates, without touching anything you have. It doesn't update files you already have.
+`Update-MFProjectTemplate` replaces files that are unchanged from an earlier ModuleForge, adds missing ones, and leaves a file you've changed alone, writing ModuleForge's new version beside it as a `.new` file, for you to bring across what you want. It never changes `BuildDependencies.psd1`, so move its ModuleForge pin yourself.
 
-> **`-Force` overwrites and will clobber local edits, and resets your pins.** With `-Force` they overwrite the existing files outright, including `BuildDependencies.psd1`, which goes back to the default versions: if you have customised a workflow, the PR template, or a script, your changes are replaced with the stock template and lost. This can lead to unexpected outcomes, for example a reverted `runs-on`/`pool`, removed custom steps, or undone secrets wiring.
+[Updating Your Workflows and Templates](./tutorials/updating-scaffold.md) walks through it.
 
-Recommended upgrade process:
-
-1. Work on a dedicated branch, never straight on `main`, so the upgrade lands through a PR like any other change.
-2. Start from a clean working tree so the re-scaffold shows up as a clear, reviewable diff.
-3. Run the scaffold command(s) with `-Force`.
-4. **Review the diff carefully** and re-apply any customisations you had made to the regenerated files (custom runner/agent config, extra steps, secrets, environment setup).
-5. Run `.\scripts\Invoke-MFPester.ps1` and open the PR so the refreshed workflows validate themselves before merge.
-
-If you have heavily customised your files, upgrade selectively instead of using `-Force` over your live copies: re-scaffold into a separate clean clone of the repository (or any folder containing a `moduleForgeConfig.xml`, via the `-Path` parameter), then hand-merge only the changes you actually want.
+> **Avoid `-Force` on the scaffold commands to upgrade.** `Add-MFGithubScaffold -Force`, and the others, overwrite your files outright, losing your changes, and `Add-MFProjectScripts -Force` resets the pins in `BuildDependencies.psd1`.
 
 Upgrading across a minor version? [What's New](./whats-new.md) lists anything to check, such as new minimum versions.
 
@@ -185,19 +175,15 @@ Only GitHub Actions and Azure DevOps are currently supported. If you need anothe
 
 ### I need to build the module locally
 
-Use `Invoke-MFBuildPreRelease` from your project root. It reads the latest version from the local build manifest, increments the prerelease counter, and calls `Build-MFProject` for you:
+Use `Invoke-MFBuildPreRelease` from anywhere in your project. It builds the module as `0.0.0-zprev001`, then `zprev002` and on, so a local build can never be mistaken for a release, and `-Import` loads it into your session:
 
 ```powershell
-Invoke-MFBuildPreRelease
+Invoke-MFBuildPreRelease -Import
 ```
 
-**If this is your first build** (no prior build manifest exists), there is no version to increment from. In that case, call `Build-MFProject` directly with an explicit version:
+`-Version` builds a version of your choosing. PowerShell can't reload classes or enums in a session that has already imported the module, so start a new session to try changes to them. Before ModuleForge 1.5, it built your project's next prerelease, such as `1.2.0-prev004`, and needed a build to count on from.
 
-```powershell
-Build-MFProject -Version '0.0.1-prev001'
-```
-
-After that first build, `Invoke-MFBuildPreRelease` will work as expected for all subsequent local builds.
+To check everything the pipelines will, not just the build, run `Invoke-MFPreFlight`. See [Getting Started](./getting-started.md#writing-your-first-function).
 
 See [`Invoke-MFBuildPreRelease`](./functions/Invoke-MFBuildPreRelease.md) and [`Build-MFProject`](./functions/Build-MFProject.md) for full parameter references.
 
