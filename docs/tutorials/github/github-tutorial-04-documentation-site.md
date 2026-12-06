@@ -32,7 +32,7 @@ The practical consequence: the quality of your function reference is the quality
 
 Before you start you need a ModuleForge project that already **builds and releases to GitHub Packages**. If you have followed the [Getting Started](./github-tutorial-01-getting-started.md) and [Build and Release](../../build-and-release.md) guides and have at least one release in your repository's Packages, you are ready. The docs workflow installs your module *from that feed*, so there has to be something published to document.
 
-> The `Write-MFModuleDocs` function and the `docsUpdate.yml.example` workflow are added to your project by `Add-MFGithubScaffold`. If you scaffolded your project before these existed, re-run the scaffold with `-Force` to pull them in (see the [upgrade FAQ](../../faq.md)).
+> `Write-MFModuleDocs` comes with ModuleForge, and the docs workflow is turned on with `Add-MFProjectWorkflow -Name DocsUpdate`, as below. If your project is older than the scripts or workflows this page uses, update it first: see [Updating Your Workflows and Templates](../updating-scaffold.md).
 
 The docs site lives on its own **orphan branch** so it carries none of your source history, just the site content. From a clean working tree:
 
@@ -166,12 +166,13 @@ The workflow needs to push a branch and open a pull request against your `docs` 
 
 ## Enabling the ModuleForge docs workflow
 
-The workflow file ships with your scaffold as `.github/workflows/docsUpdate.yml.example`, on your **default branch** (alongside your other ModuleForge workflows and your source, not on the `docs` branch). It **must** live on the default branch for its triggers to work, so enable it the same way you land any other change to `main`: on a branch, then through a pull request.
+The workflow is turned on by name, and goes in `.github/workflows/docsUpdate.yml` on your **default branch** (alongside your other ModuleForge workflows and your source, not on the `docs` branch). It **must** live on the default branch for its triggers to work, so add it the same way you land any other change to `main`: on a branch, then through a pull request.
 
 ```bash
 # on a feature branch off main
-git mv .github/workflows/docsUpdate.yml.example .github/workflows/docsUpdate.yml
-git commit -m "chore: enable docs update workflow"
+pwsh -Command "Add-MFProjectWorkflow -Name DocsUpdate"
+git add .github/workflows/docsUpdate.yml
+git commit -m "ci: turn on the docs update workflow"
 git push -u origin enable-docs-workflow
 # then open a PR into main and merge it
 ```

@@ -15,13 +15,13 @@ The `psgalleryRelease.yml` workflow publishes a tagged release from your GitHub 
 
 ## Step 1 - Get the workflow file
 
-The `psgalleryRelease.yml` file is bundled with ModuleForge's GitHub scaffold. If you have already run `Add-MFGithubScaffold`, run it again without `-Force` to pick up any new workflow files while leaving your existing customised workflows untouched:
+The `psgalleryRelease.yml` workflow is one of ModuleForge's optional GitHub workflows. Turn it on by name, from your project root:
 
 ```powershell
-Add-MFGithubScaffold
+Add-MFProjectWorkflow -Name PSGalleryRelease
 ```
 
-Files that already exist in your `.github/` folder are skipped. Only missing files - including `psgalleryRelease.yml` if it wasn't there before - are copied.
+It adds `.github/workflows/psgalleryRelease.yml`, or, in a project from before ModuleForge 1.5, renames its `psgalleryRelease.yml.example`, keeping any changes you made to it.
 
 Commit the new file to `main` before continuing:
 

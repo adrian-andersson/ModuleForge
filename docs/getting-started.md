@@ -63,13 +63,14 @@ New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffol
 
 Use `-Scaffold AzureDevOps` for Azure DevOps pipelines, or `-Scaffold GitHub,AzureDevOps` for both. You can also add the CI scaffold later, or to an existing project, with `Add-MFGithubScaffold` or `Add-MFAzureDevOpsScaffold`.
 
-**Optional: Project Rules.** To check your code against your own standards as well as the default lint, add the ready-made rule sets. One checks for Constrained Language Mode compatibility, the other that every public function has a help example:
+Two more switches set up the rest in the same step:
+
+- **`-ProjectRules`** adds ready-made Project Rules, which check your code against your own standards as well as the default lint: Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform code and secrets. See [Project Rules](./Concepts/ProjectRules.md). `Add-MFProjectRules` adds them later.
+- **`-AddConventions`** adds `CONVENTIONS.md` and `AGENTS.md`: the project's rules, and facts ModuleForge keeps up to date, for contributors and AI assistants. See [Working with AI](./working-with-ai.md). `Add-MFConventions` adds them later.
 
 ```powershell
-Add-MFProjectRules
+New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffold GitHub -ProjectRules -AddConventions
 ```
-
-See [Project Rules](./Concepts/ProjectRules.md) for what they do, and how to add your own.
 
 Commit the scaffolding back to `main` before doing anything else - the CI workflows need to exist on the default branch before they can run.
 
@@ -89,7 +90,8 @@ MyModule/
 │   ├── classes/            ← PowerShell classes
 │   ├── enums/              ← enum definitions
 │   ├── validationClasses/  ← custom [ValidateScript] types
-│   └── resource/           ← non-code files bundled with the module
+│   ├── resource/           ← non-code files bundled with the module
+│   └── about/en-US/        ← about topics, about_*.help.txt, which Get-Help finds
 ├── scripts/                ← scripts the pipelines run, which you can run locally too
 ├── buildTest/              ← tests of the published module, for the optional Build Test
 ├── BuildDependencies.psd1  ← the module versions your pipelines install
@@ -97,7 +99,9 @@ MyModule/
 └── .github/workflows/      ← CI/CD workflows (GitHub), or .azuredevops/pipelines/ (Azure DevOps)
 ```
 
-Files ending `.example` in the workflows or pipelines folder are optional extras, such as [Build Test](./tutorials/build-test.md) and Project Rules. Rename one to remove `.example` and enable it.
+Optional workflows, such as [Build Test](./tutorials/build-test.md), publishing to PSGallery, and the docs site, are turned on by name: `Add-MFProjectWorkflow -Name BuildTest`. `Get-MFProjectTemplate` shows which you have, and whether each file ModuleForge gave you is up to date. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
+
+**About topics:** a file such as `source/about/en-US/about_MyModule.help.txt` ships with the module, and `Get-Help about_MyModule` shows it, under any language PowerShell runs in. It's a good place for how the module's commands fit together.
 
 Each function gets its own file. Each function file gets its own `FunctionName.Tests.ps1` alongside it - Pester picks these up automatically.
 
@@ -194,6 +198,36 @@ Or run the full test suite with code coverage - mirrors exactly what the CI pipe
 
 `Invoke-MFPester.ps1` is a standalone script (added to your project by `Add-MFProjectScripts`) that discovers all `*.Tests.ps1` files under `source/functions/`, `source/public/` and `source/private/` (plus a root `tests/` folder if you have one), runs them with code coverage enabled, and reports the results. Use this before opening a PR to confirm you're in the same state the automated pipeline will see. On Constrained Language Mode systems, add `-SkipCodeCoverage` - coverage instrumentation cannot run there.
 
+**Build it and try it**, as a version no release can have, `0.0.0-zprev001` and on, imported into your session:
+
+```powershell
+Invoke-MFBuildPreRelease -Import
+Get-Greeting -Name 'PowerShell'
+```
+
+**Before opening a PR, check everything the pipelines will**, locally, each check in a new process:
+
+```powershell
+Invoke-MFPreFlight
+```
+
+```text
+Step         Status   Summary
+----         ------   -------
+ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+Templates    Passed   14 current, 0 changed by you
+Commits      Passed   2 commits since it left main, each with a prefix this project knows
+Tests        Passed   12 passed, 0 failed, coverage 94%
+Lint         Passed   0 errors, 0 warnings, 0 information, in 3 files
+ProjectRules Passed   HelpExamples Clean, NestedFunctions Clean
+Build        Passed   0.0.0-zprev002
+BuildTest    Passed   8 passed, 0 failed, against 0.0.0-zprev002
+NextRelease  Passed   New Prerelease Series: minor. 1 new feature since v1.0.0
+ReleaseNotes Passed   Prerelease Change Log since v1.0.0: 1 entries
+```
+
+It also checks your commit subjects will be in the release notes, and says which Release choice to make when you run Build and Release. `Get-MFProject` shows where the project stands in about a second, without running anything.
+
 > Looking for a house style for the code inside your functions? The [PowerShell Style Recommendations](./Concepts/PowerShellStyle.md) page collects a set of optional, non-binding conventions (quoting, collections, function shape, cross-platform habits) you can adopt as a starting point.
 
 Commit with the right prefix so your changelog generates correctly:
@@ -213,6 +247,8 @@ test: add Pester tests for Get-Greeting
 | Advanced features - enums, classes, private functions | [AstroCmdlets: An Advanced Tutorial](./tutorials/github/github-tutorial-02-full-ModuleForge-Featureset.md) |
 | Azure DevOps setup | [Azure DevOps Tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) |
 | Your release rhythm, in practice | [Making the Most of Releases](./tutorials/releases.md) |
+| Working with an AI assistant | [Working with AI](./working-with-ai.md) |
+| Keeping workflows and scripts up to date | [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md) |
 | Choosing version and release options | [Build and Release Guide](./build-and-release.md) |
 | Installing from your private feed | [Using Private Package Feeds](./tutorials/private-package-feeds.md) |
 | Checking the module you published | [Testing the Published Module](./tutorials/build-test.md) |

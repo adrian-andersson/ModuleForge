@@ -23,7 +23,7 @@ It is optional, additive and advisory:
 Add-MFProjectRules
 ```
 
-This adds six ready-made rule sets to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) in whichever CI folders your project has, by renaming `projectRules.yml.example` to `projectRules.yml`. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
+This adds six ready-made rule sets to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) for each platform your project uses, as `Add-MFProjectWorkflow -Name ProjectRules` does. In a project from before ModuleForge 1.5, it renames `projectRules.yml.example`, keeping any changes you made to it. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
 
 Starting a new project? `New-MFProject -ProjectRules` does the same as part of creating it. Pass `-Scaffold` too, and the Project Rules workflow is enabled in the CI scaffold it adds, so one command sets up everything:
 

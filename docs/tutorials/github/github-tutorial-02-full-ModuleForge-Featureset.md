@@ -1144,10 +1144,10 @@ The build automatically derives the next version from git tags, generates a chan
 
 Your unit tests load functions from `source/`, so they can't see what the build does to them. This module has classes, an enum, a validation class, a resource file and an alias, which is exactly where a build can go wrong, so it's a good one for [Build Test](../build-test.md).
 
-Enable it by renaming the workflow, then commit to `main` through a pull request as usual:
+Turn it on by name, then commit to `main` through a pull request as usual:
 
 ```powershell
-Rename-Item .github/workflows/buildTest.yml.example buildTest.yml
+Add-MFProjectWorkflow -Name BuildTest
 ```
 
 From the next Build and Release on, Build Test installs the version just published and runs `buildTest/Module.Build.Tests.ps1` against it: it checks all five public functions and the `blastOff` alias are exported, and that `Get-AlienVisitorWelcome` stays private.
