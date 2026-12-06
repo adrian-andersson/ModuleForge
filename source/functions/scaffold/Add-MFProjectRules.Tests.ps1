@@ -14,8 +14,17 @@ BeforeAll{
     $fileName = ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
     $functionName = 'Add-MFProjectRules'
     . $fileName
-    #It calls Add-MFProjectScripts, so load it for the call to resolve
-    . $PSCommandPath.Replace('Add-MFProjectRules.Tests.ps1','Add-MFProjectScripts.ps1')
+    #It calls Add-MFProjectScripts, and Add-MFProjectWorkflow to turn on the workflow, so load them and theirs
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Add-MFProjectScripts.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFProjectPlatform.ps1'
+        'Get-MFProjectTemplate.ps1'
+        'Add-MFProjectWorkflow.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
 
     #A project with only an empty config file, which is all these functions check for
     function New-TestProject
@@ -113,7 +122,7 @@ Describe 'Add-MFProjectRules enables the workflow' {
         Get-Content (Join-Path $path '.github/workflows/projectRules.yml') | Should -Be 'name: my edited example'
     }
     It 'Should add the GitHub workflow when there is no example' {
-        $path = New-TestProject -Name 'ghNoExample' -Folders '.github'
+        $path = New-TestProject -Name 'ghNoExample' -Folders '.github/workflows'
         Add-MFProjectRules -ModulePath $path
         Get-Content (Join-Path $path '.github/workflows/projectRules.yml') -Raw | Should -Match 'Invoke-MFProjectRules'
     }
@@ -127,6 +136,12 @@ Describe 'Add-MFProjectRules enables the workflow' {
         'name: mine' | Set-Content (Join-Path $path '.github/workflows/projectRules.yml')
         Add-MFProjectRules -ModulePath $path
         Get-Content (Join-Path $path '.github/workflows/projectRules.yml') | Should -Be 'name: mine'
+    }
+    It 'Should not take a .github folder with no workflows, such as one for scripts, as a GitHub project' {
+        $path = New-TestProject -Name 'ghScriptsOnly' -Folders '.github/scripts','.azuredevops/pipelines'
+        Add-MFProjectRules -ModulePath $path
+        Test-Path (Join-Path $path '.github/workflows') | Should -Be $false
+        Test-Path (Join-Path $path '.azuredevops/pipelines/projectRules.yml') | Should -Be $true
     }
     It 'Should not create a CI folder that is not there' {
         $path = New-TestProject -Name 'noCi'

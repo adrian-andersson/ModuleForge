@@ -1,0 +1,138 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    $WarningPreference = 'SilentlyContinue'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFProjectPlatform.ps1'
+        'Get-MFProjectTemplate.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
+    #Load This File
+    $functionName = 'Add-MFProjectWorkflow'
+    . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+
+    #Stand-in templates, with a known history, read through $mockPsScriptRoot
+    . (Join-Path $projectRoot 'tests/fixtures/TemplateFixture.ps1')
+    $mockPsScriptRoot = New-MFTemplateFixture -Root (Join-Path $TestDrive 'mf')
+
+    $textOf = { param($Project, $Path) ([IO.File]::ReadAllText((Join-Path $Project $Path))).TrimEnd() }
+    $gitHubProject = @{ '.github/workflows/pesterTest.yml' = 'name: pester v2'; '.github/PULL_REQUEST_TEMPLATE.md' = 'short template v2' }
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function directly, not from an imported module' {
+        (Get-Command $functionName).Source | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Add-MFProjectWorkflow' {
+    It 'Should add an optional workflow, for the platform the project uses' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'add' -Files $gitHubProject
+        $result = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        & $textOf $project '.github/workflows/buildTest.yml' | Should -Be 'name: buildtest v2'
+        Test-Path (Join-Path $project '.azuredevops') | Should -BeFalse
+        $result.Action | Should -Be 'Added'
+    }
+
+    It 'Should add one for each platform the project uses' {
+        $files = $gitHubProject.Clone()
+        $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'both' -Files $files
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml') | Should -BeTrue
+        Test-Path (Join-Path $project '.azuredevops/pipelines/buildTest.yml') | Should -BeTrue
+    }
+
+    It 'Should add only for -Platform when given' {
+        $files = $gitHubProject.Clone()
+        $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'onePlatform' -Files $files
+        $null = Add-MFProjectWorkflow -Name BuildTest -Platform AzureDevOps -ModulePath $project
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml') | Should -BeFalse
+        Test-Path (Join-Path $project '.azuredevops/pipelines/buildTest.yml') | Should -BeTrue
+    }
+
+    It 'Should warn, and skip, a workflow a platform doesn''t have' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'noPsGalleryOnAzd' -Files @{ '.azuredevops/pipelines/pesterTest.yml' = 'name: azd pester v2' }
+        $null = Add-MFProjectWorkflow -Name PSGalleryRelease -ModulePath $project -WarningVariable warned
+        "$warned" | Should -BeLike "*PSGalleryRelease isn't available for AzureDevOps*"
+        Test-Path (Join-Path $project '.azuredevops/pipelines/psgalleryRelease.yml') | Should -BeFalse
+    }
+
+    It 'Should rename a .example from an earlier ModuleForge, keeping its changes' {
+        $files = $gitHubProject.Clone()
+        $files['.github/workflows/buildTest.yml.example'] = 'name: my edited build test'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'rename' -Files $files
+        $result = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        & $textOf $project '.github/workflows/buildTest.yml' | Should -Be 'name: my edited build test'
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml.example') | Should -BeFalse
+        $result.Action | Should -Be 'Renamed'
+    }
+
+    It 'Should leave a workflow that''s already on, with changes, unless -Force' {
+        $files = $gitHubProject.Clone()
+        $files['.github/workflows/buildTest.yml'] = 'name: mine'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'changed' -Files $files
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project -WarningVariable warned
+        & $textOf $project '.github/workflows/buildTest.yml' | Should -Be 'name: mine'
+        "$warned" | Should -BeLike '*with changes*-Force*'
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project -Force
+        & $textOf $project '.github/workflows/buildTest.yml' | Should -Be 'name: buildtest v2'
+    }
+
+    It 'Should do nothing for a workflow that''s already on' {
+        $files = $gitHubProject.Clone()
+        $files['.github/workflows/buildTest.yml'] = 'name: buildtest v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'alreadyOn' -Files $files
+        Add-MFProjectWorkflow -Name BuildTest -ModulePath $project | Should -BeNullOrEmpty
+    }
+
+    It 'Should swap the short pull request template for the detailed one, as it''s unchanged' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'detailed' -Files $gitHubProject
+        $result = Add-MFProjectWorkflow -Name DetailedPullRequestTemplate -ModulePath $project
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'detailed template v2'
+        $result.Action | Should -Be 'Replaced'
+    }
+
+    It 'Should not swap a pull request template with changes, unless -Force' {
+        $files = $gitHubProject.Clone()
+        $files['.github/PULL_REQUEST_TEMPLATE.md'] = 'my own template'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'detailedChanged' -Files $files
+        $null = Add-MFProjectWorkflow -Name DetailedPullRequestTemplate -ModulePath $project
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'my own template'
+    }
+
+    It 'Should change nothing with -WhatIf' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'whatIf' -Files $gitHubProject
+        $null = Add-MFProjectWorkflow -Name BuildTest,DetailedPullRequestTemplate -ModulePath $project -WhatIf
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml') | Should -BeFalse
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'short template v2'
+    }
+
+    It 'Should throw when the project has no workflows for any platform, and -Platform isn''t given' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'noPlatform'
+        { Add-MFProjectWorkflow -Name BuildTest -ModulePath $project } | Should -Throw '*Add-MFGithubScaffold*'
+    }
+
+    It 'Should add for -Platform even when the project has no workflows yet' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'newPlatform'
+        $null = Add-MFProjectWorkflow -Name BuildTest -Platform GitHub -ModulePath $project
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml') | Should -BeTrue
+    }
+
+    It 'Should throw without a ModuleForge config' {
+        $notProject = Join-Path $TestDrive 'notProject'
+        $null = New-Item -ItemType Directory -Path $notProject -Force
+        { Add-MFProjectWorkflow -Name BuildTest -Platform GitHub -ModulePath $notProject } | Should -Throw '*No ModuleForge config*'
+    }
+}

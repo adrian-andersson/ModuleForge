@@ -69,10 +69,8 @@ Describe 'Add-MFGithubScaffold should Copy Files' {
         get-Item $prTemplateFile|Should -Not -BeNullOrEmpty
         get-content $prTemplateFile|should -Not -BeNullOrEmpty
     }
-    It 'Should add the detailed PR template as .example, so the short one is used' {
-        $example = $prTemplateFile + '.example'
-        $example|Should -Exist
-        get-content $example -Raw|should -Match 'Type of Changes included in this PR'
+    It 'Should add the short PR template, and not the detailed one, which Add-MFProjectWorkflow turns on' {
+        ($prTemplateFile + '.example')|Should -Not -Exist
         get-content $prTemplateFile -Raw|should -Match '## Type of change'
     }
     It 'Should have created the workflows folder '  {
@@ -86,8 +84,8 @@ Describe 'Add-MFGithubScaffold should Copy Files' {
         get-Item $buildandreleaseFile|Should -Not -BeNullOrEmpty
         get-content $buildandreleaseFile|should -Not -BeNullOrEmpty
     }
-    It 'Should have left the project rules workflow disabled' {
-        $projectRulesExample|Should -Exist
+    It 'Should not add the optional project rules workflow, or its .example' {
+        $projectRulesExample|Should -Not -Exist
         $projectRulesActive|Should -Not -Exist
     }
     It 'Should have added the script the project rules workflow calls' {
@@ -97,8 +95,8 @@ Describe 'Add-MFGithubScaffold should Copy Files' {
 }
 
 Describe 'Add-MFGithubScaffold adds the build test' {
-    It 'Should have added the buildTest workflow disabled, as .example' {
-        (join-path $workflowsFolder 'buildTest.yml.example')|Should -Exist
+    It 'Should not add the optional buildTest workflow, or its .example' {
+        (join-path $workflowsFolder 'buildTest.yml.example')|Should -Not -Exist
         (join-path $workflowsFolder 'buildTest.yml')|Should -Not -Exist
     }
     It 'Should have added the generic build test' {

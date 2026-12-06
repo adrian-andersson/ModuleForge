@@ -29,6 +29,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          #All history and tags, so tests/TemplateHistory.Tests.ps1 can check the template history against every release
+          fetch-depth: 0
 
       - name: Install dependencies
         shell: pwsh
