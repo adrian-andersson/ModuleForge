@@ -31,6 +31,9 @@ This cmdlet has the following aliases,
 ## DESCRIPTION
 
 This function queries Git for available tags and processes them as semantic versions.
+Only tags that are semantic versions exactly are read: major.minor.patch, with an optional -prerelease, +build and
+leading v.
+Others, such as v1.5, 01.2.3 or a .NET four-part v1.2.3.4, are left out.
 If no tags are found, or if no tags match semver format, it initializes a new version starting from `1.0.0`.
 If Git is unavailable or returns an error, a warning is displayed, and processing continues gracefully.
 

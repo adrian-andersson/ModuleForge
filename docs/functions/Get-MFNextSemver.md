@@ -20,13 +20,13 @@ Increments the version of a Semantic Version (SemVer) object.
 ### default (Default)
 
 ```
-Get-MFNextSemver -Version <semver> [-Increment <string>] [-StableRelease]
+Get-MFNextSemver -Version <string> [-Increment <string>] [-StableRelease]
 ```
 
 ### preRelease
 
 ```
-Get-MFNextSemver -Version <semver> [-Increment <string>] [-PreRelease] [-PreReleaseLabel <string>]
+Get-MFNextSemver -Version <string> [-Increment <string>] [-PreRelease] [-PreReleaseLabel <string>]
 ```
 
 ### Initial
@@ -209,10 +209,12 @@ HelpMessage: ''
 
 ### -Version
 
-Semver Version
+The version to work from, as a semver or text: a semantic version exactly, such as 1.4.0 or v1.5.0-prev008.
+Not 1.5, which [semver] would read as 1.5.0, or a .NET version such as 1.2.3.4.
+Text, so what was given can be checked before PowerShell converts it
 
 ```yaml
-Type: System.Management.Automation.SemanticVersion
+Type: System.String
 DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
@@ -243,11 +245,11 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## INPUTS
 
-### [semver] - Will accept a Semver from pipeline or via direct assignment
+### [semver] or [string] - Will accept a Semver
 
 {{ Fill in the Description }}
 
-### System.Management.Automation.SemanticVersion
+### System.String
 
 {{ Fill in the Description }}
 

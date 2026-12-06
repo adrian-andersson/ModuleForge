@@ -22,9 +22,10 @@ Update the parameters of a moduleForge project
 ```
 Update-MFProject [[-ModuleName] <string>] [[-Description] <string>] [[-MinimumPsVersion] <version>]
  [[-TestDependencies] <string>] [[-SourceProvenance] <string>] [[-BuildTestReleaseNotes] <bool>]
- [[-ChangelogAttribution] <bool>] [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>]
- [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
- [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
+ [[-ChangelogAttribution] <bool>] [[-PreferredTestFileLocation] <string>]
+ [[-PreferredPublicFolder] <string>] [[-ChangeLogTypes] <hashtable>] [[-ModuleAuthors] <string[]>]
+ [[-CompanyName] <string>] [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>]
+ [[-LicenseUri] <string>] [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
  [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-ModulePath] <string>]
  [[-ConfigFile] <string>] [-WhatIf] [-Confirm]
 ```
@@ -56,6 +57,19 @@ It updates the module name, description, authors, company name, tags, project UR
 The function will update the specified parameters in the module project configuration file.
 
 ### EXAMPLE 2
+
+Update-MFProject -ChangeLogTypes @{ ci = $true; docs = $false; security = 'Security Fixes' }
+
+#### DESCRIPTION
+Lists ci: commits in the changelog, leaves docs: out, and adds security: under its own heading, for releases
+and the docs changelog.
+The other defaults stay as they are.
+Get-MFGitPrefixHelp shows the result.
+
+#### OUTPUT
+The function will update changeLogTypes in the module project configuration file.
+
+### EXAMPLE 3
 
 Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
@@ -113,6 +127,31 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -ChangeLogTypes
+
+Changes to the changelog's commit prefixes, kept as changeLogTypes, so releases and the docs changelog follow them.
+Only the changes: $true lists a known prefix such as ci, $false leaves one out, and text sets the heading, adding a
+prefix that isn't known.
+Replaces the project's earlier changes, and @{} goes back to the defaults.
+See Get-MFGitPrefixHelp
+
+```yaml
+Type: System.Collections.Hashtable
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 9
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -CompanyName
 
 Company Name.
@@ -125,7 +164,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 8
+  Position: 11
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -146,7 +185,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 18
+  Position: 21
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -189,7 +228,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 15
+  Position: 18
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -232,7 +271,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 14
+  Position: 17
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -253,7 +292,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 11
+  Position: 14
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -275,7 +314,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 12
+  Position: 15
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -318,7 +357,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 7
+  Position: 10
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -362,7 +401,7 @@ Aliases:
 - path
 ParameterSets:
 - Name: (All)
-  Position: 17
+  Position: 20
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -384,7 +423,52 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 9
+  Position: 12
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PreferredPublicFolder
+
+The folder New-MFFunction puts exported functions in: Functions or Public.
+The build reads both.
+See New-MFProject
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 8
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PreferredTestFileLocation
+
+Where New-MFFunction puts a new function's test: SideBySide or TestsFolder.
+See New-MFProject
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 7
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -406,7 +490,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 16
+  Position: 19
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -428,7 +512,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 10
+  Position: 13
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -449,7 +533,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 13
+  Position: 16
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
