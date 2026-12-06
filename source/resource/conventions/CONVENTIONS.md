@@ -12,9 +12,9 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 ## Rules
 
-1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules.
+1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules. [Samples](#samples) of a function and its test are below, for more help.
 2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused.
-3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
+3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. See [Tests](#tests), and the [test sample](#a-test). Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
 4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
 5. **Integration and dependency tests go in `buildTest/`.** They run against the *published* module, installed as a user would install it, after Build and Release, so they can call it for real, with the modules it depends on. See [Testing the published module](#testing-the-published-module).
 6. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
@@ -96,6 +96,8 @@ $template = Get-Content -Path (Join-Path $resourceFolder 'welcome.txt') -Raw
 ```
 
 `$PSScriptRoot` is the module's folder once it's built. A test sets `$mockPsScriptRoot` to the `source` folder instead.
+
+> **Resources aren't scanned for secrets.** Lint and Project Rules, SecretsScan included, only read the `.ps1` files in `source/`'s code folders, never `source/resource/` or `source/bin/`, which are copied into the module, and published, as they are. Never put a token, key, password or connection string in a resource file: read it at runtime, from an environment variable or a secret store.
 
 ---
 
