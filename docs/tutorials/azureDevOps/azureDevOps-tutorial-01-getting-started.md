@@ -48,7 +48,7 @@ Install-PSResource -repository PSGallery -Name Pester,PSScriptAnalyzer,ModuleFor
 
 1. From your repository directory, run `New-MFProject` with `-Scaffold AzureDevOps`, as per the example below. This builds the project files, and adds the Azure Pipelines YAML files and a PR template to the `.azuredevops` directory, in one step
 2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders
-3. Check the `.azuredevops/pipelines` directory was created. It has three active pipelines, for Pester testing, linting, and Build and Release. The files ending `.example` are optional extras you can enable later by renaming them
+3. Check the `.azuredevops/pipelines` directory was created. It has three pipelines, for Pester testing, linting, and Build and Release. Optional pipelines, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
 4. With your filestructure created and pipelines added, commit and sync your repository back to origin\main
    - You should use a proper commit message, something like `chore: Initialised ModuleForge project with scaffolding & workflows'
 

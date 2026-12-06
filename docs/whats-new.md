@@ -12,7 +12,25 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ## 1.5.0 (in prerelease)
 
-1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev009`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev011`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+
+**Keep your workflows, scripts and rules up to date**
+- **`Get-MFProjectTemplate`** checks every file ModuleForge gave your project, the workflows, pull request template, `scripts/`, Build Test and Project Rules, and says whether each is current, outdated, missing, or changed by you.
+- **`Update-MFProjectTemplate`** updates the outdated ones and adds the missing ones. A file you've changed is left alone, with ModuleForge's new version written beside it as a `.new` file, to compare. No more re-scaffolding with `-Force` and hand-merging. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
+- **`Add-MFProjectWorkflow -Name BuildTest`** turns on an optional workflow by name: `BuildTest`, `ProjectRules`, `DocsUpdate` or `PSGalleryRelease`, or switches between the short and detailed pull request templates.
+
+**Check everything before a pull request**
+- **`Invoke-MFPreFlight`** runs what the pull request and release pipelines will, locally, each in a new process: the tests, lint, Project Rules, a build, and Build Test against it. It also checks your commit subjects will be in the release notes, warns when templates are out of date, says which Release choice to make, and previews the release notes. `-FailOnError` makes it usable in a git hook.
+- **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprev001`, then `zprev002` and on, and imports it into your session, so you can try your changes straight away, with a version no release can have.
+- **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates.
+
+**Ready for AI assistants**
+- **`Add-MFConventions`**, or `New-MFProject -AddConventions`, adds `CONVENTIONS.md`: the project's rules, with samples, for contributors and AI assistants, plus a **Project facts** block that ModuleForge keeps up to date from your settings. It adds an `AGENTS.md` pointing to it, which many AI tools read first.
+- **`Get-Help about_ModuleForge`** sets out the workflow, from inside the module.
+- See [Working with AI](./working-with-ai.md).
+
+**About topics for your module**
+- Put `about_*.help.txt` files in `source/about/en-US/`, and they ship with the module, where `Get-Help` finds them. New projects get the folder, and Build Test checks each topic ships.
 
 **Stable release notes that describe the whole series**
 - A stable release's notes list everything since the last stable release, across all of its prereleases, under **Complete Series Change Log**. Before, Promote to Stable listed only what was new since the last prerelease, which was often nothing.
@@ -57,6 +75,8 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`Get-MFGitChangeLog`** orders releases by version, not by date, so two releases from the same commit are no longer listed out of order, and lists sections in reading order.
 - The build reads class files as classes when the project is stored under a folder named `private` or `functions`, such as macOS's temporary folder.
 - **Only semantic versions count as releases.** Version tags are read exactly as [Semantic Versioning](https://semver.org) writes them, such as `v1.2.0` or `v1.2.0-prev002`. Tags such as `v1.2`, `01.2.0` or `v1.2.0.0` are ignored, where before `v1.2` could be taken as the newest release, and `v1.2.0.0` stopped `Get-MFGitLatestVersion`. `Get-MFNextSemver -Version` likewise refuses `1.2` and `1.2.0.0`.
+- New projects get a `.gitignore` with `build/` and `coverage.xml`, so a local build doesn't show up as changes.
+- The **CrossPlatform** rule no longer reads a web address in a string as a path with the wrong case.
 
 ### Upgrading from 1.4.1
 
@@ -68,6 +88,9 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`source/public` needs ModuleForge 1.5.0 or newer to build, and the new Pester and lint workflows,** the new `scripts/Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, and, with Build Test, the new `buildTest/Module.Build.Tests.ps1`. Until then, functions in `public` aren't built, tested or linted.
 - **Tests that load other files by folder break if you move a function to `source/public`,** such as a test that loads `New-Thing.ps1` from `functions`. Load it by file name, as tests made by `New-MFFunction` do, with `scripts/Get-MFTestDependency.ps1`, so it's found wherever it is.
 - To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
+- **Upgrade with `Update-MFProjectTemplate`**, not by re-running the scaffold with `-Force`. Its first run on a project updated by hand may show a few files as changed by you. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md#projects-from-before-moduleforge-15).
+- **The scaffolds no longer add `.example` files.** Turn optional workflows on with `Add-MFProjectWorkflow`, which renames a leftover `.example` of one, keeping your changes.
+- **`Invoke-MFBuildPreRelease` builds `0.0.0-zprevNNN`**, not your project's next prerelease, such as `1.2.0-prev004`. Use `-Version` to build a particular version.
 
 ---
 

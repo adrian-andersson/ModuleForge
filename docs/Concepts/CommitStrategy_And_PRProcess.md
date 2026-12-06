@@ -84,7 +84,7 @@ The Release section uses the same wording as the Build and Release form, so whoe
 
 ### Prefer the detailed template?
 
-Projects scaffolded before ModuleForge 1.4.1 had a longer template, with a checkbox for each kind of change. It's still scaffolded, as `PULL_REQUEST_TEMPLATE.md.example` in `.github` (`pull_request_template.md.example` in `.azuredevops`). To use it, replace the template with it, renamed without `.example`.
+Projects scaffolded before ModuleForge 1.4.1 had a longer template, with a checkbox for each kind of change. To use it instead, run `Add-MFProjectWorkflow -Name DetailedPullRequestTemplate`, and `Add-MFProjectWorkflow -Name PullRequestTemplate` to go back to the short one. Either swaps an unchanged template, and leaves one you've edited alone, unless you add `-Force`.
 
 ### How It Connects
 

@@ -6,11 +6,9 @@ nav_order: 6
 ---
 # Updating Your Workflows and Templates
 
-New ModuleForge versions often improve the workflows, pipelines and pull request template it scaffolded into your project. Your project keeps the old copies until you update them. This page shows how to update them safely, without losing changes you made yourself.
+New ModuleForge versions often improve the files it gave your project: the workflows or pipelines, the pull request template, the `scripts/` they run, Build Test, and Project Rules. Your project keeps its copies until you update them. ModuleForge 1.5 does most of this for you, and only asks you to look at the files you've changed yourself.
 
-**The short version:** update ModuleForge, make a branch, run the scaffold again with `-Force`, put back anything of yours it overwrote, and open a pull request.
-
-> **This is a temporary process.** A future version of ModuleForge will tell you which files are out of date, update the ones you haven't changed, and only ask you to review the ones you have. Until then, this page is the safe way to do it by hand.
+**The short version:** update ModuleForge, make a branch, run `Update-MFProjectTemplate`, look at any `.new` files it writes, move the ModuleForge pin, and open a pull request.
 
 > **Why copy the workflows into your project at all?** GitHub can share workflows between repositories, which would avoid updating them like this. ModuleForge doesn't use that, so it works the same way on GitHub and Azure DevOps, and on any other platform it might support in future.
 
@@ -20,7 +18,7 @@ New ModuleForge versions often improve the workflows, pipelines and pull request
 
 - **Your working tree is clean.** Commit or stash anything in progress, so the only changes on the branch are the update.
 - **You're on an up-to-date main branch.** Run `git switch main` then `git pull`.
-- **Expect to spend about 15 minutes**, most of it reviewing the changes.
+- **Read the version's [What's New](../whats-new.md)**, especially its upgrade notes.
 
 ---
 
@@ -30,7 +28,7 @@ New ModuleForge versions often improve the workflows, pipelines and pull request
 Update-PSResource -Name ModuleForge
 ```
 
-If you installed it with `Install-Module`, use `Update-Module -Name ModuleForge` instead. Then start a new PowerShell session, so the new version is the one that runs, and check it:
+Add `-Prerelease` for a prerelease. If you installed it with `Install-Module`, use `Update-Module -Name ModuleForge` instead. Then start a new PowerShell session, so the new version is the one that runs, and check it:
 
 ```powershell
 Import-Module ModuleForge
@@ -40,88 +38,126 @@ Import-Module ModuleForge
 ## 2. Create a branch
 
 ```powershell
-git switch -c chore/update-scaffold
+git switch -c ci/update-templates
 ```
 
-## 3. Run the scaffold again
+## 3. See what's out of date
 
-Run the line for your platform, from your project's root folder:
+From your project's root folder:
 
 ```powershell
-# GitHub
-Add-MFGithubScaffold -Force
-
-# Azure DevOps
-Add-MFAzureDevOpsScaffold -Force
+Get-MFProjectTemplate | Where-Object Status -ne 'Current'
 ```
 
-Then the scripts the workflows call, and, if you use Project Rules, the rules:
+```text
+Path                                   Status     Version
+----                                   ------     -------
+.github/workflows/buildandrelease.yml  Customised
+.github/workflows/pesterTest.yml       Outdated   1.4.1
+.github/workflows/docsUpdate.yml       NotEnabled
+scripts/Invoke-MFPester.ps1            Outdated   1.4.1
+scripts/Get-MFTestDependency.ps1       Missing
+```
+
+It checks every file ModuleForge gives a project, for the platforms you use and the rule sets you have, and changes nothing. Each file has a status:
+
+| Status | Means | Update-MFProjectTemplate |
+| --- | --- | --- |
+| **Current** | The same as this ModuleForge's template | Leaves it alone |
+| **Outdated** | The same as an earlier ModuleForge's, named in Version, so you haven't changed it | Replaces it |
+| **Customised** | The same as no ModuleForge template, so you, or someone, changed it | Writes the new template beside it, as `<file>.new` |
+| **Missing** | Not there, though the project should have it | Adds it |
+| **NotEnabled** | An optional workflow you haven't turned on | Leaves it alone |
+
+Line endings and white space at the end of a file are ignored, as git and editors change them.
+
+## 4. Update
+
+See what it will do first, then do it:
 
 ```powershell
-Add-MFProjectScripts -Force
-
-# Only if your project has a PSScriptAnalyzer folder
-Add-MFProjectRules -Force
+Update-MFProjectTemplate -WhatIf
+Update-MFProjectTemplate
 ```
 
-Each command prints a warning for every file it overwrites. That list is a good guide to what to review next.
+```text
+WARNING: .github/workflows/buildandrelease.yml has your changes, so ModuleForge's template is beside it as buildandrelease.yml.new. Bring across what you need, then delete the .new file
 
-> `Add-MFProjectScripts -Force` also replaces `BuildDependencies.psd1`, pinning ModuleForge to the version you just installed. That is usually what you want, so CI runs the same ModuleForge as your new workflows. If you pinned anything else in that file, you'll put it back in step 4.
+Path                                   Action   Was
+----                                   ------   ---
+.github/workflows/buildandrelease.yml  WroteNew Customised
+.github/workflows/pesterTest.yml       Updated  Outdated (1.4.1)
+scripts/Invoke-MFPester.ps1            Updated  Outdated (1.4.1)
+scripts/Get-MFTestDependency.ps1       Added    Missing
+```
 
-## 4. Review the changes
+If the project has a [CONVENTIONS.md](../working-with-ai.md), it also brings its Project facts up to date, leaving the rest of that file alone.
 
-> **Never changed these files?** Then everything that changed is ModuleForge's own update, and this step is a quick skim. Changing a version pin in `BuildDependencies.psd1` counts as a change, and if you enabled any optional workflows, still do step 5.
+## 5. Bring across what you need from each `.new` file
 
-See what changed:
+> **Never changed these files?** Then there are no `.new` files, and you can skip this step.
+
+A `.new` file is ModuleForge's new template, beside your changed copy. Compare them:
 
 ```powershell
-git status
+git diff --no-index .github/workflows/buildandrelease.yml .github/workflows/buildandrelease.yml.new
 ```
 
-- **Modified** files are the ones that were updated.
-- **Untracked** files are new, added by this ModuleForge version.
+Lines marked `+` are in the new template, and `-` in yours. **What you're looking for is ModuleForge's improvements you want, without losing what you added.** Either:
 
-Open each modified file's diff, in your editor's source control view or with `git diff <file>`. Most of the changes will be ModuleForge's improvements, which you keep. **What you're looking for is lines you wrote that have been removed.** Common ones:
+- **bring the improvements into your file**, if you changed a lot, or
+- **copy the `.new` file over yours**, then put your own changes back, if you changed a little.
+
+Then delete the `.new` file. Common changes worth keeping:
 
 | File | Changes you may have made |
 | --- | --- |
 | Build and Release | Feed name, branch names, runner image, extra steps |
-| Pester and lint workflows | Runner OS, the Pester or PSScriptAnalyzer settings |
+| Pester and lint workflows | Runner OS, such as Windows and macOS, and the Pester or PSScriptAnalyzer settings |
 | Pull request template | Your own sections or checklist items |
-| `BuildDependencies.psd1` | Version pins other than ModuleForge |
-| `buildTest/` tests | Checks you added for your published module |
-| Project Rules files | Edits to the rule files or `projectRules.yml` |
+| Project Rules files | Edits to the rule files |
 
-Put each of yours back. In VS Code, select the lines in the diff and use **Revert Selected Ranges**, or just edit the file.
+A file stays Customised once you've changed it, so each update writes a `.new` file for it. If you didn't mean to keep a change, copy the `.new` file over it, and it's Current again.
 
-> If you made a lot of changes to a file, it can be easier to do the opposite: undo the update to that file with `git restore <file>`, then copy ModuleForge's improvements into your version by hand.
+## 6. Move the ModuleForge pin
 
-## 5. Check the workflows you enabled
-
-The optional workflows ship as `.example` files, and you enable one by renaming it, such as `docsUpdate.yml.example` to `docsUpdate.yml`. **The scaffold never changes a file you've renamed.** Instead, it adds a fresh `.example` file next to it, which shows up as untracked in step 4.
-
-For each one, compare the new example with your enabled file:
+`BuildDependencies.psd1` decides the ModuleForge version CI builds with. It's yours, so the update never changes it. Move the ModuleForge pin to the version you installed:
 
 ```powershell
-git diff --no-index .github/workflows/docsUpdate.yml .github/workflows/docsUpdate.yml.example
+'ModuleForge' = @{
+    version = '[1.5.0, 2.0.0)'
+    repository = 'PSGallery'
+}
 ```
 
-If you want the changes, copy the example over your file and put your own changes back, as in step 4:
+Add `prerelease = 'true'` to build with a prerelease. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ.
+
+## 7. Add anything new you want
+
+The update only changes what your project already has. A new ModuleForge can bring new rule sets and optional workflows, which you add by name:
 
 ```powershell
-Copy-Item .github/workflows/docsUpdate.yml.example .github/workflows/docsUpdate.yml -Force
+# A rule set, such as SecretsScan
+Add-MFProjectRules -RuleSet SecretsScan
+
+# An optional workflow, such as Build Test
+Add-MFProjectWorkflow -Name BuildTest
 ```
 
-Then delete the `.example` file, unless you want to keep it as a reference.
+`Get-MFProjectTemplate` lists the optional workflows as NotEnabled. On Azure DevOps, create a pipeline for each new pipeline file.
 
-> `projectRules.yml` is the exception. `Add-MFProjectRules -Force` updates it directly, so it was covered in step 4.
+## 8. Check, commit and open a pull request
 
-## 6. Commit and open a pull request
+```powershell
+Invoke-MFPreFlight
+```
+
+It runs the tests, lint, Project Rules and a build, and its Templates check should now be Passed. Then:
 
 ```powershell
 git add .
-git commit -m "chore: update workflows and templates to ModuleForge <version>"
-git push -u origin chore/update-scaffold
+git commit -m "ci: workflows and scripts from ModuleForge <version>"
+git push -u origin ci/update-templates
 ```
 
 In the pull request:
@@ -129,12 +165,21 @@ In the pull request:
 - **Type of change:** Non-module change
 - **Release:** No build yet. Nothing in the module itself has changed, so there's nothing to release
 
-The checks on the pull request run with the updated Pester and lint workflows, so a passing pull request shows they work. Changes to the Build and Release form show up once the pull request is merged.
+The checks on the pull request run with the updated Pester and lint workflows, so a passing pull request shows they work. Changes to Build and Release show up once the pull request is merged.
+
+---
+
+## Projects from before ModuleForge 1.5
+
+- **The first update may show more files as Customised than you expect**, such as a file you updated by hand from an unreleased template. Check each `.new` file as above. Once a file matches a released template again, it's Current from then on.
+- **Optional workflows used to be `.example` files**, enabled by renaming them. They're no longer added. `Add-MFProjectWorkflow` turns an optional workflow on, and renames a leftover `.example` file of it if there is one, keeping your changes. A leftover `.example` of a workflow you've already turned on can be deleted.
+- **Your project may be missing files** that were added since, such as `scripts/Get-MFTestDependency.ps1`. The update adds them.
 
 ---
 
 ## When to do this
 
-- **When a release says so.** Release notes say when a version changes the scaffold in a way you'll want, such as a new Build and Release form.
+- **When a release says so.** Its notes, and What's New, say when a version changes the templates in a way you'll want.
+- **When `Invoke-MFPreFlight` warns** that templates are outdated or missing.
 - **When something you've read about in the docs isn't in your project**, such as a new input or an optional workflow.
 - **Not after every release.** The old workflows keep working with newer ModuleForge versions, as `BuildDependencies.psd1` pins the version they run.

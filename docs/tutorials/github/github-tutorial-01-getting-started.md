@@ -47,7 +47,7 @@ Install-PSResource -repository PSGallery -Name Pester,PSScriptAnalyzer,ModuleFor
 
 1. From your repository directory, run `New-MFProject` with `-Scaffold GitHub`, as per the example below. This builds the project files, and adds the GitHub Actions workflows and a PR template to the `.github` directory, in one step
 2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders
-3. Check the `.github` directory was created. The active workflows run Pester, lint your code, and build and release your module. The files ending `.example` are optional extras you can enable later by renaming them
+3. Check the `.github` directory was created. The workflows run Pester, lint your code, and build and release your module. Optional workflows, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
 4. With your filestructure created and workflows added, commit and sync your repository back to origin\main
    - You should use a proper commit message, something like `chore: Initialised ModuleForge project with scaffolding & workflows'
   
