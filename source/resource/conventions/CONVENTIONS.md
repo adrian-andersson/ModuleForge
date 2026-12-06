@@ -13,7 +13,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 ## Rules
 
 1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules.
-2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`.
+2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused.
 3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
 4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
 5. **Integration and dependency tests go in `buildTest/`.** They run against the *published* module, installed as a user would install it, after Build and Release, so they can call it for real, with the modules it depends on. See [Testing the published module](#testing-the-published-module).
@@ -120,6 +120,8 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 ---
 
 ## Releases and versions
+
+Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`, where a major release breaks something, a minor one adds features, and a patch fixes things. ModuleForge works best with **iterative prereleases driving towards a stable release**: start a series once, build a prerelease, such as `1.3.0-prev001`, as often as you like while you test and refine it, then promote the last one to stable, `1.3.0`. Prereleases make no compatibility promise, so a series can change freely until it's promoted, and the stable release's notes list the whole series.
 
 - **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand.
 - **Build and Release is run by hand, and asks for a Release choice.** `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need:
