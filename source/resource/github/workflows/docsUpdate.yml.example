@@ -16,7 +16,7 @@
 #          Pull requests:  Read and write  (to open the PR against docs)
 #   2. Add the token as a repository secret named DOCS_PAT:
 #      Settings > Secrets and variables > Actions > New repository secret
-#   3. Rename this file to docsUpdate.yml (remove the .example extension)
+#   3. Run Add-MFProjectWorkflow -Name DocsUpdate, which adds this file as docsUpdate.yml
 #   4. Ensure you have a docs branch that GitHub Pages serves from.
 #      The workflow opens PRs against that branch — you review and merge manually.
 #

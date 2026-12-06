@@ -1,5 +1,5 @@
 # =============================================================================
-# OPTIONAL PIPELINE — rename to enable
+# OPTIONAL PIPELINE — turn on with Add-MFProjectRules
 # =============================================================================
 #
 # The default PSScriptAnalyzer pipeline checks your code follows expected
@@ -8,7 +8,8 @@
 # findings are advisory.
 #
 # TO ENABLE:
-#   1. Rename this file to projectRules.yml (remove the .example extension)
+#   1. Run Add-MFProjectRules, which adds this file as projectRules.yml with
+#      ModuleForge's rule sets, or Add-MFProjectWorkflow -Name ProjectRules for the file alone
 #   2. Create a pipeline pointing to this file, and add it to build validation
 #      on your main branch, as you did for the other pipelines
 #   3. Add rules to a PSScriptAnalyzer folder in the root of your repository.

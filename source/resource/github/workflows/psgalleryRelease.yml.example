@@ -10,7 +10,7 @@
 #      (scroll to the API Keys section on your account page)
 #   2. Add the key as a repository secret named PSGALLERY:
 #      Settings > Secrets and variables > Actions > New repository secret
-#   3. Rename this file to psgalleryRelease.yml (remove the .example extension)
+#   3. Run Add-MFProjectWorkflow -Name PSGalleryRelease, which adds this file as psgalleryRelease.yml
 #
 # IMPORTANT: PSGallery is a public registry. Once a version is published it
 #   cannot be deleted — only unlisted. Only enable this workflow if you intend

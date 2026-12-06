@@ -1,5 +1,5 @@
 <!-- The detailed pull request template, from before ModuleForge 1.4.1, with a checkbox for each kind of change.
-     To use it instead of the default, replace PULL_REQUEST_TEMPLATE.md with this file, renamed to PULL_REQUEST_TEMPLATE.md -->
+     To use it instead of the default, run Add-MFProjectWorkflow -Name DetailedPullRequestTemplate -->
 
 # Pull Request
 
