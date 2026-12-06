@@ -84,7 +84,7 @@ chore: initialise ModuleForge project with scaffolding and workflows
 ```
 MyModule/
 ├── source/
-│   ├── functions/          ← exported functions (.ps1 + .Tests.ps1)
+│   ├── functions/          ← exported functions (.ps1 + .Tests.ps1), or public/
 │   ├── private/            ← internal helpers (not exported)
 │   ├── classes/            ← PowerShell classes
 │   ├── enums/              ← enum definitions
@@ -100,6 +100,8 @@ MyModule/
 Files ending `.example` in the workflows or pipelines folder are optional extras, such as [Build Test](./tutorials/build-test.md) and Project Rules. Rename one to remove `.example` and enable it.
 
 Each function gets its own file. Each function file gets its own `FunctionName.Tests.ps1` alongside it - Pester picks these up automatically.
+
+Exported functions can go in `source/functions` or `source/public`. The build, tests and checks read both, together if a project has both, so you can rename the folder in one go or move files across gradually. `public` becomes the default for new projects in 1.6. `Update-MFProject -PreferredPublicFolder Public` makes `New-MFFunction` put new functions there now.
 
 ---
 
@@ -129,7 +131,17 @@ The CI pipelines run automatically on every PR. The **Build and Release** step i
 
 ## Writing Your First Function
 
-Add a `.ps1` file to `source/functions/` and a matching `.Tests.ps1` alongside it:
+The quickest start is `New-MFFunction`, which makes the function and its test from templates, ready to fill in:
+
+```powershell
+New-MFFunction -Name Get-Greeting
+```
+
+It puts the function in your exported functions folder, and its test beside it, or in a `tests` folder if you set `Update-MFProject -PreferredTestFileLocation TestsFolder`. `-Type` makes a private function, class, enum or validator instead, in its own folder, and `-Folder` puts it in a subfolder, such as `-Folder reports`. It refuses a name already in your project, and a verb PowerShell doesn't approve, suggesting the nearest approved ones, unless you add `-Force`.
+
+The test it makes finds your project root from wherever it runs, loads the function and anything it depends on by file name, and checks the function came from your file, not an installed copy of the module.
+
+To write them by hand instead, add a `.ps1` file to `source/functions/` and a matching `.Tests.ps1` alongside it:
 
 ```powershell
 # source/functions/Get-Greeting.ps1
@@ -180,7 +192,7 @@ Or run the full test suite with code coverage - mirrors exactly what the CI pipe
 .\scripts\Invoke-MFPester.ps1
 ```
 
-`Invoke-MFPester.ps1` is a standalone script (added to your project by `Add-MFProjectScripts`) that discovers all `*.Tests.ps1` files under `source/functions/` and `source/private/` (plus a root `tests/` folder if you have one), runs them with code coverage enabled, and reports the results. Use this before opening a PR to confirm you're in the same state the automated pipeline will see. On Constrained Language Mode systems, add `-SkipCodeCoverage` - coverage instrumentation cannot run there.
+`Invoke-MFPester.ps1` is a standalone script (added to your project by `Add-MFProjectScripts`) that discovers all `*.Tests.ps1` files under `source/functions/`, `source/public/` and `source/private/` (plus a root `tests/` folder if you have one), runs them with code coverage enabled, and reports the results. Use this before opening a PR to confirm you're in the same state the automated pipeline will see. On Constrained Language Mode systems, add `-SkipCodeCoverage` - coverage instrumentation cannot run there.
 
 > Looking for a house style for the code inside your functions? The [PowerShell Style Recommendations](./Concepts/PowerShellStyle.md) page collects a set of optional, non-binding conventions (quoting, collections, function shape, cross-platform habits) you can adopt as a starting point.
 
