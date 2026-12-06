@@ -114,10 +114,46 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 ## Commits and pull requests
 
 - **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
-- **Scope:** `feat(Get-Thing):` groups the change under `Get-Thing` in the release notes. Use the function's name.
+- **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).
 - **Breaking changes:** `feat(Get-Thing)!:`, or a `BREAKING CHANGE:` line in the body, only for something released as stable that callers rely on. A change to something new in the current prerelease series isn't breaking.
 - **Leave a commit out** of the release notes with a `skip-changelog: true` line in its body, such as a fix to something new in the series.
 - **Merge pull requests with a merge commit**, not a squash, so every commit, and its scope, reaches the release notes.
+
+### Scopes
+
+A scope is the optional part in brackets after the prefix: `feat(Get-Thing):`. It names what the change is about, and the release notes group changes by it, under each section. Without scopes, a release that changes three functions is a flat list, and readers have to work out which line belongs to which function. With them:
+
+```text
+feat(Get-Thing): adds -Force, to skip the confirmation
+fix(Get-Thing): handles an empty folder
+feat(Get-Other): returns objects, with a Name property
+docs: adds a tutorial for private feeds
+```
+
+become:
+
+```markdown
+## New Features
+
+- Get-Other
+  - returns objects, with a Name property
+- Get-Thing
+  - adds -Force, to skip the confirmation
+
+## Bug Fixes
+
+- Get-Thing
+  - handles an empty folder
+
+## Documentation Changes
+
+- adds a tutorial for private feeds
+```
+
+- **Use the function's name** as the scope, exactly as it's written, so every change to a function lines up under it, across commits, pull requests and the prereleases of a series. A stable release's notes, which list the whole series, gather every change to `Get-Thing` in one place.
+- **For a change to several functions,** or to the module as a whole, such as the build or the docs, leave the scope out. Changes without one are listed first, as they are.
+- **A scope that isn't a function name works too**, such as `feat(reports):` for an area of the module. Agree on the spelling: `reports` and `Reports` are grouped together, but `report` is a different scope. Scopes are listed by name.
+- **Scopes are optional,** so use them where grouping helps a reader, which is most changes to a function.
 
 ---
 
