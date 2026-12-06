@@ -151,7 +151,7 @@ Result: after a stable release, `1.2.3 → 1.2.4-prev001`. Part way through a se
 
 Choose **Promote to Stable**.
 
-Result: e.g. `1.2.4-prev002 → 1.2.4`. Promotes the prerelease to stable and creates a GitHub Release with the changelog.
+Result: e.g. `1.2.4-prev002 → 1.2.4`. Promotes the prerelease to stable and creates a GitHub Release whose notes, the **Complete Series Change Log**, list everything since the last stable release, across all of the series' prereleases.
 
 ---
 
@@ -177,10 +177,12 @@ When you choose **Promote to Stable** or a **Stable Release**, the workflow:
 
 1. Tags the commit with `v{version}` (e.g. `v1.3.0`)
 2. Publishes the module package to your GitHub Packages feed
-3. Creates a GitHub Release with changelog entries generated from commit prefixes
+3. Creates a GitHub Release, **Release v{version}**, whose notes are generated from commit prefixes: everything since the last stable release, under **Complete Series Change Log**
 4. The release appears on the **Code** tab with the `Latest` badge
 
-Prerelease builds are also published to GitHub Packages but create a pre-release GitHub Release (marked as pre-release, no `Latest` badge).
+Prerelease builds are also published to GitHub Packages but create a pre-release GitHub Release, **Prerelease v{version}**, with no `Latest` badge. Its notes, under **Prerelease Change Log**, list only what's new since the last release. See [Making the Most of Releases](./tutorials/releases.md#after-the-run).
+
+Stable notes that cover the whole series need the 1.5.0 Build and Release template, and ModuleForge 1.5.0 or newer pinned in `BuildDependencies.psd1` to do the build. With an older ModuleForge, the run warns, and the notes cover only the changes since the last prerelease.
 
 ---
 
