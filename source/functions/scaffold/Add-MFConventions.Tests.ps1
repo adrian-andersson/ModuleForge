@@ -127,3 +127,17 @@ Describe 'Add-MFConventions to a project with its own' {
         { Add-MFConventions -ModulePath $notProject } | Should -Throw '*No ModuleForge config*'
     }
 }
+
+Describe 'Add-MFConventions keeps the file''s encoding' {
+    It 'Should keep a UTF-8 byte order mark when it updates the block' {
+        $root = & $newProject 'bom'
+        $null = Add-MFConventions -ModulePath $root
+        $path = Join-Path $root 'CONVENTIONS.md'
+        $text = [IO.File]::ReadAllText($path) -replace 'Has conventions', 'An old description'
+        [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($true))
+        (Add-MFConventions -ModulePath $root).Action | Should -Be 'Updated'
+        $bytes = [IO.File]::ReadAllBytes($path)
+        $bytes[0..2] | Should -Be @(0xEF, 0xBB, 0xBF)
+        [IO.File]::ReadAllText($path).Contains('Has conventions') | Should -BeTrue
+    }
+}

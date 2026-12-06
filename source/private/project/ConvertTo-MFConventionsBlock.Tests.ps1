@@ -96,6 +96,10 @@ Describe 'ConvertTo-MFConventionsBlock' {
         ConvertTo-MFConventionsBlock -Facts (& $factsWith) | Should -BeExactly $block
     }
 
+    It 'Should put a description over several lines on one, so it doesn''t break the table' {
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ Description = "Does X.`r`n  Also Y." })).Contains('| Module | `BlockModule`: Does X. Also Y. |') | Should -BeTrue
+    }
+
     It 'Should keep a | in the description from breaking the table' {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ Description = 'In | out' })).Contains('In \| out') | Should -Be $true
     }

@@ -61,10 +61,19 @@ BeforeDiscovery{
     $functions = @($sourceFunctions | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
     $aliases = @($sourceAliases | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
 
-    #About topics in source/about, in a folder for each culture, which the build puts beside the manifest for Get-Help
+    #About topics in source/about, in a folder for each culture, which the build copies beside the manifest for Get-Help,
+    #by their path inside the culture folder, leaving out the names its .mfignore lists, as the build does
     $aboutFolder = Join-Path -Path $projectRoot -ChildPath 'source' -AdditionalChildPath 'about'
-    $aboutTopics = @(Get-ChildItem -Path $aboutFolder -Recurse -Filter 'about_*.help.txt' -File -ErrorAction SilentlyContinue | ForEach-Object {
-        @{ Name = $_.Name; Culture = $_.Directory.Name; Topic = $_.Name -replace '\.help\.txt$', '' }
+    $aboutTopics = @(foreach($cultureFolder in Get-ChildItem -Path $aboutFolder -Directory -ErrorAction SilentlyContinue)
+    {
+        $ignorePath = Join-Path -Path $cultureFolder.FullName -ChildPath '.mfignore'
+        $ignored = @(if(Test-Path -Path $ignorePath){ Get-Content -Path $ignorePath | Where-Object { $_.Length -gt 1 } | ForEach-Object { $_.ToLower() } })
+        foreach($file in Get-ChildItem -Path $cultureFolder.FullName -Recurse -Filter 'about_*.help.txt' -File)
+        {
+            if($file.Name.ToLower() -in $ignored){ continue }
+            $relative = [IO.Path]::GetRelativePath($cultureFolder.FullName, $file.FullName)
+            @{ Name = $relative; Culture = $cultureFolder.Name; Topic = $file.Name -replace '\.help\.txt$', ''; TopLevel = $relative -eq $file.Name }
+        }
     })
 }
 
@@ -122,7 +131,8 @@ Describe 'Published module <moduleName>' -ForEach @{ moduleName = $moduleName; f
             Join-Path -Path $module.ModuleBase -ChildPath $Culture -AdditionalChildPath $Name | Should -Exist
         }
 
-        It 'Get-Help finds <Topic>' -ForEach @($aboutTopics | Where-Object { $_.Culture -eq 'en-US' }) -AllowNullOrEmptyForEach {
+        #Get-Help only looks directly in the culture folder
+        It 'Get-Help finds <Topic>' -ForEach @($aboutTopics | Where-Object { $_.Culture -eq 'en-US' -and $_.TopLevel }) -AllowNullOrEmptyForEach {
             (Get-Help -Name $Topic -ErrorAction SilentlyContinue | Out-String).Trim() | Should -Not -BeNullOrEmpty
         }
     }

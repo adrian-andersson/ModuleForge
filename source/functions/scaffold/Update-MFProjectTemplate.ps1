@@ -82,7 +82,12 @@ function Update-MFProjectTemplate
                             $newline = if($text.Contains("`r`n")){ "`r`n" }else{ "`n" }
                             $block = $template.Block -replace "`n", $newline
                             $text = [regex]::Replace($text, '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->', { $block }, 'None')
-                            [IO.File]::WriteAllText($template.FullPath, $text)
+                            #Keep a UTF-8 byte order mark if the file had one, as ReadAllText drops it
+                            $head = [byte[]]::new(3)
+                            $stream = [IO.File]::OpenRead($template.FullPath)
+                            try{ $null = $stream.Read($head, 0, 3) }finally{ $stream.Dispose() }
+                            $hasBom = $head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF
+                            [IO.File]::WriteAllText($template.FullPath, $text, [Text.UTF8Encoding]::new($hasBom))
                             $action = 'Updated'
                         }
                     }elseif($PSCmdlet.ShouldProcess($template.Path, "Update to ModuleForge's template")){

@@ -42,7 +42,7 @@ function Invoke-MFPreFlight
             ----         ------   -------
             ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
             Templates    Passed   14 current, 1 changed by you
-            Commits      Warning  1 of 3 commits since it left main would be left out of the release notes
+            Commits      Warning  1 of 3 commits since it left main would be left out of the release notes by mistake
             Tests        Passed   37 passed, 0 failed, coverage 97%
             Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
@@ -136,7 +136,13 @@ function Invoke-MFPreFlight
             $stepResult = switch($step)
             {
                 'Templates' {
-                    $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile)
+                    #A failure here, such as a config the Project facts can't be read from, is this check's result, not the run's
+                    try{
+                        $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop)
+                    }catch{
+                        & $newResult $step 'Failed' "Couldn't check the templates: $($_.Exception.Message)"
+                        continue
+                    }
                     $outdated = $templates.Where({ $_.Status -eq 'Outdated' }).Count
                     $missing = $templates.Where({ $_.Status -eq 'Missing' }).Count
                     $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
@@ -178,8 +184,13 @@ function Invoke-MFPreFlight
                         foreach($commit in $commits)
                         {
                             $subject = "$($commit.Subject)"
+                            $body = "$($commit.Body)"
+                            #Left out on purpose, as the changelog does, so not a problem
+                            if($body -match '(?im)^skip-changelog:\s*true\s*$'){ continue }
                             if($subject -notmatch $subjectPattern){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
-                            if($Matches.type.ToLower() -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
+                            #A breaking change is listed under Breaking Changes whatever its prefix, as the changelog does
+                            $isBreaking = $Matches.breaking -or $body -match '(?m)^BREAKING[ -]CHANGE:\s*\S'
+                            if(!$isBreaking -and $Matches.type.ToLower() -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
                             if($subject.Length -gt 120){ $notes.Add("$($commit.ShortHash) '$subject': $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the commit's body") }
                         }
                         $noteSummary = if($notes.Count){ ", and $($notes.Count) with a long subject" }
@@ -187,9 +198,10 @@ function Invoke-MFPreFlight
                         {
                             & $newResult $step 'Passed' "No commits $from"
                         }elseif($problems.Count){
-                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes$noteSummary" @($problems + $notes)
+                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes by mistake$noteSummary" @($problems + $notes)
                         }else{
-                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each in the release notes$noteSummary" @($notes)
+                            #Not 'each in the release notes', as known prefixes such as chore: are left out on purpose
+                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each with a prefix this project knows$noteSummary" @($notes)
                         }
                     }catch{
                         & $newResult $step 'Skipped' "Couldn't read the commits, as git couldn't read the history: $($_.Exception.Message)"

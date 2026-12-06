@@ -428,6 +428,12 @@ function Build-MFProject
         foreach($cultureFolder in @(Get-ChildItem -LiteralPath $aboutFolder -Directory -ErrorAction Ignore))
         {
             $culture = try{ [cultureinfo]::GetCultureInfo($cultureFolder.Name, $true) }catch{ $null }
+            #With invariant globalization, as slim Linux containers often run, .NET knows no cultures at all, so check the
+            #name's shape instead: en-US, de-DE, zh-Hans-CN, in the case Linux needs
+            if(!$culture -and $cultureFolder.Name -cmatch '^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$')
+            {
+                $culture = [PSCustomObject]@{ Name = $cultureFolder.Name }
+            }
             if(!$culture -or !$culture.Name)
             {
                 Write-Warning "source/about/$($cultureFolder.Name) isn't named for a culture, such as en-US, so its help isn't added to the module"

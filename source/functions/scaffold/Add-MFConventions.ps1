@@ -97,6 +97,11 @@ function Add-MFConventions
             $text = [IO.File]::ReadAllText($conventions)
             $newline = if($text.Contains("`r`n")){ "`r`n" }else{ "`n" }
             $newBlock = $block -replace "`n", $newline
+            #Keep a UTF-8 byte order mark if the file had one, as ReadAllText drops it
+            $head = [byte[]]::new(3)
+            $stream = [IO.File]::OpenRead($conventions)
+            try{ $null = $stream.Read($head, 0, 3) }finally{ $stream.Dispose() }
+            $encoding = [Text.UTF8Encoding]::new($head[0] -eq 0xEF -and $head[1] -eq 0xBB -and $head[2] -eq 0xBF)
             $current = [regex]::Match($text, $blockPattern)
             if($current.Success -and ($current.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim())
             {
@@ -104,13 +109,13 @@ function Add-MFConventions
             }elseif($current.Success){
                 if($PSCmdlet.ShouldProcess('CONVENTIONS.md', 'Update the Project facts between the ModuleForge markers'))
                 {
-                    [IO.File]::WriteAllText($conventions, [regex]::Replace($text, $blockPattern, { $newBlock }))
+                    [IO.File]::WriteAllText($conventions, [regex]::Replace($text, $blockPattern, { $newBlock }), $encoding)
                     [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = 'Updated' }
                 }
             }else{
                 if($PSCmdlet.ShouldProcess('CONVENTIONS.md', 'Add the Project facts at the end, keeping the rest'))
                 {
-                    [IO.File]::WriteAllText($conventions, $text.TrimEnd() + $newline + $newline + $newBlock + $newline)
+                    [IO.File]::WriteAllText($conventions, $text.TrimEnd() + $newline + $newline + $newBlock + $newline, $encoding)
                     Write-Warning 'CONVENTIONS.md had no ModuleForge block, so the Project facts are added at the end. Move the block anywhere in the file, and Update-MFProjectTemplate keeps it up to date there'
                     [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = 'BlockAdded' }
                 }

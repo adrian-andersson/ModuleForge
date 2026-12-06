@@ -248,7 +248,7 @@ Describe 'Invoke-MFPreFlight Commits' {
         ) }
         $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'badCommits') -Skip (& $skipAllBut 'Commits'))[0]
         $commits.Status | Should -Be 'Warning'
-        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes, and 1 with a long subject'
+        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes by mistake, and 1 with a long subject'
         ($commits.Detail -join "`n") | Should -BeLike "*bbb2222*no prefix*"
         ($commits.Detail -join "`n") | Should -BeLike "*ccc3333*feature: isn't a prefix this project knows*"
         ($commits.Detail -join "`n") | Should -BeLike "*ddd4444*125 characters. 120 or fewer reads better*"
@@ -263,7 +263,7 @@ Describe 'Invoke-MFPreFlight Commits' {
         ) }
         $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'longSubject') -Skip (& $skipAllBut 'Commits'))[0]
         $commits.Status | Should -Be 'Passed'
-        $commits.Summary | Should -Be '2 commits since v1.2.0, each in the release notes, and 1 with a long subject'
+        $commits.Summary | Should -Be '2 commits since v1.2.0, each with a prefix this project knows, and 1 with a long subject'
         @($commits.Detail).Count | Should -Be 1
         $commits.Detail[0] | Should -BeLike 'ggg7777*305 characters*'
     }
@@ -340,5 +340,34 @@ Describe 'Invoke-MFPreFlight -FailOnError' {
     It 'Should not stop when nothing failed, even with findings' {
         Mock Invoke-MFChildPowerShell $passingRun -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
         { Invoke-MFPreFlight -ModulePath (& $newProject 'noFailure') -Skip (& $skipAllBut 'Tests','Lint') -FailOnError } | Should -Not -Throw
+    }
+}
+
+Describe 'Invoke-MFPreFlight Commits follows the changelog''s own rules' {
+    BeforeAll{
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0'; Version = [semver]'1.2.0' } }
+    }
+
+    It 'Should not flag a breaking change with an unknown prefix, as it''s listed under Breaking Changes, or a skip-changelog commit' {
+        Mock Get-MFGitCommit { @(
+            [PSCustomObject]@{ ShortHash = 'iii9999'; Subject = 'build!: drops PowerShell 5.1'; Body = '' }
+            [PSCustomObject]@{ ShortHash = 'jjj0000'; Subject = 'wip, groundwork'; Body = 'skip-changelog: true' }
+            [PSCustomObject]@{ ShortHash = 'kkk1111'; Subject = 'packaging: a new layout'; Body = 'BREAKING CHANGE: the layout moved' }
+        ) }
+        $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changelogRules') -Skip (& $skipAllBut 'Commits'))[0]
+        $commits.Status | Should -Be 'Passed'
+        $commits.Detail | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Invoke-MFPreFlight Templates failing' {
+    It 'Should fail only that check, and carry on with the others' {
+        Mock Get-MFProjectTemplate { throw 'the config could not be read' }
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0'; Version = [semver]'1.2.0' } }
+        Mock Get-MFGitCommit { }
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'templatesThrow') -Skip (& $skipAllBut 'Templates','Commits'))
+        $results.Step | Should -Be @('Templates','Commits')
+        $results[0].Status | Should -Be 'Failed'
+        $results[0].Summary | Should -BeLike '*the config could not be read*'
     }
 }
