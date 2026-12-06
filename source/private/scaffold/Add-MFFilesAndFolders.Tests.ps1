@@ -77,6 +77,43 @@ Describe 'Add-MFFilesAndFolders is idempotent' {
     }
 }
 
+Describe 'Add-MFFilesAndFolders root .gitignore' {
+    BeforeAll{
+        $newRoot = {
+            param([string[]]$Ignore)
+            $path = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+            $null = New-Item -ItemType Directory -Path $path
+            if($Ignore){ Set-Content -Path (Join-Path $path '.gitignore') -Value $Ignore }
+            $path
+        }
+    }
+
+    It 'Creates one that ignores local builds and coverage' {
+        $root = & $newRoot
+        Add-MFFilesAndFolders -moduleRoot $root
+        $lines = Get-Content (Join-Path $root '.gitignore')
+        $lines | Should -Contain 'build/'
+        $lines | Should -Contain 'coverage.xml'
+    }
+
+    It 'Adds only the lines an existing one is missing, keeping what it has' {
+        $root = & $newRoot -Ignore '*.log','/build'
+        Add-MFFilesAndFolders -moduleRoot $root
+        $lines = Get-Content (Join-Path $root '.gitignore')
+        $lines[0..1] | Should -Be @('*.log','/build')
+        $lines | Should -Not -Contain 'build/'
+        $lines | Should -Contain 'coverage.xml'
+    }
+
+    It 'Adds nothing when run again' {
+        $root = & $newRoot
+        Add-MFFilesAndFolders -moduleRoot $root
+        $first = Get-Content (Join-Path $root '.gitignore') -Raw
+        Add-MFFilesAndFolders -moduleRoot $root
+        Get-Content (Join-Path $root '.gitignore') -Raw | Should -Be $first
+    }
+}
+
 Describe 'Add-MFFilesAndFolders accepts pipeline input' {
     It 'Creates the structure from a piped path' {
         $pipeRoot = join-path -path ([System.IO.Path]::GetTempPath()) -childPath "mfTest_FilesAndFoldersPipe_$(New-Guid)"

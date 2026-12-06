@@ -8,7 +8,8 @@ function Add-MFFilesAndFolders
         .DESCRIPTION
             Creates the ModuleForge source folder structure (source\functions, enums, classes,
             validationClasses, private, bin, resource) and seeds .gitignore and .mfignore placeholder
-            files in each source subfolder. Existing folders and files are left untouched. Finally calls
+            files in each source subfolder. Existing folders and files are left untouched. Adds build/ and coverage.xml
+            to a .gitignore at the root, making it if there isn't one, and adding only the lines it doesn't have. Finally calls
             Add-MFProjectScripts to copy the script templates into the project.
 
 
@@ -100,6 +101,33 @@ function Add-MFFilesAndFolders
                 }
 
             }
+        }
+
+        #Keep local builds and coverage out of git. Adds only the lines a .gitignore at the root doesn't have yet
+        $rootIgnore = Join-Path -Path $ModuleRoot -ChildPath '.gitignore'
+        #@() around the if, as an empty array assigned from an if statement is $null
+        $existing = @(if(Test-Path -LiteralPath $rootIgnore){ Get-Content -LiteralPath $rootIgnore })
+        $existingPatterns = @($existing | ForEach-Object { "$_".Trim() })
+        $ignores = [ordered]@{
+            'build/'       = '#Local builds, from Build-MFProject and Invoke-MFBuildPreRelease'
+            'coverage.xml' = '#Code coverage, from scripts/Invoke-MFPester.ps1'
+        }
+        $toAdd = @(foreach($pattern in $ignores.Keys)
+        {
+            #The same pattern written another way, such as build, /build or /build/, already covers it
+            $bare = $pattern.TrimEnd('/')
+            $alreadyIgnored = $existingPatterns.Where({ $_ -in $bare, "$bare/", "/$bare", "/$bare/" }, 'First')
+            if(!$alreadyIgnored)
+            {
+                $ignores[$pattern]
+                $pattern
+            }
+        })
+        if($toAdd)
+        {
+            write-information "File: $rootIgnore - adding $(($ignores.Keys | Where-Object { $_ -in $toAdd }) -join ', ')" -tags 'FileCreation'
+            $separator = @(if($existing.Count -and "$($existing[-1])".Trim()){ '' })
+            Add-Content -LiteralPath $rootIgnore -Value ($separator + $toAdd)
         }
 
         Add-MFProjectScripts -ModulePath $moduleRoot -WarningAction SilentlyContinue
