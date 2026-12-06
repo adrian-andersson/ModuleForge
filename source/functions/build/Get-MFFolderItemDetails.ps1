@@ -86,7 +86,8 @@ function Get-MFFolderItemDetails
         [scriptblock]$sblock = [scriptblock]::Create((Get-Content $scriptBlockPath -Raw))
 
         write-verbose 'Getting Folder Items'
-        [array]$folders = @('enums','validationClasses','classes','dscClasses','functions','private')
+        #Exported functions can be in source/functions, source/public or both
+        [array]$folders = @('enums','validationClasses','classes','dscClasses','functions','public','private')
         $folderItems = $folders.ForEach{
             $folderPath = Join-Path $Path -ChildPath $_
             if(!(test-path $folderPath))

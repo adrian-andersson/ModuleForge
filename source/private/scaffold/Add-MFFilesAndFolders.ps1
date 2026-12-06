@@ -22,7 +22,11 @@ function Add-MFFilesAndFolders
     PARAM(
         #Root path for the new module. Defaults to the current working directory
         [Parameter(ValueFromPipelineByPropertyName,ValueFromPipeline)]
-        [string]$ModuleRoot = (Get-Item .).FullName #Use the fullname so that we don't have problems with PSDrive, symlinks, confusing bits etc
+        [string]$ModuleRoot = (Get-Item .).FullName, #Use the fullname so that we don't have problems with PSDrive, symlinks, confusing bits etc
+        #The folder for exported functions: functions or public. The build reads both, so this only decides which one is created
+        [Parameter()]
+        [ValidateSet('functions','public')]
+        [string]$PublicFolder = 'functions'
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -31,7 +35,7 @@ function Add-MFFilesAndFolders
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         $rootDirectories = @('source')
-        $sourceDirectories = @('functions','enums','classes','validationClasses','private','bin','resource')
+        $sourceDirectories = @($PublicFolder,'enums','classes','validationClasses','private','bin','resource')
         $emptyFiles = @('.gitignore','.mfignore')
         
         

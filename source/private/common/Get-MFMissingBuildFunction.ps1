@@ -6,9 +6,9 @@ function Get-MFMissingBuildFunction
             Finds source functions that are missing from a built module
 
         .DESCRIPTION
-            Parses every script the build takes from the source functions and private folders, separately from
+            Parses every script the build takes from the source functions, public and private folders, separately from
             the build's own analysis, and checks each top-level function is defined in the built .psm1. Public functions
-            (in the functions folder) must also be in FunctionsToExport.
+            (in the functions or public folder) must also be in FunctionsToExport.
 
             Returns one object per problem, so nothing returned means the build is complete.
             Build-MFProject uses it to fail a build that would otherwise ship without a function.
@@ -65,7 +65,7 @@ function Get-MFMissingBuildFunction
         write-verbose "Reading functions from the built module: $ModuleFile"
         [array]$builtFunctions = & $getTopLevelFunctionName $ModuleFile
 
-        foreach($folder in 'functions','private')
+        foreach($folder in 'functions','public','private')
         {
             $folderPath = Join-Path -Path $SourcePath -ChildPath $folder
             if(!(Test-Path $folderPath))
@@ -87,7 +87,7 @@ function Get-MFMissingBuildFunction
                             File     = $sourceFile.Name
                             Problem  = 'Not in the module'
                         }
-                    }elseif($folder -eq 'functions' -and $functionName -notin $FunctionsToExport){
+                    }elseif($folder -in 'functions','public' -and $functionName -notin $FunctionsToExport){
                         [PSCustomObject]@{
                             Function = $functionName
                             File     = $sourceFile.Name

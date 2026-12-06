@@ -154,6 +154,20 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).preferredTestFileLocation | Should -Be 'SideBySide'
     }
 
+    It 'Should set preferredPublicFolder, including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('preferredPublicFolder')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -PreferredPublicFolder Public
+        (Import-Clixml -Path $moduleConfig).preferredPublicFolder | Should -Be 'Public'
+        Update-MFProject -PreferredPublicFolder Functions
+        (Import-Clixml -Path $moduleConfig).preferredPublicFolder | Should -Be 'Functions'
+    }
+
+    It 'Should reject an unknown preferredPublicFolder' {
+        { Update-MFProject -PreferredPublicFolder Exported } | Should -Throw
+    }
+
     It 'Should reject an unknown preferredTestFileLocation' {
         { Update-MFProject -PreferredTestFileLocation Elsewhere } | Should -Throw
     }

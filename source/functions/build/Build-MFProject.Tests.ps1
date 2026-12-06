@@ -604,6 +604,47 @@ describe 'Build-MFProject records the CI source and run' {
     }
 }
 
+Describe 'Build-MFProject with exported functions in source/public' {
+    BeforeAll {
+        $publicProject = Join-Path $testPath 'publicLayout'
+        $null = New-Item -ItemType Directory -Path $publicProject -Force
+        Set-Location $publicProject
+        New-MFProject -ModuleName 'PublicModule' -Description 'Public layout' -ModulePath $publicProject -PreferredPublicFolder Public 6>$null
+        $startedWithPublic = Test-Path (Join-Path $publicProject 'source/public')
+        $startedWithFunctions = Test-Path (Join-Path $publicProject 'source/functions')
+        #Part way through moving from functions to public, so both are in use
+        'function Get-FromPublic { [CmdletBinding()] param() ''public'' }' | Set-Content (Join-Path $publicProject 'source/public/Get-FromPublic.ps1')
+        $null = New-Item -ItemType Directory -Path (Join-Path $publicProject 'source/functions') -Force
+        'function Get-FromFunctions { [CmdletBinding()] param() ''functions'' }' | Set-Content (Join-Path $publicProject 'source/functions/Get-FromFunctions.ps1')
+        'function Get-PrivateHelper { ''helper'' }' | Set-Content (Join-Path $publicProject 'source/private/Get-PrivateHelper.ps1')
+        Build-MFProject -Version '1.0.0' -ModulePath $publicProject -NoBuildProvenance -WarningAction SilentlyContinue 6>$null
+        $builtFolder = Join-Path $publicProject 'build/PublicModule'
+        $manifest = Import-PowerShellDataFile -Path (Join-Path $builtFolder 'PublicModule.psd1')
+        $psm1 = Get-Content -Path (Join-Path $builtFolder 'PublicModule.psm1') -Raw
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should start a project with source/public when asked, and not source/functions' {
+        $startedWithPublic | Should -BeTrue
+        $startedWithFunctions | Should -BeFalse
+    }
+
+    It 'Should export the functions in source/public and source/functions alike' {
+        $manifest.FunctionsToExport | Should -Contain 'Get-FromPublic'
+        $manifest.FunctionsToExport | Should -Contain 'Get-FromFunctions'
+    }
+
+    It 'Should not export private functions' {
+        $manifest.FunctionsToExport | Should -Not -Contain 'Get-PrivateHelper'
+    }
+
+    It 'Should build every function into the module' {
+        foreach($name in 'Get-FromPublic','Get-FromFunctions','Get-PrivateHelper'){ $psm1 | Should -BeLike "*function $name*" }
+    }
+}
+
 afterAll {
 
     Set-Location $currentPath

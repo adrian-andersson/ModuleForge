@@ -63,6 +63,10 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
         [string]$PreferredTestFileLocation,
+        #The folder New-MFFunction puts exported functions in: Functions or Public. The build reads both. See New-MFProject
+        [Parameter()]
+        [ValidateSet('Functions','Public')]
+        [string]$PreferredPublicFolder,
         #Who are the primary module authors. Can expand later with add-mfmoduleAuthors command
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -186,6 +190,13 @@ function Update-MFProject
             write-verbose "Updating Module preferredTestFileLocation from: $($config.preferredTestFileLocation) -> $($PreferredTestFileLocation)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'preferredTestFileLocation' -NotePropertyValue $PreferredTestFileLocation -Force
+        }
+
+        if($PreferredPublicFolder)
+        {
+            write-verbose "Updating Module preferredPublicFolder from: $($config.preferredPublicFolder) -> $($PreferredPublicFolder)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'preferredPublicFolder' -NotePropertyValue $PreferredPublicFolder -Force
         }
 
         if($ModuleAuthors)
