@@ -35,7 +35,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 ## Getting set up
 
-You need PowerShell 7.6 or newer, and git. Then, from the project root, install the modules this project builds and tests with, at the versions CI uses:
+You need PowerShell 7.6 or newer, and git, on any machine that works on or builds the module, including CI. That's ModuleForge's own requirement, not the module's: the module can target an older PowerShell, as the Project facts' **Runs on** says, set with `Update-MFProject -MinimumPsVersion`. Then, from the project root, install the modules this project builds and tests with, at the versions CI uses:
 
 ```powershell
 ./scripts/Install-MFBuildDependencies.ps1
@@ -110,7 +110,15 @@ Start from the [test sample](#a-test). What it shows, and why:
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
 
-If the module is meant to run on Linux and macOS, add them to the operating systems the Pester workflow runs on, so every pull request is tested on each.
+### Testing on more platforms
+
+The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. Test wherever the module is meant to run:
+
+- **Windows and macOS, on GitHub:** `pesterTest.yml` has an optional job for them at the end, commented out. Remove the `#` from its lines. Those runs fail the check if a test fails, while the pull request comment and coverage come from the Ubuntu run.
+- **Windows and macOS, on Azure DevOps:** the Pester pipeline runs on `ubuntu-latest`. Add a job for each other `vmImage`, such as `windows-latest`, running `./scripts/Invoke-MFPester.ps1`.
+- **An older PowerShell,** when the Project facts' **Runs on** is lower than 7: the templates only test with PowerShell 7, so add a job that runs the tests on that version too, such as Windows PowerShell 5.1 on a Windows runner.
+
+A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file, for you to bring the changes across.
 
 **In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources.
 
@@ -131,7 +139,8 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 - `$null = $list.Add($item)`, so `.Add()`'s return value doesn't end up in the output.
 - A generic list, not `+=` on an array, in a loop: `[System.Collections.Generic.List[string]]::new()`.
 - `Join-Path`, or `/`, for paths. Never a hard-coded `\`, as it breaks on Linux and macOS.
-- PowerShell 7.6 or newer, and PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`).
+- Code that runs on the PowerShell in the Project facts' **Runs on**, not only the 7.6 you build with. A module that targets Windows PowerShell 5.1, for one, can't use `??`, `?:`, `&&` or `||`, `ForEach-Object -Parallel`, or `Join-Path -AdditionalChildPath`.
+- PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`), in scripts and docs.
 
 ---
 

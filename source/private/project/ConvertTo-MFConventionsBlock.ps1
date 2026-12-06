@@ -66,6 +66,7 @@ function ConvertTo-MFConventionsBlock
         $lines.Add('| | |')
         $lines.Add('| --- | --- |')
         $lines.Add("| Module | ``$($Facts.ModuleName)``$(if($Facts.Description){ ": $($Facts.Description -replace '\|', '\|')" }) |")
+        if($Facts.MinimumPsVersion){ $lines.Add("| Runs on | PowerShell $($Facts.MinimumPsVersion) or newer, the manifest's ``PowerShellVersion``. Building and working on it needs PowerShell 7.6 or newer |") }
         $lines.Add("| Exported functions | $exported |")
         $lines.Add('| Private functions | `source/private` |')
         $lines.Add("| Tests | $tests |")

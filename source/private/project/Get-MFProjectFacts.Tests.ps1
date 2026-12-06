@@ -51,8 +51,9 @@ Describe 'Get-MFProjectFacts' {
     }
 
     It 'Should read the settings the project has' {
-        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true } -Folders 'source/functions','source/public'
+        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1' } -Folders 'source/functions','source/public'
         $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog
+        $facts.MinimumPsVersion | Should -Be '5.1'
         $facts.PreferredPublicFolder | Should -Be 'Public'
         $facts.PreferredTestFileLocation | Should -Be 'TestsFolder'
         $facts.ChangelogAttribution | Should -BeTrue

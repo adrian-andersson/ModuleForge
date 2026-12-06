@@ -74,6 +74,8 @@ function Get-MFProjectFacts
         [PSCustomObject]@{
             ModuleName                = "$($config.moduleName)"
             Description               = "$($config.description)"
+            #The PowerShell the built module needs, as its manifest's PowerShellVersion. Building it needs 7.6 or newer either way
+            MinimumPsVersion          = $(if($config.minimumPsVersion){ "$($config.minimumPsVersion)" })
             ModulePath                = $ModulePath
             ExportFolders             = $exportFolders
             PreferredPublicFolder     = $(if($config.preferredPublicFolder){ "$($config.preferredPublicFolder)" }else{ 'Functions' })

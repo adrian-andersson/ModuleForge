@@ -19,7 +19,7 @@ BeforeAll{
     $factsWith = {
         param([hashtable]$Change = @{})
         $facts = [ordered]@{
-            ModuleName = 'BlockModule'; Description = 'Does things'; ModulePath = $TestDrive
+            ModuleName = 'BlockModule'; Description = 'Does things'; ModulePath = $TestDrive; MinimumPsVersion = '5.1'
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
             ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false
@@ -77,6 +77,14 @@ Describe 'ConvertTo-MFConventionsBlock' {
         @{ Case = 'with no pin'; Change = @{ ModuleForgePin = $null }; Expected = 'The latest ModuleForge' }
     ) {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith $Change)).Contains($Expected) | Should -BeTrue
+    }
+
+    It 'Should give the PowerShell the module runs on, and that building it needs 7.6' {
+        $block.Contains('| Runs on | PowerShell 5.1 or newer, the manifest''s `PowerShellVersion`. Building and working on it needs PowerShell 7.6 or newer |') | Should -BeTrue
+    }
+
+    It 'Should leave out Runs on for a config without a minimum PowerShell version' {
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ MinimumPsVersion = $null })).Contains('| Runs on |') | Should -BeFalse
     }
 
     It 'Should mention attribution only when it''s on' {
