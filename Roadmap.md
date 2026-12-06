@@ -109,7 +109,7 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - `about_ModuleForge` is the workflow, for people and AI: the daily loop, the command for each step, and what to leave to the pipelines. It ships from the first release a builder with this support builds, so the builder pin has to move first, as below
   - `Invoke-MFPreFlight` checks the branch's commits against the project's prefixes, says which Release choice the changes since the last stable release need, naming the commits that decided it, and warns when templates are outdated or missing. `-FailOnError` throws when a check failed, for hooks and scripts
   - The CrossPlatform rule no longer reads a web address in a string as a path with the wrong case
-  - **Decide before 1.5.0 goes stable:** NextRelease says ModuleForge's own changes since 1.4.1 need New Prerelease Series: major, from two `!` commits: `600553f` (build provenance moved to `PrivateData.ModuleForge`) and `8169c2f` (strict semver tags, which we count as housekeeping). Release as 1.5.0, accepting the provenance move as a small break, or as 2.0.0
+  - **Decided: 1.5.0, not 2.0.0.** NextRelease says ModuleForge's own changes since 1.4.1 need New Prerelease Series: major, from two `!` commits, and will until 1.5.0 is stable. Neither is treated as breaking: moving build provenance into `PrivateData.ModuleForge` (`600553f`) is an accepted risk, as few read those keys and What's New gives the new paths, and strict semver (`8169c2f`) is housekeeping, as versions were always meant to be semantic
 
 ## v1.6.0
 
