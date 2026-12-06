@@ -132,6 +132,60 @@ Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`,
 
 ---
 
+## Lint and Project Rules
+
+Each pull request runs two kinds of lint, and each posts its own comment:
+
+- **Lint:** PSScriptAnalyzer's built-in rules, over `source/`. Its findings are advice on common PowerShell mistakes and style.
+- **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, listed in the [Project facts](#project-facts):
+  - **CLM**: code that won't run in Constrained Language Mode
+  - **HelpExamples**: public functions without a help example
+  - **ArrayAddition**: `+=` on an array, which copies it each time
+  - **NestedFunctions**: a function defined inside another
+  - **CrossPlatform**: code that only works on some platforms, such as `\` in paths or Windows-only commands
+  - **SecretsScan**: tokens, keys and passwords written into the code
+
+  `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`. To drop a rule set, delete its folder.
+
+**In this project, Project Rules findings are: advisory.** They comment on a pull request, and never block it. *Change this line to **binding**, and say which rule sets, if their findings must be fixed or suppressed before a pull request merges.*
+
+To keep a finding on purpose, suppress it on the function, by the rule's name, with a reason:
+
+```powershell
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFNestedFunction', '', Justification = 'Why it is right here')]
+```
+
+If the Project facts list no Project Rules, and you don't plan to add any, delete this section.
+
+---
+
+## Workflows, pipelines and support files
+
+ModuleForge gives a project the files its pipelines need. Add them with these commands, and keep them up to date with `Update-MFProjectTemplate`:
+
+| Command | Adds |
+| --- | --- |
+| `Add-MFGithubScaffold` | GitHub Actions workflows, in `.github/workflows/`, and a pull request template |
+| `Add-MFAzureDevOpsScaffold` | Azure DevOps pipelines, in `.azuredevops/pipelines/`, and a pull request template |
+| `Add-MFProjectWorkflow -Name <Name>` | An optional workflow: `BuildTest`, `ProjectRules`, `DocsUpdate` or `PSGalleryRelease`, or the other pull request template, `DetailedPullRequestTemplate` or `PullRequestTemplate` |
+| `Add-MFProjectRules` | Project Rules, in `PSScriptAnalyzer/`, and their workflow |
+| `Add-MFProjectScripts` | The `scripts/` the workflows run. The scaffolds add these too |
+| `Add-MFConventions` | This file, and `AGENTS.md` |
+
+Both scaffolds add the same workflows: Pester and lint on each pull request, and Build and Release, run by hand. The platforms differ in how they're set up:
+
+| | GitHub Actions | Azure DevOps |
+| --- | --- | --- |
+| Starting the workflows | GitHub picks them up once they're pushed | Create a pipeline for each file in `.azuredevops/pipelines/`, by hand |
+| Running on pull requests | Automatic | Add the Pester, lint and Project Rules pipelines to `main`'s branch policies, as build validation |
+| Where releases go | GitHub Packages, with a GitHub release for each version | The Azure Artifacts feed in Build and Release's settings |
+| Extra optional workflows | `DocsUpdate`, which needs a `DOCS_PAT` secret and a `docs` branch, and `PSGalleryRelease`, which needs a `PSGALLERY` secret | None |
+| Build Test | Starts after Build and Release | Starts after Build and Release, which its trigger names. Call that pipeline `Build and Release`, or change the trigger's `source:` to its name |
+
+`Get-MFProjectTemplate` shows which of these files are current, outdated or changed by you. Change a ModuleForge file only when you mean to, as `Update-MFProjectTemplate` then writes its new version beside yours as a `.new` file, for you to compare, rather than updating it.
+
+---
+
 ## Definition of done
 
 A change is ready for a pull request when `Invoke-MFPreFlight` shows:
