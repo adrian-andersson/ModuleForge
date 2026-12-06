@@ -113,6 +113,8 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 ## Commits and pull requests
 
+Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line.
+
 - **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
 - **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).
 - **Breaking changes:** `feat(Get-Thing)!:`, or a `BREAKING CHANGE:` line in the body, only for something released as stable that callers rely on. A change to something new in the current prerelease series isn't breaking.
@@ -121,7 +123,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 ### Scopes
 
-A scope is the optional part in brackets after the prefix: `feat(Get-Thing):`. It names what the change is about, and the release notes group changes by it, under each section. Without scopes, a release that changes three functions is a flat list, and readers have to work out which line belongs to which function. With them:
+A scope is the optional part in brackets after the prefix: `feat(Get-Thing):`, as [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/#specification) describes it. It names what the change is about, and the release notes group changes by it, under each section. Without scopes, a release that changes three functions is a flat list, and readers have to work out which line belongs to which function. With them:
 
 ```text
 feat(Get-Thing): adds -Force, to skip the confirmation
@@ -394,5 +396,7 @@ Describe 'Get-Thing' {
 
 - [ModuleForge documentation](https://adrian-andersson.github.io/ModuleForge/)
 - [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html)
+- [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+- [Semantic Versioning 2.0.0](https://semver.org/)
 - [Making the Most of Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/releases.html)
 - [Project Rules](https://adrian-andersson.github.io/ModuleForge/Concepts/ProjectRules.html)
