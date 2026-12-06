@@ -3,39 +3,65 @@ function Invoke-MFBuildPreRelease
 
     <#
         .SYNOPSIS
-            Build a pre-release version of the ModuleForge project.
+            Builds the project locally, as a version no release can have, and can import it to try straight away.
 
         .DESCRIPTION
-            Locates the ModuleForge project root by searching for moduleForgeConfig.xml,
-            reads the latest version from the build manifest, increments the pre-release
-            label, and calls Build-MFProject.
+            Builds the project with Build-MFProject, from anywhere inside it, as it finds the project root by walking up to
+            moduleForgeConfig.xml.
 
-            Combines Get-MFLatestSemverFromBuildManifest, Get-MFNextSemver, and Build-MFProject
-            into a single convenient command for local pre-release builds.
+            Local builds are version 0.0.0, with a zprev prerelease that counts up with each build: 0.0.0-zprev001, then
+            0.0.0-zprev002, read from the last build in the build folder. So a local build is never mistaken for a release:
+            0.0.0 sorts below every real version, and can't clash with a version Build and Release makes. -Version builds a
+            version you choose instead.
+
+            -Import removes the module from the session, if it's loaded, and imports the new build, so the session runs
+            what's in source/. PowerShell can't reload classes or enums in a session that has already loaded them, so
+            importing again, into a session that had the module, warns when the project has classes, enums or validators:
+            start a new session to use changes to them, or use Invoke-MFPreFlight, which builds in a new process.
+
+            Returns the version it built.
+
+            Before ModuleForge 1.5.0, this built the next prerelease of the project's own version, such as 1.2.0-prev004.
 
         .EXAMPLE
-            Invoke-MFBuildPreRelease
+            Invoke-MFBuildPreRelease -Import
 
             #### DESCRIPTION
-            Detect the project root from the current directory, calculate the next pre-release
-            version from the existing build manifest, and build the module.
+            Builds the next local version, and imports it into the session.
+
+            #### OUTPUT
+            Major  Minor  Patch  PreReleaseLabel BuildLabel
+            -----  -----  -----  --------------- ----------
+            0      0      0      zprev003
 
         .EXAMPLE
-            Invoke-MFBuildPreRelease -ModulePath 'C:\Projects\MyModule'
+            Invoke-MFBuildPreRelease -ModulePath 'C:\Projects\MyModule' -Version 0.0.0-zprev001
 
             #### DESCRIPTION
-            Build a pre-release from an explicit project root path.
+            Builds the project in C:\Projects\MyModule as 0.0.0-zprev001, starting the count again.
+
+            #### OUTPUT
+            Major  Minor  Patch  PreReleaseLabel BuildLabel
+            -----  -----  -----  --------------- ----------
+            0      0      0      zprev001
 
         .NOTES
             Author: Adrian Andersson
     #>
 
     [CmdletBinding()]
+    [OutputType([semver])]
     PARAM(
         #Root path of the module. Searches upward from the current working directory if not supplied
         [Parameter(ValueFromPipeline,ValueFromPipelineByPropertyName)]
         [alias('Path')]
         [string]$ModulePath,
+        #The version to build, as a semantic version, in place of the next 0.0.0-zprev
+        [Parameter()]
+        [ValidateScript({ [bool](ConvertTo-MFSemver -InputObject $_) }, ErrorMessage = "'{0}' isn't a semantic version. Give major.minor.patch, with an optional -prerelease, such as 0.0.0-zprev001")]
+        [string]$Version,
+        #Remove the module from the session and import the new build
+        [switch]$Import,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -45,17 +71,58 @@ function Invoke-MFBuildPreRelease
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
         #Return the sent variables when running debug
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+
+        #The local builds' prerelease label, before its v and counter. z sorts it after other labels on the same version
+        $localLabel = 'zpre'
     }
     process{
         $getRootSplat = @{ConfigFile = $ConfigFile}
         if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
         $root = Get-MFProjectRoot @getRootSplat
-
         write-verbose "Project root: $root"
-        $currentVersion = Get-MFLatestSemverFromBuildManifest -ModulePath $root -ConfigFile $ConfigFile
-        write-verbose "Current version: $($currentVersion.ToString())"
-        $nextVersion = Get-MFNextSemver -Version $currentVersion -PreRelease
-        write-verbose "Next version: $($nextVersion.ToString())"
-        Build-MFProject -Version $nextVersion -ModulePath $root -ConfigFile $ConfigFile
+
+        if($Version)
+        {
+            $nextVersion = ConvertTo-MFSemver -InputObject $Version
+        }else{
+            #Count on from the last local build, or start at 001 when there isn't one, or the last build was something else
+            $lastBuild = try{ Get-MFLatestSemverFromBuildManifest -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop }catch{ $null }
+            $isLocalBuild = $lastBuild -and $lastBuild.Major -eq 0 -and $lastBuild.Minor -eq 0 -and $lastBuild.Patch -eq 0 -and "$($lastBuild.PreReleaseLabel)" -match "^$($localLabel)v\d+$"
+            $nextVersion = if($isLocalBuild)
+            {
+                Get-MFNextSemver -Version $lastBuild -PreRelease -PreReleaseLabel $localLabel
+            }else{
+                [semver]::new(0, 0, 0, "$($localLabel)v001")
+            }
+        }
+        write-verbose "Building $nextVersion"
+        #Only the version is returned. Build-MFProject reports what it did on the information stream
+        $null = Build-MFProject -Version $nextVersion -ModulePath $root -ConfigFile $ConfigFile
+
+        if($Import)
+        {
+            $moduleName = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).moduleName
+            $manifest = Join-Path -Path $root -ChildPath 'build' -AdditionalChildPath $moduleName, "$moduleName.psd1"
+            #An old copy left loaded would hide the new build's changes. Classes from it can only be stale if there was one
+            $wasLoaded = [bool](Get-Module -Name $moduleName)
+            Remove-Module -Name $moduleName -ErrorAction SilentlyContinue
+            #-Global, or the module is only imported into ModuleForge's own scope
+            Import-Module -Name $manifest -Force -Global
+            write-verbose "Imported $moduleName $nextVersion"
+
+            $typeFiles = if($wasLoaded)
+            {
+                foreach($folder in 'classes','enums','validationClasses')
+                {
+                    Get-ChildItem -Path (Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath $folder) -Filter '*.ps1' -File -Recurse -ErrorAction Ignore |
+                        Where-Object { $_.Name -notlike '*.Tests.ps1' }
+                }
+            }
+            if($typeFiles)
+            {
+                Write-Warning "$moduleName has classes, enums or validators, and PowerShell keeps the ones it first loaded for the rest of the session. Start a new session to use changes to them, or check with Invoke-MFPreFlight, which builds in a new process"
+            }
+        }
+        $nextVersion
     }
 }
