@@ -1,0 +1,54 @@
+# ModuleForge
+
+> ModuleForge is a PowerShell module that scaffolds, builds, tests, versions and releases PowerShell modules, with CI/CD for GitHub Actions and Azure DevOps. Each function is one file in source/; ModuleForge compiles them into a module, versions it from git tags using Semantic Versioning, writes release notes from Conventional Commits, and publishes to GitHub Packages, Azure Artifacts or the PowerShell Gallery. It needs PowerShell 7.6 or newer to build, though a module it builds can target an older PowerShell.
+
+Key commands: New-MFProject starts a project; New-MFFunction adds a function and its test; Invoke-MFBuildPreRelease -Import builds and loads a local copy; Invoke-MFPreFlight runs the pipelines' checks locally; Get-MFProject shows where a project stands; Get-MFProjectTemplate and Update-MFProjectTemplate keep its workflows and scripts up to date; Add-MFConventions adds CONVENTIONS.md and AGENTS.md for AI assistants. Releases are run by hand with the Build and Release workflow. Run `Get-Help about_ModuleForge` for the workflow.
+
+## Start here
+
+- [Getting Started](https://adrian-andersson.github.io/ModuleForge/getting-started.html): install, create a project, write a function and its test, build it, and check it before a pull request
+- [Working with AI](https://adrian-andersson.github.io/ModuleForge/working-with-ai.html): CONVENTIONS.md, AGENTS.md, Get-MFProject, Invoke-MFPreFlight, and a pre-push hook
+- [What's New](https://adrian-andersson.github.io/ModuleForge/whats-new.html): what each release added, and what to check when upgrading
+- [Why ModuleForge Exists](https://adrian-andersson.github.io/ModuleForge/why-moduleforge-exists.html): the problems it solves
+
+## Guides
+
+- [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html): the Release choices, dry runs, and what a release does
+- [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html): the commit prefixes, scopes and breaking changes that write the release notes, and choosing a project's own
+- [FAQ and Troubleshooting](https://adrian-andersson.github.io/ModuleForge/faq.html): common questions and fixes
+- [Making the Most of Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/releases.html): the prerelease-to-stable rhythm in practice, and reading release notes
+- [Updating Your Workflows and Templates](https://adrian-andersson.github.io/ModuleForge/tutorials/updating-scaffold.html): upgrading a project's workflows, scripts and Project Rules to a newer ModuleForge
+- [Testing the Published Module](https://adrian-andersson.github.io/ModuleForge/tutorials/build-test.html): Build Test, and integration tests against the published module
+- [Using Private Package Feeds](https://adrian-andersson.github.io/ModuleForge/tutorials/private-package-feeds.html): installing from GitHub Packages or Azure Artifacts
+
+## Tutorials
+
+- [Getting Started with ModuleForge and GitHub](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-01-getting-started.html)
+- [AstroCmdlets: An Advanced ModuleForge Tutorial](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-02-full-ModuleForge-Featureset.html): classes, enums, validators, private functions and resources
+- [Publishing a Documentation Site with GitHub Pages](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-04-documentation-site.html)
+- [Publishing your private modules to PSGallery](https://adrian-andersson.github.io/ModuleForge/tutorials/github/psGallery-Release-Workflow.html)
+- [Prerequisites for Azure DevOps](https://adrian-andersson.github.io/ModuleForge/tutorials/azureDevOps/azureDevOps-preRequisites.html)
+- [Getting Started with ModuleForge and Azure DevOps](https://adrian-andersson.github.io/ModuleForge/tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.html)
+
+## Concepts
+
+- [Project Rules](https://adrian-andersson.github.io/ModuleForge/Concepts/ProjectRules.html): a project's own PSScriptAnalyzer rules, and the ready-made rule sets
+- [Writing Pester Tests](https://adrian-andersson.github.io/ModuleForge/Concepts/Pester.html): test patterns, loading dependencies, and coverage
+- [Module Versioning with SemVer](https://adrian-andersson.github.io/ModuleForge/Concepts/ModuleVersioning_With_SemVer.html)
+- [Commit Strategy and PR Process](https://adrian-andersson.github.io/ModuleForge/Concepts/CommitStrategy_And_PRProcess.html)
+- [Build Dependencies and Version Pinning](https://adrian-andersson.github.io/ModuleForge/Concepts/BuildDependencies.html): BuildDependencies.psd1
+- [Classes, Enums and Validators](https://adrian-andersson.github.io/ModuleForge/Concepts/Classes_Enums_And_Validators.html)
+- [Required Modules vs External Module Dependencies](https://adrian-andersson.github.io/ModuleForge/Concepts/RequiredModules_vs_ExternalModuleDependencies.html)
+- [Release Integrity and Checksums](https://adrian-andersson.github.io/ModuleForge/Concepts/ReleaseIntegrity.html): build provenance in the manifest, and checksums
+- [CI Security Model](https://adrian-andersson.github.io/ModuleForge/Concepts/CISecurityModel.html)
+- [PowerShell Style Recommendations](https://adrian-andersson.github.io/ModuleForge/Concepts/PowerShellStyle.html)
+
+## Optional
+
+- [Function reference](https://adrian-andersson.github.io/ModuleForge/functions/): help for every ModuleForge command, generated from its comment-based help
+- [ModuleForge vs Alternatives](https://adrian-andersson.github.io/ModuleForge/Concepts/ModuleForgeVsAlternatives.html)
+- [How ModuleForge Tests Itself](https://adrian-andersson.github.io/ModuleForge/Concepts/IntegrationTesting.html)
+- [ModuleForge Builds Itself](https://adrian-andersson.github.io/ModuleForge/Concepts/SelfBuild.html)
+- [From Bartender to ModuleForge](https://adrian-andersson.github.io/ModuleForge/Concepts/Origin.html)
+- [Source on GitHub](https://github.com/adrian-andersson/ModuleForge)
+- [ModuleForge on the PowerShell Gallery](https://www.powershellgallery.com/packages/ModuleForge)
