@@ -85,7 +85,6 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - `Test-MFProjectWorkflows` reports each file as current, outdated, customised or missing, without changing anything. ModuleForge ships the hashes of every template version it has released, generated from the history of `source/resource` (including old file names), with line endings normalised. No setup is needed in existing projects, including ones updated by hand for 1.4.1
   - Updating overwrites files that match a known template, and writes a `.new` file beside customised ones with a warning, so most updates need no review
   - Rewrite the tutorial around it
-- [ ] Consider `ai-assisted: true` commit footer token - surface AI-assisted commits in changelog (under consideration)
 
 ## v1.6.0
 
@@ -117,6 +116,8 @@ Improve SEO
 - [ ] **Build backlinks** - PR to `awesome-powershell`, a dev.to / r/PowerShell launch post.
 
 ## Considerations
+
+- **Not doing: marking AI-assisted changes in release notes** (an `ai-assisted: true` footer). Decided on 2026-12-06. Whether and how to disclose AI assistance is a project's own policy, not the build tool's, and a marker on some entries reads as a judgement on them. Commit trailers such as `Co-Authored-By:` and `Assisted-by:` already record it, in the commit, which changelog attribution links every entry to
 
 - **GitHub Environments for releases** - an `environment:` on Build and Release and the PSGallery release workflow would allow a `main`-only branch restriction (nothing stops a release from a PR branch today), required reviewers, and environment-scoped secrets such as the PSGallery key. Small change; PSGallery is the strongest case, as a publish there can't be undone
 
