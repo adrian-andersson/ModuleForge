@@ -16,6 +16,11 @@ function Get-MFGitChangeLog
         With attribution on, through -Attribution or Update-MFProject -ChangelogAttribution $true, each entry ends with
         who wrote it and the pull request it came in through, or its commit, linked to the project's repository.
 
+        feat, fix, perf, refactor and docs are listed. chore, ci and test are known, but left out. A project changes that
+        with Update-MFProject -ChangeLogTypes, kept in moduleForgeConfig.xml, so Build and Release and the docs changelog
+        both follow it: @{ ci = $true } lists ci, @{ docs = $false } leaves docs out, and @{ security = 'Security Fixes' }
+        adds a prefix. -ChangeLogTypes here replaces all of that for one call.
+
     .EXAMPLE
         Get-MFGitChangeLog -FromLastTag -Attribution
 
@@ -59,7 +64,8 @@ function Get-MFGitChangeLog
         }
         
         #### DESCRIPTION
-        This example demonstrates how to call the `Get-MFGitChangeLog` function with a custom set of changelog types, in case you want to control your own
+        Lists exactly these types, for this call only, in place of the defaults and the project's changeLogTypes. To change
+        them for the project, so releases and docs follow, use Update-MFProject -ChangeLogTypes
 
         #### OUTPUT
         # Change Log
@@ -163,17 +169,11 @@ function Get-MFGitChangeLog
     [CmdletBinding(DefaultParameterSetName = 'Default')]
     [OutputType([string])]
     PARAM(
-        #Change Logs Types and corresponding Heading. Hashtable/Key Value Pair expected. Key = git type; Value = Heading
+        #The prefixes to list, each with its heading: Key = git type; Value = Heading. Replaces the defaults and the project's
+        #changeLogTypes. When not given: feat, fix, perf, refactor and docs, with the changes in the project's changeLogTypes,
+        #which Update-MFProject -ChangeLogTypes sets
         [Parameter(ValueFromPipeline)]
-        [hashtable]$ChangeLogTypes = @{
-            'feat' = 'New Features'
-            'fix' = 'Bug Fixes'
-            'docs' = 'Documentation Changes'
-            'refactor' = 'Code Rewrite/Refactor'
-            'perf' = 'Performance Improvements'
-            #'chore' = 'Chore and Pipeline work'
-            #'test' = 'Testing'
-        },
+        [hashtable]$ChangeLogTypes,
         #Switch to get a full changelog for ALL tags
         [Parameter(ParameterSetName = 'All', Mandatory)]
         [switch]$All,
@@ -229,8 +229,9 @@ function Get-MFGitChangeLog
             throw 'Git not recognised as inside work tree'
         }
 
-        write-verbose 'Reading the project settings for attribution and links, unless they were passed in'
-        if(!$PSBoundParameters.ContainsKey('Attribution') -or !$PSBoundParameters.ContainsKey('ProjectUri'))
+        write-verbose 'Reading the project settings for prefixes, attribution and links, unless they were passed in'
+        $projectTypes = $null
+        if(!$PSBoundParameters.ContainsKey('ChangeLogTypes') -or !$PSBoundParameters.ContainsKey('Attribution') -or !$PSBoundParameters.ContainsKey('ProjectUri'))
         {
             $projectRoot = git rev-parse --show-toplevel
             $configPath = if($projectRoot){ Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml' }
@@ -240,10 +241,20 @@ function Get-MFGitChangeLog
                     $config = Import-Clixml -LiteralPath $configPath
                     if(!$PSBoundParameters.ContainsKey('Attribution')){ $Attribution = [bool]($config.changelogAttribution -eq $true) }
                     if(!$PSBoundParameters.ContainsKey('ProjectUri')){ $ProjectUri = "$($config.projectUri)" }
+                    $projectTypes = $config.changeLogTypes
                 }catch{
-                    write-warning "Unable to read $configPath, so the changelog has no attribution: $($_.Exception.Message)"
+                    write-warning "Unable to read $configPath, so the changelog uses the default prefixes, with no attribution: $($_.Exception.Message)"
                 }
             }
+        }
+        if(!$PSBoundParameters.ContainsKey('ChangeLogTypes'))
+        {
+            #The defaults, with the project's changes. A change that can't be applied is a warning, not a failed release
+            $ChangeLogTypes = @{}
+            $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
+            if($projectTypes -and $projectTypes -isnot [hashtable]){ write-warning "changeLogTypes in moduleForgeConfig.xml should be a hashtable, so the default prefixes are used. Set it with Update-MFProject -ChangeLogTypes" }
+            Get-MFChangeLogPrefix @changeSplat | Where-Object { $_.Included } | ForEach-Object { $ChangeLogTypes[$_.Prefix] = $_.Heading }
+            write-verbose "Listing the prefixes: $(($ChangeLogTypes.Keys | Sort-Object) -join ', ')"
         }
         $sectionSplat = @{
             ChangeLogTypes = $ChangeLogTypes
@@ -255,11 +266,9 @@ function Get-MFGitChangeLog
         #If you run this after tests and build, then creating a new release w/ tag, then you will KNOW that the tag is the new version
         #Newest version first, as Get-MFGitLatestVersion orders them. Not by date: a lightweight tag takes its commit's date,
         #so releases that tag the same commit, such as a rerun to test a new ModuleForge version, would tie.
-        #Tags that aren't versions are left out, as versions are what the changelog is built around
-        $versionTags = @(git tag --list | ForEach-Object {
-            $version = $null
-            if([semver]::TryParse(($_ -replace '^v',''), [ref]$version)){ [PSCustomObject]@{ Tag = $_; Version = $version } }
-        } | Sort-Object -Property Version -Descending)
+        #Only tags that are semantic versions exactly are read, as versions are what the changelog is built around.
+        #Others, such as v1.5 or a .NET four-part v1.2.3.4, are left out
+        $versionTags = @(Get-MFGitVersionTag)
         $tags = @($versionTags | ForEach-Object { $_.Tag })
         $tagCount  = $tags.count
         write-verbose "Got $tagCount total tags; ($($tags -join ','))"

@@ -18,6 +18,7 @@ BeforeAll{
         'New-MFProject.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
+        'Get-MFChangeLogPrefix.ps1'
     )
     $dependencies.ForEach{ . $_ }
     
@@ -170,6 +171,39 @@ Describe 'Update-MFProject' {
 
     It 'Should reject an unknown preferredTestFileLocation' {
         { Update-MFProject -PreferredTestFileLocation Elsewhere } | Should -Throw
+    }
+
+    It 'Should set changeLogTypes, including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('changeLogTypes')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -ChangeLogTypes @{ ci = $true; docs = $false; security = 'Security Fixes' }
+        $saved = (Import-Clixml -Path $moduleConfig).changeLogTypes
+        $saved | Should -BeOfType [hashtable]
+        $saved.ci | Should -BeTrue
+        $saved.docs | Should -BeFalse
+        $saved.security | Should -Be 'Security Fixes'
+    }
+
+    It 'Should replace the earlier changes, and go back to the defaults with @{}' {
+        Update-MFProject -ChangeLogTypes @{ ci = $true }
+        Update-MFProject -ChangeLogTypes @{ docs = $false }
+        (Import-Clixml -Path $moduleConfig).changeLogTypes.Keys | Should -Be @('docs')
+        Update-MFProject -ChangeLogTypes @{}
+        (Import-Clixml -Path $moduleConfig).changeLogTypes.Count | Should -Be 0
+    }
+
+    It 'Should refuse changeLogTypes that Get-MFGitChangeLog couldn''t use, and keep what was there' {
+        Update-MFProject -ChangeLogTypes @{ ci = $true }
+        { Update-MFProject -ChangeLogTypes @{ security = $true } } | Should -Throw "*isn't a known prefix*"
+        { Update-MFProject -ChangeLogTypes @{ 'Not A Prefix' = 'Heading' } } | Should -Throw "*isn't a prefix commits can use*"
+        (Import-Clixml -Path $moduleConfig).changeLogTypes.ci | Should -BeTrue
+    }
+
+    It 'Should leave changeLogTypes alone when it is not passed' {
+        Update-MFProject -ChangeLogTypes @{ ci = $true }
+        Update-MFProject -Description 'Something else again'
+        (Import-Clixml -Path $moduleConfig).changeLogTypes.ci | Should -BeTrue
     }
 
     It 'Should leave changelogAttribution alone when it is not passed' {

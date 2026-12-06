@@ -7,6 +7,8 @@ function Get-MFGitLatestVersion
             
         .DESCRIPTION
             This function queries Git for available tags and processes them as semantic versions.
+            Only tags that are semantic versions exactly are read: major.minor.patch, with an optional -prerelease, +build and
+            leading v. Others, such as v1.5, 01.2.3 or a .NET four-part v1.2.3.4, are left out.
             If no tags are found, or if no tags match semver format, it initializes a new version starting from `1.0.0`.
             If Git is unavailable or returns an error, a warning is displayed, and processing continues gracefully.
             
@@ -56,24 +58,13 @@ function Get-MFGitLatestVersion
     }
     
     process{
+        #Only tags that are semantic versions exactly count. Others, such as v1.5 or a .NET four-part v1.2.3.4, are left out
         try{
-            $versionTags = git tag --list 2>&1
-            if ($LASTEXITCODE -ne 0 -or $versionTags -match "fatal:") {
-                throw "Git Error: $versionTags"
-            }
+            $latest = Get-MFGitVersionTag -ErrorAction Stop | Select-Object -First 1 | ForEach-Object { $_.Version }
         }catch{
             Write-Warning "Error with git command: $_"
-            $versionTags = $null
         }
-        
-        Write-Verbose "Got VersionTags: $versionTags"
-        if($versionTags) {
-            $versions = $versionTags | Where-Object { $_ -match '^v?\d+\.\d+\.\d+' } | ForEach-Object { [semver]::new($_.TrimStart('v')) }
-            if($versions) {
-                $latest = ($versions | Sort-Object -Descending | Select-Object -First 1)
-                Write-Verbose "Latest Tag Version: $($latest.tostring())"
-            }
-        }
+        if($latest){ Write-Verbose "Latest Tag Version: $($latest.ToString())" }
 
         if(-not $latest) {
             Write-Verbose 'Generating new version from scratch at 1'

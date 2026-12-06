@@ -21,6 +21,16 @@ function Update-MFProject
             The function will update the specified parameters in the module project configuration file.
             
         .EXAMPLE
+            Update-MFProject -ChangeLogTypes @{ ci = $true; docs = $false; security = 'Security Fixes' }
+
+            #### DESCRIPTION
+            Lists ci: commits in the changelog, leaves docs: out, and adds security: under its own heading, for releases
+            and the docs changelog. The other defaults stay as they are. Get-MFGitPrefixHelp shows the result.
+
+            #### OUTPUT
+            The function will update changeLogTypes in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
             #### DESCRIPTION
@@ -67,6 +77,11 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('Functions','Public')]
         [string]$PreferredPublicFolder,
+        #Changes to the changelog's commit prefixes, kept as changeLogTypes, so releases and the docs changelog follow them.
+        #Only the changes: $true lists a known prefix such as ci, $false leaves one out, and text sets the heading, adding a
+        #prefix that isn't known. Replaces the project's earlier changes, and @{} goes back to the defaults. See Get-MFGitPrefixHelp
+        [Parameter()]
+        [hashtable]$ChangeLogTypes,
         #Who are the primary module authors. Can expand later with add-mfmoduleAuthors command
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -197,6 +212,20 @@ function Update-MFProject
             write-verbose "Updating Module preferredPublicFolder from: $($config.preferredPublicFolder) -> $($PreferredPublicFolder)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'preferredPublicFolder' -NotePropertyValue $PreferredPublicFolder -Force
+        }
+
+        #Checked by whether it was passed, as @{} is a value to set, going back to the defaults
+        if($PSBoundParameters.ContainsKey('ChangeLogTypes'))
+        {
+            #Refuse what Get-MFGitChangeLog would skip with a warning, so a mistake is seen now, not in a release
+            $null = Get-MFChangeLogPrefix -Change $ChangeLogTypes -WarningVariable prefixProblems -WarningAction SilentlyContinue
+            if($prefixProblems)
+            {
+                throw "Unable to set -ChangeLogTypes: $($prefixProblems -join ' ')"
+            }
+            write-verbose "Updating Module changeLogTypes from: $(($config.changeLogTypes | Out-String).Trim()) -> $(($ChangeLogTypes | Out-String).Trim())"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'changeLogTypes' -NotePropertyValue $ChangeLogTypes -Force
         }
 
         if($ModuleAuthors)

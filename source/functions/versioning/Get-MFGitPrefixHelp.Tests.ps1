@@ -14,11 +14,21 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectRoot.ps1'
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFChangeLogMarkdown.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
+    #Away from ModuleForge's own config, so the help shows the defaults
+    Push-Location -Path $TestDrive
+}
+
+AfterAll{
+    Pop-Location
 }
 
 Describe 'Get-MFGitPrefixHelp output' {
@@ -88,11 +98,9 @@ Describe 'Get-MFGitPrefixHelp -Section' {
     }
 }
 
-Describe 'Prefixes stay in step with Get-MFGitChangeLog' {
+Describe 'Prefixes come from the defaults Get-MFGitChangeLog uses' {
     BeforeAll{
-        $parameterAst = (Get-Command Get-MFGitChangeLog).ScriptBlock.Ast.Body.ParamBlock.Parameters.where{$_.Name.VariablePath.UserPath -eq 'ChangeLogTypes'}[0]
-        $defaultTypes = $parameterAst.DefaultValue.SafeGetValue()
-
+        $defaults = @(Get-MFChangeLogPrefix)
         $rows = @((Get-MFGitPrefixHelp -Section Prefixes) -split "`n" | ForEach-Object {
             if($_ -match '^\s+(?<prefix>[a-z]+):\s+(?<section>.+?)\s{2,}(?<bump>\S+)$'){
                 [PSCustomObject]@{Prefix = $Matches.prefix; Section = $Matches.section; Bump = $Matches.bump}
@@ -100,21 +108,21 @@ Describe 'Prefixes stay in step with Get-MFGitChangeLog' {
         })
     }
 
-    It 'Should list every default changelog type with the same heading' {
-        foreach($key in $defaultTypes.Keys)
+    It 'Should list every default prefix, in order, with its heading, or excluded' {
+        $rows.Prefix | Should -Be $defaults.Prefix
+        foreach($default in $defaults)
         {
-            ($rows.where{$_.Prefix -eq $key}).Section | Should -Be $defaultTypes[$key]
+            $expected = if($default.Included){ $default.Heading }else{ '(excluded)' }
+            ($rows.where{$_.Prefix -eq $default.Prefix}).Section | Should -Be $expected
         }
     }
 
-    It 'Should only mark prefixes as excluded when they are not default types' {
-        $excluded = $rows.where{$_.Section -eq '(excluded)'}.Prefix
-        $excluded | Should -Be @('chore','test')
-        $excluded | Should -Not -BeIn @($defaultTypes.Keys)
+    It 'Should exclude chore, ci and test by default' {
+        $rows.where{$_.Section -eq '(excluded)'}.Prefix | Should -Be @('chore','ci','test')
     }
 
     It 'Should give each prefix a type of change from the pull request template' {
-        $rows.Count | Should -Be 7
+        $rows.Count | Should -Be 8
         foreach($row in $rows)
         {
             $row.Bump | Should -BeIn @('Feature','Fix','Non-module')
@@ -127,6 +135,50 @@ Describe 'Prefixes stay in step with Get-MFGitChangeLog' {
         {
             $examples | Should -Match "(?m)^  $($row.Prefix): "
         }
+    }
+
+    It 'Should match what Get-MFGitChangeLog lists when nothing is changed' {
+        $repo = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+        New-Item -ItemType Directory -Path $repo | Out-Null
+        Push-Location $repo
+        try{
+            git init --quiet
+            git config user.email 'test@example.com'
+            git config user.name 'test'
+            git commit --quiet --allow-empty -m 'chore: first commit'
+            git tag v1.0.0
+            $rows.ForEach{ git commit --quiet --allow-empty -m "$($_.Prefix): a $($_.Prefix) change" }
+            $changeLog = Get-MFGitChangeLog -FromLastTag
+        }finally{
+            Pop-Location
+        }
+        foreach($row in $rows)
+        {
+            $listed = $changeLog.Contains("- a $($row.Prefix) change")
+            $listed | Should -Be ($row.Section -ne '(excluded)') -Because "$($row.Prefix) is $($row.Section)"
+            if($listed){ $changeLog.Contains("## $($row.Section)") | Should -BeTrue }
+        }
+    }
+}
+
+Describe 'Get-MFGitPrefixHelp in a project with changeLogTypes' {
+    BeforeAll{
+        $project = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+        New-Item -ItemType Directory -Path $project | Out-Null
+        [PSCustomObject]@{ moduleName = 'Thing'; changeLogTypes = @{ ci = $true; docs = $false; security = 'Security Fixes' } } | Export-Clixml -Path (Join-Path $project 'moduleForgeConfig.xml')
+        Push-Location $project
+        $help = Get-MFGitPrefixHelp -Section Prefixes
+        Pop-Location
+    }
+
+    It 'Should show the project''s headings and exclusions' {
+        $help | Should -Match '(?m)^  ci:\s+CI and Pipeline Changes\s+Non-module$'
+        $help | Should -Match '(?m)^  docs:\s+\(excluded\)\s+Non-module$'
+        $help | Should -Match '(?m)^  security:\s+Security Fixes\s+Custom$'
+    }
+
+    It 'Should say the project changed them' {
+        $help.Contains("this project's changeLogTypes") | Should -BeTrue
     }
 }
 
@@ -154,7 +206,7 @@ Describe 'Gotchas are true of Get-MFGitChangeLog' {
     It 'Should drop <subject>' -ForEach @(
         @{subject = 'feature: unknown long form'}
         @{subject = 'bugfix: unknown long form'}
-        @{subject = 'ci: not a prefix'}
+        @{subject = 'ci: excluded by default'}
     ) {
         Get-ChangeLogFor -Subject $subject | Should -Match 'No relevant commit messages'
     }
