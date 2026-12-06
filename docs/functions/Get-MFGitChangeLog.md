@@ -23,16 +23,37 @@ Generates a markdown changelog from Git commit messages between the latest and p
 Get-MFGitChangeLog [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
 ```
 
+### All
+
+```
+Get-MFGitChangeLog -All [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
+```
+
 ### FromLastTag
 
 ```
 Get-MFGitChangeLog -FromLastTag [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
 ```
 
-### All
+### FromLastStable
 
 ```
-Get-MFGitChangeLog -All [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
+Get-MFGitChangeLog -FromLastStable [-ChangeLogTypes <hashtable>] [-ToTag <string>] [-Attribution]
+ [-ProjectUri <string>]
+```
+
+### FromTag
+
+```
+Get-MFGitChangeLog -FromTag <string> [-ChangeLogTypes <hashtable>] [-ToTag <string>] [-Attribution]
+ [-ProjectUri <string>]
+```
+
+### ToTag
+
+```
+Get-MFGitChangeLog -ToTag <string> [-ChangeLogTypes <hashtable>] [-Attribution]
+ [-ProjectUri <string>]
 ```
 
 ## ALIASES
@@ -55,6 +76,14 @@ A skip-changelog: true line in the body leaves the commit out
 
 With attribution on, through -Attribution or Update-MFProject -ChangelogAttribution $true, each entry ends with
 who wrote it and the pull request it came in through, or its commit, linked to the project's repository.
+
+feat, fix, perf, refactor and docs are listed.
+chore, ci and test are known, but left out.
+A project changes that
+with Update-MFProject -ChangeLogTypes, kept in moduleForgeConfig.xml, so Build and Release and the docs changelog
+both follow it: @{ ci = $true } lists ci, @{ docs = $false } leaves docs out, and @{ security = 'Security Fixes' }
+adds a prefix.
+-ChangeLogTypes here replaces all of that for one call.
 
 ## EXAMPLES
 
@@ -105,7 +134,9 @@ Get-MFGitChangeLog -ChangeLogTypes @{
 }
 
 #### DESCRIPTION
-This example demonstrates how to call the `Get-MFGitChangeLog` function with a custom set of changelog types, in case you want to control your own
+Lists exactly these types, for this call only, in place of the defaults and the project's changeLogTypes.
+To change
+them for the project, so releases and docs follow, use Update-MFProject -ChangeLogTypes
 
 #### OUTPUT
 # Change Log
@@ -142,6 +173,49 @@ Generates a full markdown changelog with all versions.
 - Added function
 
 ### EXAMPLE 5
+
+Get-MFGitChangeLog -FromLastStable
+
+#### DESCRIPTION
+Everything since the last stable release, as one changelog.
+Build and Release uses this for a stable release, so
+its notes describe the whole prerelease series, not just what changed since the last prerelease.
+
+#### OUTPUT
+# Change Log
+
+## Breaking Changes
+
+- Get-Thing
+  - Output is now an object, not a string
+
+## New Features
+
+- Get-Thing
+  - Adds -Force
+  - Adds tab completion for -Name
+
+### EXAMPLE 6
+
+Get-MFGitChangeLog -FromTag v1.4.0 -ToTag v1.5.0
+
+#### DESCRIPTION
+The changes between any two tags, such as to write the notes for a release again.
+Either one works on its own:
+-FromTag runs to now, and -ToTag starts at the release before it.
+With -FromLastStable, -ToTag gives a past
+stable release's notes for its whole series.
+
+#### OUTPUT
+# Change Log
+
+## Version: v1.4.0 --> v1.5.0
+
+## New Features
+
+- Adds New-Thing
+
+### EXAMPLE 7
 
 get-mfGitChangeLog -fromLastTag
 
@@ -208,43 +282,45 @@ HelpMessage: ''
 
 ### -ChangeLogTypes
 
-Change Logs Types and corresponding Heading.
-Hashtable/Key Value Pair expected.
-Key = git type; Value = Heading
-'chore' = 'Chore and Pipeline work'
-'test' = 'Testing'
+The prefixes to list, each with its heading: Key = git type; Value = Heading.
+Replaces the defaults and the project's
+changeLogTypes.
+When not given: feat, fix, perf, refactor and docs, with the changes in the project's changeLogTypes,
+which Update-MFProject -ChangeLogTypes sets
 
 ```yaml
 Type: System.Collections.Hashtable
-DefaultValue: >-
-  @{
-              'feat' = 'New Features'
-              'fix' = 'Bug Fixes'
-              'docs' = 'Documentation Changes'
-              'refactor' = 'Code Rewrite/Refactor'
-              'perf' = 'Performance Improvements'
-              #'chore' = 'Chore and Pipeline work'
-              #'test' = 'Testing'
-          }
+DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
 ParameterSets:
-- Name: FromLastTag
+- Name: (All)
   Position: Named
   IsRequired: false
   ValueFromPipeline: true
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
-- Name: All
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -FromLastStable
+
+Switch to get the changelog since the last stable release, so a stable release describes its whole prerelease
+series.
+With -ToTag, the changelog for that release since the stable release before it
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: FromLastStable
   Position: Named
-  IsRequired: false
-  ValueFromPipeline: true
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-- Name: Default
-  Position: Named
-  IsRequired: false
-  ValueFromPipeline: true
+  IsRequired: true
+  ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
 DontShow: false
@@ -273,6 +349,28 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -FromTag
+
+The tag to start from.
+Runs to -ToTag if given, otherwise to now
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: FromTag
+  Position: Named
+  IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -ProjectUri
 
 The repository to link pull requests and commits to.
@@ -285,6 +383,40 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ToTag
+
+The tag to end at.
+On its own, starts from the release before it by version
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: FromLastStable
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+- Name: ToTag
+  Position: Named
+  IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+- Name: FromTag
   Position: Named
   IsRequired: false
   ValueFromPipeline: false

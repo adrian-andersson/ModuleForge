@@ -63,7 +63,7 @@ ModuleForge commit prefixes
 Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
 GOTCHAS
-  Unknown prefixes are dropped without warning: feature:, bugfix:, ci:.
+  Unknown prefixes are dropped without warning: feature:, bugfix:.
 ...
 
 ## PARAMETERS
