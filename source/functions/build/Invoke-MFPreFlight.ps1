@@ -12,7 +12,8 @@ function Invoke-MFPreFlight
                              reports. A Warning when any are outdated or missing
               Commits        the branch's commits, since it left the default branch, or since the last release on the
                              default branch. A Warning for a subject with no prefix, or one the project doesn't know, as
-                             it's left out of the release notes, or a subject too long for them
+                             it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
+                             it reads poorly as a line in the notes, without changing the status
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
@@ -41,7 +42,7 @@ function Invoke-MFPreFlight
             ----         ------   -------
             ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
             Templates    Passed   14 current, 1 changed by you
-            Commits      Warning  1 of 3 commits since it left main need a look
+            Commits      Warning  1 of 3 commits since it left main would be left out of the release notes
             Tests        Passed   37 passed, 0 failed, coverage 97%
             Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
@@ -170,20 +171,25 @@ function Invoke-MFPreFlight
                             $from = if($lastTag){ "since $lastTag" }else{ 'since the first commit' }
                         }
                         $commits = @(Get-MFGitCommit -Range $range)
-                        $problems = foreach($commit in $commits)
+                        #Problems lose a commit from the release notes, so they're a Warning. Notes are only advice: a long
+                        #subject reads poorly as a line in the notes, but nothing is lost, so it doesn't change the status
+                        $problems = [Collections.Generic.List[string]]::new()
+                        $notes = [Collections.Generic.List[string]]::new()
+                        foreach($commit in $commits)
                         {
                             $subject = "$($commit.Subject)"
-                            if($subject -notmatch $subjectPattern){ "$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"; continue }
-                            if($Matches.type.ToLower() -notin $knownPrefixes){ "$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"; continue }
-                            if($subject.Length -gt 100){ "$($commit.ShortHash) '$subject': $($subject.Length) characters, long for a line in the release notes" }
+                            if($subject -notmatch $subjectPattern){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
+                            if($Matches.type.ToLower() -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
+                            if($subject.Length -gt 120){ $notes.Add("$($commit.ShortHash) '$subject': $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the commit's body") }
                         }
+                        $noteSummary = if($notes.Count){ ", and $($notes.Count) with a long subject" }
                         if(!$commits)
                         {
                             & $newResult $step 'Passed' "No commits $from"
-                        }elseif($problems){
-                            & $newResult $step 'Warning' "$(@($problems).Count) of $($commits.Count) commits $from need a look" @($problems)
+                        }elseif($problems.Count){
+                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes$noteSummary" @($problems + $notes)
                         }else{
-                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each ready for the release notes"
+                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each in the release notes$noteSummary" @($notes)
                         }
                     }catch{
                         & $newResult $step 'Skipped' "Couldn't read the commits, as git couldn't read the history: $($_.Exception.Message)"

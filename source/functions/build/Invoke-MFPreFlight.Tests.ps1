@@ -237,7 +237,7 @@ Describe 'Invoke-MFPreFlight Commits' {
         Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0'; Version = [semver]'1.2.0' } }
     }
 
-    It 'Should warn about a subject with no prefix, an unknown prefix, or one too long for the release notes' {
+    It 'Should warn about a subject with no prefix or an unknown prefix, and note a long one' {
         Mock Get-MFGitCommit { @(
             [PSCustomObject]@{ ShortHash = 'aaa1111'; Subject = 'feat(Get-Thing): adds -Force'; Body = '' }
             [PSCustomObject]@{ ShortHash = 'bbb2222'; Subject = 'fixed the thing'; Body = '' }
@@ -247,12 +247,24 @@ Describe 'Invoke-MFPreFlight Commits' {
         ) }
         $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'badCommits') -Skip (& $skipAllBut 'Commits'))[0]
         $commits.Status | Should -Be 'Warning'
-        $commits.Summary | Should -Be '3 of 5 commits since v1.2.0 need a look'
+        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes, and 1 with a long subject'
         ($commits.Detail -join "`n") | Should -BeLike "*bbb2222*no prefix*"
         ($commits.Detail -join "`n") | Should -BeLike "*ccc3333*feature: isn't a prefix this project knows*"
-        ($commits.Detail -join "`n") | Should -BeLike "*ddd4444*characters*"
+        ($commits.Detail -join "`n") | Should -BeLike "*ddd4444*125 characters. 120 or fewer reads better*"
         ($commits.Detail -join "`n") | Should -Not -BeLike '*aaa1111*'
         ($commits.Detail -join "`n") | Should -Not -BeLike '*eee5555*'
+    }
+
+    It 'Should only note a long subject, as it isn''t left out, so the check still passes' {
+        Mock Get-MFGitCommit { @(
+            [PSCustomObject]@{ ShortHash = 'ggg7777'; Subject = "fix: $('b' * 300)"; Body = '' }
+            [PSCustomObject]@{ ShortHash = 'hhh8888'; Subject = "fix: $('c' * 115)"; Body = '' }
+        ) }
+        $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'longSubject') -Skip (& $skipAllBut 'Commits'))[0]
+        $commits.Status | Should -Be 'Passed'
+        $commits.Summary | Should -Be '2 commits since v1.2.0, each in the release notes, and 1 with a long subject'
+        @($commits.Detail).Count | Should -Be 1
+        $commits.Detail[0] | Should -BeLike 'ggg7777*305 characters*'
     }
 
     It 'Should know a prefix the project added with changeLogTypes' {
