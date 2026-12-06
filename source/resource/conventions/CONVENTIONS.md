@@ -274,6 +274,21 @@ Both scaffolds add the same workflows: Pester and lint on each pull request, and
 
 ---
 
+## Upgrading ModuleForge
+
+A newer ModuleForge can bring updated workflows, scripts, Build Test and Project Rules. Upgrade in a branch and pull request of its own, so it's easy to review, and to undo:
+
+1. **Read [What's New](https://adrian-andersson.github.io/ModuleForge/whats-new.html)** for the version, especially its upgrade notes.
+2. **Install it locally:** `Install-PSResource ModuleForge`, with `-Prerelease` for a prerelease, then start a new session, so the new version is the one loaded.
+3. **Move the pin in `BuildDependencies.psd1`**, so CI builds with the same version. `Invoke-MFPreFlight` warns when the two differ.
+4. **Update the project's files:** `Get-MFProjectTemplate` shows what's outdated, and `Update-MFProjectTemplate` updates it, along with the Project facts in this file. For each file you've changed, it writes ModuleForge's new version beside it as a `.new` file: bring across what you want, then delete the `.new` file.
+5. **Add anything new you want:** `Update-MFProjectTemplate` only updates what the project already has, so add new rule sets with `Add-MFProjectRules -RuleSet <Name>`, and new optional workflows with `Add-MFProjectWorkflow -Name <Name>`.
+6. **Run `Invoke-MFPreFlight`**, and commit with `ci:` or `chore:`, such as `ci: workflows and scripts from ModuleForge 1.6.0`.
+
+The text of this file, outside the Project facts, is the project's own, so an upgrade doesn't change it. To see what a newer ModuleForge would write, run `Add-MFConventions -Force` in a scratch copy of the project, and bring across what's useful.
+
+---
+
 ## Definition of done
 
 A change is ready for a pull request when `Invoke-MFPreFlight` shows:
