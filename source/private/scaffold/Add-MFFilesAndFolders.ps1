@@ -8,7 +8,7 @@ function Add-MFFilesAndFolders
         .DESCRIPTION
             Creates the ModuleForge source folder structure (source\functions, enums, classes,
             validationClasses, private, bin, resource) and seeds .gitignore and .mfignore placeholder
-            files in each source subfolder. Existing folders and files are left untouched. Adds build/ and coverage.xml
+            files in each source subfolder, and source/about/en-US for about topics. Existing folders and files are left untouched. Adds build/ and coverage.xml
             to a .gitignore at the root, making it if there isn't one, and adding only the lines it doesn't have. Finally calls
             Add-MFProjectScripts to copy the script templates into the project.
 
@@ -101,6 +101,20 @@ function Add-MFFilesAndFolders
                 }
 
             }
+        }
+
+        #About topics, by culture: source/about/en-US/about_*.help.txt, which the build puts beside the manifest for Get-Help.
+        #en-US is the one PowerShell falls back to, for any culture without its own folder
+        $aboutCulture = Join-Path -Path $ModuleRoot -ChildPath 'source' -AdditionalChildPath 'about','en-US'
+        if(!(Test-Path -LiteralPath $aboutCulture))
+        {
+            write-information "Directory: $aboutCulture not found. Will create" -tags 'FileCreation'
+            $null = New-Item -ItemType Directory -Path $aboutCulture -Force
+        }
+        foreach($file in $emptyFiles)
+        {
+            $filePath = Join-Path -Path $aboutCulture -ChildPath $file
+            if(!(Test-Path -LiteralPath $filePath)){ $null = New-Item -ItemType File -Path $filePath }
         }
 
         #Keep local builds and coverage out of git. Adds only the lines a .gitignore at the root doesn't have yet

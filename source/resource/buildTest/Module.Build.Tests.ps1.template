@@ -3,7 +3,8 @@
 
     Unit tests load your functions straight from source/, so they can't see what the build changes: the
     manifest's export lists, the compiled .psm1, and how the package installs. This checks the installed
-    module exports every public function in source/functions or source/public, and every alias declared there, and nothing else.
+    module exports every public function in source/functions or source/public, and every alias declared there, and nothing else,
+    and that it ships the about topics in source/about, where Get-Help finds them.
     It reads the source itself rather than asking ModuleForge, so a build bug can't hide itself.
 
     The Build Test workflow (GitHub) or pipeline (Azure DevOps) installs the version Build and Release just
@@ -59,6 +60,12 @@ BeforeDiscovery{
     }
     $functions = @($sourceFunctions | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
     $aliases = @($sourceAliases | Sort-Object -Unique | ForEach-Object { @{ Name = $_ } })
+
+    #About topics in source/about, in a folder for each culture, which the build puts beside the manifest for Get-Help
+    $aboutFolder = Join-Path -Path $projectRoot -ChildPath 'source' -AdditionalChildPath 'about'
+    $aboutTopics = @(Get-ChildItem -Path $aboutFolder -Recurse -Filter 'about_*.help.txt' -File -ErrorAction SilentlyContinue | ForEach-Object {
+        @{ Name = $_.Name; Culture = $_.Directory.Name; Topic = $_.Name -replace '\.help\.txt$', '' }
+    })
 }
 
 BeforeAll{
@@ -107,6 +114,16 @@ Describe 'Published module <moduleName>' -ForEach @{ moduleName = $moduleName; f
 
         It 'Exports no other aliases' {
             $module.ExportedAliases.Count | Should -Be $aliasCount
+        }
+    }
+
+    Context 'About topics from source/about' {
+        It 'Ships <Name> for <Culture>' -ForEach $aboutTopics -AllowNullOrEmptyForEach {
+            Join-Path -Path $module.ModuleBase -ChildPath $Culture -AdditionalChildPath $Name | Should -Exist
+        }
+
+        It 'Get-Help finds <Topic>' -ForEach @($aboutTopics | Where-Object { $_.Culture -eq 'en-US' }) -AllowNullOrEmptyForEach {
+            (Get-Help -Name $Topic -ErrorAction SilentlyContinue | Out-String).Trim() | Should -Not -BeNullOrEmpty
         }
     }
 }

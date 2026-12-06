@@ -65,6 +65,12 @@ Describe 'Add-MFFilesAndFolders' {
         }
     }
 
+    It 'Creates source/about/en-US for about topics, with the files that keep it in git' {
+        $enUs = join-path -path $sourceFolder -childPath 'about' -AdditionalChildPath 'en-US'
+        Test-Path $enUs | Should -BeTrue
+        foreach($file in $expectedFiles){ Test-Path (join-path -path $enUs -childPath $file) | Should -BeTrue }
+    }
+
     It 'Does not create a filters subfolder (removed in v1.3.0)' {
         Test-Path (join-path -path $sourceFolder -childPath 'filters') | Should -BeFalse
     }
