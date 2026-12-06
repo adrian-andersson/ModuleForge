@@ -145,6 +145,90 @@ Describe 'Get-MFGitChangeLog tag order' {
     }
 }
 
+Describe 'Get-MFGitChangeLog ranges' {
+    BeforeAll{
+        #Two stable releases, with a prerelease series between them and another started after
+        $null = & $newRepository
+        & $commit 'chore: first commit'
+        git tag v1.0.0
+        & $commit 'feat: alpha in prev001'
+        git tag v1.1.0-prev001
+        & $commit 'fix: bravo in prev002'
+        git tag v1.1.0-prev002
+        & $commit 'feat: charlie in 1.1.0'
+        git tag v1.1.0
+        & $commit 'feat: delta in 1.2.0-prev001'
+        git tag v1.2.0-prev001
+        & $commit 'fix: echo not released yet'
+        git tag not-a-version
+        $has = { param([string]$Result,[string[]]$Expected) foreach($name in 'alpha','bravo','charlie','delta','echo'){ $Result -match "- $name " | Should -Be ($name -in $Expected) -Because "$name should$(if($name -notin $Expected){' not'}) be listed" } }
+    }
+
+    It 'Should give everything since the last stable release with -FromLastStable' {
+        $result = Get-MFGitChangeLog -FromLastStable
+        & $has $result 'delta','echo'
+        $result | Should -Not -BeLike '*Version:*'
+    }
+
+    It 'Should give a past stable release its whole series with -FromLastStable -ToTag' {
+        $result = Get-MFGitChangeLog -FromLastStable -ToTag v1.1.0
+        & $has $result 'alpha','bravo','charlie'
+        $result | Should -BeLike '*## Version: v1.0.0 --> v1.1.0*'
+    }
+
+    It 'Should run from -FromTag to now' {
+        $result = Get-MFGitChangeLog -FromTag v1.1.0-prev001
+        & $has $result 'bravo','charlie','delta','echo'
+        $result | Should -Not -BeLike '*Version:*'
+    }
+
+    It 'Should give exactly the range between -FromTag and -ToTag' {
+        $result = Get-MFGitChangeLog -FromTag v1.1.0-prev001 -ToTag v1.1.0
+        & $has $result 'bravo','charlie'
+        $result | Should -BeLike '*## Version: v1.1.0-prev001 --> v1.1.0*'
+    }
+
+    It 'Should start -ToTag on its own at the release before it, by version' {
+        $result = Get-MFGitChangeLog -ToTag v1.1.0-prev002
+        & $has $result 'bravo'
+        $result | Should -BeLike '*## Version: v1.1.0-prev001 --> v1.1.0-prev002*'
+    }
+
+    It 'Should accept a tag that is not a version with -FromTag' {
+        & $has (Get-MFGitChangeLog -FromTag not-a-version) @()
+        & $has (Get-MFGitChangeLog -FromTag v1.2.0-prev001 -ToTag not-a-version) 'echo'
+    }
+
+    It 'Should throw for a tag that does not exist' {
+        { Get-MFGitChangeLog -FromTag v9.9.9 } | Should -Throw "*no tag named v9.9.9*"
+        { Get-MFGitChangeLog -ToTag v9.9.9 } | Should -Throw "*no tag named v9.9.9*"
+    }
+
+    It 'Should throw for -ToTag on its own when it is not a version, as there is no release before it' {
+        { Get-MFGitChangeLog -ToTag not-a-version } | Should -Throw '*-FromTag as well*'
+    }
+
+    It 'Should reject <combination>' -ForEach @(
+        @{ combination = '-FromTag with -FromLastStable'; splat = @{ FromTag = 'v1.0.0'; FromLastStable = $true } }
+        @{ combination = '-ToTag with -FromLastTag'; splat = @{ ToTag = 'v1.1.0'; FromLastTag = $true } }
+        @{ combination = '-ToTag with -All'; splat = @{ ToTag = 'v1.1.0'; All = $true } }
+    ) {
+        { Get-MFGitChangeLog @splat } | Should -Throw '*Parameter set cannot be resolved*'
+    }
+}
+
+Describe 'Get-MFGitChangeLog -FromLastStable before any stable release' {
+    It 'Should give everything' {
+        $null = & $newRepository
+        & $commit 'feat: first feature'
+        git tag v1.0.0-prev001
+        & $commit 'fix: first fix'
+        $result = Get-MFGitChangeLog -FromLastStable
+        $result | Should -BeLike '*- first feature*'
+        $result | Should -BeLike '*- first fix*'
+    }
+}
+
 Describe 'Get-MFGitChangeLog with one tag or none' {
     It 'Should give every commit when there is a single tag' {
         $null = & $newRepository

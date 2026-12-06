@@ -95,6 +95,44 @@ function Get-MFGitChangeLog
         - Added function
 
     .EXAMPLE
+        Get-MFGitChangeLog -FromLastStable
+
+        #### DESCRIPTION
+        Everything since the last stable release, as one changelog. Build and Release uses this for a stable release, so
+        its notes describe the whole prerelease series, not just what changed since the last prerelease.
+
+        #### OUTPUT
+        # Change Log
+
+        ## Breaking Changes
+
+        - Get-Thing
+          - Output is now an object, not a string
+
+        ## New Features
+
+        - Get-Thing
+          - Adds -Force
+          - Adds tab completion for -Name
+
+    .EXAMPLE
+        Get-MFGitChangeLog -FromTag v1.4.0 -ToTag v1.5.0
+
+        #### DESCRIPTION
+        The changes between any two tags, such as to write the notes for a release again. Either one works on its own:
+        -FromTag runs to now, and -ToTag starts at the release before it. With -FromLastStable, -ToTag gives a past
+        stable release's notes for its whole series.
+
+        #### OUTPUT
+        # Change Log
+
+        ## Version: v1.4.0 --> v1.5.0
+
+        ## New Features
+
+        - Adds New-Thing
+
+    .EXAMPLE
         get-mfGitChangeLog -fromLastTag
 
         #### DESCRIPTION
@@ -126,9 +164,7 @@ function Get-MFGitChangeLog
     [OutputType([string])]
     PARAM(
         #Change Logs Types and corresponding Heading. Hashtable/Key Value Pair expected. Key = git type; Value = Heading
-        [Parameter(ValueFromPipeline, ParameterSetName = 'Default')]
-        [Parameter(ValueFromPipeline, ParameterSetName = 'All')]
-        [Parameter(ValueFromPipeline, ParameterSetName = 'FromLastTag')]
+        [Parameter(ValueFromPipeline)]
         [hashtable]$ChangeLogTypes = @{
             'feat' = 'New Features'
             'fix' = 'Bug Fixes'
@@ -144,6 +180,18 @@ function Get-MFGitChangeLog
         #Switch to get the changelog from the last tag until this point.
         [Parameter(ParameterSetName = 'FromLastTag', Mandatory)]
         [switch]$FromLastTag,
+        #Switch to get the changelog since the last stable release, so a stable release describes its whole prerelease
+        #series. With -ToTag, the changelog for that release since the stable release before it
+        [Parameter(ParameterSetName = 'FromLastStable', Mandatory)]
+        [switch]$FromLastStable,
+        #The tag to start from. Runs to -ToTag if given, otherwise to now
+        [Parameter(ParameterSetName = 'FromTag', Mandatory)]
+        [string]$FromTag,
+        #The tag to end at. On its own, starts from the release before it by version
+        [Parameter(ParameterSetName = 'FromTag')]
+        [Parameter(ParameterSetName = 'ToTag', Mandatory)]
+        [Parameter(ParameterSetName = 'FromLastStable')]
+        [string]$ToTag,
         #End each entry with who wrote it and the pull request or commit it came in through. Uses changelogAttribution
         #in moduleForgeConfig.xml when not given, which Update-MFProject -ChangelogAttribution sets
         [Parameter()]
@@ -208,14 +256,60 @@ function Get-MFGitChangeLog
         #Newest version first, as Get-MFGitLatestVersion orders them. Not by date: a lightweight tag takes its commit's date,
         #so releases that tag the same commit, such as a rerun to test a new ModuleForge version, would tie.
         #Tags that aren't versions are left out, as versions are what the changelog is built around
-        $tags = @(git tag --list | ForEach-Object {
+        $versionTags = @(git tag --list | ForEach-Object {
             $version = $null
             if([semver]::TryParse(($_ -replace '^v',''), [ref]$version)){ [PSCustomObject]@{ Tag = $_; Version = $version } }
-        } | Sort-Object -Property Version -Descending | ForEach-Object { $_.Tag })
+        } | Sort-Object -Property Version -Descending)
+        $tags = @($versionTags | ForEach-Object { $_.Tag })
         $tagCount  = $tags.count
         write-verbose "Got $tagCount total tags; ($($tags -join ','))"
-        if($All -and $tagCount -gt 1)
+
+        #A tag given by name must exist, so a mistyped one fails rather than giving an empty changelog
+        $assertTag = {
+            param([string]$Name)
+            $null = git rev-parse --verify --quiet "refs/tags/$Name"
+            if($LASTEXITCODE -ne 0){ throw "There's no tag named $Name" }
+        }
+        #The release before a version: the newest version tag below it, or the newest stable one with -StableOnly
+        $releaseBefore = {
+            param([semver]$Version,[switch]$StableOnly)
+            $versionTags | Where-Object { $_.Version -lt $Version -and (!$StableOnly -or !$_.Version.PreReleaseLabel) } | Select-Object -First 1 | ForEach-Object { $_.Tag }
+        }
+        $toVersion = $null
+        if($ToTag)
         {
+            & $assertTag $ToTag
+            $toVersion = $versionTags | Where-Object { $_.Tag -eq $ToTag } | Select-Object -First 1 | ForEach-Object { $_.Version }
+        }
+
+        if($PSCmdlet.ParameterSetName -in 'FromLastStable','FromTag','ToTag')
+        {
+            $end = if($ToTag){ $ToTag }else{ 'HEAD' }
+            $start = switch($PSCmdlet.ParameterSetName){
+                'FromTag' {
+                    & $assertTag $FromTag
+                    $FromTag
+                }
+                'ToTag' {
+                    if(!$toVersion){ throw "$ToTag isn't a version tag, so there's no release before it to start from. Give -FromTag as well" }
+                    & $releaseBefore $toVersion
+                }
+                'FromLastStable' {
+                    if($ToTag -and !$toVersion){ throw "$ToTag isn't a version tag, so there's no stable release before it to start from" }
+                    #Everything since the stable release before, which is all of it when there hasn't been one
+                    if($toVersion){
+                        & $releaseBefore $toVersion -StableOnly
+                    }else{
+                        $versionTags | Where-Object { !$_.Version.PreReleaseLabel } | Select-Object -First 1 | ForEach-Object { $_.Tag }
+                    }
+                }
+            }
+            $range = if($start){ "$start..$end" }else{ $end }
+            write-verbose "Getting the changelog for $range"
+            #A range that ends at a release says which, as the latest-release changelog does. One that runs to HEAD is the next release's
+            if($ToTag){ $markDown.Add("## Version: $(if($start){ $start }else{ 'the first commit' }) --> $ToTag`n") }
+            @(ConvertTo-MFChangeLogMarkdown -Commit @(Get-MFGitCommit -Range $range) -HeadingLevel 2 @sectionSplat).ForEach{ $markDown.Add($_) }
+        }elseif($All -and $tagCount -gt 1){
             write-verbose 'AllFlag set. Getting complete Change Log'
             for($tagRef = 0; $tagRef -lt $tagCount; $tagRef++)
             {

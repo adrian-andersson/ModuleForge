@@ -207,7 +207,16 @@ jobs:
             ''
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
           write-verbose 'Compiling Changelog'
-          $changeLog = get-mfGitChangeLog -fromLastTag
+          #A stable release describes its whole prerelease series, and a prerelease what is new since the last release.
+          #ModuleForge before 1.5.0 has no -FromLastStable, so with it, stable release notes only cover the last prerelease
+          $isStableRelease = !([semver]"$nextVersion").PreReleaseLabel
+          if($isStableRelease -and (Get-Command Get-MFGitChangeLog).Parameters.ContainsKey('FromLastStable'))
+          {
+            $changeLog = get-mfGitChangeLog -FromLastStable
+          }else{
+            if($isStableRelease){ write-warning 'This ModuleForge has no Get-MFGitChangeLog -FromLastStable, so these release notes only cover changes since the last prerelease. Update the ModuleForge pin in BuildDependencies.psd1' }
+            $changeLog = get-mfGitChangeLog -fromLastTag
+          }
           Build-mfProject -version $nextVersion -InformationAction Continue -releaseNotes $changeLog
           write-verbose "Push $nextVersion to workflow as EnvVar"
           write-output "next_version=$nextVersion" >> $env:GITHUB_OUTPUT
