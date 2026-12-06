@@ -58,7 +58,7 @@ Describe 'Get-MFTemplateCatalog' {
     It 'Should give Add-MFProjectWorkflow''s -Name every choice the catalog has, and no others' {
         $workflowPath = Join-Path $sourcePath 'functions/scaffold/Add-MFProjectWorkflow.ps1'
         $names = ([ScriptBlock]::Create((Get-Content -LiteralPath $workflowPath -Raw))).Ast.FindAll({ param($a) $a -is [Management.Automation.Language.ParameterAst] -and $a.Name.VariablePath.UserPath -eq 'Name' }, $true)[0].Attributes.Where({ $_.TypeName.Name -eq 'ValidateSet' })[0].PositionalArguments.Value
-        $expected = @($catalog.Where({ $_.Optional }).Name) + @($catalog.Alternative.Name) | Sort-Object -Unique
+        $expected = @($catalog.Where({ $_.Name }).Name) + @($catalog.Alternative.Name) | Sort-Object -Unique
         $names | Sort-Object | Should -Be $expected
     }
 
@@ -67,6 +67,7 @@ Describe 'Get-MFTemplateCatalog' {
         {
             $entry = $catalog.Where({ $_.ProjectPath -eq $path })[0]
             $entry.Alternative.Name | Should -Be 'DetailedPullRequestTemplate'
+            $entry.Name | Should -Be 'PullRequestTemplate'
             $entry.Alternative.Source | Should -BeLike '*.example'
             $entry.Source | Should -Not -BeLike '*.example'
         }

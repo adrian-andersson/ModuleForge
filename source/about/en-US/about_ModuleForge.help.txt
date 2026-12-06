@@ -88,7 +88,8 @@ LONG DESCRIPTION
         changed, to compare.
     Add-MFProjectWorkflow -Name BuildTest
         Turns on an optional workflow. Others are DocsUpdate,
-        PSGalleryRelease, ProjectRules and DetailedPullRequestTemplate.
+        PSGalleryRelease and ProjectRules. DetailedPullRequestTemplate and
+        PullRequestTemplate switch between the long and short templates.
 
   FOR AI ASSISTANTS
     Read CONVENTIONS.md in the project root first, if there is one.
