@@ -84,7 +84,12 @@ Each run adds a release to your repository's **Releases** page on GitHub, with:
 - the `.nupkg` package,
 - if [Build Test](./build-test.md#results-in-your-release-notes) is enabled, its result, added once it has tested the published module.
 
-The release notes list breaking changes first, then new features, bug fixes and the rest. Changes with a scope, such as `feat(Get-Thing):`, are grouped under the scope:
+A prerelease's notes and a stable release's cover different ranges, and their titles say which:
+
+- **Prerelease Change Log**: what's new since the last release, prerelease or stable, such as *Changes since v1.2.0-prev002*.
+- **Complete Series Change Log**: everything since the last stable release, across the whole prerelease series, such as *Everything since v1.1.0, the last stable release, across 3 prereleases*. So the release most people install describes all of its changes, not just the last prerelease's.
+
+Each lists breaking changes first, then new features, bug fixes and the rest. Changes with a scope, such as `feat(Get-Thing):`, are grouped under the scope, and in a stable release's notes, the changes to a scope from every prerelease in the series are grouped together:
 
 ```markdown
 ## Breaking Changes
@@ -113,7 +118,9 @@ Each entry then ends like this, with the pull request linked:
 
 It shows the author's name from git, never an @mention, so nobody is notified each time the notes are posted. Links are built from the `ProjectUri` in your config, for GitHub and Azure DevOps repositories, and a change made straight on `main` links to its commit. Only a commit's subject is shown; the link leads to the full message.
 
-Prereleases are marked as pre-release there; a stable release becomes **Latest**. The package goes to your feed either way. Every run also starts its summary page with a release plan: the latest version, your choice, and the version it built.
+To write a past release's notes again, `Get-MFGitChangeLog -FromTag v1.2.0-prev001 -ToTag v1.2.0-prev002` gives exactly that range, and `Get-MFGitChangeLog -FromLastStable -ToTag v1.2.0` a past stable release's whole series. Only tags that are semantic versions, such as `v1.2.0` or `v1.2.0-prev002`, count as releases; others, such as `v1.2` or `v1.2.0.0`, are ignored.
+
+Prereleases are named **Prerelease vX** and marked as pre-release there; a stable release is named **Release vX** and becomes **Latest**. The package goes to your feed either way. Every run also starts its summary page with a release plan: the latest version, your choice, and the version it built.
 
 On Azure DevOps there's no Releases page: the run tags the commit with the version, pushes the package to your Artifacts feed, and shows a build summary, with the version, exports and checksums, on the run's **Extensions** tab. [Using Private Package Feeds](./private-package-feeds.md) covers installing it, and [Publishing to PSGallery](./github/psGallery-Release-Workflow.md) covers making a release public.
 
