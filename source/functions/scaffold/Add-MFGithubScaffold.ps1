@@ -8,9 +8,9 @@ function Add-MFGithubScaffold
             
         .DESCRIPTION
             This function will create a '.github' folder in the moduleforge root (if one does not exist).
-            It will create GitHub Actions workflows for Pester testing, linting and Build and Release, plus optional
-            workflows ending in .example, which you rename to enable. One is Build Test, which installs the published module and checks it
-            exports what source/functions or source/public declares.
+            It will create GitHub Actions workflows for Pester testing, linting and Build and Release. Optional workflows,
+            such as Build Test, which installs the published module and checks it exports what source/functions or
+            source/public declares, are turned on by name with Add-MFProjectWorkflow.
             It will create 1 Pull Request template.
             It will also add any missing project scripts, as some workflow templates call them, and the buildTest folder.
 
@@ -105,6 +105,8 @@ function Add-MFGithubScaffold
 
         $childItemSource = get-childitem $resourceFolderGithub -Recurse
         $childItemSource.foreach{
+            #Optional workflows, ending .example in ModuleForge, are turned on by name with Add-MFProjectWorkflow
+            if($_.Name -like '*.example'){ write-verbose "Not adding the optional $($_.Name)"; return }
             write-verbose "Checking file: $($_.name)`n Need to replace $resourceFolderGithub with $moduleGitFolder"
             #Need to not use .replace method as it is case sensitive. 
             $destinationPath = $_.FullName -replace [regex]::Escape($resourceFolderGithub), $moduleGitFolder
@@ -152,7 +154,7 @@ function Add-MFGithubScaffold
                 }
             }
         }
-        $warning = "We've added the GitHub Actions workflows and PR template to your repo. GitHub will pick these up automatically once you push to GitHub.`n`nYou may need to enable workflow permissions (read/write) and configure any required secrets for the build and release workflow to run.`n`nSee https://docs.github.com/actions or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials"
+        $warning = "We've added the GitHub Actions workflows and PR template to your repo. GitHub will pick these up automatically once you push to GitHub.`n`nYou may need to enable workflow permissions (read/write) and configure any required secrets for the build and release workflow to run.`n`nSee https://docs.github.com/actions or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional workflows, such as Build Test or PSGallery Release, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
         Write-Warning $warning
 
     }
