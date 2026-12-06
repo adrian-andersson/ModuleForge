@@ -255,11 +255,9 @@ function Get-MFGitChangeLog
         #If you run this after tests and build, then creating a new release w/ tag, then you will KNOW that the tag is the new version
         #Newest version first, as Get-MFGitLatestVersion orders them. Not by date: a lightweight tag takes its commit's date,
         #so releases that tag the same commit, such as a rerun to test a new ModuleForge version, would tie.
-        #Tags that aren't versions are left out, as versions are what the changelog is built around
-        $versionTags = @(git tag --list | ForEach-Object {
-            $version = $null
-            if([semver]::TryParse(($_ -replace '^v',''), [ref]$version)){ [PSCustomObject]@{ Tag = $_; Version = $version } }
-        } | Sort-Object -Property Version -Descending)
+        #Only tags that are semantic versions exactly are read, as versions are what the changelog is built around.
+        #Others, such as v1.5 or a .NET four-part v1.2.3.4, are left out
+        $versionTags = @(Get-MFGitVersionTag)
         $tags = @($versionTags | ForEach-Object { $_.Tag })
         $tagCount  = $tags.count
         write-verbose "Got $tagCount total tags; ($($tags -join ','))"

@@ -11,6 +11,8 @@ BeforeAll{
 
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFChangeLogMarkdown.ps1'
     )
@@ -111,6 +113,12 @@ Describe 'Get-MFGitChangeLog tag order' {
         $null = & $newRepository
         & $commit 'chore: first commit'
         git tag v1.0.0-prev001
+        #Near-versions that PowerShell's [semver] reads as newer, but that aren't semantic versions, on the oldest commit:
+        #counted, they'd be the newest release, and -FromLastTag would start back here
+        git tag v2.0
+        git tag v3
+        git tag v4.0.0.0
+        git tag 05.0.0
         & $commit 'feat: in prev002'
         #Released twice from the same commit, as a rerun does, so both tags carry the same date
         git tag v1.0.0-prev002
@@ -142,6 +150,11 @@ Describe 'Get-MFGitChangeLog tag order' {
 
     It 'Should leave out tags that are not versions' {
         Get-MFGitChangeLog -All | Should -Not -BeLike '*not-a-version*'
+    }
+
+    It 'Should leave out near-versions that aren''t semantic versions, such as v2.0 and v4.0.0.0' {
+        $result = Get-MFGitChangeLog -All
+        foreach($tag in 'v2.0','v3','v4.0.0.0','05.0.0'){ $result.Contains("Version: $tag") | Should -BeFalse -Because "$tag isn't a semantic version" }
     }
 }
 

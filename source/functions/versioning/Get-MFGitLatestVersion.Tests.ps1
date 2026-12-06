@@ -4,6 +4,18 @@ param()
 BeforeAll{
 
     $WarningPreference = 'SilentlyContinue'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+
+    #The helpers it reads tags with, by filename anywhere under source/
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
     #Load This File
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
 
@@ -110,6 +122,13 @@ Describe 'Get-MFGitLatestVersion - Mixed semver and non-semver tags' {
                     'v1.1.0'
                     'something'
                     'v1.2.3'
+                    #Near-versions, all newer if read leniently, that aren't semantic versions
+                    'v9.0'
+                    'v10'
+                    'v8.0.0.0'
+                    '07.0.0'
+                    'V6.0.0'
+                    'v5.0.0-01'
                 )
             }
             process{
@@ -126,7 +145,7 @@ Describe 'Get-MFGitLatestVersion - Mixed semver and non-semver tags' {
         $latestVer = Get-MFGitLatestVersion
     }
 
-    It 'Should ignore non-semver tags and return the highest valid version' {
+    It 'Should ignore non-semver tags, and near-versions such as v9.0 and v8.0.0.0, and return the highest valid version' {
         $latestVer.GetType().name | should -be 'SemanticVersion'
         $latestVer.ToString() | should -be '1.2.3'
         $latestVer.prereleaselabel | should -BeNullOrEmpty

@@ -51,6 +51,9 @@ Describe 'Build and Release release notes titles in the <Name>' -ForEach $workfl
         $last = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('$changeLog = "$title') })
         $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
         $code = ($lines[$first..$last] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
+        #The tag pattern, set earlier in the step for the rerun check
+        $patternLine = ($lines | Where-Object { $_.TrimStart().StartsWith('$semverTag = ') } | Select-Object -First 1).Trim()
+        $code = "$patternLine`n$code"
 
         #A real repository, as the block reads its tags with git
         $repo = Join-Path ([IO.Path]::GetTempPath()) "mfTitles-$([guid]::NewGuid().Guid.Substring(0,8))"
@@ -118,6 +121,14 @@ Describe 'Build and Release release notes titles in the <Name>' -ForEach $workfl
         $notes.Contains('_Everything so far, as this is the first release._') | Should -BeTrue
     }
 
+    It 'Should leave out tags that aren''t semantic versions exactly, such as v1.5 or v1.2.3.4' {
+        $notes = & $invokeTitle -NextVersion '1.1.0' -Tags 'v1.0.0','v1.1.0-prev001','v1.0','v1.0.5.0','01.0.9','V1.0.8'
+        $notes.Contains('_Everything since v1.0.0, the last stable release, across 1 prerelease._') | Should -BeTrue
+        #01.1.0-prev001.5 is read by [semver] as between prev001 and prev002, but has a leading zero
+        $notes = & $invokeTitle -NextVersion '1.1.0-prev002' -Tags 'v1.1.0-prev001','01.1.0-prev001.5','v1.1'
+        $notes.Contains('_Changes since v1.1.0-prev001. The stable release will list the whole series._') | Should -BeTrue
+    }
+
     It 'Should not claim the whole series when the ModuleForge used has no -FromLastStable' {
         $notes = & $invokeTitle -NextVersion '1.1.0' -Tags 'v1.0.0','v1.1.0-prev001' -OldModuleForge
         ($notes -split "`n")[0] | Should -Be '# Change Log'
@@ -134,6 +145,29 @@ Describe 'Build and Release release notes titles in the <Name>' -ForEach $workfl
         $notes = & $invokeTitle -NextVersion '1.1.0-prev002' -Tags 'v1.1.0-prev001' -NoChanges
         $notes.Contains('_No conventional commits in this range._') | Should -BeTrue
         $notes.Contains('No relevant commit messages') | Should -BeFalse
+    }
+}
+
+Describe 'Build and Release version tags in the <Name>' -ForEach $workflows {
+    BeforeAll{
+        $sourcePath = Join-Path (Split-Path $PSScriptRoot -Parent) 'source'
+        . (Join-Path $sourcePath 'private/versioning/ConvertTo-MFSemver.ps1')
+        $patternLine = (Get-Content -Path $Path | Where-Object { $_.TrimStart().StartsWith('$semverTag = ') } | Select-Object -First 1).Trim()
+        $semverTag = $null
+        . ([scriptblock]::Create($patternLine))
+    }
+
+    It 'Should read the same tags as versions as ModuleForge does, for <_>' -ForEach @(
+        'v1.2.3','1.2.3','v1.5.0-prev008','v1.0.0-alpha.1','v1.0.0+build.5','v1.0.0-x-y-z.--',
+        'v1','v1.5','v1.2.3.4','01.2.3','v1.0.0-01','V1.0.0','v1.0.0-a_b','release-notes',' v1.0.0'
+    ) {
+        $version = $null
+        $workflowReads = ($_ -cmatch $semverTag) -and [semver]::TryParse(($_ -replace '^v', ''), [ref]$version)
+        $workflowReads | Should -Be ([bool](ConvertTo-MFSemver -InputObject $_))
+    }
+
+    It 'Should only finish a rerun''s version from a tag that is a semantic version' {
+        (Get-Content -Path $Path -Raw) | Should -Match ([regex]::Escape('git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag }'))
     }
 }
 

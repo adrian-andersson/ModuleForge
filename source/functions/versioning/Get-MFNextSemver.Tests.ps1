@@ -3,8 +3,43 @@ param()
 
 BeforeAll{
     $WarningPreference = 'SilentlyContinue'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+
+    #The helper -Version is checked with, by filename anywhere under source/
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFSemver.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
     #Load This File
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+}
+
+Describe 'Get-MFNextSemver -Version' {
+    It 'Should take text that is a semantic version, <_>' -ForEach @('1.4.0','v1.4.0','1.5.0-prev008') {
+        Get-MFNextSemver -Version $_ -Increment Minor | Should -BeOfType [semver]
+    }
+
+    It 'Should take a semver, from the pipeline too' {
+        ([semver]'1.5.0-prev008' | Get-MFNextSemver -PreRelease).ToString() | Should -BeExactly '1.5.0-prev009'
+    }
+
+    It 'Should refuse <Text>, <Why>' -ForEach @(
+        @{ Text = '1.5'; Why = 'which [semver] would read as 1.5.0' }
+        @{ Text = '1'; Why = 'which [semver] would read as 1.0.0' }
+        @{ Text = '1.2.3.4'; Why = 'a .NET four-part version' }
+        @{ Text = '01.2.3'; Why = 'a leading zero' }
+        @{ Text = 'latest'; Why = 'not a version' }
+    ) {
+        { Get-MFNextSemver -Version $Text -Increment Patch } | Should -Throw "*'$Text' isn't a semantic version*"
+    }
+
+    It 'Should refuse a .NET version object' {
+        { Get-MFNextSemver -Version ([version]'1.2.3.4') -Increment Patch } | Should -Throw "*isn't a semantic version*"
+    }
 }
 
 Describe 'Get-MFNextSemver' {

@@ -154,7 +154,10 @@ jobs:
           import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
           #A rerun of a run that already tagged this commit should finish that version, not make another.
           #Drop the local tag so the version and changelog are worked out as they were. The tag step puts it back
-          $existingTag = if([int]$env:RUN_ATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -match '^v\d+\.\d+\.\d+' } | Select-Object -First 1 }
+          #Only tags that are semantic versions exactly count, from semver.org with an optional leading v, as ModuleForge reads them.
+          #Others, such as v1.5, 01.2.3 or a .NET four-part v1.2.3.4, are left out
+          $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+          $existingTag = if([int]$env:RUN_ATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag } | Select-Object -First 1 }
           if($existingTag)
           {
             write-verbose "Rerun of a run that tagged this commit as $existingTag. Finishing that version"
@@ -220,7 +223,7 @@ jobs:
           }
           #Title the notes and say where they start, so a prerelease's notes can't be mistaken for a stable release's whole series.
           #Get-MFGitChangeLog starts with a plain '# Change Log' heading, which this replaces
-          $earlierTags = @(git tag --list 'v*' | ForEach-Object { $tagVersion = $null; if([semver]::TryParse($_.Substring(1), [ref]$tagVersion) -and $tagVersion -lt [semver]"$nextVersion"){ [PSCustomObject]@{ Tag = $_; Version = $tagVersion } } } | Sort-Object -Property Version -Descending)
+          $earlierTags = @(git tag --list | Where-Object { $_ -cmatch $semverTag } | ForEach-Object { $tagVersion = $null; if([semver]::TryParse(($_ -replace '^v', ''), [ref]$tagVersion) -and $tagVersion -lt [semver]"$nextVersion"){ [PSCustomObject]@{ Tag = $_; Version = $tagVersion } } } | Sort-Object -Property Version -Descending)
           if($wholeSeries)
           {
             $since = $earlierTags | Where-Object { !$_.Version.PreReleaseLabel } | Select-Object -First 1

@@ -40,7 +40,7 @@ function Get-MFNextSemver
         '1.3.0'
 
     .INPUTS
-        [semver] - Will accept a Semver from pipeline or via direct assignment
+        [semver] or [string] - Will accept a Semver, or text that is a semantic version exactly, from pipeline or via direct assignment
 
     .OUTPUTS
         [semver] - Returns a Semantic Version object incremented from the input semver, based on the other parameters
@@ -52,10 +52,13 @@ function Get-MFNextSemver
     [CmdletBinding(DefaultParameterSetName='default')]
     [OutputType([semver])]
     PARAM(
-        #Semver Version
+        #The version to work from, as a semver or text: a semantic version exactly, such as 1.4.0 or v1.5.0-prev008.
+        #Not 1.5, which [semver] would read as 1.5.0, or a .NET version such as 1.2.3.4.
+        #Text, so what was given can be checked before PowerShell converts it
         [Parameter(Mandatory,ValueFromPipeline,ValueFromPipelineByPropertyName,ParameterSetName='default')]
         [Parameter(Mandatory,ValueFromPipeline,ValueFromPipelineByPropertyName,ParameterSetName='preRelease')]
-        [SemVer]$Version,
+        [ValidateScript({ [bool](ConvertTo-MFSemver -InputObject $_) }, ErrorMessage = "'{0}' isn't a semantic version. Give major.minor.patch, with an optional -prerelease, such as 1.5.0 or 1.5.0-prev008")]
+        [string]$Version,
 
         #What are we incrementing
         [Parameter(ParameterSetName='default')]
@@ -96,29 +99,31 @@ function Get-MFNextSemver
     }
     
     process{
+        #-Version is checked as text, so convert it here. Nothing for -InitialPreRelease, which has no -Version
+        $fromVersion = if($Version){ ConvertTo-MFSemver -InputObject $Version }
         # Increment the version based on the 'increment' parameter
         switch ($Increment) {
             'Major' {
-                $nextVersion = [semver]::new($Version.Major+1,0,0)
+                $nextVersion = [semver]::new($fromVersion.Major+1,0,0)
                 write-verbose "Incrementing Major Version to: $($nextVersion.tostring())"
              }
             'Minor' { 
-                $nextVersion = [semver]::new($Version.Major,$Version.minor+1,0)
+                $nextVersion = [semver]::new($fromVersion.Major,$fromVersion.minor+1,0)
                 write-verbose "Incrementing Minor Version to: $($nextVersion.tostring())"
             }
             'Patch' { 
-                $nextVersion = [semver]::new($Version.Major,$Version.minor,$Version.Patch+1)
+                $nextVersion = [semver]::new($fromVersion.Major,$fromVersion.minor,$fromVersion.Patch+1)
                 write-verbose "Incrementing Patch Version to: $($nextVersion.tostring())"
             }
         }
 
         # Handle pre-release versions
-        if($PreRelease -and !$nextVersion -and $Version.PreReleaseLabel)
+        if($PreRelease -and !$nextVersion -and $fromVersion.PreReleaseLabel)
         {
             #This scenario indicates version supplied is already a prerelease, and what we want to do is increment the prerelease version
             write-verbose 'Incrementing Prerelease Version'
             #ModuleForge prereleases are <label>v<number>, e.g. prev003. The label can itself contain a v, e.g. devv003, so match the last v<number>
-            if($Version.PreReleaseLabel -match '^(?<label>.+)v(?<counter>\d+)$')
+            if($fromVersion.PreReleaseLabel -match '^(?<label>.+)v(?<counter>\d+)$')
             {
                 $currentPreReleaseLabel = $Matches.label
                 $currentPreReleaseCounter = [int]$Matches.counter
@@ -140,10 +145,10 @@ function Get-MFNextSemver
                 #Not a ModuleForge prerelease, e.g. beta.1, so there is no counter to continue
                 $nextPreReleaseLabel = if($PreReleaseLabel){$PreReleaseLabel}else{$defaultPrereleaseLabel}
                 $nextPreRelease = 1
-                write-warning "Prerelease '$($Version.PreReleaseLabel)' is not in the <label>v<number> format, so starting again at $($nextPreReleaseLabel)v001"
+                write-warning "Prerelease '$($fromVersion.PreReleaseLabel)' is not in the <label>v<number> format, so starting again at $($nextPreReleaseLabel)v001"
             }
 
-            $nextVersionString = "$($Version.major).$($Version.minor).$($Version.patch)-$($nextPreReleaseLabel)v$('{0:d3}' -f $nextPrerelease)"
+            $nextVersionString = "$($fromVersion.major).$($fromVersion.minor).$($fromVersion.patch)-$($nextPreReleaseLabel)v$('{0:d3}' -f $nextPrerelease)"
             $nextVersion = [semver]::New($nextVersionString)
             write-verbose "Next Prerelease will be: $($nextVersion.ToString())"
             
@@ -175,7 +180,7 @@ function Get-MFNextSemver
                 $nextPreReleaseLabel = $PreReleaseLabel
             }
 
-            $nextVersionString = "$($Version.major).$($Version.minor).$($Version.patch+1)-$($nextPreReleaseLabel)v001"
+            $nextVersionString = "$($fromVersion.major).$($fromVersion.minor).$($fromVersion.patch+1)-$($nextPreReleaseLabel)v001"
             $nextVersion = [semver]::New($nextVersionString)
         }elseIf($InitialPreRelease){
             if(!$PreReleaseLabel){
@@ -193,9 +198,9 @@ function Get-MFNextSemver
             {
                 #An increment was given, so the incremented version is already the stable release
                 write-verbose "Stable Release Version: $($nextVersion.tostring())"
-            }elseif($Version.PreReleaseLabel){
+            }elseif($fromVersion.PreReleaseLabel){
                 #Promote the prerelease, dropping its tag
-                $nextVersionString = "$($Version.major).$($Version.minor).$($Version.patch)"
+                $nextVersionString = "$($fromVersion.major).$($fromVersion.minor).$($fromVersion.patch)"
                 $nextVersion = [semver]::New($nextVersionString)
                 write-verbose "Stable Release Version: $($nextVersion.tostring())"
             }else{
