@@ -62,7 +62,6 @@ Built out over a series of prereleases. At a confidence point, review what's lef
     - Where project settings live: `moduleForgeConfig.xml` for manifest data, `RequiredModules` and `testDependencies`
     - Known gotchas: Pester's discovery and run phases, class load order and TypeNotFound noise, `$null =` for `.Add()`, `Write-Host`, and one PR before Build and Release because of the Pester gate
     - Rules first and explanations after, with stable headings, so an agent can find a section without reading it all
-- [ ] Optional code-signing support in the pipeline - keep it simple: the workflow checks for a code-signing cert and, if present, signs the module **before** the local publish step. Opt-in (no cert = no-op), so it never gets in the way. Design note: signing is intentionally not used by MF's own pipeline; the hard part is testing it (would require handling a real private+public key pair), so the test story needs thought. Pairs with the docs signing tutorial below. Moved from 1.4.0: it needs to be done well, not quickly
 - [x] **Breaking changes, scopes and attribution in the changelog** (1.5.0-prev007). Breaking Changes come first, from `type!:` or a `BREAKING CHANGE:` line in the body, whatever the type, and are listed only there. Commits with a scope are grouped under a bullet for it, unscoped ones first. Only the subject is shown: bodies were tried and made the notes far longer, and the attribution links to the full message instead. The body is read for `BREAKING CHANGE:` and `skip-changelog: true`. `changelogAttribution` in `moduleForgeConfig.xml` (`Update-MFProject -ChangelogAttribution`, off by default) ends each entry with the author's name, never an @mention, and the pull request it came in through, or its commit, linked from `projectUri` for GitHub and Azure DevOps. Squash merges keep their prefix, as Azure DevOps' `Merged PR 12:` and GitHub's ` (#12)` are read past. Sections are in reading order rather than by prefix name. No version bump comes from `!`, as prefixes never choose the version
 - [ ] **Changelog ranges: `-FromLastStable`, `-FromTag` and `-ToTag`.** A Promote to Stable run gets empty release notes today: Build and Release asks for `-FromLastTag`, and nothing is new since the last prerelease, so the release most people install describes none of its series. Needed before 1.5.0 goes stable:
   - `-FromLastStable`: from the newest stable tag, one with no prerelease label, so the whole series is one changelog, with Breaking Changes first and scopes merged across its prereleases. Everything, when there's no stable release yet
@@ -84,6 +83,10 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - Updating overwrites files that match a known template, and writes a `.new` file beside customised ones with a warning, so most updates need no review
   - Rewrite the tutorial around it
 - [ ] Consider `ai-assisted: true` commit footer token - surface AI-assisted commits in changelog (under consideration)
+
+## v1.6.0
+
+- [ ] Optional code-signing support in the pipeline - keep it simple: the workflow checks for a code-signing cert and, if present, signs the module **before** the local publish step. Opt-in (no cert = no-op), so it never gets in the way. Design note: signing is intentionally not used by MF's own pipeline; the hard part is testing it (would require handling a real private+public key pair), so the test story needs thought. Pairs with the docs signing tutorial below. Moved from 1.4.0: it needs to be done well, not quickly Moved from 1.5.0 on 2026-12-06, as it needs a real key pair to test properly
 
 ## Docs Site
 
