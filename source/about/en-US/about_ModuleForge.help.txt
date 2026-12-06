@@ -1,0 +1,110 @@
+TOPIC
+    about_ModuleForge
+
+SHORT DESCRIPTION
+    How to work on a PowerShell module with ModuleForge: the daily loop, the
+    command for each step, and what to leave to the pipelines.
+
+LONG DESCRIPTION
+    ModuleForge builds a PowerShell module from one file per function, and
+    gives the project pipelines for GitHub Actions or Azure DevOps that test,
+    lint, version, release and publish it. This topic is the workflow. Each
+    command has its own help, such as Get-Help New-MFFunction -Full.
+
+    The same steps suit a person and an AI assistant. They are listed in the
+    order you would use them.
+
+  START A PROJECT
+    New-MFProject -ModuleName MyModule -Description 'What it does' `
+        -Scaffold GitHub -ProjectRules
+        Makes the folders, the config, the scripts the pipelines run, the
+        workflows, and Project Rules. -Scaffold AzureDevOps for Azure DevOps.
+
+    The parts of a project:
+        source/functions or source/public   exported functions, one per file
+        source/private                      functions the module keeps to itself
+        source/classes, enums,              types, loaded before functions
+          validationClasses
+        source/resource, source/bin         files shipped with the module
+        source/about/en-US                  about topics, such as this one
+        tests/                              tests that aren't beside a function
+        buildTest/                          tests of the published module
+        scripts/                            what the pipelines run, locally too
+        moduleForgeConfig.xml               the project's settings
+        BuildDependencies.psd1              the versions CI installs
+
+  ADD A FUNCTION
+    New-MFFunction -Name Get-Thing
+        Makes the function and its test from templates, ready to fill in.
+        -Type Private, Classes, Enums or ValidationClasses for other kinds,
+        and -Folder for a subfolder. It refuses a name the project has, and a
+        verb PowerShell doesn't approve, unless -Force.
+
+    Each function's test sits beside it, or in tests/, and loads the function
+    and what it needs by file name, with scripts/Get-MFTestDependency.ps1.
+
+  TRY IT
+    Invoke-MFBuildPreRelease -Import
+        Builds the module as 0.0.0-zprev001, then zprev002 and on, and imports
+        it into the session. 0.0.0 can never be mistaken for a release.
+        PowerShell keeps classes and enums from an earlier import, so start a
+        new session to try changes to them.
+
+    ./scripts/Invoke-MFPester.ps1
+        Runs every test with code coverage, as the pull request pipeline does.
+
+  BEFORE A PULL REQUEST
+    Invoke-MFPreFlight
+        Runs what the pull request and release pipelines will, each in a new
+        process: the tests, lint, Project Rules, a build, Build Test against
+        it, and the next release notes. It checks the commits on the branch
+        are written for the release notes, says which Release choice the
+        changes need, and warns when the workflows are out of date.
+        -FailOnError stops with an error when a check fails.
+
+  COMMITS
+    Each commit's subject is a line in the release notes:
+        <prefix>(<scope>)!: <what it does, as the notes will read it>
+    feat: and fix: are the main prefixes. A scope, usually the function's
+    name, groups entries. ! marks a breaking change, listed first.
+    Get-MFGitPrefixHelp lists them all, and the gotchas.
+
+  RELEASE
+    Build and Release, run by hand in GitHub Actions or Azure DevOps, asks
+    what you are releasing:
+        New Prerelease Series: major    once, for a breaking change
+        New Prerelease Series: minor    once, for new features
+        Next Prerelease                 each build after that
+        Promote to Stable               when the prerelease is good
+    Prefixes don't choose the version. Invoke-MFPreFlight says which choice
+    the changes since the last stable release need.
+
+  STAY UP TO DATE
+    Get-MFProjectTemplate
+        Shows which workflows, scripts and Project Rules files are current,
+        outdated or changed by you.
+    Update-MFProjectTemplate
+        Updates outdated ones, and writes a .new file beside each one you've
+        changed, to compare.
+    Add-MFProjectWorkflow -Name BuildTest
+        Turns on an optional workflow. Others are DocsUpdate,
+        PSGalleryRelease, ProjectRules and DetailedPullRequestTemplate.
+
+  FOR AI ASSISTANTS
+    Read CONVENTIONS.md in the project root first, if there is one.
+    - Add functions with New-MFFunction, not by hand, so the file, its test
+      and its folder follow the project's settings.
+    - Run Invoke-MFPreFlight before saying work is done, and report what it
+      says, including Findings and Warnings.
+    - Write commit subjects as release notes, with a prefix.
+    - Don't edit the files ModuleForge manages to update them. Use
+      Update-MFProjectTemplate, and bring changes across from the .new files.
+    - Don't release or publish. Releases are run by hand.
+
+SEE ALSO
+    Get-Help New-MFProject
+    Get-Help New-MFFunction
+    Get-Help Invoke-MFPreFlight
+    Get-Help Get-MFProjectTemplate
+    Get-MFGitPrefixHelp
+    https://adrian-andersson.github.io/ModuleForge/
