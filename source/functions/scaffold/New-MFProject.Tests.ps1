@@ -20,6 +20,12 @@ BeforeAll{
         'Add-MFFilesAndFolders.ps1'
         'Add-MFGithubScaffold.ps1'
         'Add-MFAzureDevOpsScaffold.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFProjectPlatform.ps1'
+        'Get-MFProjectTemplate.ps1'
+        'Add-MFProjectWorkflow.ps1'
         'Add-MFProjectRules.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -176,6 +182,12 @@ Describe 'New-MFProject welcome message' {
     It 'Should point to Get-MFGitPrefixHelp for commit message guidance' {
         "$welcome" | Should -Match 'Run the Get-MFGitPrefixHelp function for git commit message guidance'
     }
+    It 'Should point to New-MFFunction for starting a function' {
+        "$welcome" | Should -Match 'New-MFFunction -Name Get-Thing'
+    }
+    It 'Should point to the commands that keep the workflows current' {
+        "$welcome" | Should -Match 'Get-MFProjectTemplate and Update-MFProjectTemplate'
+    }
     It 'Should not put the welcome message in the output' {
         $output | Should -BeNullOrEmpty
     }
@@ -215,7 +227,7 @@ Describe 'New-MFProject -ProjectRules' {
         $null = new-item -ItemType Directory -Path $noRulesPath -Force
         New-MFProject -ModuleName 'NoRulesModule' -description 'No rules' -ModulePath $noRulesPath -Scaffold GitHub
         Test-Path (join-path $noRulesPath 'PSScriptAnalyzer') | Should -Be $false
-        Test-Path (join-path $noRulesPath '.github' -AdditionalChildPath 'workflows','projectRules.yml.example') | Should -Be $true
+        Test-Path (join-path $noRulesPath '.github' -AdditionalChildPath 'workflows','projectRules.yml') | Should -Be $false
     }
     It 'Should add no rules with -WhatIf' {
         $whatIfRulesPath = join-path $testPath -ChildPath 'whatIfRules'
