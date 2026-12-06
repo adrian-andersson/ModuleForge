@@ -1,0 +1,260 @@
+function Invoke-MFPreFlight
+{
+    <#
+        .SYNOPSIS
+            Runs the checks a pull request and a release will, locally, before you open the pull request.
+
+        .DESCRIPTION
+            Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
+              ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
+                             A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+              Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
+              Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
+              ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
+              Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
+              BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
+              ReleaseNotes   the next release's notes, with the title Build and Release gives them
+
+            Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
+            change the result, and your session is left as it was. -Skip leaves checks out.
+
+            Returns one result for each check: its Status (Passed, Failed, Findings, Warning or Skipped), a Summary, and
+            the Detail, such as the tests that failed, the most common lint rules, or the release notes.
+
+        .EXAMPLE
+            Invoke-MFPreFlight
+
+            #### DESCRIPTION
+            Every check, for the project in the current folder.
+
+            #### OUTPUT
+            Step         Status   Summary
+            ----         ------   -------
+            ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+            Tests        Passed   37 passed, 0 failed, coverage 97%
+            Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
+            ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
+            Build        Passed   0.0.0-zprev004
+            BuildTest    Passed   27 passed, 0 failed
+            ReleaseNotes Passed   Prerelease Change Log since v1.2.0-prev003: 4 entries
+
+        .EXAMPLE
+            (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
+
+            #### DESCRIPTION
+            The notes a Promote to Stable would give now, after checking the build.
+
+            #### OUTPUT
+            # Complete Series Change Log
+            _Everything since v1.1.0, the last stable release._
+
+            ## New Features
+            ...
+
+        .NOTES
+            Author: Adrian Andersson
+    #>
+
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    PARAM(
+        #Root path of the module. Searches upward from the current working directory if not supplied
+        [Parameter()]
+        [alias('Path')]
+        [string]$ModulePath,
+        #Checks to leave out
+        [Parameter()]
+        [ValidateSet('ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes')]
+        [string[]]$Skip,
+        #The release notes to preview: a prerelease's, since the last release, or a stable release's, since the last stable one
+        [Parameter()]
+        [ValidateSet('Prerelease','Stable')]
+        [string]$ReleaseNotes = 'Prerelease',
+        #Name of the ModuleForge config file
+        [Parameter(DontShow)]
+        [string]$ConfigFile = 'moduleForgeConfig.xml'
+    )
+    begin{
+        #Return the script name when running verbose, makes it tidier
+        write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
+        #Return the sent variables when running debug
+        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+
+        #This ModuleForge, so the build in a new process uses the same one
+        $moduleForge = $MyInvocation.MyCommand.Module
+        $moduleForgeImport = if($moduleForge){ Join-Path -Path $moduleForge.ModuleBase -ChildPath 'ModuleForge.psd1' }else{ 'ModuleForge' }
+        $moduleForgeVersion = if($moduleForge)
+        {
+            $prerelease = $moduleForge.PrivateData.PSData.Prerelease
+            "$($moduleForge.Version)$(if($prerelease){ "-$prerelease" })"
+        }
+
+        $newResult = {
+            param([string]$Step, [string]$Status, [string]$Summary, $Detail)
+            $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail }
+            $item.PSObject.Members.Add([Management.Automation.PSMemberSet]::new('PSStandardMembers', [Management.Automation.PSMemberInfo[]]@(
+                [Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('Step','Status','Summary'))
+            )))
+            $item
+        }
+        $quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
+    }
+    process{
+        $getRootSplat = @{ConfigFile = $ConfigFile}
+        if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
+        $root = Get-MFProjectRoot @getRootSplat
+        write-verbose "Project root: $root"
+        $steps = @('ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes').Where({ $_ -notin $Skip })
+        $built = $null
+
+        foreach($step in $steps)
+        {
+            Write-Progress -Activity 'Invoke-MFPreFlight' -Status $step -PercentComplete (100 * $steps.IndexOf($step) / $steps.Count)
+            switch($step)
+            {
+                'ModuleForge' {
+                    $pinFile = Join-Path -Path $root -ChildPath 'BuildDependencies.psd1'
+                    $pin = if(Test-Path -LiteralPath $pinFile){ (Import-PowerShellDataFile -LiteralPath $pinFile).ModuleForge }
+                    if(!$moduleForgeVersion)
+                    {
+                        & $newResult $step 'Skipped' 'Not run from the ModuleForge module, so its version is unknown'
+                    }elseif(!$pin -or !$pin.version){
+                        & $newResult $step 'Passed' "$moduleForgeVersion. BuildDependencies.psd1 doesn't pin ModuleForge, so CI installs the latest"
+                    }else{
+                        $inRange = Test-MFVersionInRange -Version $moduleForgeVersion -Range $pin.version
+                        $allowsPrerelease = "$($pin.prerelease)" -eq 'true'
+                        if($inRange -eq $false)
+                        {
+                            & $newResult $step 'Warning' "$moduleForgeVersion, outside the $($pin.version) BuildDependencies.psd1 pins, so CI builds with another version"
+                        }elseif(([semver]$moduleForgeVersion).PreReleaseLabel -and !$allowsPrerelease){
+                            & $newResult $step 'Warning' "$moduleForgeVersion is a prerelease, and BuildDependencies.psd1 doesn't allow prereleases, so CI builds with the newest stable in $($pin.version)"
+                        }else{
+                            & $newResult $step 'Passed' "$moduleForgeVersion, in the $($pin.version) BuildDependencies.psd1 pins for CI"
+                        }
+                    }
+                }
+                'Tests' {
+                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFPester.ps1'
+                    if(!(Test-Path -LiteralPath $script))
+                    {
+                        & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
+                        continue
+                    }
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+`$r = & $(& $quote $script) -Verbosity None
+`$result = @{
+    Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
+    Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
+    FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) + @(`$r.Containers | Where-Object Result -eq 'Failed' | ForEach-Object { "Container: `$(`$_.Item)" })
+}
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    $summary = "$($run.Passed) passed, $($run.Failed) failed$(if($null -ne $run.Coverage){ ", coverage $($run.Coverage)%" })"
+                    if($run.FailedContainers){ $summary += ", $($run.FailedContainers) test files failed outside a test" }
+                    $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }
+                    & $newResult $step $status $summary @($run.FailedTests)
+                }
+                'Lint' {
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @'
+if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ $result = @{ NotAvailable = $true }; return }
+$paths = @('functions','public','private' | ForEach-Object { Join-Path -Path 'source' -ChildPath $_ } | Where-Object { Test-Path $_ })
+$files = @(if($paths){ Get-ChildItem -Recurse -Include '*.ps1' -Exclude '*.Tests.ps1' -Path $paths })
+#The lint pipeline's settings, given explicitly, so a settings file in the project can't change them
+$settings = @{ Severity = @('Error','Warning','Information'); ExcludeRules = @('PSAvoidTrailingWhitespace') }
+$findings = @(foreach($file in $files){ Invoke-ScriptAnalyzer -Path $file.FullName -Settings $settings })
+$result = @{
+    Files = $files.Count
+    Errors = @($findings | Where-Object Severity -eq 'Error').Count
+    Warnings = @($findings | Where-Object Severity -eq 'Warning').Count
+    Informations = @($findings | Where-Object Severity -eq 'Information').Count
+    Top = @($findings | Group-Object -Property RuleName | Sort-Object -Property Count -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Name): $($_.Count)" })
+}
+'@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
+                    $total = $run.Errors + $run.Warnings + $run.Informations
+                    $status = if($total){ 'Findings' }else{ 'Passed' }
+                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files" @($run.Top)
+                }
+                'ProjectRules' {
+                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
+                    if(!(Test-Path -LiteralPath $script))
+                    {
+                        & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
+                        continue
+                    }
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvailable = `$true }; return }
+`$r = & $(& $quote $script) -ProjectPath $(& $quote $root) 6>`$null
+`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count } }) }
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
+                    if(!$run.HasRuleSets){ & $newResult $step 'Skipped' 'The project has no Project Rules. Add-MFProjectRules adds them'; continue }
+                    $sets = @($run.RuleSets)
+                    $status = if($sets.Status -contains 'Failed'){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
+                    $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
+                    & $newResult $step $status $summary $sets
+                }
+                'Build' {
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+Import-Module $(& $quote $moduleForgeImport) -Force
+`$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile) 6>`$null)" }
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "$($run.Error)"; continue }
+                    $built = $run.Version
+                    & $newResult $step 'Passed' $built
+                }
+                'BuildTest' {
+                    $buildTestFolder = Join-Path -Path $root -ChildPath 'buildTest'
+                    if(!(Test-Path -LiteralPath $buildTestFolder))
+                    {
+                        & $newResult $step 'Skipped' 'The project has no buildTest folder'
+                        continue
+                    }
+                    if(!$built)
+                    {
+                        & $newResult $step 'Skipped' 'Needs the Build check, to test what it built'
+                        continue
+                    }
+                    #The build folder first in PSModulePath, so the tests find the local build as Build Test finds the release
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+`$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
+`$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
+`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) }
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }
+                    & $newResult $step $status "$($run.Passed) passed, $($run.Failed) failed, against $built" @($run.FailedTests)
+                }
+                'ReleaseNotes' {
+                    try{
+                        Push-Location -LiteralPath $root
+                        $tags = @(Get-MFGitVersionTag -ErrorAction Stop)
+                        if($ReleaseNotes -eq 'Stable')
+                        {
+                            $since = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0].Tag
+                            $title = '# Complete Series Change Log'
+                            $range = if($since){ "_Everything since $since, the last stable release._" }else{ '_Everything so far, as there has been no stable release._' }
+                            $changeLog = Get-MFGitChangeLog -FromLastStable
+                        }else{
+                            $since = $tags[0].Tag
+                            $title = '# Prerelease Change Log'
+                            $range = if($since){ "_Changes since $since._" }else{ '_Everything so far, as there has been no release._' }
+                            $changeLog = Get-MFGitChangeLog -FromLastTag
+                        }
+                        $body = (($changeLog -join "`n") -replace '^# Change Log\s*', '' -replace '^# No relevant commit messages to convert to changelog', '_No conventional commits in this range._')
+                        $entries = @($body -split "`n" | Where-Object { $_ -match '^\s*- ' -and $_ -notmatch '^- \S+$' }).Count
+                        $notes = "$title`n$range`n`n$body"
+                        & $newResult $step 'Passed' "$($title.TrimStart('# ')) since $(if($since){ $since }else{ 'the first commit' }): $entries entries" $notes
+                    }catch{
+                        & $newResult $step 'Skipped' "No release notes, as git couldn't read the history: $($_.Exception.Message)"
+                    }finally{
+                        Pop-Location
+                    }
+                }
+            }
+        }
+        Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
+    }
+}
