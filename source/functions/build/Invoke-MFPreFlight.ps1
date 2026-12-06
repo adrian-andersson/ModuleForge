@@ -8,18 +8,27 @@ function Invoke-MFPreFlight
             Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
               ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                              A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+              Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
+                             reports. A Warning when any are outdated or missing
+              Commits        the branch's commits, since it left the default branch, or since the last release on the
+                             default branch. A Warning for a subject with no prefix, or one the project doesn't know, as
+                             it's left out of the release notes, or a subject too long for them
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
+              NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
+                             release: New Prerelease Series: major for a breaking change, minor for a new feature, or
+                             Next Prerelease, when the series is already at that level, or the changes need neither
               ReleaseNotes   the next release's notes, with the title Build and Release gives them
 
             Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
             change the result, and your session is left as it was. -Skip leaves checks out.
 
-            Returns one result for each check: its Status (Passed, Failed, Findings, Warning or Skipped), a Summary, and
-            the Detail, such as the tests that failed, the most common lint rules, or the release notes.
+            Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), a
+            Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+            -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
 
         .EXAMPLE
             Invoke-MFPreFlight
@@ -31,11 +40,14 @@ function Invoke-MFPreFlight
             Step         Status   Summary
             ----         ------   -------
             ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+            Templates    Passed   14 current, 1 changed by you
+            Commits      Warning  1 of 3 commits since it left main need a look
             Tests        Passed   37 passed, 0 failed, coverage 97%
             Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
             Build        Passed   0.0.0-zprev004
-            BuildTest    Passed   27 passed, 0 failed
+            BuildTest    Passed   27 passed, 0 failed, against 0.0.0-zprev004
+            NextRelease  Passed   Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested. 2 new features since v1.1.0
             ReleaseNotes Passed   Prerelease Change Log since v1.2.0-prev003: 4 entries
 
         .EXAMPLE
@@ -64,12 +76,14 @@ function Invoke-MFPreFlight
         [string]$ModulePath,
         #Checks to leave out
         [Parameter()]
-        [ValidateSet('ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes')]
+        [ValidateSet('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes')]
         [string[]]$Skip,
         #The release notes to preview: a prerelease's, since the last release, or a stable release's, since the last stable one
         [Parameter()]
         [ValidateSet('Prerelease','Stable')]
         [string]$ReleaseNotes = 'Prerelease',
+        #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
+        [switch]$FailOnError,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -104,14 +118,124 @@ function Invoke-MFPreFlight
         if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
         $root = Get-MFProjectRoot @getRootSplat
         write-verbose "Project root: $root"
-        $steps = @('ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes').Where({ $_ -notin $Skip })
+        $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
         $built = $null
+        $failed = [Collections.Generic.List[string]]::new()
+
+        #A commit's subject as the changelog reads it: <type>(<scope>)!: <message>
+        $subjectPattern = '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$'
+        #The project's own prefixes, from its changeLogTypes, for the Commits check
+        $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
+        $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
+        $knownPrefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue | ForEach-Object { $_.Prefix })
 
         foreach($step in $steps)
         {
             Write-Progress -Activity 'Invoke-MFPreFlight' -Status $step -PercentComplete (100 * $steps.IndexOf($step) / $steps.Count)
-            switch($step)
+            $stepResult = switch($step)
             {
+                'Templates' {
+                    $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile)
+                    $outdated = $templates.Where({ $_.Status -eq 'Outdated' }).Count
+                    $missing = $templates.Where({ $_.Status -eq 'Missing' }).Count
+                    $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
+                    $current = $templates.Where({ $_.Status -eq 'Current' }).Count
+                    $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })" })
+                    if($outdated -or $missing)
+                    {
+                        & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you. Update-MFProjectTemplate updates them" $attention
+                    }else{
+                        & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
+                    }
+                }
+                'Commits' {
+                    try{
+                        Push-Location -LiteralPath $root
+                        #The branch's own commits, since it left the default branch. On the default branch, since the last release
+                        $current = "$(git branch --show-current 2>$null)".Trim()
+                        $default = "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
+                        if(!$default){ $default = @('main','master').Where({ git rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
+                        $defaultName = $default -replace '^origin/', ''
+                        $range = $null
+                        $from = $null
+                        if($default -and $current -and $current -ne $defaultName)
+                        {
+                            $base = "$(git merge-base HEAD $default 2>$null)".Trim()
+                            if($base){ $range = "$base..HEAD"; $from = "since it left $defaultName" }
+                        }
+                        if(!$range)
+                        {
+                            $lastTag = @(Get-MFGitVersionTag -ErrorAction Stop)[0].Tag
+                            $range = if($lastTag){ "$lastTag..HEAD" }
+                            $from = if($lastTag){ "since $lastTag" }else{ 'since the first commit' }
+                        }
+                        $commits = @(Get-MFGitCommit -Range $range)
+                        $problems = foreach($commit in $commits)
+                        {
+                            $subject = "$($commit.Subject)"
+                            if($subject -notmatch $subjectPattern){ "$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"; continue }
+                            if($Matches.type.ToLower() -notin $knownPrefixes){ "$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"; continue }
+                            if($subject.Length -gt 100){ "$($commit.ShortHash) '$subject': $($subject.Length) characters, long for a line in the release notes" }
+                        }
+                        if(!$commits)
+                        {
+                            & $newResult $step 'Passed' "No commits $from"
+                        }elseif($problems){
+                            & $newResult $step 'Warning' "$(@($problems).Count) of $($commits.Count) commits $from need a look" @($problems)
+                        }else{
+                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each ready for the release notes"
+                        }
+                    }catch{
+                        & $newResult $step 'Skipped' "Couldn't read the commits, as git couldn't read the history: $($_.Exception.Message)"
+                    }finally{
+                        Pop-Location
+                    }
+                }
+                'NextRelease' {
+                    try{
+                        Push-Location -LiteralPath $root
+                        $tags = @(Get-MFGitVersionTag -ErrorAction Stop)
+                        $latest = $tags[0]
+                        $stable = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0]
+                        $commits = @(Get-MFGitCommit -Range $(if($stable){ "$($stable.Tag)..HEAD" }))
+                        #What the changes since the last stable release add up to. A skip-changelog commit, such as a fix to
+                        #something new in this series, doesn't count, as it isn't a change to anything released
+                        $counted = @($commits.Where({ "$($_.Body)" -notmatch '(?im)^skip-changelog:\s*true\s*$' }))
+                        $breakingCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and ($Matches.breaking -or "$($_.Body)" -match '(?m)^BREAKING[ -]CHANGE:\s*\S') }))
+                        $featureCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and $Matches.type -eq 'feat' }))
+                        $breaking = $breakingCommits.Count
+                        $features = $featureCommits.Count
+                        $since = if($stable){ "since $($stable.Tag)" }else{ 'so far' }
+                        $needs = if($breaking){ 'major' }elseif($features){ 'minor' }else{ $null }
+                        #A series already started at the level the changes need carries on with Next Prerelease
+                        $seriesStarted = $latest -and $latest.Version.PreReleaseLabel
+                        $seriesLevel = if(!$seriesStarted){ $null }
+                            elseif(!$stable -or $latest.Version.Major -gt $stable.Version.Major){ 'major' }
+                            elseif($latest.Version.Minor -gt $stable.Version.Minor){ 'minor' }
+                            else{ 'patch' }
+                        $rank = @{ patch = 0; minor = 1; major = 2 }
+                        $choice = if(!$latest){
+                            'Next Prerelease, for the first release'
+                        }elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
+                            "New Prerelease Series: $needs"
+                        }elseif($seriesStarted){
+                            "Next Prerelease, carrying on $($latest.Tag), or Promote to Stable once it's tested"
+                        }else{
+                            'Next Prerelease'
+                        }
+                        $why = if($breaking){ "$breaking breaking change$(if($breaking -ne 1){ 's' }) $since" }elseif($features){ "$features new feature$(if($features -ne 1){ 's' }) $since" }else{ "no new features or breaking changes $since" }
+                        & $newResult $step 'Passed' "$choice. $($why.Substring(0,1).ToUpper() + $why.Substring(1))" ([PSCustomObject]@{
+                            Choice = $choice; LastStable = $stable.Tag; Latest = $latest.Tag
+                            #The commits that decided it, so a choice that looks wrong can be traced to its commit
+                            Breaking = @($breakingCommits | ForEach-Object { "$($_.ShortHash) $($_.Subject)" })
+                            Features = @($featureCommits | ForEach-Object { "$($_.ShortHash) $($_.Subject)" })
+                        })
+                    }catch{
+                        & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
+                    }finally{
+                        Pop-Location
+                    }
+                }
                 'ModuleForge' {
                     $pinFile = Join-Path -Path $root -ChildPath 'BuildDependencies.psd1'
                     $pin = if(Test-Path -LiteralPath $pinFile){ (Import-PowerShellDataFile -LiteralPath $pinFile).ModuleForge }
@@ -254,7 +378,14 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                     }
                 }
             }
+            #Each result as its check finishes, and the failures kept for -FailOnError
+            $stepResult
+            if($stepResult.Status -eq 'Failed'){ $failed.Add($step) }
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
+        if($FailOnError -and $failed.Count)
+        {
+            throw "Invoke-MFPreFlight: $($failed.Count) check$(if($failed.Count -ne 1){ 's' }) failed: $($failed -join ', ')"
+        }
     }
 }
