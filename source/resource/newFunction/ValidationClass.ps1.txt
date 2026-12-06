@@ -1,0 +1,12 @@
+#Use it on a parameter as [{{ShortName}}()]: PowerShell finds {{Name}} without the Attribute ending
+class {{Name}} : System.Management.Automation.ValidateArgumentsAttribute
+{
+    #Called with the parameter's value. Throw to reject it, with a message that says what's allowed
+    [void] Validate([object]$arguments, [System.Management.Automation.EngineIntrinsics]$engineIntrinsics)
+    {
+        if($null -eq $arguments)
+        {
+            throw [System.ArgumentNullException]::new('arguments', 'A value is required')
+        }
+    }
+}

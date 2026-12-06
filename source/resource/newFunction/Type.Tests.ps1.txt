@@ -1,0 +1,23 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory, wherever the test is
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+
+    #The {{Kind}} under test, and anything it needs, by file name anywhere under source/, loaded in this order.
+    #Put the files it depends on, such as other classes or enums, before it. Throws if a name is missing or found more than once
+    $typeName = '{{Name}}'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        "$typeName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the {{Kind}} from its file' {
+        $typeName -as [type] | Should -Not -BeNullOrEmpty
+    }
+}

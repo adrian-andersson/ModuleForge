@@ -1,0 +1,21 @@
+class {{Name}}
+{
+    #Properties, one per line, with their type
+    [string]$Name
+
+    #A constructor with no arguments, so New-Object and [{{Name}}]::new() both work
+    {{Name}}()
+    {
+    }
+
+    {{Name}}([string]$Name)
+    {
+        $this.Name = $Name
+    }
+
+    #Methods declare their return type, and use return
+    [string] ToString()
+    {
+        return $this.Name
+    }
+}
