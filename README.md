@@ -1,5 +1,7 @@
 # ModuleForge
 
+<img src="img/icon/ModuleForge-icon-256.png" alt="ModuleForge icon: a PowerShell prompt being forged on an anvil" width="112" align="right">
+
 [![PowerShell 7+](https://img.shields.io/badge/PowerShell-7%2B-blue?logo=powershell&logoColor=white)](https://github.com/PowerShell/PowerShell)
 [![Cross-Platform](https://img.shields.io/badge/Cross--Platform-Yes-brightgreen)](https://adrian-andersson.github.io/ModuleForge/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI%2FCD-2088FF?logo=github-actions&logoColor=white)](https://github.com/features/actions)
