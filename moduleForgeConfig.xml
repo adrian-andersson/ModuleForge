@@ -42,7 +42,7 @@
       <S N="licenseUri">https://github.com/adrian-andersson/ModuleForge/blob/main/LICENSE</S>
       <S N="guid">af358439-4ce1-4633-9a55-f5f3a24b646d</S>
       <S N="moduleforgeVersion">0.0.47</S>
-      <S N="iconUri"></S>
+      <S N="iconUri">https://raw.githubusercontent.com/adrian-andersson/ModuleForge/main/img/icon/ModuleForge-icon-128.png</S>
       <Nil N="requiredModules" />
       <Obj N="ExternalModuleDependencies" RefId="3">
         <TNRef RefId="1" />
