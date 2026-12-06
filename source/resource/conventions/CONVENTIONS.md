@@ -12,18 +12,24 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 ## Rules
 
-1. **Add functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates.
+1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules.
 2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`.
-3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go.
-4. **Tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
-5. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
-6. **Never edit `build/`.** It's output, rebuilt every time.
-7. **Every commit subject starts with a prefix,** from the [Project facts](#commit-prefixes), and reads as a line in the release notes.
-8. **Run `Invoke-MFPreFlight` before a pull request**, and deal with what it reports.
-9. **Single quotes**, unless the string needs expanding.
-10. **No `Write-Host`.** Use `Write-Verbose`, `Write-Information` or `Write-Warning`, and don't let values fall into the pipeline by accident.
-11. **Approved verbs and singular nouns:** `Get-Thing`, not `Fetch-Things`. `Get-Verb` lists the approved verbs.
-12. **Renaming a parameter keeps the old name as an alias**, so it isn't a breaking change.
+3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
+4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
+5. **Integration and dependency tests go in `buildTest/`.** They run against the *published* module, installed as a user would install it, after Build and Release, so they can call it for real, with the modules it depends on. See [Testing the published module](#testing-the-published-module).
+6. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
+7. **Never edit `build/`.** It's output, rebuilt every time.
+8. **Every git commit message follows [Conventional Commits](https://www.conventionalcommits.org/):** its subject starts with a prefix, from the [Project facts](#commit-prefixes), and reads as a line in the release notes.
+9. **Run `Invoke-MFPreFlight` before a pull request**, and deal with what it reports.
+10. **Single quotes**, unless the string needs expanding.
+11. **Avoid `Write-Host`.** Use `Write-Verbose`, `Write-Information` or `Write-Warning`, as they can be captured, silenced and redirected, and don't let values fall into the pipeline by accident. Where `Write-Host` is the right tool, such as coloured output a person reads, suppress PSScriptAnalyzer's rule on that function, with the reason, so it's clearly deliberate:
+
+    ```powershell
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Coloured status for a person at the console')]
+    ```
+
+12. **Approved verbs and singular nouns:** `Get-Thing`, not `Fetch-Things`. `Get-Verb` lists the approved verbs. Where a familiar or shorter name helps, such as one people know from another tool, add it as an alias with `[Alias('gt')]`, rather than naming the function with an unapproved verb.
+13. **Renaming a parameter keeps the old name as an alias**, so it isn't a breaking change.
 
 ---
 
@@ -82,6 +88,15 @@ Start from the [test sample](#a-test). What it shows, and why:
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
 
+### Testing the published module
+
+Unit tests load functions straight from `source/`, so they can't see what the build changes, or how the module behaves once installed with the modules it depends on. Those tests go in `buildTest/`:
+
+- **What they're for:** integration tests that call the module as a user would, tests that need its real dependencies, such as another module in `RequiredModules`, and checks of what the build produced.
+- **How they run:** the Build Test workflow installs the version Build and Release just published, then runs every `*.Tests.ps1` in `buildTest/` against it. Turn it on with `Add-MFProjectWorkflow -Name BuildTest`. `buildTest/Module.Build.Tests.ps1` already checks the module exports what the source declares, and ships its about topics, and ModuleForge keeps it up to date.
+- **How to write them:** as a user would, with `Import-Module` and the module's commands, never by dot-sourcing files from `source/`. Add your own beside `Module.Build.Tests.ps1`, in files of your own, as ModuleForge only manages that one.
+- **Locally:** `Invoke-MFPreFlight` builds the module and runs `buildTest/` against the build.
+
 ---
 
 ## Style
@@ -122,7 +137,7 @@ A change is ready for a pull request when `Invoke-MFPreFlight` shows:
 - [ ] **Tests** passed, with each new or changed function tested
 - [ ] **Commits** passed, with each subject in the release notes
 - [ ] **Lint** and **ProjectRules** have nothing new you didn't mean
-- [ ] **Build** and **BuildTest** passed
+- [ ] **Build** and **BuildTest** passed, with tests in `buildTest/` for anything that needs the installed module or its dependencies
 - [ ] **Templates** has nothing outdated or missing
 
 and each new public function has help with an `.EXAMPLE`.
