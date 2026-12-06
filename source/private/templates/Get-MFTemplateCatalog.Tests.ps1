@@ -1,0 +1,83 @@
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFTemplateProjectPath.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
+
+    #Load This File
+    $functionName = 'Get-MFTemplateCatalog'
+    . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+
+    #ModuleForge's own resources, so the tests check what really ships
+    $catalog = @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $sourcePath 'resource'))
+}
+
+Describe 'Check Clean Environment' {
+    It 'Should have loaded the function directly, not from an imported module' {
+        (Get-Command $functionName).Source | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-MFTemplateCatalog' {
+    It 'Should list each path once' {
+        @($catalog.ProjectPath | Select-Object -Unique).Count | Should -Be $catalog.Count
+    }
+
+    It 'Should list the required <Path>' -ForEach @(
+        @{ Path = '.github/workflows/buildandrelease.yml'; Platform = 'GitHub'; Kind = 'Workflow' }
+        @{ Path = '.github/workflows/pesterTest.yml'; Platform = 'GitHub'; Kind = 'Workflow' }
+        @{ Path = '.github/PULL_REQUEST_TEMPLATE.md'; Platform = 'GitHub'; Kind = 'PullRequestTemplate' }
+        @{ Path = '.azuredevops/pipelines/buildAndRelease.yml'; Platform = 'AzureDevOps'; Kind = 'Workflow' }
+        @{ Path = '.azuredevops/pull_request_template.md'; Platform = 'AzureDevOps'; Kind = 'PullRequestTemplate' }
+        @{ Path = 'scripts/Invoke-MFPester.ps1'; Platform = 'Any'; Kind = 'Script' }
+        @{ Path = 'buildTest/Module.Build.Tests.ps1'; Platform = 'Any'; Kind = 'BuildTest' }
+        @{ Path = 'PSScriptAnalyzer/clm.psd1'; Platform = 'Any'; Kind = 'ProjectRule' }
+    ) {
+        $entry = $catalog.Where({ $_.ProjectPath -eq $Path })[0]
+        $entry | Should -Not -BeNullOrEmpty
+        $entry.Platform | Should -Be $Platform
+        $entry.Kind | Should -Be $Kind
+        $entry.Optional | Should -BeFalse
+        Test-Path -LiteralPath $entry.Source | Should -BeTrue
+    }
+
+    It 'Should name each optional workflow for Add-MFProjectWorkflow' {
+        $optional = $catalog.Where({ $_.Optional })
+        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease')
+        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules')
+    }
+
+    It 'Should give Add-MFProjectWorkflow''s -Name every choice the catalog has, and no others' {
+        $workflowPath = Join-Path $sourcePath 'functions/scaffold/Add-MFProjectWorkflow.ps1'
+        $names = ([ScriptBlock]::Create((Get-Content -LiteralPath $workflowPath -Raw))).Ast.FindAll({ param($a) $a -is [Management.Automation.Language.ParameterAst] -and $a.Name.VariablePath.UserPath -eq 'Name' }, $true)[0].Attributes.Where({ $_.TypeName.Name -eq 'ValidateSet' })[0].PositionalArguments.Value
+        $expected = @($catalog.Where({ $_.Optional }).Name) + @($catalog.Alternative.Name) | Sort-Object -Unique
+        $names | Sort-Object | Should -Be $expected
+    }
+
+    It 'Should give the pull request template the detailed one as its alternative, on both platforms' {
+        foreach($path in '.github/PULL_REQUEST_TEMPLATE.md','.azuredevops/pull_request_template.md')
+        {
+            $entry = $catalog.Where({ $_.ProjectPath -eq $path })[0]
+            $entry.Alternative.Name | Should -Be 'DetailedPullRequestTemplate'
+            $entry.Alternative.Source | Should -BeLike '*.example'
+            $entry.Source | Should -Not -BeLike '*.example'
+        }
+    }
+
+    It 'Should give each Project Rules file its rule set' {
+        $rules = $catalog.Where({ $_.Kind -eq 'ProjectRule' })
+        $rules.RuleSet | Sort-Object | Should -Be @('ArrayAddition','CLM','CrossPlatform','HelpExamples','NestedFunctions','SecretsScan')
+    }
+
+    It 'Should leave out BuildDependencies.psd1, as its pins belong to the project' {
+        $catalog.ProjectPath | Should -Not -Contain 'BuildDependencies.psd1'
+    }
+}

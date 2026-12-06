@@ -28,8 +28,9 @@ function Add-MFProjectRules
                                 strings, as Errors, and literal values given to something named like a password,
                                 secret or token, as Warnings. Findings describe a secret without showing it
 
-            It then enables the Project Rules workflow in .github and the pipeline in .azuredevops, whichever exist,
-            by renaming projectRules.yml.example to projectRules.yml, or adding it if it is missing. Azure DevOps
+            It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
+            project uses, with Add-MFProjectWorkflow -Name ProjectRules. A projectRules.yml.example from an earlier
+            ModuleForge is renamed, keeping any changes made to it. Azure DevOps
             still needs a pipeline creating for the file. It also adds any missing project scripts, as the workflow
             calls scripts/Invoke-MFProjectRules.ps1, which you can also run locally.
 
@@ -118,12 +119,6 @@ function Add-MFProjectRules
             CrossPlatform = @('rules/CrossPlatform/CrossPlatform.psm1')
             SecretsScan = @('rules/SecretsScan/SecretsScan.psm1')
         }
-
-        #Where each CI platform keeps the Project Rules template, in the project and in ModuleForge's resources
-        $platforms = @(
-            @{ Name = 'GitHub'; ProjectFolder = '.github'; SubFolder = 'workflows'; ResourceFolder = 'github' }
-            @{ Name = 'Azure DevOps'; ProjectFolder = '.azuredevops'; SubFolder = 'pipelines'; ResourceFolder = 'azureDevOps' }
-        )
     }
 
     process{
@@ -149,49 +144,17 @@ function Add-MFProjectRules
             }
         }
 
-        $enabledAny = $false
-        foreach($platform in $platforms)
+        #Turn on the Project Rules workflow for each platform the project uses, as Add-MFProjectWorkflow does
+        $platforms = @(Get-MFProjectPlatform -ModulePath $ModulePath -Catalog (Get-MFTemplateCatalog -ResourceFolder $resourceFolder))
+        if($platforms)
         {
-            $projectFolder = Join-Path $ModulePath $platform.ProjectFolder
-            if(!(Test-Path $projectFolder))
+            $null = Add-MFProjectWorkflow -Name ProjectRules -Platform $platforms -ModulePath $ModulePath -ConfigFile $ConfigFile -Force:$Force
+            if('AzureDevOps' -in $platforms)
             {
-                write-verbose "No $($platform.ProjectFolder) folder, so not enabling Project Rules for $($platform.Name)"
-                continue
+                write-warning 'Add the Project Rules pipeline to build validation on your main branch, so it runs on pull requests'
             }
-            $enabledAny = $true
-            $templateFolder = Join-Path $projectFolder $platform.SubFolder
-            if(!(Test-Path $templateFolder))
-            {
-                $null = New-Item -ItemType Directory -Path $templateFolder -Force
-            }
-            $active = Join-Path $templateFolder 'projectRules.yml'
-            $example = Join-Path $templateFolder 'projectRules.yml.example'
-            $resourceTemplate = Join-Path $resourceFolder $platform.ResourceFolder -AdditionalChildPath $platform.SubFolder,'projectRules.yml.example'
-            if(!(Test-Path $active))
-            {
-                if(Test-Path $example)
-                {
-                    #Rename rather than copy, to keep any changes made to the example
-                    write-verbose "Enabling $($platform.Name) Project Rules: renaming $example"
-                    Rename-Item -Path $example -NewName 'projectRules.yml'
-                }else{
-                    write-verbose "Enabling $($platform.Name) Project Rules: adding $active"
-                    Copy-Item -Path $resourceTemplate -Destination $active
-                }
-            }elseif($Force){
-                write-warning "Overwrite $active"
-                Copy-Item -Path $resourceTemplate -Destination $active -Force
-            }else{
-                write-verbose "$($platform.Name) Project Rules is already enabled"
-            }
-            if($platform.Name -eq 'Azure DevOps')
-            {
-                write-warning "Azure DevOps does not create pipelines automatically. Create a pipeline for $active and add it to build validation on your main branch"
-            }
-        }
-        if(!$enabledAny)
-        {
-            write-warning 'No .github or .azuredevops folder, so no workflow was enabled. Run the rules locally with .\scripts\Invoke-MFProjectRules.ps1, or add a CI scaffold and run this again'
+        }else{
+            write-warning 'This project has none of ModuleForge''s GitHub or Azure DevOps workflows, so no workflow was turned on. Run the rules locally with .\scripts\Invoke-MFProjectRules.ps1, or add a CI scaffold and run this again'
         }
 
         #The workflows call scripts/Invoke-MFProjectRules.ps1, and older projects may not have it. Skips existing files

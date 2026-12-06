@@ -1,0 +1,155 @@
+function Get-MFProjectTemplate
+{
+    <#
+        .SYNOPSIS
+            Shows whether each workflow, script and Project Rules file ModuleForge gave a project is up to date
+
+        .DESCRIPTION
+            Checks every file ModuleForge copies into a project, without changing anything: the GitHub workflows and pull
+            request template, the Azure DevOps pipelines and pull request template, the scripts, Build Test, and the Project
+            Rules a project has. Only the platforms the project uses are checked, by whether it has any of their workflows or
+            pull request templates, and only the rule sets in its PSScriptAnalyzer folder.
+
+            Each file has a Status:
+              Current      the same as the template this ModuleForge has
+              Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely
+              Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else
+              Missing      not there, though the project should have it
+              NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
+
+            Line endings and white space at the end of a file are ignored, as git and editors change them.
+            Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
+
+        .EXAMPLE
+            Get-MFProjectTemplate
+
+            #### DESCRIPTION
+            Every file ModuleForge manages in the project in the current folder.
+
+            #### OUTPUT
+            Path                                   Status     Version
+            ----                                   ------     -------
+            .github/PULL_REQUEST_TEMPLATE.md       Current
+            .github/workflows/buildandrelease.yml  Customised
+            .github/workflows/buildTest.yml        NotEnabled
+            .github/workflows/pesterTest.yml       Outdated   1.4.1
+            scripts/Invoke-MFPester.ps1            Outdated   1.4.1
+
+        .EXAMPLE
+            Get-MFProjectTemplate | Where-Object Status -ne 'Current'
+
+            #### DESCRIPTION
+            Only the files that need attention.
+
+            #### OUTPUT
+            Path                                   Status     Version
+            ----                                   ------     -------
+            .github/workflows/buildandrelease.yml  Customised
+            .github/workflows/pesterTest.yml       Outdated   1.4.1
+
+        .NOTES
+            Author: Adrian Andersson
+    #>
+
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    PARAM(
+        #Root path of the module. Uses the current working directory by default
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [alias('Path')]
+        [string]$ModulePath = $(Get-Location).Path,
+        #Module Config reference
+        [Parameter(DontShow)]
+        [string]$ConfigFile = 'moduleForgeConfig.xml'
+    )
+    begin{
+        #Return the script name when running verbose, makes it tidier
+        write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
+        #Return the sent variables when running debug
+        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
+
+        if($mockPsScriptRoot)
+        {
+            #Assume we are in pester test, and use the $mockPsScriptRoot param
+            write-verbose 'Assuming PSScriptRoot from $mockPsScriptRoot. This should only be done for testing'
+            $resourceFolder = Join-Path -Path $mockPsScriptRoot -ChildPath 'resource'
+        }else{
+            $resourceFolder = Join-Path -Path $PSScriptRoot -ChildPath 'resource'
+        }
+        if(!(Test-Path -LiteralPath $resourceFolder))
+        {
+            throw 'Unable to find the resource folder in the ModuleForge module'
+        }
+        $historyPath = Join-Path -Path $resourceFolder -ChildPath 'templateHistory.psd1'
+        $history = if(Test-Path -LiteralPath $historyPath){ Import-PowerShellDataFile -LiteralPath $historyPath }else{ @{} }
+        $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder)
+    }
+    process{
+        $root = (Resolve-Path -LiteralPath $ModulePath -ErrorAction Stop).ProviderPath
+        if(!(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)))
+        {
+            throw "No ModuleForge config found in $root. Please check your module path"
+        }
+
+        #What the project uses: its platforms, by their templates, and its rule sets, by what's in PSScriptAnalyzer
+        $platforms = @('Any') + @(Get-MFProjectPlatform -ModulePath $root -Catalog $catalog)
+        $rulesFolder = Join-Path -Path $root -ChildPath 'PSScriptAnalyzer'
+        $ruleSets = @(
+            Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'rules') -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
+            if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
+        )
+        write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
+
+        foreach($template in $catalog)
+        {
+            if($template.Platform -notin $platforms){ continue }
+            if($template.Kind -eq 'ProjectRule' -and $template.RuleSet -notin $ruleSets){ continue }
+
+            $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
+            $status = $null
+            $version = $null
+            #The template an update would write: the alternative, such as the detailed pull request template, if that's
+            #the one the project has
+            $source = $template.Source
+
+            if(!(Test-Path -LiteralPath $fullPath -PathType Leaf))
+            {
+                $status = if($template.Optional){ 'NotEnabled' }else{ 'Missing' }
+            }else{
+                $hash = Get-MFTemplateHash -Path $fullPath
+                $known = $history[$template.ProjectPath]
+                $knownAlternative = $history["$($template.ProjectPath)|alternative"]
+                if($hash -eq (Get-MFTemplateHash -Path $template.Source))
+                {
+                    $status = 'Current'
+                }elseif($template.Alternative -and $hash -eq (Get-MFTemplateHash -Path $template.Alternative.Source)){
+                    $status = 'Current'
+                    $source = $template.Alternative.Source
+                }elseif($known -and $known.ContainsKey($hash)){
+                    #The history holds the first and last releases with this version of the template. The last is the
+                    #one to name, as the project may have been scaffolded by any release up to it
+                    $status = 'Outdated'
+                    $version = @($known[$hash])[-1]
+                }elseif($template.Alternative -and $knownAlternative -and $knownAlternative.ContainsKey($hash)){
+                    $status = 'Outdated'
+                    $version = @($knownAlternative[$hash])[-1]
+                    $source = $template.Alternative.Source
+                }else{
+                    $status = 'Customised'
+                }
+            }
+
+            [PSCustomObject]@{
+                PSTypeName = 'ModuleForge.ProjectTemplate'
+                Path       = $template.ProjectPath
+                Status     = $status
+                Version    = $version
+                Platform   = $template.Platform
+                Kind       = $template.Kind
+                Name       = $template.Name
+                FullPath   = $fullPath
+                Source     = $source
+            }
+        }
+    }
+}
