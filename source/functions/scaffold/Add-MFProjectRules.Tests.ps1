@@ -315,6 +315,7 @@ function Get-CarriesOn {
 function Get-Resource {
     $r = Get-Content (Join-Path $PSScriptRoot 'Resource' 'data.txt')
     $s = Get-Content (Join-Path $PSScriptRoot 'resource' 'data.txt')
+    $webAddress = 'See https://example.com/Resource/data.txt for more'
 }
 function Get-Suppressed {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFCrossPlatformEnvironmentVariable', '', Justification = 'Windows only')]
@@ -405,6 +406,9 @@ $ab = $env:WINDIR
         & $reportFor "'Resource'" | Should -Be 'FileNameCase:Warning'
         (& $findingFor "'Resource'").Message | Should -Match "'Resource' is 'resource'"
         & $findingFor "'resource'" | Should -BeNullOrEmpty
+    }
+    It 'Should not take a web address for a path, though its folders look like the project''s' {
+        & $findingFor '$webAddress = ' | Should -BeNullOrEmpty
     }
     It 'Should not report a check the function suppresses, and still report the others' {
         & $findingFor '$t = ' | Should -BeNullOrEmpty

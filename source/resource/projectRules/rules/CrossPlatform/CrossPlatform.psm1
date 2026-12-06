@@ -288,7 +288,8 @@ function Get-MFCrossPlatformAnalysis
                 }
             }
 
-            if($projectNames -and !$isRegex)
+            #Not a string with a web address in it, such as a link in a message, whose path isn't the project's files
+            if($projectNames -and !$isRegex -and $value -notmatch '[A-Za-z][A-Za-z0-9+.-]*://')
             {
                 #Only strings used as a path: with a separator or a file extension, or a part passed to Join-Path
                 $joinPathPart = $parent -is [CommandAst] -and $parent.GetCommandName() -eq 'Join-Path'
