@@ -2,13 +2,14 @@
 #it ModuleForge has released, and the first and last releases that had it. Get-MFProjectTemplate reads it to tell an outdated copy
 #of a template from a customised one.
 #
-#Run it after a release that changed a template, as the release's templates are only history once it's tagged:
+#Build and Release runs it before each build, so every release ships the history of all the releases before it. The
+#committed copy is for running ModuleForge from source, and can fall behind: refresh it whenever it's convenient with
 #    ./ManualIntervention/Update-MFTemplateHistory.ps1
-#tests/TemplateHistory.Tests.ps1 fails until it has been run. -Check only says whether the file has every released
-#version of each template, which a release that changes none of them doesn't affect.
+#-Check says whether every version in the file is right for the tags, as tests/TemplateHistory.Tests.ps1 checks.
+#Releases it doesn't have yet are fine.
 [CmdletBinding()]
 param(
-    #Say whether the file is up to date, without writing it
+    #Say whether every version in the file is right for the tags, without writing it
     [switch]$Check
 )
 
@@ -96,19 +97,21 @@ $text = ($lines -join "`r`n") + "`r`n"
 
 if($Check)
 {
-    #Compares each template version and the first release that had it, not the last release. A release that leaves the
-    #templates as they were only moves the current versions' last release, which nothing reads, as a project with the
-    #current version is Current. When a release changes a template, the new version is missing here, and regenerating
-    #then also records the last release of the version it replaced
+    #Compares each template version and the first release that had it, not the last release, which only moves on as
+    #releases leave a template as it was, and nothing reads. Versions from releases the file doesn't have yet are fine, as
+    #Build and Release regenerates it. A version no release had, or recorded against the wrong first release, is not
     $describe = {
         param([hashtable]$History)
         @(foreach($path in $History.Keys){ foreach($hash in $History[$path].Keys){ "$path|$hash|$(@($History[$path][$hash])[0])" } }) | Sort-Object
     }
     $saved = if(Test-Path -LiteralPath $historyPath){ Import-PowerShellDataFile -LiteralPath $historyPath }else{ @{} }
-    $missing = @(Compare-Object -ReferenceObject @(& $describe $history) -DifferenceObject @(& $describe $saved))
-    $upToDate = $missing.Count -eq 0
-    if(!$upToDate){ Write-Warning "$historyPath is missing template versions from a release, or has some no release had. Run ./ManualIntervention/Update-MFTemplateHistory.ps1" }
-    return $upToDate
+    $differences = @(Compare-Object -ReferenceObject @(& $describe $history) -DifferenceObject @(& $describe $saved))
+    #A loop, as .InputObject on an empty collection gives $null, which @() counts as one
+    $wrong = @(foreach($difference in $differences){ if($difference.SideIndicator -eq '=>'){ $difference.InputObject } })
+    $notYet = @($differences.Where({ $_.SideIndicator -eq '<=' })).Count
+    if($notYet){ Write-Verbose "$notYet template versions from later releases aren't in $historyPath yet. Build and Release adds them" }
+    if($wrong){ Write-Warning "$historyPath has template versions no release had, or the wrong first release for them: $($wrong -join ', '). Run ./ManualIntervention/Update-MFTemplateHistory.ps1" }
+    return $wrong.Count -eq 0
 }
 
 [IO.File]::WriteAllText($historyPath, $text)

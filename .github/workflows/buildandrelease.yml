@@ -119,6 +119,14 @@ jobs:
             throw "❌ No match on PR or primary commit with last Pester Test. Please check pester and try again!"
           }
 
+      - name: Template history #Records every released version of each template from the tags, so the package has the full history whatever the committed copy has
+        shell: pwsh
+        run: |
+          #The release being built isn't needed, as a project with its templates is Current without any history.
+          #This changes source/resource/templateHistory.psd1 in the build only. Nothing is committed
+          ./ManualIntervention/Update-MFTemplateHistory.ps1
+          git diff --stat -- source/resource/templateHistory.psd1
+
       - name: Install dependencies #Install the modules we need for the build, from BuildDependencies.psd1 unless asked otherwise
         shell: pwsh
         env:
