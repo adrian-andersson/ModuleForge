@@ -33,7 +33,8 @@ This cmdlet has the following aliases,
 
 Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
   ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
-                 A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+                 A Warning when CI would build with a different one, such as a prerelease the pin doesn't
+                 allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
   Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                  reports.
 A Warning when any are outdated or missing
