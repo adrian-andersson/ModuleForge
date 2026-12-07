@@ -5,8 +5,9 @@ function Test-MFVersionInRange
             Says whether a version is in a range, as BuildDependencies.psd1 writes them
 
         .DESCRIPTION
-            Reads the NuGet range syntax BuildDependencies.psd1 uses: '1.2.3' for exactly 1.2.3, '[1.2.3, ]' for 1.2.3 or
-            newer, and '[1.2.3, 2.0.0)' for 1.2.3 or newer but not 2.0.0, with [ ] including the end and ( ) leaving it out.
+            Reads the NuGet range syntax BuildDependencies.psd1 uses: '1.2.3' or '[1.2.3]' for exactly 1.2.3, '[1.2.3, ]'
+            for 1.2.3 or newer, and '[1.2.3, 2.0.0)' for 1.2.3 or newer but not 2.0.0, with [ ] including the end and ( )
+            leaving it out.
             Versions compare as semantic versions, so 1.5.0-prev010 is in '[1.3.1, 2.0.0)'. Whether the range allows
             prereleases is a separate setting, which this doesn't read.
 
@@ -44,7 +45,7 @@ function Test-MFVersionInRange
     process{
         $text = $Range.Trim()
         $exact = $null
-        if([semver]::TryParse($text, [ref]$exact))
+        if([semver]::TryParse(($text -replace '^\[\s*(.+?)\s*\]$','$1'), [ref]$exact))
         {
             return $Version -eq $exact
         }

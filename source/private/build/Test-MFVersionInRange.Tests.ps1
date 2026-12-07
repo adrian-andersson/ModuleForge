@@ -26,6 +26,10 @@ Describe 'Test-MFVersionInRange' {
         @{ Version = '2.0.0'; Range = '[1.0.0, 2.0.0]'; Expected = $true }
         @{ Version = '1.2.3'; Range = '1.2.3'; Expected = $true }
         @{ Version = '1.2.4'; Range = '1.2.3'; Expected = $false }
+        @{ Version = '1.2.3'; Range = '[1.2.3]'; Expected = $true }
+        @{ Version = '1.2.4'; Range = '[ 1.2.3 ]'; Expected = $false }
+        @{ Version = '1.5.0-prev011'; Range = '1.5.0-prev011'; Expected = $true }
+        @{ Version = '1.5.0-prev011'; Range = '[1.5.0-prev005, 2.0.0)'; Expected = $true }
         @{ Version = '1.5.0'; Range = '  [1.3.1,2.0.0)  '; Expected = $true }
     ) {
         Test-MFVersionInRange -Version $Version -Range $Range | Should -Be $Expected
