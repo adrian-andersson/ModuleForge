@@ -15,7 +15,8 @@ BeforeAll{
 }
 
 Describe 'Template history' {
-    It 'Should have every released version of each template. Run ./ManualIntervention/Update-MFTemplateHistory.ps1 after a release that changed one' -Skip:(!$hasTags) {
+    #Releases it doesn't have yet are fine, as Build and Release regenerates it before each build
+    It 'Should only have template versions a release had, each with the first release that had it' -Skip:(!$hasTags) {
         & (Join-Path $projectRoot 'ManualIntervention/Update-MFTemplateHistory.ps1') -Check -WarningAction SilentlyContinue | Should -BeTrue
     }
 
