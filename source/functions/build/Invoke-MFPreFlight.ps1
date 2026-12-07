@@ -7,7 +7,8 @@ function Invoke-MFPreFlight
         .DESCRIPTION
             Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
               ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
-                             A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+                             A Warning when CI would build with a different one, such as a prerelease the pin doesn't
+                             allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
               Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                              reports. A Warning when any are outdated or missing
               Commits        the branch's commits, since it left the default branch, or since the last release on the
@@ -223,19 +224,9 @@ function Invoke-MFPreFlight
                     if(!$moduleForgeVersion)
                     {
                         & $newResult $step 'Skipped' 'Not run from the ModuleForge module, so its version is unknown'
-                    }elseif(!$pin -or !$pin.version){
-                        & $newResult $step 'Passed' "$moduleForgeVersion. BuildDependencies.psd1 doesn't pin ModuleForge, so CI installs the latest"
                     }else{
-                        $inRange = Test-MFVersionInRange -Version $moduleForgeVersion -Range $pin.version
-                        $allowsPrerelease = "$($pin.prerelease)" -eq 'true'
-                        if($inRange -eq $false)
-                        {
-                            & $newResult $step 'Warning' "$moduleForgeVersion, outside the $($pin.version) BuildDependencies.psd1 pins, so CI builds with another version"
-                        }elseif(([semver]$moduleForgeVersion).PreReleaseLabel -and !$allowsPrerelease){
-                            & $newResult $step 'Warning' "$moduleForgeVersion is a prerelease, and BuildDependencies.psd1 doesn't allow prereleases, so CI builds with the newest stable in $($pin.version)"
-                        }else{
-                            & $newResult $step 'Passed' "$moduleForgeVersion, in the $($pin.version) BuildDependencies.psd1 pins for CI"
-                        }
+                        $pinStatus = Get-MFDependencyPinStatus -Version $moduleForgeVersion -Pin $pin
+                        & $newResult $step $pinStatus.Status $pinStatus.Summary
                     }
                 }
                 'Tests' {

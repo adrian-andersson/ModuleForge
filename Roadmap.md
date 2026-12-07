@@ -140,10 +140,11 @@ Built out over a series of prereleases. At a confidence point, review what's lef
 
 Improve SEO
 
-- [ ] **Add `jekyll-sitemap` plugin** to docs `_config.yml` (already have `jekyll-seo-tag`; sitemap is on the GH Pages allowlist) so crawlers get a `sitemap.xml`.
-- [ ] **Put the keyword in the title** - change docs `title` / add a `tagline` so page `<title>`s carry "PowerShell" (e.g. `ModuleForge - PowerShell Module Build Tool`).
+- [x] **Add `jekyll-sitemap` plugin** to docs `_config.yml` (already have `jekyll-seo-tag`; sitemap is on the GH Pages allowlist) so crawlers get a `sitemap.xml`. **Done:** the site serves `/ModuleForge/sitemap.xml`. As the site isn't at the domain root, no crawler finds a `robots.txt` pointing to it, so it's submitted in Search Console
+- [x] **Put the keyword in the title** - change docs `title` / add a `tagline` so page `<title>`s carry "PowerShell" (e.g. `ModuleForge - PowerShell Module Build Tool`). **Done:** a `tagline` of "PowerShell Module Build Tool", which `jekyll-seo-tag` puts in the home page's title. The site title is unchanged, so other pages stay "Page | ModuleForge", and the sidebar is unaffected
 - [x] **Add an icon + OG/social image** (1.5.0) - `iconUri` in the manifest is empty and links unfurl blank; a social card lifts click-through and backlinks. **Done:** the icon pack is in `img/icon`. The manifest's `IconUri` is the 128px icon's raw GitHub URL, for PSGallery, and the README shows it. The docs site uses the transparent SVG as its logo, the 32px icon as its favicon, and the 512px icon as the social image, which unfurls as a small square card. A 1200x630 card with the name and a tagline would unfurl larger, if one is made later
-- [ ] **Register with Google Search Console** - verify the site and submit the sitemap; lets us see actual indexing/ranking.
+- [x] **`llms.txt` for AI tools** (1.5.0) - **Done:** `docs/llms.txt`, from the llmstxt.org convention, lists every docs page with a line on what it's for, so AI tools browsing the web find the right page directly. Keep it in step when pages are added or renamed. Alongside it, a **Working with AI** page covers CONVENTIONS.md, `Get-MFProject`, `Invoke-MFPreFlight` with JSON output, and a pre-push hook with `-FailOnError`
+- [x] **Register with Google Search Console** (1.5.0) - verify the site and submit the sitemap; lets us see actual indexing/ranking. **Done:** verified as a URL-prefix property with the file `docs/google015b339ba922a9b2.html`, which must stay on the site, and `sitemap.xml` is submitted
 - [ ] **Build backlinks** - PR to `awesome-powershell`, a dev.to / r/PowerShell launch post.
 
 ## Considerations
