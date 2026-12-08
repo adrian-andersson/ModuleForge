@@ -64,7 +64,8 @@ Should have a .azuredevops folder, with pipelines and a PR template
 Add-MFAzureDevOpsScaffold -Force
 
 #### DESCRIPTION
-Copies the `.azuredevops` scaffold and overwrites existing files in `.azuredevops` directory
+Copies the `.azuredevops` scaffold, overwriting existing files and any changes you made to them.
+To update a project's pipelines and keep your changes, use Update-MFProjectTemplate instead
 
 #### OUTPUT
 Should have a .azuredevops folder, with pipelines and a PR template

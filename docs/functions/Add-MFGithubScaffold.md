@@ -64,7 +64,8 @@ Should have a .github folder, with workflows and a PR template
 Add-MFGithubScaffold -Force
 
 #### DESCRIPTION
-Copies the `.GitHub` scaffold and overwrites existing files in `.github` directory
+Copies the `.github` scaffold, overwriting existing files and any changes you made to them.
+To update a project's workflows and keep your changes, use Update-MFProjectTemplate instead
 
 #### OUTPUT
 Should have a .github folder, with workflows and a PR template

@@ -69,7 +69,7 @@ It ensures the Git environment is correctly set up and handles errors if Git is 
 Each commit subject is read as <type>(<scope>)!: <description>, where the scope and ! are optional:
   - Breaking Changes come first.
 A ! after the type, or a BREAKING CHANGE: line in the body, lists the commit there
-  - Commits with a scope are listed under a bullet for the scope, such as feat(Get-Thing): add -Force
+  - Commits with a scope are listed under a bullet for the scope, such as feat(Get-Thing): adds -Force
   - Only the subject is shown.
 A skip-changelog: true line in the body leaves the commit out
   - Squash merges keep their prefix: an Azure DevOps "Merged PR 12:" and a GitHub " (#12)" are read past
