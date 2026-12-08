@@ -21,6 +21,7 @@ BeforeAll{
         'Get-MFChangeLogPrefix.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
+        'Update-MFConventionsBlock.ps1'
     )
     $dependencies.ForEach{ . $_ }
     

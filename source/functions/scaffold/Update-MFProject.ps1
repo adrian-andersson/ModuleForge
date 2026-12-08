@@ -323,6 +323,8 @@ function Update-MFProject
             }catch{
                 throw 'Error exporting config'
             }
+            #CONVENTIONS.md shows some of these settings, so bring it up to date
+            $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
         }
     }
 }
