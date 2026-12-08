@@ -40,7 +40,7 @@ Add-MFProjectRules -RuleSet CLM
 | Rule set | Adds | Checks |
 | --- | --- | --- |
 | `CLM` | `PSScriptAnalyzer/clm.psd1` | Compatibility with [Constrained Language Mode](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_language_modes), with PSScriptAnalyzer's `PSUseConstrainedLanguageMode` rule. Needs PSScriptAnalyzer 1.25.0 or newer |
-| `HelpExamples` | `PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1` | Every public function, in `source/functions`, has at least one `.EXAMPLE` in its comment-based help. Your docs are generated from that help, and an example is the first thing most people look for |
+| `HelpExamples` | `PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1` | Every public function, in `source/functions` or `source/public`, has at least one `.EXAMPLE` in its comment-based help. Your docs are generated from that help, and an example is the first thing most people look for |
 | `ArrayAddition` | `PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1` | Adding to an array with `+=`, which copies the whole array every time, and recommends a generic list instead. See [ArrayAddition](#arrayaddition) |
 | `NestedFunctions` | `PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1` | A function defined inside another function or a class method, which can't be tested or reused on its own. See [NestedFunctions](#nestedfunctions) |
 | `CrossPlatform` | `PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1` | Code that only works on some platforms: Windows-only paths, environment variables, commands and tools, and their Linux and macOS equivalents. See [CrossPlatform](#crossplatform) |
@@ -142,7 +142,7 @@ With no files, Project Rules does nothing and posts no comment. With ready-made 
 
 Below the table, each rule set with findings gets its own short tables: the most common findings, and the files with the most.
 
-It scans `source/functions`, `private`, `classes`, `enums` and `validationClasses`. That is wider than the default lint, as a class anywhere in a module can matter as much as a function.
+It scans `source/functions`, `public`, `private`, `classes`, `enums` and `validationClasses`. That is wider than the default lint, as a class anywhere in a module can matter as much as a function.
 
 So it never repeats the default lint:
 
@@ -190,10 +190,10 @@ Project Rules is a script in your project, so you can run exactly what CI runs b
 
 ```powershell
 # Each finding, with its line number
-.\scripts\Invoke-MFProjectRules.ps1
+./scripts/Invoke-MFProjectRules.ps1
 
 # The same markdown report CI posts to a pull request
-(.\scripts\Invoke-MFProjectRules.ps1).Report
+(./scripts/Invoke-MFProjectRules.ps1).Report
 ```
 
 ---

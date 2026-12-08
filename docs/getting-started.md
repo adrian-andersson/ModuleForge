@@ -20,7 +20,7 @@ ModuleForge scaffolds a production-ready PowerShell module structure - including
 | Git | Any recent version |
 | Pester | 6.0+ |
 | PSScriptAnalyzer | 1.25+ |
-| Microsoft.PowerShell.PSResourceGet | 1.1.1+ (included with PowerShell 7.4 and newer) |
+| Microsoft.PowerShell.PSResourceGet | 1.1.1+ (included with PowerShell 7.6) |
 
 Your pipelines don't depend on what you have installed locally: they install the versions pinned in your project's `BuildDependencies.psd1`. See [Build Dependencies](./Concepts/BuildDependencies.md).
 
@@ -43,10 +43,9 @@ A terminal and any text editor will do, but VSCode is assumed in the step-by-ste
 
 ## Install ModuleForge
 
-```powershell
-# PowerShell 7.4 and newer include PSResourceGet. On anything older, bootstrap it first:
-# Install-Module Microsoft.PowerShell.PSResourceGet -Force
+PowerShell 7.6 includes PSResourceGet, so `Install-PSResource` is ready to use:
 
+```powershell
 Install-PSResource -Name Pester, PSScriptAnalyzer, ModuleForge
 ```
 
@@ -54,28 +53,31 @@ Install-PSResource -Name Pester, PSScriptAnalyzer, ModuleForge
 
 ## Scaffold a New Module
 
-From your (already-initialised) git repository root:
+First, create an empty repository on GitHub or Azure DevOps, with a README so it has a `main` branch, and clone it. Then, from the cloned folder, run **one** of these:
 
 ```powershell
-# Create the folder structure, build config and CI/CD workflows in one step
+# The folder structure, build config and GitHub Actions workflows
 New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffold GitHub
+
+# Or the same, plus the optional extras below. Recommended
+New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffold GitHub -ProjectRules -AddConventions
 ```
 
 Use `-Scaffold AzureDevOps` for Azure DevOps pipelines, or `-Scaffold GitHub,AzureDevOps` for both. You can also add the CI scaffold later, or to an existing project, with `Add-MFGithubScaffold` or `Add-MFAzureDevOpsScaffold`.
 
-Two more switches set up the rest in the same step:
+The two optional switches:
 
 - **`-ProjectRules`** adds ready-made Project Rules, which check your code against your own standards as well as the default lint: Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform code and secrets. See [Project Rules](./Concepts/ProjectRules.md). `Add-MFProjectRules` adds them later.
 - **`-AddConventions`** adds `CONVENTIONS.md` and `AGENTS.md`: the project's rules, and facts ModuleForge keeps up to date, for contributors and AI assistants. See [Working with AI](./working-with-ai.md). `Add-MFConventions` adds them later.
 
+Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0`.
+
+Commit the scaffolding straight to `main`, and push it, before doing anything else - the CI workflows need to exist on the default branch before they can run. It's the only time you commit to `main` directly: from here on, changes go through pull requests.
+
 ```powershell
-New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffold GitHub -ProjectRules -AddConventions
-```
-
-Commit the scaffolding back to `main` before doing anything else - the CI workflows need to exist on the default branch before they can run.
-
-```
-chore: initialise ModuleForge project with scaffolding and workflows
+git add .
+git commit -m "chore: initialise the ModuleForge project, with its workflows"
+git push
 ```
 
 ---
@@ -89,7 +91,7 @@ MyModule/
 │   ├── private/            ← internal helpers (not exported)
 │   ├── classes/            ← PowerShell classes
 │   ├── enums/              ← enum definitions
-│   ├── validationClasses/  ← custom [ValidateScript] types
+│   ├── validationClasses/  ← custom validation attributes for parameters
 │   ├── resource/           ← non-code files bundled with the module
 │   └── about/en-US/        ← about topics, about_*.help.txt, which Get-Help finds
 ├── scripts/                ← scripts the pipelines run, which you can run locally too
@@ -103,7 +105,7 @@ Optional workflows, such as [Build Test](./tutorials/build-test.md), publishing 
 
 **About topics:** a file such as `source/about/en-US/about_MyModule.help.txt` ships with the module, and `Get-Help about_MyModule` shows it, under any language PowerShell runs in. It's a good place for how the module's commands fit together.
 
-Each function gets its own file. Each function file gets its own `FunctionName.Tests.ps1` alongside it - Pester picks these up automatically.
+Each function gets its own file, named after it, and its own `FunctionName.Tests.ps1` alongside it - Pester picks these up automatically.
 
 Exported functions can go in `source/functions` or `source/public`. The build, tests and checks read both, together if a project has both, so you can rename the folder in one go or move files across gradually. `public` becomes the default for new projects in 1.6. `Update-MFProject -PreferredPublicFolder Public` makes `New-MFFunction` put new functions there now.
 
@@ -114,14 +116,14 @@ Exported functions can go in `source/functions` or `source/public`. The build, t
 ```mermaid
 flowchart TD
     A([Start a new module]) --> B[Write your functions]
-    B --> C[Run tests locally\nInvoke-Pester]
+    B --> C[Check it locally\nInvoke-MFPreFlight]
     C --> D[Commit and open a PR]
     subgraph CI
         D --> E[Pester + PSScriptAnalyzer\nrun automatically]
         E --> F[Review and merge]
     end
     subgraph CD
-        F --> G[Trigger Build and Release\nvia GitHub Actions]
+        F --> G[Run Build and Release\nby hand]
         G --> H[Module published\nto Artifacts feed]
     end
     H --> B
@@ -134,6 +136,12 @@ The CI pipelines run automatically on every PR. The **Build and Release** step i
 ---
 
 ## Writing Your First Function
+
+Start each change on its own branch, so it reaches `main` through a pull request, where the tests run:
+
+```powershell
+git switch -c feature/get-greeting
+```
 
 The quickest start is `New-MFFunction`, which makes the function and its test from templates, ready to fill in:
 
@@ -182,60 +190,78 @@ Describe 'Get-Greeting' {
 }
 ```
 
-**Always run tests locally before committing.** Two options:
+### 1. Run the tests
 
-Run a specific test file directly with Pester:
-
-```powershell
-Invoke-Pester .\source\functions\Get-Greeting.Tests.ps1
-```
-
-Or run the full test suite with code coverage - mirrors exactly what the CI pipeline does:
+Run one test file directly with Pester:
 
 ```powershell
-.\scripts\Invoke-MFPester.ps1
+Invoke-Pester ./source/functions/Get-Greeting.Tests.ps1
 ```
 
-`Invoke-MFPester.ps1` is a standalone script (added to your project by `Add-MFProjectScripts`) that discovers all `*.Tests.ps1` files under `source/functions/`, `source/public/` and `source/private/` (plus a root `tests/` folder if you have one), runs them with code coverage enabled, and reports the results. Use this before opening a PR to confirm you're in the same state the automated pipeline will see. On Constrained Language Mode systems, add `-SkipCodeCoverage` - coverage instrumentation cannot run there.
+Or every test, with code coverage, exactly as the pull request pipeline does:
 
-**Build it and try it**, as a version no release can have, `0.0.0-zprev001` and on, imported into your session:
+```powershell
+./scripts/Invoke-MFPester.ps1
+```
+
+The scaffold added `scripts/Invoke-MFPester.ps1` to your project. It finds every `*.Tests.ps1` under `source/` (plus a root `tests/` folder if you have one) and runs them with coverage. On Constrained Language Mode systems, add `-SkipCodeCoverage`, as coverage can't be measured there.
+
+While you work, `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, plus lint and Project Rules.
+
+### 2. Try it
+
+Build the module and import it into your session, to use it as someone who installs it would. It's built as `0.0.0-zprev001`, then `zprev002` and on, a version no release can have:
 
 ```powershell
 Invoke-MFBuildPreRelease -Import
 Get-Greeting -Name 'PowerShell'
 ```
 
-**Before opening a PR, check everything the pipelines will**, locally, each check in a new process:
+### 3. Commit
+
+Commit the function and its test together, with a prefix, so your release notes write themselves:
+
+```powershell
+git add source/functions
+git commit -m "feat(Get-Greeting): greets someone by name, or the world"
+```
+
+`feat` means a new feature, and the function's name in brackets groups the change under it in the notes. The rest of the subject is the line your release notes will show, so describe what the change does for someone using the module. [Commit Prefixes](./commit-prefixes.md) lists them all, as does `Get-MFGitPrefixHelp`.
+
+### 4. Check everything the pipelines will
 
 ```powershell
 Invoke-MFPreFlight
 ```
 
+It runs each check in a new process, so nothing loaded in your session can change the result. A progress bar shows which check it's on. For a project that has released `1.0.0`, it looks something like this:
+
 ```text
-Step         Status   Summary
-----         ------   -------
-ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
-Templates    Passed   14 current, 0 changed by you
-Commits      Passed   2 commits since it left main, each with a prefix this project knows
-Tests        Passed   12 passed, 0 failed, coverage 94%
-Lint         Passed   0 errors, 0 warnings, 0 information, in 3 files
-ProjectRules Passed   HelpExamples Clean, NestedFunctions Clean
-Build        Passed   0.0.0-zprev002
-BuildTest    Passed   8 passed, 0 failed, against 0.0.0-zprev002
-NextRelease  Passed   New Prerelease Series: minor. 1 new feature since v1.0.0
-ReleaseNotes Passed   Prerelease Change Log since v1.0.0: 1 entries
+Step         Status   Duration Summary
+----         ------   -------- -------
+ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+Templates    Passed   00:00:00 14 current, 0 changed by you
+Commits      Passed   00:00:00 2 commits since it left main, each with a prefix this project knows
+Tests        Passed   00:00:09 12 passed, 0 failed, coverage 94%
+Lint         Passed   00:00:04 0 errors, 0 warnings, 0 information, in 3 files
+ProjectRules Passed   00:00:05 HelpExamples Clean, NestedFunctions Clean
+Build        Passed   00:00:03 0.0.0-zprev002
+BuildTest    Passed   00:00:03 8 passed, 0 failed, against 0.0.0-zprev002
+NextRelease  Passed   00:00:00 New Prerelease Series: minor. 1 new feature since v1.0.0
+ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.0.0: 1 entries
 ```
 
-It also checks your commit subjects will be in the release notes, and says which Release choice to make when you run Build and Release. `Get-MFProject` shows where the project stands in about a second, without running anything.
+Fix anything Failed. Warning and Findings are advice. NextRelease says which **Release** choice to make when you run Build and Release, and ReleaseNotes previews what the notes will say. `Get-MFProject` shows where the project stands in about a second, without running anything.
 
 > Looking for a house style for the code inside your functions? The [PowerShell Style Recommendations](./Concepts/PowerShellStyle.md) page collects a set of optional, non-binding conventions (quoting, collections, function shape, cross-platform habits) you can adopt as a starting point.
 
-Commit with the right prefix so your changelog generates correctly:
+### 5. Open a pull request, merge, and release
 
+```powershell
+git push -u origin feature/get-greeting
 ```
-feat: add Get-Greeting function
-test: add Pester tests for Get-Greeting
-```
+
+Open a pull request on GitHub or Azure DevOps, and fill in its template. The Pester and lint workflows run on it, and post their results as comments. Once they pass, merge it, then run the **Build and Release** workflow by hand, leaving **Release** at **Next Prerelease**. Your module is published to your package feed as `1.0.0-prev001`. The [tutorials](./tutorials/) walk through this with screenshots, and [Making the Most of Releases](./tutorials/releases.md) explains what to choose from then on.
 
 ---
 

@@ -21,7 +21,7 @@ A change to a function that is likely to break backwards compatibility and exist
 - Changing a parameter to be mandatory
 - Changing a parameter name without an alias
 - Breaking change to the output object
-- Rewrite or refactor
+- A rewrite that changes how existing commands behave
 
 ### Minor
 
@@ -57,7 +57,7 @@ Use prerelease versions when:
 - Iterating on a feature that isn't ready to ship
 - Sharing a work-in-progress build for review or feedback without affecting the stable version
 
-Prereleases are published to Artifacts feeds but are excluded from stable listings with both `Find-Module` and `Find-PsResource` (And their install equivalent) functions. They can still be found and installed explicitly with `-AllowPrerelease`.
+Prereleases are published to your package feed, but `Find-PSResource`, `Install-PSResource`, `Find-Module` and `Install-Module` leave them out unless you ask for them: with `-Prerelease` for the PSResource commands, or `-AllowPrerelease` for the Module ones.
 
 #### PSGallery Compatibility and Version Ordering
 
@@ -71,7 +71,7 @@ The key constraints are:
 
 A further consequence of SemVer V1 is that version ordering is lexicographic, not numeric. Care must be taken to ensure newer prerelease versions are not incorrectly ordered. For example:
 
-`1.0.0-prev2` will order more recently than than `1.0.0-prev10`, even though from a readability stand-point v2 is much lower than v10.
+`1.0.0-prev2` will order more recently than `1.0.0-prev10`, even though from a readability stand-point v2 is much lower than v10.
 
 ```powershell
 
@@ -103,7 +103,7 @@ Here is a table that helps demonstrate the results of the above:
 |1.0.0-prev10|❌ 2nd|10th|
 |1.0.0-prev11|❌ 3rd|11th|
 |1.0.0-prev2|❌ 4th|2nd|
-|1.0.0-prev3|❌ 4th|3rd|
+|1.0.0-prev3|❌ 5th|3rd|
 
 
 
@@ -117,7 +117,7 @@ In order to clearly identify correct versions whilst maintaining simplicity and 
   - In the unlikely event that prereleases for a single Major.Minor.Patch exceed 999, bump the patch version and skip a release
 - The `v` separator between the label and counter is intentional - it aids readability and distinguishes the counter from the label itself
 
-The use of standards such as `ALPHA`, `BETA`, `RC` is less common in PowerShell modules, but is supported. The important distinction is simply stable vs preview.
+Labels such as `alpha`, `beta` or `rc` are less common in PowerShell modules, but are supported. The important distinction is simply stable vs preview.
 
 #### Prerelease Label
 
@@ -125,7 +125,7 @@ The default prerelease label used by `Get-MFNextSemver` is `pre` (lowercase). Th
 
 The label is lowercase by design. There is a known bug in PSResourceGet where uppercase characters in prerelease tags cause incorrect behaviour when resolving or publishing to certain feeds including Azure DevOps Artifacts. Keeping labels lowercase avoids this entirely.
 
-The label can be overridden via the `-prereleaseLabel` parameter on `Get-MFNextSemver`, but lowercase is strongly recommended regardless of what label is chosen.
+The label can be overridden with the `-PrereleaseLabel` parameter on `Get-MFNextSemver`, but lowercase is strongly recommended regardless of what label is chosen.
 
 For how versioning connects to the build and release pipeline, see [Commit Strategy and PR Process](./CommitStrategy_And_PRProcess.md).
 

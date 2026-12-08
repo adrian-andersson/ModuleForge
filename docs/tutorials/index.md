@@ -9,8 +9,8 @@ nav_order: 4
 
 Step-by-step setup for each platform:
 
-- [Github](./github/)
-- [Azure Dev Ops](./azureDevOps/)
+- [GitHub](./github/)
+- [Azure DevOps](./azureDevOps/)
 
 For both platforms:
 

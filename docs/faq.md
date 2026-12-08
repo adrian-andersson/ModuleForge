@@ -39,6 +39,19 @@ See [Module Versioning with SemVer](./Concepts/ModuleVersioning_With_SemVer.md) 
 
 ---
 
+### I want my first release to be 0.1, or 2.0, not 1.0
+
+A project's first release is `1.0.0-prev001` by default. To start at another major version, set it before the first release:
+
+```powershell
+New-MFProject -ModuleName 'MyModule' -StartVersion 0   # a new project
+Update-MFProject -StartVersion 0                       # a project that hasn't released yet
+```
+
+The first release is then `0.0.0-prev001`. The setting is kept as `startVersion` in `moduleForgeConfig.xml`, where Build and Release and `Invoke-MFPreFlight` read it. It only decides the first release: once a project has a version tag, versions carry on from that tag, and `Update-MFProject` warns that the setting won't change anything. Before ModuleForge 1.5, the first release was `1.0.1-prev001`.
+
+---
+
 ### My prereleases are sorting or resolving incorrectly
 
 This is almost always a case-sensitivity issue. There is a known bug in PSResourceGet where **uppercase characters in prerelease labels** cause incorrect ordering and resolution behaviour on some feeds, including Azure DevOps Artifacts.
@@ -57,19 +70,29 @@ Get-MFNextSemver -PrereleaseLabel 'beta' ...
 
 Keep the label **lowercase** - the PSResourceGet bug with uppercase labels will cause silent failures on some feeds.
 
+Editing the workflow means `Get-MFProjectTemplate` reports it as changed by you, so `Update-MFProjectTemplate` leaves it alone and writes ModuleForge's newer version beside it as a `.new` file. Bring your change across to each new version by hand.
+
 ---
 
 ### The changelog is not generating correctly or is missing commits
 
-Commits must follow the exact format `prefix: description` - the colon must immediately follow the prefix with no space before it.
+Commits must start with a prefix this project knows, optionally a scope and `!`, then a colon straight after, with no space before it:
 
 ```text
-feat: add new function       ← recognised
-feat : add new function      ← NOT recognised (space before colon)
-Added new function           ← NOT recognised (no prefix)
+feat: adds Get-Thing                ← recognised
+feat(Get-Thing): adds -Force        ← recognised, listed under Get-Thing
+feat!: Get-Thing returns objects    ← recognised, listed under Breaking Changes
+feat : adds Get-Thing               ← NOT recognised (space before colon)
+Added Get-Thing                     ← NOT recognised (no prefix)
 ```
 
-`chore:` and `test:` are excluded from the default changelog. Pass a custom `-ChangeLogTypes` hashtable to `Get-MFGitChangeLog` if you need them included. See [Commit Prefixes](./commit-prefixes.md) for the full prefix reference.
+`chore:`, `test:` and `ci:` are left out of release notes by default, and a commit with `skip-changelog: true` in its body is always left out. To list one of them, or leave another out, change the project's prefixes once, and releases and the docs changelog both follow:
+
+```powershell
+Update-MFProject -ChangeLogTypes @{ ci = $true }
+```
+
+`Invoke-MFPreFlight`'s Commits check names any commit that won't be in the notes, before you merge. See [Commit Prefixes](./commit-prefixes.md) for the full prefix reference.
 
 ---
 
@@ -89,31 +112,32 @@ It 'Does something Windows-specific' -Skip:($IsLinux -or $IsMacOS) {
 
 This lets the CI run on Linux while skipping tests that require Windows APIs, which keeps coverage reporting accurate and avoids false failures.
 
-**If the build itself requires Windows** (rare - usually only if source files contain Windows-only syntax that PowerShell 7 on Linux rejects during parsing), update `runs-on` in all three workflow files:
+**If the build itself requires Windows** (rare - usually only if source files contain Windows-only syntax that PowerShell 7 on Linux rejects during parsing), update `runs-on` in each workflow in your `.github/workflows/` folder, such as `pesterTest.yml`, `buildandrelease.yml` and `scriptAnalyzerLintReport.yml`:
 
 ```yaml
 runs-on: windows-latest
 ```
 
-The files to update are `pesterTest.yml`, `buildandrelease.yml`, and `scriptAnalyzerLintReport.yml` in your `.github/workflows/` folder.
+On Azure DevOps, it's `vmImage: 'windows-latest'` in each pipeline in `.azuredevops/pipelines`. The changed files then show as changed by you in `Get-MFProjectTemplate`. See [I want to add extra steps to the CI pipeline](#i-want-to-add-extra-steps-to-the-ci-pipeline).
+
+The **CrossPlatform** Project Rules flag code that works on one platform but not another, before it reaches a runner. See [Project Rules](./Concepts/ProjectRules.md#crossplatform).
 
 For guidance on writing cross-platform PowerShell, see the [PowerShell cross-platform considerations](https://learn.microsoft.com/en-us/powershell/scripting/dev-cross-plat/writing-portable-modules) documentation.
 
 ---
 
-### The Build and Release workflow is blocked - Pester tests failed or SHA mismatch
+### The Build and Release workflow is blocked - no passing Pester run
 
-The workflow validates that:
+On GitHub, Build and Release first checks that Pester passed on the code it's about to release. It looks up Pester runs by commit: the commit being released, and, when that's a pull request's merge commit, the pull request's last commit, which is what the pull request's Pester run tested. The newest finished run on either must have passed. A Pester run on another branch or pull request doesn't count, for or against.
 
-1. The most recent Pester workflow run has a `success` conclusion
-2. The commit SHA of that run matches the current HEAD (or the HEAD of the last PR merge)
+- **`❌ The latest Pester run on <commit> didn't pass`** - fix the failing tests, merge the fix, and run again.
+- **`❌ No finished Pester run for <commit>`** - Pester hasn't finished on it yet, so wait for it. If the commit was pushed straight to `main`, or Pester never ran on it, run the Pester workflow by hand on `main` from the Actions tab, then run Build and Release.
 
-If the workflow throws `❌ No match on PR or primary commit`, the most common causes are:
+Merging several pull requests before one Build and Release is fine: the newest merge's pull request is the one checked. Its Pester run didn't include the other pull requests' changes unless its branch was up to date with `main`, so turn on GitHub's **Require branches to be up to date before merging** if you want that guaranteed.
 
-- The Pester workflow has not run yet since the last commit - wait for it to complete
-- The last Pester run was against a different branch - trigger a Pester run against `main` first
-- A merge commit shifted HEAD - this is handled automatically; if it still fails, re-run Pester manually via the Actions tab
-- **You merged more than one pull request since the last Build and Release.** The check only looks at the two newest commits on `main`, so after several merges it can't find the commit Pester last tested. Run the Pester workflow by hand on `main`, then run Build and Release
+Azure DevOps has no such step in Build and Release. Use a branch policy that requires the Pester pipeline to pass before a pull request merges.
+
+> Before ModuleForge 1.5, the check looked at the newest Pester run and the two newest commits on `main`, so merging more than one pull request, or a Pester run on another branch, could stop it. [Update your workflows](./tutorials/updating-scaffold.md) for the new check.
 
 ---
 
@@ -137,7 +161,9 @@ The Pester pipeline couldn't publish code coverage to the run's Code Coverage ta
 
 ### I want to add extra steps to the CI pipeline
 
-Edit the relevant workflow YAML in `.github/workflows/` directly. The scaffolded files are a starting point - they are yours to modify. Add steps before or after the existing ones as needed.
+Edit the relevant workflow YAML in `.github/workflows/`, or `.azuredevops/pipelines/`, directly. The scaffolded files are a starting point - they are yours to modify. Add steps before or after the existing ones as needed.
+
+ModuleForge notices: `Get-MFProjectTemplate` reports the file as changed by you, and `Update-MFProjectTemplate` never overwrites it. When ModuleForge has a newer version, it's written beside yours as a `.new` file, for you to bring across what you want. Keeping your changes few, and together, makes that quicker. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
 
 If your addition would benefit other ModuleForge users, consider [contributing it](https://github.com/adrian-andersson/ModuleForge/blob/main/CONTRIBUTING.md).
 
@@ -185,6 +211,20 @@ Invoke-MFBuildPreRelease -Import
 
 To check everything the pipelines will, not just the build, run `Invoke-MFPreFlight`. See [Getting Started](./getting-started.md#writing-your-first-function).
 
+---
+
+### Invoke-MFPreFlight takes too long while I'm working
+
+The full preflight runs every test, with code coverage, then builds the module and runs Build Test against it, so on a large project it takes minutes. While you work, run only the tests for what you've changed, and skip the build:
+
+```powershell
+Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest
+```
+
+`-TestScope Changed` finds the files you've changed, including ones not yet committed: since your branch left the default branch, or, on the default branch, since the last release. It runs the test beside each one, any changed test, and any test that names a changed file. Coverage is left out, as a few tests can't measure the whole project, and the Tests result lists any changed file that no test names. Lint and Project Rules still check everything.
+
+Run the full preflight before you open the pull request, as that's what the pipelines will run.
+
 See [`Invoke-MFBuildPreRelease`](./functions/Invoke-MFBuildPreRelease.md) and [`Build-MFProject`](./functions/Build-MFProject.md) for full parameter references.
 
 ---
@@ -196,7 +236,7 @@ See [`Invoke-MFBuildPreRelease`](./functions/Invoke-MFBuildPreRelease.md) and [`
 Pester's code coverage instrumentation cannot run under **Constrained Language Mode (CLM)**. If your system enforces CLM, run the test script with coverage disabled:
 
 ```powershell
-.\scripts\Invoke-MFPester.ps1 -SkipCodeCoverage
+./scripts/Invoke-MFPester.ps1 -SkipCodeCoverage
 ```
 
 Tests still run and still hard-fail on any failure - only the coverage measurement is skipped. The CI workflows run in Full Language Mode, so this is a local-environment concern.
@@ -205,7 +245,7 @@ Tests still run and still hard-fail on any failure - only the coverage measureme
 
 ### My code coverage dropped after upgrading ModuleForge
 
-This is expected. As of v1.3.0, ModuleForge measures code coverage across **both** `source/functions` and `source/private` - previously only the exported functions in `source/functions` were measured. If your private functions don't yet have tests, the larger denominator lowers the reported percentage even though nothing about your code got worse.
+This is expected. As of v1.3.0, ModuleForge measures code coverage across **both** your exported functions and `source/private` - previously only the exported functions in `source/functions` were measured. Since 1.5, exported functions can also be in `source/public`, and they're measured too. If your private functions don't yet have tests, the larger denominator lowers the reported percentage even though nothing about your code got worse.
 
 The fix is to add `*.Tests.ps1` files alongside your private functions in `source/private`, exactly as you do for exported functions. They are discovered, run, and counted automatically. See [Writing Pester Tests](./Concepts/Pester.md) for the test pattern.
 
@@ -213,7 +253,13 @@ The fix is to add `*.Tests.ps1` files alongside your private functions in `sourc
 
 ### I want to keep my tests in a separate folder instead of alongside my functions
 
-ModuleForge auto-detects a root-level `tests` folder (matched case-insensitively) and adds it to test discovery, so you can keep integration tests - or all your tests - there. Tests in that folder are run but are **not** counted towards code coverage; coverage is only measured against `source/functions` and `source/private`. You can also point at explicit locations with `Invoke-MFPester.ps1 -TestPath`.
+ModuleForge auto-detects a root-level `tests` folder (matched case-insensitively) and adds it to test discovery, so you can keep integration tests - or all your tests - there. Coverage is measured on the code in `source`, wherever its tests are. You can also point at explicit locations with `Invoke-MFPester.ps1 -TestPath`.
+
+To have `New-MFFunction` put new tests there, rather than beside each function:
+
+```powershell
+Update-MFProject -PreferredTestFileLocation TestsFolder
+```
 
 ---
 
@@ -225,7 +271,7 @@ There is no conflict. ModuleForge is designed to be composable - use it as a dep
 
 | Task | Command |
 | --- | --- |
-| Run Pester with coverage | `.\scripts\Invoke-MFPester.ps1` |
+| Run Pester with coverage | `./scripts/Invoke-MFPester.ps1` |
 | Compile the module | `Build-MFProject` |
 | Register a local or private NuGet feed | `Register-MFLocalPsResourceRepository` |
 | Add NuGet v3 feed data to the config | `Add-MFRepositoryXmlData` |
@@ -254,7 +300,7 @@ If you're looking for a prerelease, add `-Prerelease`. For private feeds, see [U
 
 ### My alias isn't exported from the built module
 
-Manifests list exported aliases by name. ModuleForge finds them in two places in `source/functions`: `[Alias()]` on a function, and `Set-Alias` or `New-Alias` at the top level of a file with a **literal** name. An alias whose name comes from a variable, such as `Set-Alias -Name $name ...`, can't be listed, and the build warns that it won't be exported. Use a literal name, or `[Alias()]`. Aliases in `source/private` are never exported.
+Manifests list exported aliases by name. ModuleForge finds them in two places in `source/functions` and `source/public`: `[Alias()]` on a function, and `Set-Alias` or `New-Alias` at the top level of a file with a **literal** name. An alias whose name comes from a variable, such as `Set-Alias -Name $name ...`, can't be listed, and the build warns that it won't be exported. Use a literal name, or `[Alias()]`. Aliases in `source/private` are never exported.
 
 ---
 
@@ -325,13 +371,13 @@ See [`Update-MFProject`](./functions/Update-MFProject.md) for the full parameter
 
 Add the prefix directly to your function names (e.g. `Get-MFSomething`) rather than relying on `DefaultCommandPrefix` in the manifest.
 
-Two reasons: Pester tests call functions by their exact name -> if the prefix is only applied at import time by the manifest, your tests have to account for that, adding friction and a potential source of confusion. `DefaultCommandPrefix` can also produce surprises when files are dot-sourced directly (as ModuleForge does during builds and tests) or when a caller imports the module with a different `-Prefix`. Putting the prefix in the name makes it explicit everywhere, keeps tests straightforward, and removes a class of import-time ambiguity.
+Two reasons. Pester tests call functions by their exact name, so if the prefix is only applied at import time by the manifest, your tests have to account for that, adding friction and a potential source of confusion. `DefaultCommandPrefix` can also produce surprises when files are dot-sourced directly (as ModuleForge does during builds and tests) or when a caller imports the module with a different `-Prefix`. Putting the prefix in the name makes it explicit everywhere, keeps tests straightforward, and removes a class of import-time ambiguity.
 
 ---
 
 ### I want to add something to the runner environment in the scaffolded workflows
 
-Edit the workflow YAML files in `.github/workflows/` directly and add whatever steps or environment setup you need. The scaffolded files are a starting point, not a locked-down configuration.
+Edit the workflow YAML files in `.github/workflows/`, or `.azuredevops/pipelines/`, directly, and add whatever steps or environment setup you need. The scaffolded files are a starting point, not a locked-down configuration. See [I want to add extra steps to the CI pipeline](#i-want-to-add-extra-steps-to-the-ci-pipeline) for how ModuleForge treats your changes when it updates them.
 
 If your addition is generic enough to be useful to other ModuleForge users, consider [raising an issue](https://github.com/adrian-andersson/ModuleForge/issues) or opening a pull request.
 

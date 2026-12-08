@@ -39,7 +39,7 @@ Three convictions shape it:
 
 Those convictions show up as concrete defaults:
 
-- **Convention over configuration.** A fixed source layout (`functions`, `private`, `classes`, `enums`, and so on) compiled in a known order. Learn it once, recognise it everywhere. Start in [Getting Started](./getting-started.md).
+- **Convention over configuration.** A fixed source layout (`functions` or `public`, `private`, `classes`, `enums`, and so on) compiled in a known order. Learn it once, recognise it everywhere. Start in [Getting Started](./getting-started.md).
 - **Versioning with discipline.** SemVer with PSGallery-compatible prerelease handling, derived from your git tags rather than hand-edited. See [Module Versioning with SemVer](./Concepts/ModuleVersioning_With_SemVer.md).
 - **Changelogs from your commits.** Well-prefixed commits generate release notes automatically, so the changelog is a by-product of working, not a chore.
 - **Tests and docs as first-class.** Pester runs as a hard gate, coverage is advisory, and a documentation site regenerates from your help text. See [Writing Pester Tests](./Concepts/Pester.md) and [Publishing a Documentation Site](./tutorials/github/github-tutorial-04-documentation-site.md).
@@ -52,7 +52,7 @@ ModuleForge also has opinions about the code inside your functions, though it do
 The headline is speed: a new module is one command away from a working structure, CI/CD, versioning, and a documentation pipeline, so your first hour goes on functions, not plumbing.
 
 - **Get going faster.** The setup that normally eats your first day is already done, so you start with code, not boilerplate.
-- **Be encouraged to code to a high standard.** Tests gate the build, linting and coverage report on every PR, conventions stay consistent, and good documentation falls out of good help text. The easy path and the high-quality path are the same path.
+- **Be encouraged to code to a high standard.** Tests gate the build, linting and coverage are reported on every PR, conventions stay consistent, and good documentation falls out of good help text. The easy path and the high-quality path are the same path.
 - **Get the niceties other tooling takes for granted.** The scaffolding, automation, and convention this page opened with, brought to PowerShell.
 
 And because the tool builds itself, none of this is theoretical: the workflow you are handed is the one that ships ModuleForge, exercised on real code with every release. A contributor who has seen one ModuleForge module can find their way around any of them.
@@ -61,7 +61,7 @@ And because the tool builds itself, none of this is theoretical: the workflow yo
 
 ModuleForge is deliberately scoped: it targets GitHub and Azure DevOps, it does not compile binaries, and it stays opinionated rather than growing endless configuration. Within that scope, two directions matter most.
 
-**Security and supply-chain confidence.** Release integrity is already part of the pipeline; published checksums let you prove an installed module is exactly the one that was built (see [Release Integrity and Checksums](./Concepts/ReleaseIntegrity.md)). The next steps build on that foundation: flagging code that will not run under Constrained Language Mode before it ships, and making artifact signing a first-class, documented step.
+**Security and supply-chain confidence.** Release integrity is already part of the pipeline; published checksums let you prove an installed module is exactly the one that was built (see [Release Integrity and Checksums](./Concepts/ReleaseIntegrity.md)). Project Rules already flag code that will not run under Constrained Language Mode, and secrets written into code, before it ships. The next step is making artifact signing a first-class, documented step.
 
 **Whatever the community actually needs.** The direction is shaped as much by users as by the maintainers, and the project stays open-minded about where it goes next. Some of the most valuable additions, such as support for other CI platforms or DSC resources, are explicitly open for contribution. If ModuleForge is missing something that would make your PowerShell DevOps better, that is a conversation worth starting, not a closed door.
 
@@ -72,6 +72,7 @@ Depending on why you are here:
 - **Just want to ship a module?** Start with [Getting Started](./getting-started.md), then the [GitHub tutorial](./tutorials/github/github-tutorial-01-getting-started.md).
 - **Want to understand the design first?** Read [ModuleForge vs Alternatives](./Concepts/ModuleForgeVsAlternatives.md) and [From Bartender to ModuleForge](./Concepts/Origin.md).
 - **Ready to go deep?** The [Concepts](./Concepts/) section covers versioning, testing, release integrity, and more.
+- **Working with an AI assistant?** [Working with AI](./working-with-ai.md) sets your project up so it follows the same conventions.
 - **Looking for a specific command?** The [function reference](./functions/) documents every exported function.
 
 Welcome. Forge something great.

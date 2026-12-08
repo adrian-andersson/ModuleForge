@@ -79,6 +79,7 @@ For how ModuleForge itself works, `Get-Help about_ModuleForge` sets out the work
 - **`New-MFFunction -Name Get-Thing`** makes the function and its test, in the right folders, from the project's templates. `-Type Private`, `Classes`, `Enums` or `ValidationClasses` for other kinds.
 - **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprevNNN` and imports it, to try a change in the session. PowerShell can't reload classes or enums once imported, so a change to one needs a new session.
 - **`./scripts/Invoke-MFPester.ps1`** runs the tests with coverage, as the pull request pipeline does.
+- **`Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest`** is the quick check while working. It runs only the tests for the files changed on the branch, including ones not yet committed, and lint and Project Rules on everything, in a fraction of the time. The Tests result's Detail names any changed file that no test mentions, which is often a test still to write. It measures no coverage, so it doesn't replace the full preflight below.
 
 ---
 
@@ -103,7 +104,7 @@ It runs what a pull request and a release will, each check in a new process, so 
 | NextRelease | The Release choice the changes need |
 | ReleaseNotes | The next release's notes, as they'll appear |
 
-Each result has a Status of Passed, Failed, Findings, Warning or Skipped, a Summary, and a Detail, such as the tests that failed or the commits to look at.
+Each result has a Status of Passed, Failed, Findings, Warning or Skipped, a Duration, a Summary, and a Detail, such as the tests that failed or the commits to look at. While it runs, a progress bar shows the check it's on, and how far through it is.
 
 ### Reading the results as JSON
 

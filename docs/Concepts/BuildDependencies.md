@@ -18,7 +18,7 @@ ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [R
 ```powershell
 @{
     'ModuleForge' = @{
-        version = '[1.4.0, 2.0.0)'
+        version = '[1.5.0, 2.0.0)'
         repository = 'PSGallery'
     }
     'Pester' = @{
@@ -114,9 +114,9 @@ Set in `moduleForgeConfig.xml` with `New-MFProject -TestDependencies` or `Update
 
 ## How the ModuleForge pin is set
 
-`Add-MFProjectScripts`, which the scaffolds and `New-MFProject` run, writes `BuildDependencies.psd1` if it's missing. It pins ModuleForge to the version running it, up to the next major version: running 1.4.0 writes `[1.4.0, 2.0.0)`. The templates it adds are written for that version, so the pipelines and the ModuleForge that runs them stay matched.
+`Add-MFProjectScripts`, which the scaffolds and `New-MFProject` run, writes `BuildDependencies.psd1` if it's missing. It pins ModuleForge to the version running it, up to the next major version: running 1.5.0 writes `[1.5.0, 2.0.0)`. Running a prerelease, such as 1.5.0-prev014, writes `[1.5.0-prev014, 2.0.0)` with `prerelease = 'true'`, so CI can install it, and moves on to the stable release when there is one. The templates it adds are written for that version, so the pipelines and the ModuleForge that runs them stay matched.
 
-To move to a newer ModuleForge, change the pin. Re-running a scaffold with `-Force` also rewrites the file, which **resets any pins you changed**.
+To move to a newer ModuleForge, change the pin. `Update-MFProjectTemplate` never changes it, as the pins are yours. Re-running a scaffold with `-Force` rewrites the file, which **resets any pins you changed**.
 
 ---
 

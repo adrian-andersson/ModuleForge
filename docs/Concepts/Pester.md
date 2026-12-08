@@ -6,17 +6,17 @@ nav_order: 4
 ---
 # Writing Pester Tests
 
-[Pester](https://pester.dev) is the standard testing framework for PowerShell. ModuleForge is built around Pester 5+ and expects tests to live alongside their functions in the source folder - each `FunctionName.ps1` has a corresponding `FunctionName.Tests.ps1` in the same directory. This convention keeps tests close to the code they cover and makes the dependency between them explicit.
+[Pester](https://pester.dev) is the standard testing framework for PowerShell. ModuleForge is built around Pester 6, and by default expects tests to live alongside their functions in the source folder - each `FunctionName.ps1` has a corresponding `FunctionName.Tests.ps1` in the same directory. This convention keeps tests close to the code they cover and makes the dependency between them explicit. If you'd rather keep them in a root `tests` folder, `Update-MFProject -PreferredTestFileLocation TestsFolder` makes `New-MFFunction` put new tests there.
 
 ## Role in the CI/CD Pipeline
 
-Pester tests are a hard-fail gate in the CI pipeline - a failed test run blocks the build. Code coverage is tracked as a soft-fail advisory: it surfaces in PR comments and is visible in the pipeline output, but does not block a merge on its own. The goal is to meet the default Pester coverage threshold, which gives a meaningful signal without making coverage an absolute blocker.
+Pester tests are a hard-fail gate in the CI pipeline - a failed test fails the pull request's check, and on GitHub, Build and Release won't release code whose tests failed. Code coverage is tracked as a soft-fail advisory: it surfaces in PR comments and is visible in the pipeline output, but does not block a merge on its own. The goal is to meet the default Pester coverage threshold, which gives a meaningful signal without making coverage an absolute blocker.
 
-> **Scope of coverage:** ModuleForge runs tests and measures code coverage against both your exported functions (`source/functions`) and your private functions (`source/private`). Classes, enums, and validation classes are deliberately excluded - Pester's coverage instrumentation for PowerShell classes is unreliable - as are the binary and template folders (`bin`, `lib`, `resource`), which hold no PowerShell logic. This scope covers the code paths that matter while keeping the automation simple.
+> **Scope of coverage:** ModuleForge runs tests and measures code coverage against both your exported functions (`source/functions` or `source/public`) and your private functions (`source/private`). Classes, enums, and validation classes are deliberately excluded - Pester's coverage instrumentation for PowerShell classes is unreliable, so their tests run but aren't measured - as are the binary and template folders (`bin`, `lib`, `resource`), which hold no PowerShell logic. This scope covers the code paths that matter while keeping the automation simple.
 >
-> Because private functions are now in scope, you can practise test-driven development at the private function level and have the pipeline pick it up automatically - write `PrivateHelper.Tests.ps1` alongside `PrivateHelper.ps1` in `source/private` and it is discovered, run, and measured for coverage exactly like an exported function. Tests against exported functions still behave more like integration tests (they exercise the whole call chain), but you are no longer limited to that style.
+> Because private functions are in scope, you can practise test-driven development at the private function level and have the pipeline pick it up automatically - write `PrivateHelper.Tests.ps1` alongside `PrivateHelper.ps1` in `source/private` and it is discovered, run, and measured for coverage exactly like an exported function. Tests against exported functions still behave more like integration tests (they exercise the whole call chain), but you are no longer limited to that style.
 >
-> If you prefer a separate home for tests - integration tests, for example - a root-level `tests` folder (matched case-insensitively) is auto-detected and added to test discovery. Tests stored in this location are run in addition to co-located tests, so mixing both methods will not break testing functionality. Code-Coverage is distinct and separate to where the test files are located.
+> If you prefer a separate home for tests - integration tests, for example - a root-level `tests` folder (matched case-insensitively) is auto-detected and added to test discovery. Tests stored in this location are run in addition to co-located tests, so mixing both methods will not break testing functionality. Coverage is measured on the code in `source`, wherever its tests are.
 >
 > **Constrained Language Mode:** Pester's coverage instrumentation cannot run under CLM. Pass `-SkipCodeCoverage` to `Invoke-MFPester.ps1` to run tests without coverage on locked-down systems.
 
@@ -25,24 +25,34 @@ The typical flow looks like this:
 1. Commit changes and open a PR
 2. Pester tests run automatically - hard fail if any test fails
 3. Code coverage is reported as an advisory in the PR
-4. On merge, the build pipeline validates that the latest Pester run passed before proceeding
+4. Merge, then run Build and Release. On GitHub, it checks Pester passed on what it's releasing before it builds
 5. Build the module with a new prerelease version
-6. Publish to the artifacts feed for validation
+6. Publish to your package feed, to test it
 7. Promote to a stable release when ready
+
+## Running tests locally
+
+| To | Run |
+| --- | --- |
+| Run one test file | `Invoke-Pester ./source/functions/Get-Thing.Tests.ps1` |
+| Run every test, with coverage, as the pipeline does | `./scripts/Invoke-MFPester.ps1` |
+| Run only the tests for what you've changed, while you work | `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` |
+| Check everything the pipelines will, before a pull request | `Invoke-MFPreFlight` |
+
+`Invoke-MFPreFlight` runs the tests in a new PowerShell process, so a module or variable left in your session can't change the result.
 
 ## The Problem with Testing Module Source
 
 Testing a compiled `.psm1` is one option, but it creates scoping problems - `InModuleScope` produces complicated code coverage results, and it is harder to isolate whether a failure is in a dependency or the function under test.
 
-The better approach is to test directly against the source `.ps1` files, but this introduces its own dependency problem. If `function1.ps1` calls `privateFunction2.ps1`, that private function needs to be loaded before the test can run. With a small module this is manageable, but as dependencies grow - many small functions composing into a larger one - dot-sourcing everything individually in each test's `BeforeAll` becomes unmanageable.
+The better approach is to test directly against the source `.ps1` files, but this introduces its own dependency problem. If `function1.ps1` calls `privateFunction2.ps1`, that private function needs to be loaded before the test can run. With a small module this is manageable, but as dependencies grow - many small functions composing into a larger one - loading everything by hand in each test's `BeforeAll` becomes unmanageable.
 
-## Solving the Dependency Problem
+## Finding what a function depends on
 
-ModuleForge includes [`Get-MFDependencyTree`](../functions/Get-MFDependencyTree.md) to map function dependencies. Run it against your source folder to see exactly what each function depends on:
+ModuleForge includes [`Get-MFDependencyTree`](../functions/Get-MFDependencyTree.md) to map function dependencies. Run it from your project root to see exactly what each function depends on:
 
 ```powershell
-$folderItemDetails = Get-MFFolderItemDetails -path $sourcePath
-Get-MFDependencyTree -referenceData $($folderItemDetails | Select-Object relativePath, Dependencies)
+Get-MFDependencyTree
 ```
 
 Example output:
@@ -55,75 +65,61 @@ Example output:
      >--DEPENDS-ON--> .\source\functions\build\Get-MFFolderItems.ps1
 .\source\functions\build\Get-MFFolderItemDetails.ps1
      >--DEPENDS-ON--> .\source\functions\build\Get-MFFolderItems.ps1
-.\source\functions\scaffold\New-MFProject.ps1
-     >--DEPENDS-ON--> .\source\private\scaffold\Add-MFFilesAndFolders.ps1
 ```
 
-Use the output to populate the `BeforeAll` block of each test with only what it needs.
+Use the output to fill in the dependencies in each test's `BeforeAll`, with only what it needs.
 
 ## BeforeAll Pattern
 
-The pattern below builds a one-time map of every `.ps1` file under `source/` (filename to full path), then loads each dependency by **filename**, in declared order, before dot-sourcing the file under test:
+`New-MFFunction` makes every new function's test with this `BeforeAll`, so for your own functions you only add the dependencies:
 
 ```powershell
-BeforeAll {
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
 
-    $currentPath = $(Get-Location).path
-    $sourcePath = Join-Path -path $currentPath -childPath 'source'
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory, wherever the test is
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #Functions that read source/resource use this in place of the built module's folder
+    $mockPsScriptRoot = $sourcePath
 
-    # Map every source file by name, so dependencies resolve no matter which subfolder they live in. List order is load order.
-    $sourceMap = @{}
-    Get-ChildItem -Path $sourcePath -Recurse -Filter '*.ps1' -File | ForEach-Object {
-        if (-not $sourceMap.ContainsKey($_.Name)) { $sourceMap[$_.Name] = $_.FullName }
-    }
-
-    # Declare dependencies in load order - types (enums, classes, validators) before the functions that use them
-    $dependencies = @(
-        'MyEnum.ps1'
-        'MyClass.ps1'
-        'HelperFunction.ps1'
-        'PrivateHelper.ps1'
+    #The function under test, and anything it needs, by file name anywhere under source/, loaded in this order.
+    #Put the files it depends on before it. Throws if a name is missing or found more than once
+    $functionName = 'Get-Thing'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ThingType.ps1'
+        'Get-ThingHelper.ps1'
+        "$functionName.ps1"
     )
-
-    $dependencies.ForEach{
-        if ($sourceMap.ContainsKey($_)) {
-            write-verbose "Dependency identified at: $($sourceMap[$_])"
-            . $sourceMap[$_]
-        } else {
-            Write-Warning "Dependency not found under source: $_"
-        }
-    }
-
-    # Store the file path and function name explicitly - used by the Clean Environment check below
-    $fileName = $PSCommandPath.Replace('.Tests.ps1', '.ps1')
-    $functionName = 'MyFunctionName'
-    . $fileName
+    $dependencies.ForEach{ . $_ }
 }
 ```
 
-Resolving by filename keeps the test independent of the folder layout: because ModuleForge organises `source/functions` and `source/private` into scope-based subfolders, a dependency can move between subfolders (or sit in a different scope to the function under test) without breaking the test. You only list the filenames you need.
+It does three things:
 
-Order still matters: list dependencies so that types (enums, classes, validation classes) load before the functions that reference them - PowerShell needs those types defined at parse time. The final three lines replace a simple dot-source at the end; storing `$fileName` and `$functionName` explicitly enables the clean environment check described below.
+- **Finds the project root** by walking up to `moduleForgeConfig.xml`, so the test runs the same from any working directory, and from a root `tests` folder as well as beside the function.
+- **Finds each file by name, anywhere under `source/`**, with `scripts/Get-MFTestDependency.ps1`, which the scaffolds add to your project. A dependency can move between folders, or from `functions` to `public`, without breaking the test. It throws, rather than warns, when a name is missing, found more than once, or listed twice, so a test can never quietly load the wrong file.
+- **Loads them in the order listed**, with the function under test last.
+
+Order matters: list dependencies so that types (enums, classes, validation classes) load before the functions that reference them - PowerShell needs those types defined at parse time. `New-MFFunction -Type Classes`, `Enums` or `ValidationClasses` makes a test for a type in the same way.
 
 ## Check Clean Environment
 
-It is good practice to add a `Describe 'Check Clean Environment'` block as the first test in every test file. This verifies that the function under test was loaded from the source file directly rather than from an installed or imported version of the module - a subtle but important distinction that can cause tests to pass against stale code if the module happens to be imported in the same session.
+It is good practice to add a `Describe 'Check Clean Environment'` block as the first test in every test file, as `New-MFFunction` does. This verifies that the function under test was loaded from the source file directly rather than from an installed or imported version of the module - a subtle but important distinction that can cause tests to pass against stale code if the module happens to be imported in the same session.
 
 ```powershell
 Describe 'Check Clean Environment' {
-    BeforeAll {
-        Write-Warning "PSCommandPath: $psCommandPath; scriptToLoad: $($PSCommandPath.Replace('.Tests.ps1','.ps1'))"
-    }
-    It 'Should have loaded the script directly, not from the module' {
-        $PSCommandPath.Replace('.Tests.ps1', '.ps1') | Should -Be $fileName
+    It 'Should have loaded the function from its file, not from an installed module' {
         (Get-Command $functionName).Source | Should -BeNullOrEmpty
     }
 }
 ```
 
-The first assertion confirms the resolved path matches what was loaded. The second confirms the function has no module source - if `(Get-Command $functionName).Source` returns a value, the function is being resolved from an imported module rather than the dot-sourced file, which means the test is not running against the code you think it is.
+If `(Get-Command $functionName).Source` returns a value, the function is being resolved from an imported module rather than the dot-sourced file, which means the test is not running against the code you think it is.
 
 ## Further Reading
 
 - [Classes, Enums and Validators - Scoping Concerns](./Classes_Enums_And_Validators.md) - why load order in your `BeforeAll` matters, and how PowerShell scopes special types
-- [Pester documentation](https://pester.dev/docs/quick-start) - official Pester 5 quick start
+- [Pester documentation](https://pester.dev/docs/quick-start) - the official Pester quick start

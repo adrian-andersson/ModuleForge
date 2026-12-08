@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Prerequisites for Azure DevOps with ModuleForge
-parent: Azure Dev Ops
+parent: Azure DevOps
 grand_parent: Tutorials
 nav_order: 1
 ---
@@ -16,9 +16,9 @@ In order for us to _publish_ and host our private modules, we need to setup a pa
 If you have an existing feed, you can skip this process
 
 1. Within your Azure DevOps project, click on `Artifacts`
-2. select `Create new Feed`
+2. Select `Create new Feed`
     - Create a name for your feed. ModuleForge will by default expect it to be `psPackages`
-        - If you change the name of the default feed, you should also take care to update the Pipeline files after scaffolding.
+        - If you use another name, change the `feed_name` default in `.azuredevops/pipelines/buildAndRelease.yml` after scaffolding, or type the name each time you run it
     - Set the visibility to `Members of {projectName}`
     - You can disable _Upstream sources_
     - Set the scope to the project level. An organization-scoped feed works too: the pipelines find which kind it is. If you use one, make sure you complete Part 2 for it, as organization feeds often don't include your project's build service by default
@@ -27,7 +27,7 @@ If you have an existing feed, you can skip this process
 
 ## Part 2 - Grant Build Service Feed Permissions
 
-This step is important to allow the Build and Release step to successfully publish artifacts to our feed
+This lets the Build and Release pipeline publish your module to the feed
 
 1. Click on Artifacts again
 2. With your `psPackages` (or alternative name) feed selected, click on the small cog (⚙️) icon in the top right, that when hovered over states `Feed Settings`
@@ -40,23 +40,23 @@ This step is important to allow the Build and Release step to successfully publi
 
 ## Part 3 - Grant Build Service PR Permissions
 
-This step allows the Build Service agent to post comments to PRs within workflows
+This lets the pipelines post their results as comments on pull requests, and tag each release
 
-1. Select the `⚙️ Project Settings` option in the bottom right of the Project screen
+1. Select the `⚙️ Project Settings` option in the bottom left of the project screen
 2. Select the `Repos/Repositories` menu item
 3. Select the `Security` tab
 4. Ensure that the top of the display states `All Repositories`.
     - If you like, you can permission this to individual repositories. Note that if you do so, you will need to follow this process for any new repositories in the future
-4. Find the Build Service account. something like: `{ProjectName} Build Service ({OrganizationName})`
-5. Ensure the following permissions are set to `Allow` :
+5. Find the Build Service account, something like: `{ProjectName} Build Service ({OrganizationName})`
+6. Ensure the following permissions are set to `Allow`:
    - _Contribute to pull requests_
       - (Allows commenting on PRs for Lint and Pester Results)
    - _Contribute_
-     - (Required for the BuildAndRelease process to correctly tag)
+     - (Required for Build and Release to tag each version)
    - _Read_ 
      - (Required by all pipelines to pull the repository, read tags etc)
    - _Create Tag_ 
-     - (Required for the BuildAndRelease process to correctly tag)
+     - (Required for Build and Release to tag each version)
 
 ![Azure DevOps repository security settings for Build Service account](./img/pre_repoPerms.png)
 

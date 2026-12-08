@@ -21,7 +21,7 @@ The scaffolds add `buildTest/Module.Build.Tests.ps1`. Against the installed modu
 - every alias declared there is exported, and no others. That means `[Alias()]` on a function, or `Set-Alias` / `New-Alias` with a literal name at the top of a file,
 - every about topic in `source/about` ships, beside the manifest, and `Get-Help` finds each `en-US` one.
 
-It works out what *should* be exported by reading your source itself, not by asking ModuleForge. So if a ModuleForge build ever drops something, this test notices. That is not hypothetical: an early 1.4 prerelease stopped exporting aliases made with `Set-Alias`, and this check is what catches it.
+It works out what *should* be exported by reading your source itself, not by asking ModuleForge. So if a ModuleForge build ever drops something, this test notices. That is not hypothetical: an early 1.4 prerelease stopped exporting aliases made with `Set-Alias`, and this check caught it.
 
 It understands a `DefaultCommandPrefix`, so `Get-Thing` is expected as `Get-<Prefix>Thing`.
 
@@ -40,7 +40,7 @@ It adds `buildTest.yml` to `.github/workflows`, `.azuredevops/pipelines`, or bot
 ### GitHub
 
 1. Run `Add-MFProjectWorkflow -Name BuildTest`.
-2. Commit `buildTest.yml` to `main`.
+2. Commit `buildTest.yml`, and merge it to `main`.
 
 That's all. It runs after every successful **Build and Release**, and reads your repository's own GitHub Packages feed with the built-in token, so it needs no secrets.
 
@@ -48,7 +48,7 @@ If you renamed your Build and Release workflow, change the `workflows:` entry ne
 
 ### Azure DevOps
 
-1. Run `Add-MFProjectWorkflow -Name BuildTest`, and commit `buildTest.yml` to `main`.
+1. Run `Add-MFProjectWorkflow -Name BuildTest`, commit `buildTest.yml`, and merge it to `main`.
 2. Create a pipeline for it, as you did for the others.
 3. Make sure your Build and Release pipeline is named exactly **Build and Release**. Build Test finds it by name, in its `resources` section. If yours has another name or is in a folder, rename it, or change `source:` in `buildTest.yml` to match, including the folder, such as `'\MyModule\Build and Release'`.
 4. If your feed isn't named `psPackages`, change the `feed_name` default in `buildTest.yml`.

@@ -10,15 +10,17 @@ The **Build and Release** workflow is triggered manually from GitHub Actions (`A
 
 This guide is the full reference for its inputs. For the practical version, what to pick from one run to the next, start with [Making the Most of Releases](./tutorials/releases.md). The short answer: **most runs use `Next Prerelease`, the default.**
 
-> This page describes the form from ModuleForge 1.4.1. Projects scaffolded earlier have `version_type` and `release_type` inputs instead until they [update their workflows](./tutorials/updating-scaffold.md). [Updating an older workflow](#updating-an-older-workflow) maps the old inputs to the new choices.
+> This page describes the form in ModuleForge 1.5. A project made with an earlier version keeps its older form until it [updates its workflows](./tutorials/updating-scaffold.md). [Updating an older workflow](#updating-an-older-workflow) maps the oldest form's inputs to these choices.
 
 ---
 
 ## Before You Trigger
 
-The workflow checks a safety gate before it does anything else: the most recent Pester test run must have passed **and** its commit SHA must match the current HEAD on `main`. If your last Pester run was against an older commit, or if tests are failing, the workflow exits immediately.
+On GitHub, before it does anything else, the workflow checks that your tests passed on the code it's about to release. It looks for a passing Pester run on the commit being released or, when that commit merged a pull request, on the pull request's last commit, which is what the pull request's own Pester run tested. If that run failed, or there isn't one, the workflow stops. If it stops you, see [the FAQ](./faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
 
-> Merge your PR, confirm the automatic Pester run passed, then trigger Build and Release.
+> Merge your PR, confirm its Pester run passed, then trigger Build and Release. Merging several pull requests first is fine, as the newest merge's pull request is the one checked.
+
+The Azure DevOps pipeline doesn't check, so make the Pester pipeline a **Required** branch policy on `main`, as the [Azure DevOps tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) does. Then nothing reaches `main` without passing.
 
 ---
 
@@ -32,6 +34,7 @@ One input decides the version: **`release`**, below. The rest are marked **Advan
 | `dependency_source` | `required-resource-file` | Where ModuleForge itself is installed from for the build: the version pinned in `BuildDependencies.psd1`, or the latest (`psgallery-latest`) or latest prerelease (`psgallery-prerelease`) from PSGallery. See [Build Dependencies](./Concepts/BuildDependencies.md) |
 | `include_source_metadata` | On | Adds the branch and commit the build came from to the package metadata |
 | `feed_name` *(Azure DevOps only)* | `psPackages` | The Azure Artifacts feed to publish to. It can be scoped to the project or the organization |
+| `allow_unreleased_changes` | Off | Lets Promote to Stable release commits made since the last prerelease, which no prerelease has tested. See [Promote to Stable releases what you tested](#promote-to-stable-releases-what-you-tested) |
 | `dry_run` | Off | Works out the version and builds, then stops before anything is tagged, released or published. See [Dry runs](#dry-runs) |
 
 ---
@@ -45,13 +48,26 @@ A release is a **prerelease series**: you start the series once, build as many p
 | **Next Prerelease** | `1.3.0-prev001 → 1.3.0-prev002`, or from stable `1.2.3 → 1.2.4-prev001` | Almost every run. Continues the current series. After a stable release, it starts a patch series, so bug fixes never need anything else |
 | **New Prerelease Series: minor** | `1.2.3 → 1.3.0-prev001`, or from a patch series `1.2.4-prev002 → 1.3.0-prev001` | Once, on the first build with a new function or optional parameter |
 | **New Prerelease Series: major** | `1.2.3 → 2.0.0-prev001` | Once, on the first build with a breaking change |
-| **Promote to Stable** | `1.3.0-prev002 → 1.3.0` | When the series is tested and ready to ship |
+| **Promote to Stable** | `1.3.0-prev002 → 1.3.0` | When the series is tested and ready to ship. Rebuilds the last prerelease's commit |
 
-Prereleases are published to your feed but are hidden from `Find-PSResource` / `Find-Module` unless `-AllowPrerelease` is explicitly passed. Use them to validate across environments before committing to a stable version.
+Prereleases are published to your feed but are hidden from searches and installs unless you ask for them, with `-Prerelease` on `Find-PSResource` and `Install-PSResource`, or `-AllowPrerelease` on `Find-Module` and `Install-Module`. Use them to validate across environments before committing to a stable version.
 
 > Start a series with the **highest-impact** change since your last stable release. If you added a new function (`minor`) and fixed a bug in the same release, choose `minor`. If a breaking change comes along part way through a minor series, start a new `major` series: `1.3.0-prev002 → 2.0.0-prev001`.
 
 > **Start a series only once.** A New Prerelease Series always increments from the current version, so choosing minor again inside a minor series skips a version: `1.3.0-prev002 → 1.4.0-prev001`. Every later pull request in the series is Next Prerelease.
+
+### Promote to Stable releases what you tested
+
+**Promote to Stable** builds the stable version from the commit the last prerelease was built from, so what ships is what you tested. The version is in the manifest and the release notes, so it builds again rather than relabelling the prerelease's package, and the run's summary says which commit it rebuilt, and with which ModuleForge.
+
+If anything has been merged since the last prerelease, those commits haven't been in any prerelease, so the run stops before it builds, and lists them:
+
+```text
+❌ 2 commit(s) since v1.3.0-prev002 haven't been in a prerelease, so Promote to Stable would release
+them untested. Run Next Prerelease to test them first, or tick allow_unreleased_changes to promote anyway
+```
+
+Run **Next Prerelease** to test them, then promote that. To ship them anyway, such as a change only to the docs or the CI, tick **`allow_unreleased_changes`**: the run then builds the newest commit, and its summary says how many commits no prerelease has tested.
 
 ### Promoting a version that's already stable
 
@@ -90,7 +106,7 @@ The workflow reads the text before the bracket to decide what to do, so you can 
 
 ```mermaid
 flowchart TD
-    A([Trigger Build and Release]) --> GATE["⚠️ Pester safety gate checked automatically\nLatest test run must match current HEAD"]
+    A([Trigger Build and Release]) --> GATE["⚠️ On GitHub, checks automatically\nthat Pester passed on what's released"]
     GATE --> RT{Tested and ready to\npublish to end users?}
 
     RT -->|Yes - ship it| STA["Promote to Stable\n1.3.0-prev003 → 1.3.0"]
@@ -107,7 +123,7 @@ flowchart TD
 
 ## Dry runs
 
-Turn on **`dry_run`** to see what a run would do without doing it. The workflow checks the Pester gate, works out the next version, writes the release plan and builds the module, then stops. Nothing is tagged, no release is created and nothing is published, so you can run it as often as you like.
+Turn on **`dry_run`** to see what a run would do without doing it. On GitHub, it checks Pester passed, then it works out the next version, writes the release plan and builds the module, then stops. Nothing is tagged, no release is created and nothing is published, so you can run it as often as you like.
 
 A dry run is marked in the run's name (`- DRY RUN` on GitHub, `-dryrun` on Azure DevOps), and the Build Test and Docs Update workflows skip it, as there's no new package to test or document.
 
@@ -119,7 +135,7 @@ Every run, dry or not, starts its summary page with what it's going to do:
 
 | Latest version | Release | Next version |
 | --- | --- | --- |
-| v1.3.0-prev002 | Promote to Stable (x.y.z-prevN -> x.y.z) | **v1.3.0** |
+| v1.3.0-prev002 | Promote to Stable (rebuilds the last prerelease's commit as x.y.z) | **v1.3.0** |
 
 On GitHub it's at the top of the run's **Summary**, and the run is named after the release chosen. On Azure DevOps it's on the run's **Extensions** tab, and the run is named after the version.
 
@@ -135,7 +151,7 @@ A build summary follows it, with the version, what the module exports, and SHA25
 
 Starting fresh on a brand new module - no tags exist yet. Choose **Next Prerelease**.
 
-Result: `1.0.1-prev001`. With no version tags yet, ModuleForge treats the current version as `1.0.0`. Lets you validate the build pipeline before shipping anything.
+Result: `1.0.0-prev001`, a prerelease, so you can check the build pipeline before shipping anything. To start at another major version, such as `0.0.0-prev001`, run `Update-MFProject -StartVersion 0` before the first release, or create the project with `New-MFProject -StartVersion 0`. Before ModuleForge 1.5, the first release was `1.0.1-prev001`.
 
 ---
 
@@ -151,7 +167,7 @@ Result: after a stable release, `1.2.3 → 1.2.4-prev001`. Part way through a se
 
 Choose **Promote to Stable**.
 
-Result: e.g. `1.2.4-prev002 → 1.2.4`. Promotes the prerelease to stable and creates a GitHub Release whose notes, the **Complete Series Change Log**, list everything since the last stable release, across all of the series' prereleases.
+Result: e.g. `1.2.4-prev002 → 1.2.4`. Rebuilds the prerelease's commit as the stable version and creates a GitHub Release whose notes, the **Complete Series Change Log**, list everything since the last stable release, across all of the series' prereleases. If you've merged anything since that prerelease, build another **Next Prerelease** first: [Promote to Stable releases what you tested](#promote-to-stable-releases-what-you-tested).
 
 ---
 
@@ -188,7 +204,7 @@ Stable notes that cover the whole series need the 1.5.0 Build and Release templa
 
 ## Prerelease Version Format
 
-ModuleForge uses zero-padded three-digit counters to ensure correct lexicographic ordering:
+The prerelease counter always has three digits, so the versions sort in the right order as text, as package feeds sort them:
 
 ```
 1.3.0-prev001
@@ -216,7 +232,7 @@ Projects scaffolded before ModuleForge 1.4.1 have two inputs, `version_type` and
 | `none` | `stable` | Promote to Stable |
 | `patch` / `minor` / `major` | `stable` | Stable Release, once uncommented |
 
-To update, follow [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md). It runs `Add-MFGithubScaffold -Force` or `Add-MFAzureDevOpsScaffold -Force` on a branch, and shows how to keep changes of your own, such as a `feed_name` default.
+To update, follow [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md). `Update-MFProjectTemplate` updates the workflow if you haven't changed it. If you have, such as a `feed_name` default, it writes the new one beside yours as a `.new` file, so you can bring your changes across.
 
 ---
 

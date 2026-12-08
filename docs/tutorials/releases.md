@@ -10,7 +10,7 @@ The Build and Release form asks you to make a choice every time you run it, and 
 
 **The short version: leave the form at Next Prerelease for almost every run.** You start a series at most once per release, and Promote to Stable once, when you ship.
 
-> This page describes the Build and Release form from ModuleForge 1.4.1. If your form still has `version_type` and `release_type`, [update your workflows](./updating-scaffold.md) to get it. [Updating an older workflow](../build-and-release.md#updating-an-older-workflow) maps the old inputs to the new choices.
+> This page describes the Build and Release form from ModuleForge 1.5. If yours has no **allow unreleased changes**, or still has `version_type` and `release_type`, [update your workflows](./updating-scaffold.md). [Updating an older workflow](../build-and-release.md#updating-an-older-workflow) maps the old inputs to the new choices.
 
 ---
 
@@ -22,9 +22,10 @@ The Build and Release form asks you to make a choice every time you run it, and 
 | **Advanced: dependency source** | `required-resource-file` | Rarely. To try a newer ModuleForge before you pin it, use `psgallery-prerelease` |
 | **Advanced: include source metadata** | On | Leave it on. It records the branch and commit in the package |
 | **Advanced: feed name** *(Azure DevOps only)* | `psPackages` | Only if your feed has another name. Change the default in the pipeline file instead, so you never have to remember |
+| **Advanced: allow unreleased changes** | Off | Rarely. To Promote to Stable with commits merged since the last prerelease, such as a docs-only change. See [below](#mistakes-worth-avoiding) |
 | **Advanced: dry run** | Off | To see the next version, and check the build, without tagging or publishing anything |
 
-The pull request template asks for the same choice, under **Release**. If the person who merged ticked it, that's your answer.
+The pull request template asks for the same choice, under **Release**. If whoever opened it ticked one, that's your answer.
 
 ---
 
@@ -54,7 +55,7 @@ Here's how that looks over one release, starting from `1.2.3`:
 | Merged another fix | Next Prerelease | `1.2.4-prev002` |
 | Merged a new function | **New Prerelease Series: minor** | `1.3.0-prev001` |
 | Merged a fix to the new function | Next Prerelease | `1.3.0-prev002` |
-| Tested it, ready to ship | **Promote to Stable** | `1.3.0` |
+| Tested it, ready to ship | **Promote to Stable** | `1.3.0`, rebuilt from `1.3.0-prev002`'s commit |
 
 Two things make Next Prerelease the right default:
 
@@ -70,7 +71,8 @@ Not sure what a choice will give you? Turn on **dry run**. The run's summary pag
 - **Starting a new series on every build.** Each New Prerelease Series starts a *new* version: `1.3.0-prev001`, then `1.4.0-prev001`, then `1.5.0-prev001`. Choose it once, on the first build with the new feature, then go back to Next Prerelease.
 - **Looking for a version choice when you ship.** The version was decided when the series started, so shipping is always **Promote to Stable**: `1.3.0-prev002` becomes `1.3.0`.
 - **Promoting a version that's already stable.** There's no prerelease to promote, so the run stops and says so. Run Next Prerelease first. If your project really wants stable releases without a prerelease series, the [Build and Release Guide](../build-and-release.md#stable-releases-without-a-prerelease-series) shows how to turn them on.
-- **Running Build and Release before Pester has finished.** Build and Release first checks the latest Pester run passed, for the commit you're building. Merge, wait for Pester, then run it. If you merged several pull requests in a row, run Pester on `main` by hand first. See [the FAQ](../faq.md).
+- **Merging between the last prerelease and Promote to Stable.** Promote to Stable releases what the last prerelease tested, so if anything has been merged since, it stops and lists those commits. Run Next Prerelease, test that, then promote it. If what was merged can't affect the module, such as a docs or CI change, tick **allow unreleased changes** to promote anyway.
+- **Running Build and Release before Pester has finished.** On GitHub, Build and Release first checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. Merge, wait for the pull request's Pester run, then run it. See [the FAQ](../faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
 - **Starting a new run after a failure.** If a run fails partway, use **Re-run failed jobs** on the same run instead. It finishes the version that run started, rather than using up another one.
 
 ---
@@ -82,7 +84,7 @@ Each run adds a release to your repository's **Releases** page on GitHub, with:
 - release notes built from your commit messages, which is why [commit prefixes](../commit-prefixes.md) matter,
 - SHA256 checksums of the built module, see [Release Integrity](../Concepts/ReleaseIntegrity.md),
 - the `.nupkg` package,
-- if [Build Test](./build-test.md#results-in-your-release-notes) is enabled, its result, added once it has tested the published module.
+- if [Build Test](./build-test.md#results-in-your-release-notes) is enabled, its result, added once it has tested the published module. `Update-MFProject -BuildTestReleaseNotes $false` turns that off.
 
 A prerelease's notes and a stable release's cover different ranges, and their titles say which:
 
