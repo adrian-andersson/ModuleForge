@@ -21,7 +21,7 @@ Runs the checks a pull request and a release will, locally, before you open the 
 
 ```
 Invoke-MFPreFlight [[-ModulePath] <string>] [[-Skip] <string[]>] [[-ReleaseNotes] <string>]
- [[-ConfigFile] <string>] [-FailOnError]
+ [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError]
 ```
 
 ## ALIASES
@@ -33,7 +33,8 @@ This cmdlet has the following aliases,
 
 Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
   ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
-                 A Warning when CI would build with a different one, such as a prerelease the pin doesn't allow
+                 A Warning when CI would build with a different one, such as a prerelease the pin doesn't
+                 allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
   Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                  reports.
 A Warning when any are outdated or missing
@@ -43,7 +44,10 @@ A Warning for a subject with no prefix, or one the project doesn't know, as
                  it's left out of the release notes.
 A subject over 120 characters is noted in the Detail, as
                  it reads poorly as a line in the notes, without changing the status
-  Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
+  Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
+                 -TestScope Changed runs only the tests for the files changed since the branch left the
+                 default branch, without coverage: a quicker check while you work, but the full run is the one
+                 that counts, as a test that only uses a changed function through another isn't found
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
 Findings are advisory, as there
   ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1.
@@ -58,9 +62,11 @@ Findings are advisory, as there
 Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
 change the result, and your session is left as it was.
 -Skip leaves checks out.
+While a check runs, the
+progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
 
-Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), a
-Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
+Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
 -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
 
 ## EXAMPLES
@@ -73,21 +79,36 @@ Invoke-MFPreFlight
 Every check, for the project in the current folder.
 
 #### OUTPUT
-Step         Status   Summary
-----         ------   -------
-ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
-Templates    Passed   14 current, 1 changed by you
-Commits      Warning  1 of 3 commits since it left main would be left out of the release notes by mistake
-Tests        Passed   37 passed, 0 failed, coverage 97%
-Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
-ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
-Build        Passed   0.0.0-zprev004
-BuildTest    Passed   27 passed, 0 failed, against 0.0.0-zprev004
-NextRelease  Passed   Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested.
+Step         Status   Duration Summary
+----         ------   -------- -------
+ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+Templates    Passed   00:00:01 14 current, 1 changed by you
+Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes by mistake
+Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
+Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
+ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
+Build        Passed   00:00:04 0.0.0-zprev004
+BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
+NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested.
 2 new features since v1.1.0
-ReleaseNotes Passed   Prerelease Change Log since v1.2.0-prev003: 4 entries
+ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.2.0-prev003: 4 entries
 
 ### EXAMPLE 2
+
+Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest
+
+#### DESCRIPTION
+A quicker check while you work: only the tests for what the branch has changed, and no build.
+
+#### OUTPUT
+Step         Status   Duration Summary
+----         ------   -------- -------
+...
+Tests        Passed   00:00:05 12 passed, 0 failed, from 2 test files for the 3 files changed since it left main.
+Only these, so no coverage
+...
+
+### EXAMPLE 3
 
 (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
@@ -114,7 +135,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 3
+  Position: 4
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -201,6 +222,28 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: 1
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -TestScope
+
+The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
+branch left the default branch, or on it, since the last release, for a quicker check while you work
+
+```yaml
+Type: System.String
+DefaultValue: All
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 3
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false

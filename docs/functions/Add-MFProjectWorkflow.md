@@ -48,6 +48,8 @@ being swapped, such as the short pull request template for the detailed one.
 
 On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
 Get-MFProjectTemplate shows which are turned on.
+CONVENTIONS.md's Project facts, which list them, are
+brought up to date.
 
 ## EXAMPLES
 
