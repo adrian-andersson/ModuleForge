@@ -12,6 +12,8 @@ function Invoke-MFChildPowerShell
             A script that throws, or a process that ends without a result, gives an object with an Error property instead,
             with the error, or the end of what the process wrote.
 
+            -OnOutput is given what the process writes as it goes, such as to show progress during a long test run.
+
         .EXAMPLE
             Invoke-MFChildPowerShell -WorkingDirectory C:\Projects\MyModule -Script '$result = @{ Files = @(Get-ChildItem).Count }'
 
@@ -35,7 +37,11 @@ function Invoke-MFChildPowerShell
         [string]$Script,
         #The folder to run it from
         [Parameter(Mandatory)]
-        [string]$WorkingDirectory
+        [string]$WorkingDirectory,
+        #Called with each line the process writes, as it writes it, and the time since it started. Called with no line
+        #at least once a second while the process is quiet, so the caller can show the time going by
+        [Parameter()]
+        [scriptblock]$OnOutput
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -60,17 +66,52 @@ function Invoke-MFChildPowerShell
             '}'
             'ConvertTo-Json -InputObject $result -Depth 6 | Set-Content -LiteralPath $ResultFile -Encoding utf8'
         ) -join "`n"
+        $process = $null
         try{
             Set-Content -LiteralPath $scriptFile -Value $wrapper -Encoding utf8
             write-verbose "Running in a new process, from $WorkingDirectory"
-            $output = & $pwsh -NoProfile -NonInteractive -File $scriptFile -ResultFile $resultFile -WorkingDirectory $WorkingDirectory 2>&1
+            $startInfo = [Diagnostics.ProcessStartInfo]::new($pwsh)
+            foreach($argument in @('-NoProfile', '-NonInteractive', '-File', $scriptFile, '-ResultFile', $resultFile, '-WorkingDirectory', $WorkingDirectory)){ $startInfo.ArgumentList.Add($argument) }
+            $startInfo.UseShellExecute = $false
+            $startInfo.RedirectStandardOutput = $true
+            $startInfo.RedirectStandardError = $true
+            $startInfo.StandardOutputEncoding = [Console]::OutputEncoding
+            $startInfo.StandardErrorEncoding = [Console]::OutputEncoding
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            $process = [Diagnostics.Process]::Start($startInfo)
+            #Errors read in the background, so a full error stream can't stall the process while its output is read
+            $errorRead = $process.StandardError.ReadToEndAsync()
+            #The output read a line at a time as it's written, and handed on, with a call at least once a second while it's quiet
+            $lastLines = [Collections.Generic.Queue[string]]::new()
+            $lineRead = $process.StandardOutput.ReadLineAsync()
+            while($true)
+            {
+                if($lineRead.Wait(1000))
+                {
+                    $line = $lineRead.Result
+                    if($null -eq $line){ break }
+                    #Without colour codes, as a script writing to the console may add them
+                    $line = $line -replace "\x1b\[[0-9;?]*[A-Za-z]", ''
+                    $lastLines.Enqueue($line)
+                    if($lastLines.Count -gt 5){ $null = $lastLines.Dequeue() }
+                    if($OnOutput){ & $OnOutput $line $stopwatch.Elapsed }
+                    $lineRead = $process.StandardOutput.ReadLineAsync()
+                }elseif($OnOutput){
+                    & $OnOutput $null $stopwatch.Elapsed
+                }
+            }
+            $process.WaitForExit()
             if(Test-Path -LiteralPath $resultFile)
             {
                 Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
             }else{
-                [PSCustomObject]@{ Error = "The process ended without a result: $((@($output) | Select-Object -Last 5) -join ' ')" }
+                $tail = @($lastLines) + @("$($errorRead.Result)" -split '\r?\n' | Where-Object { $_.Trim() } | Select-Object -Last 5)
+                [PSCustomObject]@{ Error = "The process ended without a result: $(($tail | Select-Object -Last 5) -join ' ')" }
             }
         }finally{
+            #Stopped with Ctrl+C, the process is ended too, rather than left running the tests
+            if($process -and !$process.HasExited){ $process.Kill($true) }
+            if($process){ $process.Dispose() }
             Remove-Item -LiteralPath $scriptFile, $resultFile -ErrorAction Ignore
         }
     }

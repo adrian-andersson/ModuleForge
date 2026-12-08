@@ -19,6 +19,8 @@ BeforeAll{
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
         'Get-MFChangeLogPrefix.ps1'
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
     )
     $dependencies.ForEach{ . $_ }
     
@@ -217,6 +219,23 @@ Describe 'Update-MFProject' {
         Update-MFProject -Description 'Something else'
         (Import-Clixml -Path $moduleConfig).buildTestReleaseNotes | Should -BeFalse
     }
+    It 'Should add startVersion to a config made before the setting existed, including 0' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('startVersion')
+        $config | Export-Clixml -Path $moduleConfig
+        Mock Get-MFGitVersionTag { }
+        Update-MFProject -StartVersion 0 -WarningVariable startWarnings -WarningAction SilentlyContinue
+        (Import-Clixml -Path $moduleConfig).startVersion | Should -Be 0
+        $startWarnings | Should -BeNullOrEmpty
+    }
+
+    It 'Should warn that startVersion is too late once the project has a release' {
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0'; Version = [semver]'1.2.0' } }
+        $warnings = Update-MFProject -StartVersion 3 -WarningAction Continue 3>&1
+        (Import-Clixml -Path $moduleConfig).startVersion | Should -Be 3
+        "$warnings" | Should -BeLike '*released v1.2.0 already*'
+    }
+
     It 'Should change an existing testDependencies setting' {
         Update-MFProject -TestDependencies None
         (Import-Clixml -Path $moduleConfig).testDependencies | Should -Be 'None'

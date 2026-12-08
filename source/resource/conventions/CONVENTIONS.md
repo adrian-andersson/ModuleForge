@@ -110,6 +110,10 @@ Start from the [test sample](#a-test). What it shows, and why:
 - **It loads its dependencies by file name** with `scripts/Get-MFTestDependency.ps1`, which finds each one anywhere under `source/`. Files can move between folders without breaking tests.
 - **It checks the function came from the file, not an installed copy of the module**, which would pass for the wrong reason.
 - **Mock anything that reaches outside the function:** other modules, the network, the file system outside `$TestDrive`, and the date and time when results depend on them.
+- **Tests run unattended, with no one to answer a prompt:** in CI, in `Invoke-MFPreFlight`'s background process, and in an AI assistant's shell. A test that waits for input doesn't fail, it hangs until the run times out. So:
+  - **Mock what asks the user:** `Read-Host`, `Get-Credential`, `Out-GridView`, and anything that opens a window or a browser.
+  - **Answer confirmations in the call**, with `-Confirm:$false` or `-Force`, and give every mandatory parameter, as a missing one prompts for it.
+  - **Write functions to take their input as parameters**, with prompting, if any, only as a fallback when one isn't given. They're then easy to test, and to script.
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
 
@@ -123,7 +127,7 @@ The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. Test w
 
 A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file, for you to bring the changes across.
 
-**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources.
+**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there.
 
 ### Testing the published module
 
@@ -203,6 +207,7 @@ Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`,
 
 - **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand, or use `v` tags for anything else.
 - **Commit prefixes don't choose the version.** They write the release notes, and guide the Release choice a person makes.
+- **The first release starts at the project's start version**, `1.0.0-prev001` unless it was set otherwise, whatever the Release choice. Before the first release, change it with `Update-MFProject -StartVersion`, such as `0` for `0.0.0-prev001`, or a higher major version for a project moved from another code base.
 
 ### Build and Release is run by hand
 
@@ -212,11 +217,11 @@ Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight`
 
 - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
 - **Next Prerelease**, for each build after that, as often as you like.
-- **Promote to Stable**, when the latest prerelease is tested and ready. It builds the same changes as a stable version.
+- **Promote to Stable**, when the latest prerelease is tested and ready. It rebuilds the commit that prerelease was built from, as the stable version, rather than relabelling the prerelease's package, as the version is written into the manifest and the release notes. It stops if anything has been merged since that prerelease, as no prerelease has tested it: run Next Prerelease first, or tick **allow_unreleased_changes** to promote anyway.
 
 Before you run it:
 
-- **Pester must have passed on the newest commit on `main`.** Build and Release checks this first, and stops if not. So merge one pull request, let its Pester run finish, then build. If several pull requests merge in a row, let Pester finish on the last, or rebase each onto `main` before merging it.
+- **Pester must have passed on the commit being released.** Build and Release checks this first, and stops if not. For a merge, the run on the pull request's last commit counts. On GitHub it looks the run up by commit, so Pester running on another pull request meanwhile doesn't matter. On Azure DevOps, the branch policy's build validation runs Pester on each pull request instead. If several pull requests merge in a row, rebase each onto `main` before merging it, so the last one's Pester run tested them together.
 - **Try a dry run** when unsure. It works out the version and builds, without tagging, releasing or publishing anything.
 
 Each run starts its summary with a **release plan**, the latest version, the choice, and the version it builds, then tags the commit, publishes the package, and, on GitHub, adds a release with the notes. A rerun of a run that already tagged its commit finishes that version, rather than making another.
@@ -438,6 +443,7 @@ Describe 'Get-Thing' {
 
 - Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
 - Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Report what it says, including Findings and Warnings.
+- While you work, `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed. It can miss a test that uses a changed function through another, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
 - Use the commands in the [Project facts](#commands), rather than doing their work by hand, and copy the [samples](#samples) rather than writing from scratch. Both match what the build, the docs and Project Rules expect.
 - Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope.
 - Don't release or publish, or run Build and Release. A person runs it by hand, when they decide a version is ready: see [Build and Release is run by hand](#build-and-release-is-run-by-hand). Say which Release choice the changes need, from `Invoke-MFPreFlight`, instead.

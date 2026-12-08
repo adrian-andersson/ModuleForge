@@ -53,7 +53,19 @@ Describe 'Get-MFNextRelease, from a real history' {
         Push-Location $repo
         & $commit 'feat: the first thing'
         Pop-Location
-        (Get-MFNextRelease -ModulePath $repo).Choice | Should -Be 'Next Prerelease, for the first release'
+        (Get-MFNextRelease -ModulePath $repo).Choice | Should -Be 'Next Prerelease, for the first release, v1.0.0-prev001'
+    }
+
+    It 'Should name the first release from the project''s start version, <StartVersion>' -ForEach @(
+        @{ StartVersion = 0; Expected = 'v0.0.0-prev001' }
+        @{ StartVersion = 4; Expected = 'v4.0.0-prev001' }
+    ) {
+        [PSCustomObject]@{ moduleName = 'TestModule'; startVersion = $StartVersion } | Export-Clixml -Path (Join-Path $repo 'moduleForgeConfig.xml')
+        try{
+            (Get-MFNextRelease -ModulePath $repo).Choice | Should -Be "Next Prerelease, for the first release, $Expected"
+        }finally{
+            Remove-Item -LiteralPath (Join-Path $repo 'moduleForgeConfig.xml')
+        }
     }
 
     It 'Should suggest a minor series for a feature after a stable release, naming it' {

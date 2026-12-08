@@ -18,6 +18,7 @@ BeforeAll{
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFGitCommit.ps1'
         'Get-MFNextRelease.ps1'
+        'Get-MFChangedTest.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Stand-ins, mocked in each test, for what the release notes check calls
@@ -147,6 +148,74 @@ Describe 'Invoke-MFPreFlight when checks fail' {
         $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'failedBuild') -Skip (& $skipAllBut 'Build','BuildTest'))
         (& $statusOf $results 'Build').Status | Should -Be 'Failed'
         (& $statusOf $results 'BuildTest').Status | Should -Be 'Skipped'
+    }
+}
+
+Describe 'Invoke-MFPreFlight progress and durations' {
+    It 'Should give each check''s duration, in whole seconds, and show it' {
+        Mock Invoke-MFChildPowerShell $passingRun
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'durations') -Skip (& $skipAllBut 'ModuleForge','Lint'))
+        $results.Duration | ForEach-Object { $_ | Should -BeOfType [TimeSpan]; $_.Milliseconds | Should -Be 0 }
+        ($results | Format-Table | Out-String) | Should -BeLike '*Duration*'
+    }
+
+    #Each line a little apart, as the progress is shown at most four times a second
+    It 'Should show the test files Pester has finished, and the failures so far, as Pester writes them' {
+        Mock Write-Progress {}
+        Mock Invoke-MFChildPowerShell {
+            foreach($line in @(
+                'Running tests from 4 files.'
+                '[+] C:\p\source\functions\Get-A.Tests.ps1 1.2s (3 tests)'
+                '[-] Get-B.Should work 30ms'
+                ' at <ScriptBlock>, C:\p\source\functions\Get-B.Tests.ps1:12'
+                '[-] Discovery in C:\p\tests\Broken.Tests.ps1 failed with:'
+            )){ Start-Sleep -Milliseconds 260; & $OnOutput $line ([TimeSpan]::FromSeconds(135)) }
+            & $passingRun
+        } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'progress') -Skip (& $skipAllBut 'Tests')
+        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Tests: 3 of 4 test files, 1 failed so far, 2m 15s' }
+    }
+
+    It 'Should show the last line a check wrote, with the time it''s taken' {
+        Mock Write-Progress {}
+        Mock Invoke-MFChildPowerShell { Start-Sleep -Milliseconds 260; & $OnOutput '3 of 9 files: Get-Thing.ps1' ([TimeSpan]::FromSeconds(4)); & $passingRun } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'lintProgress') -Skip (& $skipAllBut 'Lint')
+        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Lint: 3 of 9 files: Get-Thing.ps1, 4s' }
+    }
+}
+
+Describe 'Invoke-MFPreFlight -TestScope Changed' {
+    BeforeAll{
+        Mock Invoke-MFChildPowerShell $passingRun
+        #Not a git repository, so the changes are since the last release
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0'; Version = [semver]'1.2.0' } }
+    }
+
+    It 'Should run only the tests for what changed, without coverage, and list the changes no test names' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1', 'README.md'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @('README.md') } }
+        $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changed') -Skip (& $skipAllBut 'Tests') -TestScope Changed)[0]
+        $tests.Status | Should -Be 'Passed'
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95%, from 1 test files for the 2 files changed since v1.2.0. Only these, so no coverage'
+        $tests.Detail | Should -Be @('No test names it: README.md')
+        Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-SkipCodeCoverage -TestPath*Get-A.Tests.ps1*' }
+    }
+
+    It 'Should skip the tests when no test goes with the changes' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('README.md'); TestFiles = @(); Untested = @('README.md') } }
+        $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changedNoTests') -Skip (& $skipAllBut 'Tests') -TestScope Changed)[0]
+        $tests.Status | Should -Be 'Skipped'
+        $tests.Summary | Should -Be 'No tests for the 1 files changed since v1.2.0'
+        Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+    }
+
+    It 'Should run every test when there''s nothing to compare the changes with' {
+        Mock Get-MFGitVersionTag {}
+        Mock Get-MFChangedTest {}
+        $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changedNoRelease') -Skip (& $skipAllBut 'Tests') -TestScope Changed)[0]
+        $tests.Summary | Should -BeLike '*every test, as there was nothing to compare the changes with'
+        Should -Invoke Get-MFChangedTest -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -notlike '*-TestPath*' }
     }
 }
 
@@ -310,7 +379,7 @@ Describe 'Invoke-MFPreFlight NextRelease' {
         @{ Case = 'a breaking change in a minor series'; Tags = @('1.2.0','1.3.0-prev002'); Commits = 'breakingBang'; Expected = 'New Prerelease Series: major' }
         @{ Case = 'a breaking change in a major series already started'; Tags = @('1.2.0','2.0.0-prev001'); Commits = 'breakingBang'; Expected = 'Next Prerelease, carrying on v2.0.0-prev001*' }
         @{ Case = 'a feature marked skip-changelog, such as groundwork in the series'; Tags = @('1.2.0'); Commits = 'skippedFeat'; Expected = 'Next Prerelease' }
-        @{ Case = 'no releases yet'; Tags = @(); Commits = 'feat'; Expected = 'Next Prerelease, for the first release' }
+        @{ Case = 'no releases yet'; Tags = @(); Commits = 'feat'; Expected = 'Next Prerelease, for the first release, v1.0.0-prev001' }
     ) {
         $commitObject = Get-Variable -Name $Commits -ValueOnly
         $result = & $choiceFor $Tags @($commitObject) "next-$([guid]::NewGuid().Guid)"

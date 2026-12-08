@@ -10,6 +10,8 @@ function Get-MFNextRelease
               New Prerelease Series: major   a breaking change, by ! or a BREAKING CHANGE: line in the body
               New Prerelease Series: minor   a feat: commit
               Next Prerelease                anything else, or when the series already started is at that level
+            With no version tag yet, it's Next Prerelease, naming the first version: the startVersion in the project's
+            config, as X.0.0-prev001, or 1.0.0-prev001 for a config without one.
             A commit with skip-changelog: true doesn't count, as it isn't a change to anything released, such as a fix to
             something new in the series. Commits decide only what to suggest. Build and Release never reads them for the
             version.
@@ -40,7 +42,10 @@ function Get-MFNextRelease
     PARAM(
         #The project root, which git reads the history of
         [Parameter(Mandatory)]
-        [string]$ModulePath
+        [string]$ModulePath,
+        #Name of the ModuleForge config file, for the startVersion of the first release
+        [Parameter(DontShow)]
+        [string]$ConfigFile = 'moduleForgeConfig.xml'
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -77,7 +82,11 @@ function Get-MFNextRelease
             else{ 'patch' }
         $rank = @{ patch = 0; minor = 1; major = 2 }
         $choice = if(!$latest){
-            'Next Prerelease, for the first release'
+            #The first release starts at the project's startVersion, as Build and Release does
+            $configPath = Join-Path -Path $ModulePath -ChildPath $ConfigFile
+            $projectConfig = if(Test-Path -LiteralPath $configPath){ Import-Clixml -LiteralPath $configPath }
+            $startVersion = if($null -ne $projectConfig.startVersion){ [int]$projectConfig.startVersion }else{ 1 }
+            "Next Prerelease, for the first release, v$startVersion.0.0-prev001"
         }elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
             "New Prerelease Series: $needs"
         }elseif($seriesStarted){

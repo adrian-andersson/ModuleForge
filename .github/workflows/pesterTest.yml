@@ -56,9 +56,11 @@ jobs:
           #Exported functions can be in source/functions, source/public or both. Only folders that exist, as a missing one would fail the step
           $functionsPaths = @('functions','public' | ForEach-Object { join-path -path (join-path -path . -childpath 'source') -childpath $_ } | Where-Object { test-path $_ })
           $privatePath = $(join-path -path (join-path -path . -childpath 'source') -childpath 'private')
-          # Discover tests alongside the functions AND private; if a root 'tests' folder exists (case-insensitive), also discover it. Coverage covers the functions and private.
+          # Discover tests alongside the functions AND private, and beside classes, enums and validation attributes; if a root 'tests' folder exists (case-insensitive), also discover it. Coverage covers the functions and private.
           $runPaths = @($functionsPaths)
           if(test-path $privatePath){ $runPaths += $privatePath }
+          #The types' folders too, where New-MFFunction puts a class, enum or validation attribute's tests. They run, but aren't measured for coverage
+          Get-ChildItem -LiteralPath (join-path -path . -childpath 'source') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -in 'classes','enums','validationClasses' } | ForEach-Object { $runPaths += $_.FullName }
           $testsFolder = Get-ChildItem -LiteralPath . -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'tests' } | Select-Object -First 1
           if($testsFolder){ $runPaths += $testsFolder.FullName }
           $pesterConfigHash = @{

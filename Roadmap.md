@@ -116,6 +116,11 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - `Invoke-MFPreFlight` checks the branch's commits against the project's prefixes, says which Release choice the changes since the last stable release need, naming the commits that decided it, and warns when templates are outdated or missing. `-FailOnError` throws when a check failed, for hooks and scripts
   - The CrossPlatform rule no longer reads a web address in a string as a path with the wrong case
   - **Decided: 1.5.0, not 2.0.0.** NextRelease says ModuleForge's own changes since 1.4.1 need New Prerelease Series: major, from two `!` commits, and will until 1.5.0 is stable. Neither is treated as breaking: moving build provenance into `PrivateData.ModuleForge` (`600553f`) is an accepted risk, as few read those keys and What's New gives the new paths, and strict semver (`8169c2f`) is housekeeping, as versions were always meant to be semantic
+- [x] **A preflight that's seen to be working, and a quicker one while you work** (1.5.0-prev014). **Done:**
+  - Each check's process is read as it writes, so the progress bar shows what it's on and how long it's taken: the test files Pester has finished out of all of them, and any failures so far, the file being linted, the rule set just checked. Before, the tests sat on one bar for as long as they took, about 10 minutes for ModuleForge, and looked frozen. Stopping the preflight now stops the check's process too
+  - Each result has a `Duration`, shown in the table, so you can see where the time goes
+  - `-TestScope Changed` runs only the tests for the files changed since the branch left the default branch, committed or not: the test beside a changed script, a changed test, and any test that names a changed file, such as a workflow test naming `buildandrelease.yml`. Without coverage, as it would only measure some, and listing the changes no test names. It can miss a test that only reaches a changed function through another, so CONVENTIONS asks AI assistants to use it while they work, and the full run before saying work is done
+  - **Decided: not running the checks at the same time, for now.** Tests, Lint and Project Rules don't depend on each other, but some tests write to `build/` while the Build check does, they compete for the processor, and the tests dominate the time anyway. Splitting Pester itself across processes was ruled out, as coverage would need merging by hand and tests sharing temporary folders or environment variables would interfere
 
 ## v1.6.0
 
@@ -129,6 +134,21 @@ Built out over a series of prereleases. At a confidence point, review what's lef
   - A private `Get-MFProjectConfig` reads the PSD1 if there is one and the XML otherwise; the standalone scripts, workflow templates and root-finding accept either file
   - Writing the PSD1 needs a writer (`Format-MFManifestBlock` is most of one) and plain values only, so `minimumPsVersion` is stored as a string
   - `Convert-MFProjectConfig` writes the PSD1, and updates or lists the test files still looking for the XML, with Managed project workflows updating the templates
+- [ ] **Maintenance branches: a patch for an earlier stable release during a prerelease series.** Today a fix for 1.4.x can't be released while 1.5.0 is in prerelease. Branches for features and for maintenance would make it easier for several people to work on a project at once. These all need changing, in the GitHub and Azure DevOps templates:
+  - **Versions come from every tag in the repository** (`git tag --list` in `Get-MFGitVersionTag`), so Build and Release on a `release/1.4` branch from `v1.4.1` still sees `v1.5.0-prevN` as the latest. On the default branch, keep reading every tag. On any other branch, read only the tags it contains (`git tag --merged HEAD`), so `release/1.4` sees `v1.4.1`, and `main` never sees `v1.4.2`
+  - **Refuse a version whose tag already exists, naming it**, as `main` could otherwise work out a 1.4.2 of its own
+  - **Pester runs on pull requests into `release/**`**, so the Pester gate finds a run for the commit being released. The gate already looks up the run for that exact commit with the API's `head_sha` filter, since 1.5.0, so another branch's run doesn't affect it
+  - **Only patch releases on a maintenance branch**
+  - **A maintenance release isn't marked Latest on GitHub when a newer stable exists**, and doesn't run `docsUpdate`, which would rebuild the docs site from the older branch. PSGallery needs nothing, as installing still takes the highest stable version
+  - **The fix is cherry-picked to `main`**, so it's also in the next series' notes. Document that, and the branch naming, in the guide
+  - **Until then**, an urgent fix to an earlier stable release is a hand-made release: branch from its tag, `Build-MFProject -Version`, then tag and publish
+- [ ] **Consider: Build and Release on merge, from a pull request label.** A label such as `release: next prerelease`, `release: minor series` or `release: major series` starts Build and Release when the pull request merges. A person still chooses the release, so it keeps the rule of no version bumps decided from commit prefixes, and one release per pull request is what the Pester gate already asks for. A label rather than a `release(...)` commit, which would be an empty commit in the history for good, misuses a scope, and would need leaving out of every project's changelog prefixes. Notes:
+  - No label, no release. Promote to Stable stays manual, as it's a decision about a series, and ModuleForge's own needs `psgallery-prerelease`. The form stays for dry runs, reruns and other dependency sources
+  - Opt-in per project, such as through `Add-MFProjectWorkflow`
+  - A `concurrency` group, so two quick merges queue rather than race for a tag
+  - Azure DevOps PRs have tags, but the pipeline has to find the PR from the "Merged PR N" commit through the API
+  - The preflight's NextRelease could suggest the label
+  - Goes well with maintenance branches, as a label on a pull request into `release/1.4` would release the patch
 
 ## Docs Site
 

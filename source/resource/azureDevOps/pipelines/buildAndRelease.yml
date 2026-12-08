@@ -11,7 +11,7 @@ parameters:
       - 'Next Prerelease (x.y.z-prevN -> prevN+1, or starts a patch series from stable)'
       - 'New Prerelease Series: minor (x.y.z -> x.Y.0-prev001)'
       - 'New Prerelease Series: major (x.y.z -> X.0.0-prev001)'
-      - 'Promote to Stable (x.y.z-prevN -> x.y.z)'
+      - 'Promote to Stable (rebuilds the last prerelease''s commit as x.y.z)'
       # To release a stable version without a prerelease series first, uncomment these. Needs ModuleForge 1.4.1 or newer
       # - 'Stable Release: patch (x.y.z -> x.y.Z)'
       # - 'Stable Release: minor (x.y.z -> x.Y.0)'
@@ -35,6 +35,11 @@ parameters:
     displayName: 'Advanced: Azure DevOps feed'
     type: string
     default: 'psPackages'
+
+  - name: allow_unreleased_changes
+    displayName: 'Advanced: let Promote to Stable release commits made since the last prerelease, which no prerelease has tested'
+    type: boolean
+    default: false
 
   - name: dry_run
     displayName: 'Advanced: dry run. Work out the version and build, but do not tag or publish'
@@ -154,28 +159,51 @@ jobs:
       Write-Verbose "Version Release Type: $releaseType"
       $versionType = if($choice -match '\b(major|minor|patch)\b'){ $Matches[1].ToLower() }else{ 'none' }
       write-verbose "Version Increment Type: $versionType"
-      if($releaseType -eq 'stable' -and $versionType -eq 'none' -and !([semver]$latest).PreReleaseLabel)
+      #A project's first release starts at the startVersion in moduleForgeConfig.xml, or 1 for a config without one:
+      #X.0.0-prev001, or X.0.0 for a Stable Release, whatever the increment
+      $firstRelease = !@(git tag --list | Where-Object { $_ -cmatch $semverTag }).Count
+      if($firstRelease)
       {
-        throw "❌ v$latest is already stable, so there is no prerelease to promote. Run Next Prerelease or start a New Prerelease Series first. To release a stable version without a prerelease series, uncomment the Stable Release options in .azuredevops/pipelines/buildAndRelease.yml"
-      }
-      $nextVerSplat = @{
-        version = $latest
-      }
-      if($versionType -eq 'none') {
-        Write-Verbose 'Bumping current version'
+        if($choice -match '^Promote to Stable'){ throw "❌ There's no release yet, so there's no prerelease to promote. Run Next Prerelease or New Prerelease Series first" }
+        $projectConfig = Import-Clixml -Path ./moduleForgeConfig.xml
+        $startVersion = if($null -ne $projectConfig.startVersion){ [int]$projectConfig.startVersion }else{ 1 }
+        $nextVersion = if($releaseType -eq 'prerelease'){ [semver]"$startVersion.0.0-prev001" }else{ [semver]"$startVersion.0.0" }
+        write-verbose "No version tag yet, so this is the first release, starting at major version $startVersion"
+        $latest = $null
       }else{
-        Write-Verbose "Changing $versionType version"
-        $nextVerSplat.increment = $versionType
-      }
+        if($releaseType -eq 'stable' -and $versionType -eq 'none' -and !([semver]$latest).PreReleaseLabel)
+        {
+          throw "❌ v$latest is already stable, so there is no prerelease to promote. Run Next Prerelease or start a New Prerelease Series first. To release a stable version without a prerelease series, uncomment the Stable Release options in .azuredevops/pipelines/buildAndRelease.yml"
+        }
+        $nextVerSplat = @{
+          version = $latest
+        }
+        if($versionType -eq 'none') {
+          Write-Verbose 'Bumping current version'
+        }else{
+          Write-Verbose "Changing $versionType version"
+          $nextVerSplat.increment = $versionType
+        }
 
-      if ($releaseType -eq 'prerelease') {
-        Write-Verbose 'Adding PreRelease Tag'
-        $nextVerSplat.prerelease = $true
-      }else{
-        Write-Verbose 'Stable Release'
-        $nextVerSplat.stablerelease = $true
+        if ($releaseType -eq 'prerelease') {
+          Write-Verbose 'Adding PreRelease Tag'
+          $nextVerSplat.prerelease = $true
+        }else{
+          Write-Verbose 'Stable Release'
+          $nextVerSplat.stablerelease = $true
+        }
+        $nextVersion = Get-mfNextSemver @nextVerSplat
+        #Promote to Stable rebuilds the commit of the prerelease it promotes. A commit since then no prerelease has tested
+        if($choice -match '^Promote to Stable')
+        {
+          $promotedTag = @(git tag --list | Where-Object { $_ -cmatch $semverTag -and ($_ -replace '^v', '') -eq "$latest" })[0]
+          $unreleased = @(git log --format='%h %s' "$promotedTag..HEAD")
+          if($unreleased.Count -and $env:ALLOW_UNRELEASED_CHANGES -ne 'true')
+          {
+            throw "❌ $($unreleased.Count) commit(s) since $promotedTag haven't been in a prerelease, so Promote to Stable would release them untested. Run Next Prerelease to test them first, or tick allow_unreleased_changes to promote anyway:`n$($unreleased -join "`n")"
+          }
+        }
       }
-      $nextVersion = Get-mfNextSemver @nextVerSplat
       }
       #A stable release describes its whole prerelease series, and a prerelease what is new since the last release.
       #ModuleForge before 1.5.0 has no -FromLastStable, so with it, stable release notes only cover the last prerelease
@@ -217,6 +245,18 @@ jobs:
         "|$(if($latest){"v$latest"}else{'none'})|$($env:RELEASE)|**v$nextVersion**|"
         ''
       ) -join "`n" | out-file -FilePath $planPath -encoding UTF8
+      #Promote to Stable builds again rather than relabelling the prerelease, as the version is in the manifest and the notes
+      if($promotedTag)
+      {
+        $builder = Get-Module ModuleForge | Select-Object -First 1
+        $builderVersion = "$($builder.Version)$(if($builder.PrivateData.PSData.Prerelease){ "-$($builder.PrivateData.PSData.Prerelease)" })"
+        $rebuild = if($unreleased.Count){
+          "**Promote to Stable builds HEAD, with $($unreleased.Count) commit(s) since $promotedTag that no prerelease has tested**, as allow_unreleased_changes is ticked. Built with ModuleForge $builderVersion."
+        }else{
+          "Promote to Stable **rebuilds the commit $promotedTag was built from**, $(git rev-parse --short HEAD), as v$nextVersion, with ModuleForge $builderVersion. The source is the same as the prerelease's."
+        }
+        "$rebuild`n" | out-file -FilePath $planPath -encoding UTF8 -Append
+      }
       Write-Output "##vso[task.uploadsummary]$planPath"
       Write-Output "##vso[build.updatebuildnumber]v$nextVersion$(if($dryRun){'-dryrun'})"
       Build-mfProject -version $nextVersion -InformationAction Continue -releaseNotes $changeLog
@@ -225,6 +265,7 @@ jobs:
     displayName: 'Get next version and build'
     env:
       RELEASE: ${{ parameters.release }}
+      ALLOW_UNRELEASED_CHANGES: ${{ parameters.allow_unreleased_changes }}
 
   - pwsh: |
       $verbosePreference = 'continue'

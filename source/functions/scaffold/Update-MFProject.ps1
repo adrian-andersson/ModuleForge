@@ -59,6 +59,10 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('None','PesterAndScriptAnalyzer','All')]
         [string]$TestDependencies,
+        #The major version of the first release, while the project has no version tag: 1 starts at 1.0.0-prev001. See New-MFProject
+        [Parameter()]
+        [ValidateRange(0, [int]::MaxValue)]
+        [int]$StartVersion,
         #How much of the CI source a build records in the module: Auto, Full, Minimal or None. See New-MFProject
         [Parameter()]
         [ValidateSet('Auto','Full','Minimal','None')]
@@ -175,6 +179,27 @@ function Update-MFProject
             write-verbose "Updating Module testDependencies from: $($config.testDependencies) -> $($TestDependencies)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'testDependencies' -NotePropertyValue $TestDependencies -Force
+        }
+
+        #ContainsKey, as 0 is a start version too
+        if($PSBoundParameters.ContainsKey('StartVersion'))
+        {
+            write-verbose "Updating Module startVersion from: $($config.startVersion) -> $($StartVersion)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'startVersion' -NotePropertyValue $StartVersion -Force
+            #It only decides the first release, so say so when there's been one
+            $released = try{
+                Push-Location -LiteralPath $ModulePath
+                @(Get-MFGitVersionTag -ErrorAction Stop) | Select-Object -First 1
+            }catch{
+                $null
+            }finally{
+                Pop-Location
+            }
+            if($released)
+            {
+                Write-Warning "startVersion only decides the first release, and this project has released $($released.Tag) already, so the next release carries on from there"
+            }
         }
 
         if($SourceProvenance)
