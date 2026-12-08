@@ -45,6 +45,12 @@ BeforeAll{
     . $fileName
     #The scaffold calls Add-MFProjectScripts, so load it for the call to resolve
     . $PSCommandPath.Replace('Add-MFAzureDevOpsScaffold.Tests.ps1','Add-MFProjectScripts.ps1')
+    #To tell an existing file that's ModuleForge's template from a changed one, and to keep CONVENTIONS.md up to date
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFTemplateHash.ps1'
+        'Update-MFConventionsBlock.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
 
 
     
@@ -179,6 +185,22 @@ Describe 'Build and Release form matches GitHub' {
     }
 }
 
+Describe 'Add-MFAzureDevOpsScaffold run again' {
+    It 'Should only warn about the files that were changed, not ones that are still ModuleForge''s templates' {
+        $again = Join-Path $TestDrive 'runAgainAzureDevOps'
+        $null = New-Item -ItemType Directory -Path $again
+        $null = New-Item -ItemType File -Path (Join-Path $again 'moduleForgeConfig.xml')
+        Add-MFAzureDevOpsScaffold -ModulePath $again
+        $unchanged = Add-MFAzureDevOpsScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
+        #The warning stream, as -WarningVariable misses warnings written inside a .foreach{} block. Not BuildDependencies.psd1, whose pin differs from the template on purpose, and whose warning users never see, as it's silenced
+        $skipped = { param($Warnings) @($Warnings | Where-Object { "$_" -like 'Skipping*' -and "$_" -notlike '*BuildDependencies.psd1*' }) }
+        (& $skipped $unchanged).Count | Should -Be 0
+        '#changed' | Out-File (Join-Path $again '.azuredevops/pull_request_template.md') -Append
+        $changed = Add-MFAzureDevOpsScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
+        (& $skipped $changed).Count | Should -Be 1
+        "$changed" | Should -BeLike '*pull_request_template.md*'
+    }
+}
 Describe 'Add-MFAzureDevOpsScaffold should NOT copy if files exist' {
     BeforeAll{
         $endOfFileString = "`n#### End of File Change"

@@ -45,6 +45,12 @@ BeforeAll{
     . $fileName
     #The scaffold calls Add-MFProjectScripts, so load it for the call to resolve
     . $PSCommandPath.Replace('Add-MFGithubScaffold.Tests.ps1','Add-MFProjectScripts.ps1')
+    #To tell an existing file that's ModuleForge's template from a changed one, and to keep CONVENTIONS.md up to date
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFTemplateHash.ps1'
+        'Update-MFConventionsBlock.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
 
 }
 
@@ -107,6 +113,22 @@ Describe 'Add-MFGithubScaffold adds the build test' {
         '#my own changes'|Out-File $buildTestFile -Append
         Add-MFGithubScaffold
         get-content $buildTestFile|Should -Contain '#my own changes'
+    }
+}
+Describe 'Add-MFGithubScaffold run again' {
+    It 'Should only warn about the files that were changed, not ones that are still ModuleForge''s templates' {
+        $again = Join-Path $TestDrive 'runAgainGithub'
+        $null = New-Item -ItemType Directory -Path $again
+        $null = New-Item -ItemType File -Path (Join-Path $again 'moduleForgeConfig.xml')
+        Add-MFGithubScaffold -ModulePath $again
+        $unchanged = Add-MFGithubScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
+        #The warning stream, as -WarningVariable misses warnings written inside a .foreach{} block. Not BuildDependencies.psd1, whose pin differs from the template on purpose, and whose warning users never see, as it's silenced
+        $skipped = { param($Warnings) @($Warnings | Where-Object { "$_" -like 'Skipping*' -and "$_" -notlike '*BuildDependencies.psd1*' }) }
+        (& $skipped $unchanged).Count | Should -Be 0
+        '#changed' | Out-File (Join-Path $again '.github/PULL_REQUEST_TEMPLATE.md') -Append
+        $changed = Add-MFGithubScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
+        (& $skipped $changed).Count | Should -Be 1
+        "$changed" | Should -BeLike '*PULL_REQUEST_TEMPLATE.md*'
     }
 }
 Describe 'Add-MFGithubScaffold should NOT copy if files exist' {
