@@ -37,6 +37,10 @@ Describe 'The <Name>' -ForEach $pester {
     It 'Should only use the folders that exist, as a missing one would fail the step' {
         $text | Should -Match "'functions','public' \| ForEach-Object \{[^}]+\} \| Where-Object \{ test-path \`$_ \}"
     }
+
+    It 'Should find tests beside classes, enums and validation attributes, only in the folders that exist' {
+        $text.Contains("Where-Object { `$_.Name -in 'classes','enums','validationClasses' } | ForEach-Object { `$runPaths += `$_.FullName }") | Should -BeTrue
+    }
 }
 
 Describe 'The <Name>' -ForEach $lint {
@@ -67,6 +71,31 @@ Describe 'Invoke-MFPester.ps1 with exported functions in source/public' {
         $run = "`$r = & '$(Join-Path $project 'scripts/Invoke-MFPester.ps1')' -SkipCodeCoverage 6>`$null; '{0}|{1}' -f `$r.PassedCount, `$r.FailedCount"
         $result = (pwsh -NoProfile -Command $run | Select-Object -Last 1) -split '\|'
         [int]$result[0] | Should -Be 1
+        [int]$result[1] | Should -Be 0
+    }
+}
+
+Describe 'Invoke-MFPester.ps1 with tests beside classes, enums and validation attributes' {
+    BeforeAll{
+        $script = Join-Path $projectRoot 'source/resource/scripts/Invoke-MFPester.ps1'
+        $project = Join-Path $TestDrive 'typesProject'
+        $null = New-Item -ItemType File -Path (Join-Path $project 'moduleForgeConfig.xml') -Force
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/functions') -Force
+        'function Get-Thing { 1 }' | Set-Content (Join-Path $project 'source/functions/Get-Thing.ps1')
+        #Enums named in another case, as a folder can be on Linux
+        foreach($folder in 'classes','Enums','validationClasses')
+        {
+            $null = New-Item -ItemType Directory -Path (Join-Path $project "source/$folder") -Force
+            "Describe '$folder' { It 'Should run' { 1 | Should -Be 1 } }" | Set-Content (Join-Path $project "source/$folder/Thing.Tests.ps1")
+        }
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'scripts') -Force
+        Copy-Item $script (Join-Path $project 'scripts/Invoke-MFPester.ps1')
+    }
+
+    It 'Should find and run the tests in each of them' {
+        $run = "`$r = & '$(Join-Path $project 'scripts/Invoke-MFPester.ps1')' -SkipCodeCoverage 6>`$null; '{0}|{1}' -f `$r.PassedCount, `$r.FailedCount"
+        $result = (pwsh -NoProfile -Command $run | Select-Object -Last 1) -split '\|'
+        [int]$result[0] | Should -Be 3
         [int]$result[1] | Should -Be 0
     }
 }

@@ -123,7 +123,7 @@ The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. Test w
 
 A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file, for you to bring the changes across.
 
-**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources.
+**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there.
 
 ### Testing the published module
 
