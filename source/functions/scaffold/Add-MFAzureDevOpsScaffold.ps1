@@ -126,6 +126,9 @@ function Add-MFAzureDevOpsScaffold
                         write-warning "Overwrite $destinationPath"
                         copy-item -Path $_.FullName -Destination $destinationPath -Force
                     }
+                }elseif($_.PSIsContainer -or (Get-MFTemplateHash -Path $destinationPath) -eq (Get-MFTemplateHash -Path $_.FullName)){
+                    #A folder, or a file that's already ModuleForge's template, isn't worth a warning
+                    write-verbose "$destinationPath is already there"
                 }else{
                     write-warning "Skipping $destinationPath as it exists"
                 }
@@ -147,13 +150,16 @@ function Add-MFAzureDevOpsScaffold
                 $destinationPath = join-path $moduleBuildTest ($_.Name -replace '\.template$','')
                 if((test-path $destinationPath) -and !$Force)
                 {
-                    write-warning "Skipping $destinationPath as it exists"
+                    #Both platforms' scaffolds add buildTest/, so only warn when it's been changed
+                    if((Get-MFTemplateHash -Path $destinationPath) -ne (Get-MFTemplateHash -Path $_.FullName)){ write-warning "Skipping $destinationPath as it exists" }
                 }else{
                     write-verbose "Copying $($_.Name) to $destinationPath"
                     copy-item -Path $_.FullName -Destination $destinationPath -Force
                 }
             }
         }
+        #CONVENTIONS.md lists the platforms and their workflows, so bring it up to date
+        $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
         $warning = "We've added the pipeline YAML files to your repo, however Azure DevOps will not automatically create the pipelines.`n`nYou will need to create the pipelines manually and point them to the provided YAML files.`n`nSee https://learn.microsoft.com/en-us/azure/devops/pipelines/create-first-pipeline or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional pipelines, such as Build Test, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
         Write-Warning $warning 
 

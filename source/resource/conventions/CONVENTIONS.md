@@ -148,6 +148,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 - `Join-Path`, or `/`, for paths. Never a hard-coded `\`, as it breaks on Linux and macOS.
 - Code that runs on the PowerShell in the Project facts' **Runs on**, not only the 7.6 you build with. A module that targets Windows PowerShell 5.1, for one, can't use `??`, `?:`, `&&` or `||`, `ForEach-Object -Parallel`, or `Join-Path -AdditionalChildPath`.
 - PSResourceGet (`Install-PSResource`, `Find-PSResource`), not PowerShellGet (`Install-Module`), in scripts and docs.
+- **Line endings:** CRLF or LF, ModuleForge's builds and template checks read either. Leave a file's line endings as they are when you change it, so the diff shows only what you changed.
 
 ---
 

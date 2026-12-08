@@ -14,6 +14,10 @@ BeforeAll{
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
         'Get-MFProjectTemplate.ps1'
+        'Get-MFChangeLogPrefix.ps1'
+        'Get-MFProjectFacts.ps1'
+        'ConvertTo-MFConventionsBlock.ps1'
+        'Update-MFConventionsBlock.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -60,6 +64,28 @@ Describe 'Add-MFProjectWorkflow' {
         $null = Add-MFProjectWorkflow -Name BuildTest -Platform AzureDevOps -ModulePath $project
         Test-Path (Join-Path $project '.github/workflows/buildTest.yml') | Should -BeFalse
         Test-Path (Join-Path $project '.azuredevops/pipelines/buildTest.yml') | Should -BeTrue
+    }
+
+    It 'Should bring CONVENTIONS.md''s Project facts up to date, as they list the workflows turned on' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files $gitHubProject
+        [PSCustomObject]@{ moduleName = 'WorkflowModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $path = Join-Path $project 'CONVENTIONS.md'
+        [IO.File]::WriteAllText($path, "# Our rules`n`n<!-- moduleforge:start -->`nold facts`n<!-- moduleforge:end -->`n")
+        $result = @(Add-MFProjectWorkflow -Name BuildTest -ModulePath $project)
+        $result.Where({ $_.Path -eq 'CONVENTIONS.md' }).Action | Should -Be 'Updated'
+        $text = [IO.File]::ReadAllText($path)
+        $text | Should -BeLike '# Our rules*moduleforge:end*'
+        $text.Contains('| Workflows | Pester, lint and Build and Release, with `BuildTest` |') | Should -BeTrue
+        $text.Contains('old facts') | Should -BeFalse
+    }
+
+    It 'Should leave CONVENTIONS.md alone when nothing was turned on' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'conventionsUnchanged' -Files $gitHubProject
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        $path = Join-Path $project 'CONVENTIONS.md'
+        [IO.File]::WriteAllText($path, "<!-- moduleforge:start -->`nold facts`n<!-- moduleforge:end -->`n")
+        Add-MFProjectWorkflow -Name BuildTest -ModulePath $project | Should -BeNullOrEmpty
+        [IO.File]::ReadAllText($path).Contains('old facts') | Should -BeTrue
     }
 
     It 'Should warn, and skip, a workflow a platform doesn''t have' {

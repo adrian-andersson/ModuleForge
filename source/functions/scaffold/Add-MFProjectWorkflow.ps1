@@ -18,7 +18,8 @@ function Add-MFProjectWorkflow
             being swapped, such as the short pull request template for the detailed one. -Force replaces it anyway.
 
             On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
-            Get-MFProjectTemplate shows which are turned on.
+            Get-MFProjectTemplate shows which are turned on. CONVENTIONS.md's Project facts, which list them, are
+            brought up to date.
 
         .EXAMPLE
             Add-MFProjectWorkflow -Name BuildTest
@@ -99,6 +100,7 @@ function Add-MFProjectWorkflow
         {
             throw 'This project has none of ModuleForge''s GitHub or Azure DevOps workflows, so there''s nowhere to add one. Run Add-MFGithubScaffold or Add-MFAzureDevOpsScaffold first, or give -Platform'
         }
+        $changed = $false
 
         foreach($workflow in $Name | Select-Object -Unique)
         {
@@ -161,6 +163,7 @@ function Add-MFProjectWorkflow
 
                 if($action)
                 {
+                    $changed = $true
                     if($platformName -eq 'AzureDevOps' -and $template.Kind -eq 'Workflow')
                     {
                         Write-Warning "Azure DevOps doesn't create pipelines by itself. Create a pipeline for $($template.ProjectPath)"
@@ -169,5 +172,7 @@ function Add-MFProjectWorkflow
                 }
             }
         }
+        #CONVENTIONS.md lists the workflows turned on, so bring it up to date
+        if($changed){ Update-MFConventionsBlock -ModulePath $root -ConfigFile $ConfigFile }
     }
 }

@@ -159,6 +159,8 @@ function Add-MFProjectRules
 
         #The workflows call scripts/Invoke-MFProjectRules.ps1, and older projects may not have it. Skips existing files
         Add-MFProjectScripts -ModulePath $ModulePath -WarningAction SilentlyContinue
+        #CONVENTIONS.md lists the rule sets, so bring it up to date
+        $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
     }
 
 }
