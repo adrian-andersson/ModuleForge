@@ -310,7 +310,7 @@ Describe 'Invoke-MFPreFlight NextRelease' {
         @{ Case = 'a breaking change in a minor series'; Tags = @('1.2.0','1.3.0-prev002'); Commits = 'breakingBang'; Expected = 'New Prerelease Series: major' }
         @{ Case = 'a breaking change in a major series already started'; Tags = @('1.2.0','2.0.0-prev001'); Commits = 'breakingBang'; Expected = 'Next Prerelease, carrying on v2.0.0-prev001*' }
         @{ Case = 'a feature marked skip-changelog, such as groundwork in the series'; Tags = @('1.2.0'); Commits = 'skippedFeat'; Expected = 'Next Prerelease' }
-        @{ Case = 'no releases yet'; Tags = @(); Commits = 'feat'; Expected = 'Next Prerelease, for the first release' }
+        @{ Case = 'no releases yet'; Tags = @(); Commits = 'feat'; Expected = 'Next Prerelease, for the first release, v1.0.0-prev001' }
     ) {
         $commitObject = Get-Variable -Name $Commits -ValueOnly
         $result = & $choiceFor $Tags @($commitObject) "next-$([guid]::NewGuid().Guid)"

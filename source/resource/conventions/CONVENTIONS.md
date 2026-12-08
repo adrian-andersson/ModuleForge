@@ -203,6 +203,7 @@ Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`,
 
 - **Versions come from git tags**, `v1.2.3`, which Build and Release creates. Don't add or move version tags by hand, or use `v` tags for anything else.
 - **Commit prefixes don't choose the version.** They write the release notes, and guide the Release choice a person makes.
+- **The first release starts at the project's start version**, `1.0.0-prev001` unless it was set otherwise, whatever the Release choice. Before the first release, change it with `Update-MFProject -StartVersion`, such as `0` for `0.0.0-prev001`, or a higher major version for a project moved from another code base.
 
 ### Build and Release is run by hand
 

@@ -291,6 +291,18 @@ Describe 'New-MFProject trims a trailing path separator' {
         New-MFProject -ModuleName 'PassedModule' -description 'License test' -ModulePath $passedPath -ProjectUri 'https://github.com/owner/repo' -LicenseUri 'https://example.com/license'
         (Import-Clixml -Path (join-path $passedPath -ChildPath 'moduleForgeConfig.xml')).licenseUri | Should -Be 'https://example.com/license'
     }
+    It 'Should default startVersion to 1, so the first release is 1.0.0-prev001' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).startVersion | Should -Be 1
+    }
+    It 'Should keep a startVersion of 0, for a project starting at 0.0.0-prev001' {
+        $zeroPath = join-path $testPath -ChildPath 'startZero'
+        $null = new-item -ItemType Directory -Path $zeroPath -Force
+        New-MFProject -ModuleName 'ZeroModule' -description 'Start version test' -ModulePath $zeroPath -StartVersion 0
+        (Import-Clixml -Path (join-path $zeroPath -ChildPath 'moduleForgeConfig.xml')).startVersion | Should -Be 0
+    }
+    It 'Should reject a negative startVersion' {
+        { New-MFProject -ModuleName 'NegativeModule' -description 'Start version test' -ModulePath $testPath -StartVersion -1 } | Should -Throw
+    }
     It 'Should default testDependencies to Pester and PSScriptAnalyzer' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).testDependencies | Should -Be 'PesterAndScriptAnalyzer'
     }
