@@ -477,6 +477,38 @@ jobs:
             write-warning "Unable to trigger $($target): $_"
           }
 
+      - name: Trigger ModuleForge.Test.NewProject #Start a module from nothing with this exact version, as a new user would
+        shell: pwsh
+        if: success() && !inputs.dry_run #Nothing was published on a dry run
+        env:
+          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
+          #The same fine-grained PAT, which also has Contents: read and write on ModuleForge.Test.NewProject
+          DISPATCH_TOKEN: ${{ secrets.TEST_PRIVATE_DISPATCH_TOKEN }}
+        run: |
+          $VerbosePreference = 'Continue'
+          if(!$env:DISPATCH_TOKEN)
+          {
+            write-warning 'No TEST_PRIVATE_DISPATCH_TOKEN secret, so ModuleForge.Test.NewProject is not triggered'
+            exit 0
+          }
+          $target = "$($env:GITHUB_REPOSITORY_OWNER)/ModuleForge.Test.NewProject"
+          write-verbose "Sending moduleforge-build for $($env:NEXT_VERSION) to $target"
+          $body = @{
+            event_type = 'moduleforge-build'
+            client_payload = @{ version = $env:NEXT_VERSION; commit = $env:GITHUB_SHA }
+          } | ConvertTo-Json
+          $headers = @{
+            Authorization = "Bearer $($env:DISPATCH_TOKEN)"
+            Accept = 'application/vnd.github+json'
+          }
+          #A failed trigger should not fail a release that is already published
+          try{
+            Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$target/dispatches" -Headers $headers -Body $body -ContentType 'application/json'
+            write-host "✅ Triggered New Project in $target"
+          }catch{
+            write-warning "Unable to trigger $($target): $_"
+          }
+
       - name: Trigger ModuleForge.AZDTest.Private #Build the Azure DevOps test module with this exact version, then buildTest it
         shell: pwsh
         if: success() && !inputs.dry_run #Nothing was published on a dry run
