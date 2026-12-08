@@ -19,22 +19,25 @@ Commit messages follow a prefix convention that categorises each change. The pre
 | `docs:` | Documentation Changes | Documentation only changes |
 | `refactor:` | Code Rewrite/Refactor | Code change that neither fixes a bug nor adds a feature |
 | `perf:` | Performance Improvements | A code change that improves performance |
-| `chore:` | *(not in default changelog)* | Pipeline, tooling, or housekeeping work |
+| `chore:` | *(not in default changelog)* | Tooling or housekeeping work |
+| `ci:` | *(not in default changelog)* | Workflows and pipelines |
 | `test:` | *(not in default changelog)* | Adding or updating tests only |
 
-`chore` and `test` are intentionally excluded from the default changelog output. They can be included by passing a custom `ChangeLogTypes` hashtable to `Get-MFGitChangeLog` if needed. This will require editing the BuildAndRelease YAML file.
+`chore`, `ci` and `test` are intentionally excluded from the default changelog output. To list them, or leave others out, change the project's prefixes with `Update-MFProject -ChangeLogTypes`, such as `@{ ci = $true }`. Release notes and the docs changelog both follow it, with no change to the workflows. See [Commit Prefixes](../commit-prefixes.md#choosing-the-prefixes-for-your-project).
 
 ### Format
 
 ```
-<prefix>: <short description>
+<prefix>(<scope>)!: <what the change does, as it will read in the release notes>
 ```
 
-Example:
+The scope, usually the function's name, and the `!` for a breaking change, are optional. Example:
 
 ```
-feat: add CLM compatibility check to build output
+feat(Build-MFProject): reports any source file that isn't valid PowerShell, naming the file and line
 ```
+
+The subject is the line in the release notes, so describe the result, in 120 characters or fewer, and keep the detail for the body. See [Commit Prefixes](../commit-prefixes.md#commit-format).
 
 ## PR Process
 
@@ -69,7 +72,7 @@ It also has a two-item checklist: commits use [changelog prefixes](../commit-pre
 | 🟢 **Fix** | Bug fixes; additions or changes to the Error, Warning, Information or Verbose streams; performance improvements, or refactoring that doesn't change behaviour | **Next Prerelease** |
 | ⚪ **Non-module change** | Help, README or other documentation; CI/CD workflows; tests | **Next Prerelease**, or no build |
 
-Your commit prefixes should agree with the types you tick: `feat:` for a feature; `fix:`, `refactor:` or `perf:` for a fix; `docs:`, `chore:` or `test:` for a non-module change. `Get-MFGitPrefixHelp` shows the type of change for every prefix.
+Your commit prefixes should agree with the types you tick: `feat:` for a feature; `fix:`, `refactor:` or `perf:` for a fix; `docs:`, `chore:`, `ci:` or `test:` for a non-module change; and `!` on any of them for a breaking change. `Get-MFGitPrefixHelp` shows the type of change for every prefix.
 
 See [Module Versioning with SemVer](./ModuleVersioning_With_SemVer.md) for a full breakdown of how version increments are applied.
 
@@ -80,7 +83,7 @@ The Release section uses the same wording as the Build and Release form, so whoe
 - **Next Prerelease** - most pull requests: fixes, docs, CI, or more work on the current series
 - **New Prerelease Series: minor** or **major** - only the *first* feature or breaking change since the last stable release. Later ones in the same series are Next Prerelease
 - **No build yet** - more pull requests to come before the next build
-- **Promote to Stable** - the last pull request in the series, once its prerelease is tested
+- **Promote to Stable** - the last pull request in the series. Since ModuleForge 1.5, Promote to Stable releases exactly what the last prerelease tested, and stops if anything was merged after it. So run **Next Prerelease** after this pull request merges, test it, then **Promote to Stable**
 
 ### Prefer the detailed template?
 
@@ -103,9 +106,9 @@ The build and release pipeline is triggered manually via GitHub Actions (`workfl
 | --- | --- |
 | **Next Prerelease** *(default)* | Most runs. Continues the current series (`1.3.0-prev001 → 1.3.0-prev002`), or after a stable release starts a patch series (`1.3.0 → 1.3.1-prev001`) |
 | **New Prerelease Series: minor** / **major** | The first feature or breaking change since the last stable release |
-| **Promote to Stable** | After the last pull request in the series, once its prerelease is tested |
+| **Promote to Stable** | Once the last prerelease is tested, with nothing merged since. It rebuilds that prerelease's commit as the stable version |
 
 If the PR template was filled out, the right choice is already ticked on the merged pull request. If you merged several pull requests since the last build, use the highest-impact choice among them. See the [Build and Release Guide](../build-and-release.md) for every choice.
 
-Before the build proceeds, the pipeline validates that the latest Pester test run passed and that its commit SHA matches the current branch. This acts as a safety gate - a build cannot be triggered against code that has not passed automated tests.
+On GitHub, before the build proceeds, the workflow checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. This acts as a safety gate - a build cannot be triggered against code that has not passed automated tests. On Azure DevOps, a branch policy requiring the Pester pipeline does the same job. See [Before You Trigger](../build-and-release.md#before-you-trigger).
 

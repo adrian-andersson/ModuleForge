@@ -66,7 +66,7 @@ When deciding whether a custom validator is the right tool, follow this order of
 
 ## A Note on DSC Resources
 
-> **Note:** These observations are from testing circa 2018 and may not reflect current behaviour. DSC support in ModuleForge is not currently in scope - see [Community Contributions](../../CONTRIBUTING.md).
+> **Note:** These observations are from testing circa 2018 and may not reflect current behaviour. DSC support in ModuleForge is not currently in scope - see [Community Contributions](https://github.com/adrian-andersson/ModuleForge/blob/main/CONTRIBUTING.md).
 
 When DSC resources are present, `NestedModules` and `ScriptsToProcess` appear not to load in time (or possibly at all). This means everything must be loaded together in the root module in the correct order. It also implies that custom validator classes and DSC resources should not coexist in the same module.
 

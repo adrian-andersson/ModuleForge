@@ -1,12 +1,12 @@
 ---
 layout: default
-title: Github
+title: GitHub
 parent: Tutorials
 has_children: true
 nav_order: 1
 ---
 
-# Github
+# GitHub
 
 - [Getting Started with ModuleForge and GitHub](./github-tutorial-01-getting-started.md)
 - [AstroCmdlets: An Advanced ModuleForge Tutorial](./github-tutorial-02-full-ModuleForge-Featureset.md)

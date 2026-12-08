@@ -130,7 +130,7 @@ A file stays Customised once you've changed it, so each update writes a `.new` f
 }
 ```
 
-Add `prerelease = 'true'` to build with a prerelease. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ.
+Add `prerelease = 'true'` to build with a prerelease, with a range that starts at one, such as `[1.5.0-prev011, 2.0.0)`. [Prereleases](../Concepts/BuildDependencies.md#prereleases) explains why both are needed. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ.
 
 ## 7. Add anything new you want
 

@@ -7,7 +7,7 @@ nav_order: 12
 
 # Release Integrity and Checksums
 
-Every module built with the ModuleForge Github Actions workflows (Including ModuleForge itself) publishes SHA256 checksums for the two files that make up the installed module; the manifest (`.psd1`) and the module script (`.psm1`). These checksums appear in the GitHub release notes alongside the `.nupkg` artifact for each Build and Release.
+Every module built with the ModuleForge GitHub Actions workflows (including ModuleForge itself) publishes SHA256 checksums for the two files that make up the installed module; the manifest (`.psd1`) and the module script (`.psm1`). These checksums appear in the GitHub release notes alongside the `.nupkg` artifact for each Build and Release.
 
 ---
 
@@ -38,7 +38,7 @@ Source commit
   → User can verify installed files match release hashes
 ```
 
-This provides non-repudiation - if the hash of an installed file matches the hash in the release notes, the file is provably the one that was built from that release. If it does not match, something changed between the release and the install, or more likely, after the install from the feed.
+If the hash of an installed file matches the hash in the release notes, the file is the one that release built. If it does not, the file has changed since the build, most often after it was installed. The hashes show a file is unchanged, not who made it: see [Traceable, not unforgeable](#keeping-private-repositories-private), below.
 
 ---
 

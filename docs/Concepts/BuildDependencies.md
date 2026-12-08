@@ -18,7 +18,7 @@ ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [R
 ```powershell
 @{
     'ModuleForge' = @{
-        version = '[1.4.0, 2.0.0)'
+        version = '[1.5.0, 2.0.0)'
         repository = 'PSGallery'
     }
     'Pester' = @{
@@ -44,7 +44,34 @@ Versions use NuGet range syntax:
 | `'[1.2.3, ]'` | 1.2.3 or newer |
 | `'[1.2.3, 2.0.0)'` | 1.2.3 or newer, but not 2.0.0 |
 
-Add `prerelease = 'true'` to an entry to allow its prerelease versions. Add your own module's dependencies too, such as anything in `RequiredModules`, so your tests can import them.
+Add your own module's dependencies too, such as anything in `RequiredModules`, so your tests can import them.
+
+### Prereleases
+
+How prereleases are handled is PSResourceGet's, not ModuleForge's, and it's easy to trip over. With PSResourceGet 1.2.1:
+
+| `version` | Without `prerelease` | With `prerelease = 'true'` |
+| --- | --- | --- |
+| `'1.5.0-prev011'` | Exactly 1.5.0-prev011 | Exactly 1.5.0-prev011 |
+| `'[1.3.1, 2.0.0)'` | The newest **stable** version in the range | The newest version in the range, prereleases included |
+| `'[1.5.0-prev005, 2.0.0)'` | The newest stable version in the range, and **fails** when there isn't one | The newest version in the range, prereleases included |
+| `'[1.5.0-prev011]'` | **Fails**, as there's no stable version in it | Exactly 1.5.0-prev011 |
+
+So:
+
+- **To build with one prerelease**, pin it alone, as `'1.5.0-prev011'`. It needs nothing more.
+- **To follow prereleases**, give a range and `prerelease = 'true'`. It takes the newest in the range, so with `'[1.5.0-prev011, 2.0.0)'` it moves on to 1.6.0's prereleases when they're published. `prerelease = $true` works too, and `'false'` is the same as leaving it out.
+- **A range that names a prerelease always needs `prerelease = 'true'`.** Without it, PSResourceGet looks only at stable versions, and when the range has none, the install fails, saying only that the module *could not be installed*. `Install-MFBuildDependencies.ps1` adds the reason to that error, and `Invoke-MFPreFlight` warns about the pin before CI runs.
+
+```powershell
+'ModuleForge' = @{
+    version = '[1.5.0-prev011, 2.0.0)'
+    prerelease = 'true'
+    repository = 'PSGallery'
+}
+```
+
+To try a prerelease in one run without changing the file, choose `psgallery-prerelease` when you start the workflow, [below](#dependency_source).
 
 PSResourceGet itself isn't in the file, as it does the installing. PowerShell 7.4 and newer include it, and the script installs it only if it's missing or older than 1.0.
 
@@ -87,9 +114,9 @@ Set in `moduleForgeConfig.xml` with `New-MFProject -TestDependencies` or `Update
 
 ## How the ModuleForge pin is set
 
-`Add-MFProjectScripts`, which the scaffolds and `New-MFProject` run, writes `BuildDependencies.psd1` if it's missing. It pins ModuleForge to the version running it, up to the next major version: running 1.4.0 writes `[1.4.0, 2.0.0)`. The templates it adds are written for that version, so the pipelines and the ModuleForge that runs them stay matched.
+`Add-MFProjectScripts`, which the scaffolds and `New-MFProject` run, writes `BuildDependencies.psd1` if it's missing. It pins ModuleForge to the version running it, up to the next major version: running 1.5.0 writes `[1.5.0, 2.0.0)`. Running a prerelease, such as 1.5.0-prev014, writes `[1.5.0-prev014, 2.0.0)` with `prerelease = 'true'`, so CI can install it, and moves on to the stable release when there is one. The templates it adds are written for that version, so the pipelines and the ModuleForge that runs them stay matched.
 
-To move to a newer ModuleForge, change the pin. Re-running a scaffold with `-Force` also rewrites the file, which **resets any pins you changed**.
+To move to a newer ModuleForge, change the pin. `Update-MFProjectTemplate` never changes it, as the pins are yours. Re-running a scaffold with `-Force` rewrites the file, which **resets any pins you changed**.
 
 ---
 

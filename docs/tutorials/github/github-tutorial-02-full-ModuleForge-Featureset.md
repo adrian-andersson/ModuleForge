@@ -1,7 +1,7 @@
 ---
 layout: default
 title: "AstroCmdlets: An Advanced ModuleForge Tutorial"
-parent: Github
+parent: GitHub
 grand_parent: Tutorials
 nav_order: 2
 ---
@@ -26,7 +26,7 @@ Required modules:
 Install-PSResource -Name 'Pester'                             -Version '[6.0.0,)'
 Install-PSResource -Name 'PSScriptAnalyzer'                   -Version '[1.25.0,)'
 Install-PSResource -Name 'Microsoft.PowerShell.PSResourceGet' -Version '[1.1.1,)'
-Install-PSResource -Name 'ModuleForge'                        -Version '[1.4.0,)'
+Install-PSResource -Name 'ModuleForge'                        -Version '[1.5.0,)'
 ```
 
 ---
@@ -48,10 +48,18 @@ New-MFProject -ModuleName 'AstroCmdlets' -description 'A space-themed demonstrat
 Commit and **push this directly to `main`**:
 
 ```
-chore: Initialised ModuleForge project with scaffolding & workflows
+chore: initialise the ModuleForge project, with its workflows
 ```
 
 > **This is the one time you should push straight to `main`.** Get the scaffolding established on the default branch first, *then* create your feature branch from it. From here on, all work happens on branches and lands via pull requests - that is what the Pester and PSScriptAnalyzer workflows gate on. Seeding `main` with the scaffold before you branch ensures every branch and PR has a sensible base to diff against and merge into.
+
+Now create the branch the rest of this tutorial works on:
+
+```powershell
+git switch -c feature/astro-cmdlets
+```
+
+Each **Commit:** below is one commit on this branch, with the message shown.
 
 ---
 
@@ -65,15 +73,18 @@ The basic tutorial only uses `source/functions/`. ModuleForge supports several f
 | `validationClasses/` | Custom `ValidateArgumentsAttribute` subclasses | Separate `Validators.ps1` via `ScriptsToProcess` |
 | `classes/` | PowerShell classes | Inlined into psm1 |
 | `private/` | Internal helpers - not exported | Inlined into psm1 |
-| `functions/` | Public exported functions | Inlined into psm1, names added to `FunctionsToExport` |
+| `functions/` or `public/` | Public exported functions. Either name, or both | Inlined into psm1, names added to `FunctionsToExport` |
 | `resource/` | Data files, templates, bundled assets | Copied as-is to module output |
 | `bin/` | Binary dependencies | Copied as-is to module output |
+| `about/en-US/` | About topics, `about_*.help.txt` | Copied to the module output, where `Get-Help` finds them |
+
+`New-MFFunction -Name <Name> -Type <Private, Classes, Enums or ValidationClasses>` creates a file in the right folder, or, without `-Type`, an exported function, with its test, ready to fill in. This tutorial writes each one by hand, so you can see what's in it.
 
 The compilation order is the dependency order. A function can reference a class, a class can reference an enum or validation attribute, because those are compiled first. All of this is handled by ModuleForge so you don't need to worry about the order you code in. This tutorial follows the dependency order for the sake of simplicity.
 
 ### Scope-based subfolders
 
-All source folders support one level of subfolders. ModuleForge discovers files recursively and the subfolder name is ignored by the compiler - it exists purely for your organisation.
+All source folders support subfolders. ModuleForge finds files in them however deep they are, and ignores the subfolder names when it builds - they exist purely for your organisation.
 
 The temptation is to organise by verb (`Get/`, `New/`, `Set/`), but this just duplicates information already in every PowerShell function name. Organise by scope instead - what domain or concern does this code belong to?
 
@@ -82,7 +93,7 @@ For AstroCmdlets we use two scopes:
 - `Visitors/` - everything related to alien visitors and diplomacy
 - `Launch/` - everything related to rockets and launches
 
-A real-world networking module might use `DNS/`, `Firewall/`, `Routing/`. A module wrapping a REST API might use `Auth/`, `Users/`, `Reporting/`. The right scope names are the ones that make your module's structure readable at a glance. This is to help you organise your module.
+A real-world networking module might use `DNS/`, `Firewall/`, `Routing/`. A module wrapping a REST API might use `Auth/`, `Users/`, `Reporting/`. The right scope names are the ones that make your module's structure readable at a glance.
 
 ---
 
@@ -104,7 +115,7 @@ This enum will be used as a typed parameter in `Start-Blastoff`, providing both 
 Commit:
 
 ```
-feat: Added SpaceSuitType enum
+feat(SpaceSuitType): the spacesuits an astronaut can wear
 ```
 
 ---
@@ -149,7 +160,7 @@ class ValidateAlienFoodAttribute : System.Management.Automation.ValidateArgument
 Commit:
 
 ```
-feat: Added ValidateAlienFoodAttribute validation class
+feat(ValidateAlienFoodAttribute): accepts only foods from the approved list
 ```
 
 ---
@@ -212,7 +223,7 @@ class GalacticAmbassador : AlienVisitor {
 Commit:
 
 ```
-feat: Added AlienVisitor and GalacticAmbassador classes
+feat: AlienVisitor and GalacticAmbassador classes, for visitors and the ambassadors who introduce them
 ```
 
 ---
@@ -275,7 +286,7 @@ Functions in `source/private/` are compiled into the psm1 but their names are **
 Commit:
 
 ```
-feat: Added Get-AlienVisitorWelcome private function
+feat(Get-AlienVisitorWelcome): introduces an AlienVisitor
 ```
 
 ---
@@ -295,7 +306,7 @@ The `resource/` and `bin/` folders are not compiled - ModuleForge copies them as
 Commit:
 
 ```
-feat: Added resource file
+feat: the Galactic Reception Centre's welcome text ships with the module, as a resource file
 ```
 
 ---
@@ -376,7 +387,7 @@ Set-Alias -Name blastOff -Value Start-Blastoff
 Commit:
 
 ```
-feat: Added Start-Blastoff function
+feat(Start-Blastoff): counts down and launches a rocket, with its astronauts suited up
 ```
 
 ### New-AlienVisitor
@@ -446,7 +457,7 @@ function New-AlienVisitor
 Commit:
 
 ```
-feat: Added New-AlienVisitor function
+feat(New-AlienVisitor): creates an AlienVisitor, with their home planet and favourite food
 ```
 
 ### Get-GalacticAmbassador
@@ -531,7 +542,7 @@ function Get-GalacticAmbassador
 Commit:
 
 ```
-feat: Added Get-GalacticAmbassador function
+feat(Get-GalacticAmbassador): creates a GalacticAmbassador, and returns their introduction
 ```
 
 ### Get-GalacticReception
@@ -605,7 +616,7 @@ function Get-GalacticReception
 Commit:
 
 ```
-feat: Added Get-GalacticReception function
+feat(Get-GalacticReception): welcomes an AlienVisitor with a formal reception
 ```
 
 ### Get-WelcomeMessage
@@ -684,14 +695,14 @@ function Get-WelcomeMessage
 >
 > The fix is to check for a local variable named `$mockPsScriptRoot` before falling back to `$PSScriptRoot`. Because PowerShell functions resolve variables by walking up the call stack, setting `$mockPsScriptRoot` in a Pester `BeforeAll` block makes it visible to the function's `begin{}` when the function is called within that scope.
 >
-> Set it in the test's outer `BeforeAll` - before dot-sourcing the function - and remove it in `AfterAll`:
+> Set it to your project's `source` folder in the test's outer `BeforeAll`, and remove it in `AfterAll`. Tests made by `New-MFFunction` set it already. Part 9 shows the whole test:
 >
 > ```powershell
 > BeforeAll{
->     $currentPath    = $(get-location).path
->     $sourcePath     = join-path -path $currentPath -childPath 'source'
->     $mockPsScriptRoot = $sourcePath   # must be set before dot-sourcing
->     . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+>     # ...find $projectRoot, as every test in Part 9 does
+>     $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+>     $mockPsScriptRoot = $sourcePath
+>     # ...then load the function
 > }
 > AfterAll{
 >     Remove-Variable mockPsScriptRoot -ErrorAction Ignore
@@ -701,47 +712,49 @@ function Get-WelcomeMessage
 Commit:
 
 ```
-feat: Added Get-WelcomeMessage function
+feat(Get-WelcomeMessage): returns the Galactic Reception Centre's welcome message
 ```
 
 ---
 
 ## Part 9: Create the Pester Tests
 
-Create a `.Tests.ps1` file alongside each function in its subfolder. The key pattern across all test files is the **ordered dependency-loading `BeforeAll`** block.
+Create a `.Tests.ps1` file alongside each function in its subfolder. The key pattern across all test files is the **dependency-loading `BeforeAll`** block.
 
-Pester runs individual source files in isolation - unlike the built module where everything is compiled in order into a single psm1, a test must manually load every type and function the subject depends on before dot-sourcing the function under test. The order must mirror the ModuleForge compilation order.
+Pester runs individual source files in isolation - unlike the built module where everything is compiled in order into a single psm1, a test must load every type and function the subject depends on before the function under test. The `BeforeAll` does it in three steps:
+
+1. **Find the project root**, by walking up from the test's own folder to `moduleForgeConfig.xml`, so the test runs the same from any working directory.
+2. **List what it needs by file name**, in load order: validation classes and enums, then classes, then private functions and other functions, then the function under test. `scripts/Get-MFTestDependency.ps1`, which the scaffold added, finds each file anywhere under `source/`, so a test keeps working when files move between folders. It throws if a name is missing, or found twice.
+3. **Dot-source each one.**
+
+`New-MFFunction` makes a test with this block already in it, so for your own functions you only add the dependencies.
 
 > **PSScriptAnalyzer in the CI workflow**
 >
-> The PSScriptAnalyzer GitHub Actions workflow runs against both your function and private source files (`source/functions` and `source/private`) and excludes the `PSAvoidTrailingWhitespace` rule. Test files are not analysed by CI. The `PSUseDeclaredVarsMoreThanAssignments` false positive discussed below will not appear in your pull request analysis.
+> The PSScriptAnalyzer GitHub Actions workflow runs against your function and private source files (`source/functions`, `source/public` and `source/private`) and excludes the `PSAvoidTrailingWhitespace` rule. Test files are not analysed by CI, so the `PSUseDeclaredVarsMoreThanAssignments` warning, which each test below suppresses on its first line, will not appear in your pull request analysis. It's a false positive: PSScriptAnalyzer can't see that Pester uses variables set in `BeforeAll`.
 >
 > Adding the suppression attribute is still good practice for a clean IDE experience.
 
 ### Start-Blastoff.Tests.ps1
 
-Create `source/functions/Launch/Start-Blastoff.Tests.ps1`. This function has no type dependencies, so the `BeforeAll` is minimal:
+Create `source/functions/Launch/Start-Blastoff.Tests.ps1`. Its only dependency is the `SpaceSuitType` enum:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
 param()
 
 BeforeAll{
-    $currentPath = $(get-location).path
-    $sourcePath  = join-path -path $currentPath -childPath 'source'
-    $dependencies = [ordered]@{
-        enums = @('Launch/SpaceSuitType.ps1')
-    }
-
-    $dependencies.GetEnumerator().ForEach{
-        $dir = join-path $sourcePath $_.Key
-        $_.Value.ForEach{
-            $item = join-path $dir $_
-            if(test-path $item){ . $item }else{ write-warning "Dependency not found: $item" }
-        }
-    }
-
-    . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #What the function needs, in load order, then the function, by file name anywhere under source/
+    $functionName = 'Start-Blastoff'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'SpaceSuitType.ps1'
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
 }
 
 Describe "Start-Blastoff" {
@@ -786,34 +799,30 @@ Describe "Start-Blastoff" {
 Commit:
 
 ```
-test: Added Pester tests for Start-Blastoff
+test(Start-Blastoff): covers its output, validation and errors
 ```
 
 ### New-AlienVisitor.Tests.ps1
 
-Create `source/functions/Visitors/New-AlienVisitor.Tests.ps1`. The `[ordered]` hashtable ensures dependencies load in the correct sequence:
+Create `source/functions/Visitors/New-AlienVisitor.Tests.ps1`. The validation class loads before the class that uses it:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
 param()
 
 BeforeAll{
-    $currentPath = $(get-location).path
-    $sourcePath  = join-path -path $currentPath -childPath 'source'
-    $dependencies = [ordered]@{
-        validationClasses = @('Visitors/ValidateAlienFoodAttribute.ps1')
-        classes           = @('Visitors/AlienVisitor.ps1')
-    }
-
-    $dependencies.GetEnumerator().ForEach{
-        $dir = join-path $sourcePath $_.Key
-        $_.Value.ForEach{
-            $item = join-path $dir $_
-            if(test-path $item){ . $item }else{ write-warning "Dependency not found: $item" }
-        }
-    }
-
-    . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #What the function needs, in load order, then the function, by file name anywhere under source/
+    $functionName = 'New-AlienVisitor'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ValidateAlienFoodAttribute.ps1'
+        'AlienVisitor.ps1'
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
 }
 
 Describe "New-AlienVisitor" {
@@ -856,7 +865,7 @@ Describe "New-AlienVisitor" {
 Commit:
 
 ```
-test: Added Pester tests for New-AlienVisitor
+test(New-AlienVisitor): covers its output, validation and errors
 ```
 
 ### Get-GalacticAmbassador.Tests.ps1
@@ -868,22 +877,19 @@ Create `source/functions/Visitors/Get-GalacticAmbassador.Tests.ps1`:
 param()
 
 BeforeAll{
-    $currentPath = $(get-location).path
-    $sourcePath  = join-path -path $currentPath -childPath 'source'
-    $dependencies = [ordered]@{
-        validationClasses = @('Visitors/ValidateAlienFoodAttribute.ps1')
-        classes           = @('Visitors/AlienVisitor.ps1','Visitors/GalacticAmbassador.ps1')
-    }
-
-    $dependencies.GetEnumerator().ForEach{
-        $dir = join-path $sourcePath $_.Key
-        $_.Value.ForEach{
-            $item = join-path $dir $_
-            if(test-path $item){ . $item }else{ write-warning "Dependency not found: $item" }
-        }
-    }
-
-    . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #What the function needs, in load order, then the function, by file name anywhere under source/
+    $functionName = 'Get-GalacticAmbassador'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ValidateAlienFoodAttribute.ps1'
+        'AlienVisitor.ps1'
+        'GalacticAmbassador.ps1'
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
 }
 
 Describe "Get-GalacticAmbassador" {
@@ -944,7 +950,7 @@ Describe "Get-GalacticAmbassador" {
 Commit:
 
 ```
-test: Added Pester tests for Get-GalacticAmbassador
+test(Get-GalacticAmbassador): covers its output, validation and errors
 ```
 
 ### Get-GalacticReception.Tests.ps1
@@ -956,24 +962,21 @@ Create `source/functions/Visitors/Get-GalacticReception.Tests.ps1`. This test lo
 param()
 
 BeforeAll{
-    $currentPath = $(get-location).path
-    $sourcePath  = join-path -path $currentPath -childPath 'source'
-    $dependencies = [ordered]@{
-        validationClasses = @('Visitors/ValidateAlienFoodAttribute.ps1')
-        classes           = @('Visitors/AlienVisitor.ps1','Visitors/GalacticAmbassador.ps1')
-        private           = @('Visitors/Get-AlienVisitorWelcome.ps1')
-        functions         = @('Visitors/New-AlienVisitor.ps1')
-    }
-
-    $dependencies.GetEnumerator().ForEach{
-        $dir = join-path $sourcePath $_.Key
-        $_.Value.ForEach{
-            $item = join-path $dir $_
-            if(test-path $item){ . $item }else{ write-warning "Dependency not found: $item" }
-        }
-    }
-
-    . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #What the function needs, in load order, then the function, by file name anywhere under source/
+    $functionName = 'Get-GalacticReception'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ValidateAlienFoodAttribute.ps1'
+        'AlienVisitor.ps1'
+        'GalacticAmbassador.ps1'
+        'Get-AlienVisitorWelcome.ps1'
+        'New-AlienVisitor.ps1'
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
 }
 
 Describe "Get-GalacticReception" {
@@ -1013,7 +1016,7 @@ Describe "Get-GalacticReception" {
 Commit:
 
 ```
-test: Added Pester tests for Get-GalacticReception
+test(Get-GalacticReception): covers its output, validation and errors
 ```
 
 ### Get-WelcomeMessage.Tests.ps1
@@ -1025,11 +1028,18 @@ Create `source/functions/Visitors/Get-WelcomeMessage.Tests.ps1`. This is the onl
 param()
 
 BeforeAll{
-    $currentPath  = $(get-location).path
-    $sourcePath   = join-path -path $currentPath -childPath 'source'
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(Test-Path (Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml'))){ $projectRoot = Split-Path -Path $projectRoot -Parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
+    #Get-WelcomeMessage reads source/resource from here, in place of the built module's folder
     $mockPsScriptRoot = $sourcePath
-
-    . $PSCommandPath.Replace('.Tests.ps1','.ps1')
+    #What the function needs, in load order, then the function, by file name anywhere under source/
+    $functionName = 'Get-WelcomeMessage'
+    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        "$functionName.ps1"
+    )
+    $dependencies.ForEach{ . $_ }
 }
 
 AfterAll{
@@ -1075,7 +1085,7 @@ Describe "Get-WelcomeMessage" {
 Commit:
 
 ```
-test: Added Pester tests for Get-WelcomeMessage
+test(Get-WelcomeMessage): covers its output, validation and errors
 ```
 
 ---
@@ -1123,10 +1133,12 @@ Copy the output into your README inside a fenced code block tagged `mermaid`. Gi
 
 ## Part 11: Pull Request and Release
 
-Push your changes to a feature branch:
+First, run `Invoke-MFPreFlight` locally. It runs what the pull request and release workflows will, in a new process: the tests, lint, a build of the module and Build Test against it, and a preview of the release notes built from the commits above. Fix anything that Failed.
 
-```
-feature/astro-cmdlets
+Then push your branch:
+
+```powershell
+git push -u origin feature/astro-cmdlets
 ```
 
 Open a pull request. Two GitHub Actions workflows run automatically as PR checks:

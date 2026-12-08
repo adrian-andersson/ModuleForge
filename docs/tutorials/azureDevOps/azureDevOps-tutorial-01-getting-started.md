@@ -1,17 +1,17 @@
 ---
 layout: default
 title: Getting Started with ModuleForge and Azure DevOps
-parent: Azure Dev Ops
+parent: Azure DevOps
 grand_parent: Tutorials
 nav_order: 2
 ---
 # Getting Started with ModuleForge and Azure DevOps
 
-This tutorial will demonstrate how to create a simple, single-function module using ModuleForge, with 1 pester test, and deploy via Azure DevOps Pipelines.
+This tutorial will demonstrate how to create a simple, single-function module using ModuleForge, with 1 Pester test, and deploy via Azure DevOps Pipelines.
 
 ## Part 0 - Local Environment Setup
 
-1. Make sure you have completed the [prerequisit](./azureDevOps-preRequisites.md)
+1. Make sure you have completed the [prerequisites](./azureDevOps-preRequisites.md)
 2. Setup your local workspace. You will need to have installed
     - PowerShell 7.6+
     - VSCode (or your IDE of choice)
@@ -20,8 +20,8 @@ This tutorial will demonstrate how to create a simple, single-function module us
 3. Install PowerShell module dependencies. You will need the following modules from the PSGallery:
     - `Pester` 6.0+
     - `PSScriptAnalyzer` 1.25+
-    - `Microsoft.PowerShell.PSResourceGet` 1.1.1+ (included with PowerShell 7.4 and newer)
-    - `ModuleForge` 1.4.0+
+    - `Microsoft.PowerShell.PSResourceGet` 1.1.1+ (included with PowerShell 7.6)
+    - `ModuleForge` 1.5.0+
 
 > Note: All the required modules are cross-platform compatible. Your OS of choice does not matter.
 
@@ -33,32 +33,44 @@ Install-PSResource -repository PSGallery -Name Pester,PSScriptAnalyzer,ModuleFor
 
 ## Part 1 - New Repository
 
-1. Login to your Azure DevOps project
+1. Sign in to your Azure DevOps project
 2. Select _Repos_ from the left menu, then use the small down arrow at the top to select `New Repo`
     - ![Azure DevOps new repository creation dialog](./img/tut_newRepo.png)
 3. Fill in the Create a Repository menu
    - Your new repository should be called `PSHelloWorld`
-   - You can leave the option for a readme selected
+   - Leave the option to add a README selected, so the repository starts with a `main` branch
    - You can leave .gitignore set to _none_
-4. Clone your repository to your local environment
+4. Clone your repository to your local environment, and change into its folder
 
-> hint: If you are unsure of how to clone a repository, copy the URI from the browser address bar and use it with the `git clone` command, e.g. `git clone https://dev.azure.com/AzureDevOps-OrgName/AzureDevOps-ProjectName/_git/AzureDevOps-RepoName`
+```powershell
+# The repository's Clone button shows its address
+git clone https://dev.azure.com/<OrgName>/<ProjectName>/_git/PSHelloWorld
+Set-Location PSHelloWorld
+```
 
 ## Part 2 - Create a new ModuleForge Project
 
-1. From your repository directory, run `New-MFProject` with `-Scaffold AzureDevOps`, as per the example below. This builds the project files, and adds the Azure Pipelines YAML files and a PR template to the `.azuredevops` directory, in one step
+1. From your repository folder, run `New-MFProject` with `-Scaffold AzureDevOps`. This builds the project files, and adds the Azure Pipelines YAML files and a PR template to the `.azuredevops` directory, in one step
+
+   ```powershell
+   New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World module' -Scaffold AzureDevOps
+   ```
+
 2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders
 3. Check the `.azuredevops/pipelines` directory was created. It has three pipelines, for Pester testing, linting, and Build and Release. Optional pipelines, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
-4. With your filestructure created and pipelines added, commit and sync your repository back to origin\main
-   - You should use a proper commit message, something like `chore: Initialised ModuleForge project with scaffolding & workflows'
+4. Commit the new files straight to `main`, and push them. The pipelines need to be on `main` before you can create them in Part 3. It's the only time you commit to `main` directly: everything after this goes through a pull request
 
-```powershell
-New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World module' -Scaffold AzureDevOps
-```
+   ```powershell
+   git add .
+   git commit -m "chore: initialise the ModuleForge project, with its pipelines"
+   git push
+   ```
+
+> Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0` to `New-MFProject`.
 
 > Adding ModuleForge to an existing project, or already ran `New-MFProject` without `-Scaffold`? Run `Add-MFAzureDevOpsScaffold` to add the pipelines on their own.
 
-> **Optional: Project Rules.** Run `Add-MFProjectRules` before committing to add two ready-made rule sets, and enable the Project Rules pipeline (`projectRules.yml`). It checks your code runs under Constrained Language Mode, and that every public function has a help example, and posts its findings as an advisory PR comment. If you enable it, add it alongside the others in Part 3, as an _Optional_ build policy. See [Project Rules](../../Concepts/ProjectRules.md).
+> **Optional: Project Rules and CONVENTIONS.md.** Add `-ProjectRules` to `New-MFProject`, or run `Add-MFProjectRules` later, to add six ready-made rule sets and enable the Project Rules pipeline (`projectRules.yml`). It checks your code for Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform problems and secrets, and posts its findings as an advisory PR comment. `-AddConventions` adds `CONVENTIONS.md`, the project's rules for contributors and AI assistants. See [Working with AI](../../working-with-ai.md). If you enable it, add it alongside the others in Part 3, as an _Optional_ build policy. See [Project Rules](../../Concepts/ProjectRules.md).
 
 ## Part 3 - Add our Azure Pipelines and Build Policies
 
@@ -66,14 +78,14 @@ New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World mo
 
 ### Adding Azure Pipelines
 
-1. Open Azure Devops in your browser and select _Pipelines_
+1. Open Azure DevOps in your browser and select _Pipelines_
 2. Select `New Pipeline` in the top right of the Pipelines window.
 3. In the _connect_ tab, select `Azure Repos Git` as the option for _where is your code_
     - ![Pipeline setup - selecting Azure Repos Git as code source](./img/tut_whereIsCode.png)
 4. Select the correct repository `PSHelloWorld`
 5. In the _Configure your Pipeline_ screen, select `Existing Azure Pipeline YAML file`
     - ![Pipeline configuration - selecting existing Azure Pipeline YAML file](./img/tut_configurePipeline.png)
-6. Select the `psScriptAnalyzerLintReport.yml` file
+6. Select the `scriptAnalyzerLintReport.yml` file
     - ![Azure DevOps YAML file selection dialog](./img/tut_selectYaml.png)
 7. In the _Review your Pipeline_ screen, use the small arrow next to _RUN_ and select `SAVE`
 8. In the next screen, select the small _three dot_ menu in the top-right, and select `Rename/Move`
@@ -83,7 +95,7 @@ New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World mo
     - The `Select Folder` should be named after the repository - `PSGetHelloWorld`
     - This organisational step is critical to ensure that your Pipelines are well organised and identifiable later
     - ![Azure DevOps pipeline rename dialog with name and folder fields](./img/tut_renMove2.png)
-10. Repeat steps 2 through to 9 for `buildAndRelease` and `pesterTesting`
+10. Repeat steps 2 through to 9 for `buildAndRelease.yml` and `pesterTest.yml`
     - ![All three pipelines organised into repository folder](./img/tut_pipelineOrganisation.png)
     - Name the `buildAndRelease` pipeline **Build and Release**. The optional Build Test pipeline finds it by that name, so naming it now saves a step if you enable Build Test later. See [Testing the Published Module](../build-test.md)
     - If you enabled Project Rules, repeat the steps for `projectRules` too
@@ -116,10 +128,10 @@ New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World mo
 
 1. Return to VSCode (or other IDE)
 2. Create a branch called `feature/hello-world-function`. 
-    - You can deviate from this naming convention if you like. The objective is to be consistant.
+    - You can deviate from this naming convention if you like. The objective is to be consistent.
 3. Create a new file in the `functions` sub-directory of the `source` directory
    - Call the file `Get-HelloWorld.ps1`
-4. Code up your powershell function code.
+4. Code up your PowerShell function code.
    - An example is provided below
    - Make sure you include some form of Inline Help and follow good coding practices
 
@@ -177,7 +189,7 @@ function Get-HelloWorld
    - Call the file `Get-HelloWorld.Tests.ps1`
    - It is important that `Tests` is in the correct, capital-case format for `invoke-pester` to work.
 2. Code up your Pester Test. You can use the example below
-   - Don't forget to load your functions file in a before all block
+   - Load your function's file in a `BeforeAll` block, so the test can call it
    - This can be achieved dynamically with this little piece of code: `. $PSCommandPath.Replace('.Tests.ps1','.ps1')`
 
 ```powershell
@@ -219,7 +231,7 @@ Describe "Get-HelloWorld Custom Name" {
 ### Run our Pester Test Locally
 
 1. It is a good idea to test locally before we submit our code back to the repository
-    - We can do that from our invoking pester from our working directory, as per below
+    - We can do that by invoking Pester from our working directory, as per below
     - If everything is working as intended, you should have passed the 4 tests (represented in our Pester test as 'It' blocks)
 
 ```powershell
@@ -228,17 +240,18 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 
 ![Pester test results showing 4 passed tests](./img/invokePester.png)
 
-## Part 5 - Pull Request and BuildAndRelease
+> Optional: `Invoke-MFPreFlight` runs everything the pull request and release pipelines will, locally: the tests, lint, a build, and a preview of the release notes. It's worth running before every pull request. See [Getting Started](../../getting-started.md#writing-your-first-function).
+
+## Part 5 - Pull Request and Build and Release
 
 ### Commit changes
 
-1. Commit _just_ our functions file with the `feat` commit prefix and a relevant comment
-   - Something like `feat: added get-helloWorld function`
-2. Now commit the pester test file using the `test` commit prefix
-    - Something like `test: added Pester testing for get-helloWorld`
-3. Publish your branch back to Azure DevOps
+1. Commit the function and its test together, with the `feat` commit prefix, the function's name as the scope, and what it does
+   - Something like `feat(Get-HelloWorld): greets the world, or someone by name`
+   - The subject is what your release notes will say, so describe the result. See [Commit Prefixes](../../commit-prefixes.md)
+2. Publish your branch back to Azure DevOps
 
->Hint: If you are not sure how to commit in VSCode, switch to the `Source Control` item in the left-most menu. You will need to _stage_ each file by clicking the small plus sign next the the filename. Enter the _commit_ message into the text box labelled _changes_, when ready, hit _commit_. Once all your files are committed, you can publish your branch with the `Publish Branch` button that replaces the `Commit` button
+>Hint: From the terminal, `git add source`, then `git commit -m "<your message>"`, then `git push -u origin feature/hello-world-function`. If you are not sure how to commit in VSCode, switch to the `Source Control` item in the left-most menu. You will need to _stage_ each file by clicking the small plus sign next to the filename. Enter the _commit_ message into the text box labelled _changes_, when ready, hit _commit_. Once all your files are committed, you can publish your branch with the `Publish Branch` button that replaces the `Commit` button
 
 > Note: Don't forget to checkout the Main branch on your local working directory before adding any more code.
 
@@ -258,7 +271,7 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
    - ![Automated Pester and PSScriptAnalyzer results posted as pull request comments](./img/tut_prComments.png)
 6. If everything is tracking well, our tests passed, there are no merge conflicts, and we should be ok to proceed to `Merge Pull Request`
 
-> If you want to explore your pester results in more details before a merge, you can click on `checks` and review the pipeline results in details. You can also check out the Code-Coverage results that get added as part of the Pester Test step.
+> If you want to explore your Pester results in more detail before a merge, you can click on `checks` and review the pipeline results in details. You can also check out the Code-Coverage results that get added as part of the Pester Test step.
 
 ### Build and Release
 
@@ -266,10 +279,10 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 2. Find and select the `Build and Release` pipeline associated to your repository
 3. Select the `Run Pipeline` option, a menu will appear. Fill out the fields appropriately and then choose `run workflow`
    - Branch should be main
-   - Leave **Release** at **Next Prerelease**. With no versions yet, this builds `1.0.1-prev001`
+   - Leave **Release** at **Next Prerelease**. With no versions yet, this builds `1.0.0-prev001`
    - Leave the **Advanced** options at their defaults
    - The feed name should match what you set in the Prerequisites
-        - If you changed the feedname, recommend you also update this form to reflect that change by editing the _buildAndRelease.yml_ file
+        - If you changed the feedname, recommend you also update this form to reflect that change by editing the _buildAndRelease.yml_ file. `Get-MFProjectTemplate` then shows it as changed by you, and `Update-MFProjectTemplate` writes later versions beside it as a `.new` file, rather than overwriting your change
    - ![Azure DevOps Run Pipeline form for Build and Release](./img/tut_runPipeline.png)
 4. Wait for our pipeline to finish. The run's **Extensions** tab shows a build summary: the version, what the module exports, and SHA256 checksums of the built files
    - ![Azure DevOps Extensions tab showing the build summary with version, exports and SHA256 checksums](./img/tut_buildSummary.png)
@@ -277,7 +290,7 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 
 >If you want to `manually` download and install your new module, you can download the nupkg from the package feed, rename the extension to `.zip` and uncompress to find your module.
 
-## Part 6 - Install locally with PSresourceGet
+## Part 6 - Install locally with PSResourceGet
 
 Your module is now in your Azure Artifacts feed. To install it, you need a personal access token with only **Packaging: Read**, from **User settings → Personal access tokens** in Azure DevOps, and to register the feed once on your machine:
 

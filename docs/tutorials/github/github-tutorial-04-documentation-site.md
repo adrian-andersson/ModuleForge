@@ -1,7 +1,7 @@
 ---
 layout: default
 title: Publishing a Documentation Site with GitHub Pages
-parent: Github
+parent: GitHub
 grand_parent: Tutorials
 nav_order: 4
 ---
@@ -169,10 +169,10 @@ The workflow needs to push a branch and open a pull request against your `docs` 
 The workflow is turned on by name, and goes in `.github/workflows/docsUpdate.yml` on your **default branch** (alongside your other ModuleForge workflows and your source, not on the `docs` branch). It **must** live on the default branch for its triggers to work, so add it the same way you land any other change to `main`: on a branch, then through a pull request.
 
 ```bash
-# on a feature branch off main
+git switch -c enable-docs-workflow   # a branch from an up-to-date main
 pwsh -Command "Add-MFProjectWorkflow -Name DocsUpdate"
 git add .github/workflows/docsUpdate.yml
-git commit -m "ci: turn on the docs update workflow"
+git commit -m "ci: each release opens a docs pull request"
 git push -u origin enable-docs-workflow
 # then open a PR into main and merge it
 ```
@@ -216,6 +216,8 @@ $releaseSelector = if('${{ github.event_name }}' -eq 'workflow_dispatch')
 
 Change the automatic value from `latest-release` to `latest-stable`, and a prerelease build will resolve to the most recent *stable* release instead. That is almost always already documented, so no PR is opened, while stable releases continue to generate docs as normal. The manual **Run workflow** trigger still lets you document any specific release, including a prerelease, on demand.
 
+Once you've edited it, `Get-MFProjectTemplate` reports `docsUpdate.yml` as changed by you, and `Update-MFProjectTemplate` writes ModuleForge's later versions beside it as `docsUpdate.yml.new`, for you to bring across, rather than overwriting your change.
+
 ---
 
 ## What you learned
@@ -232,5 +234,5 @@ Change the automatic value from `latest-release` to `latest-stable`, and a prere
 | --- | --- |
 | Write better help that becomes better docs | [PowerShell Style Recommendations](../../Concepts/PowerShellStyle.md) |
 | Understand the release flow that feeds the docs | [Build and Release Guide](../../build-and-release.md) |
-| Re-scaffold to get the latest workflow files | [Upgrade FAQ](../../faq.md) |
+| Update to the latest workflow files | [Updating Your Workflows and Templates](../updating-scaffold.md) |
 | Full function reference for `Write-MFModuleDocs` | [Write-MFModuleDocs](../../functions/Write-MFModuleDocs.md) |

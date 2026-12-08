@@ -28,7 +28,7 @@ ModuleForge replaces Plaster's scaffolding function and adds module compilation,
 
 These are task runners. You define tasks (test, build, publish) and wire them together. They are extremely flexible - and require you to write everything yourself.
 
-ModuleForge and PSake/Invoke-Build are not mutually exclusive. You can call ModuleForge functions (`Build-MFProject`, `Resolve-MFModuleCase`) from within a PSake task file or Invoke-Build script, or invoke the standalone `.\scripts\Invoke-MFPester.ps1` script for test runs, using ModuleForge as a library rather than as the orchestrator. This is a natural pattern if you already have an established build toolchain.
+ModuleForge and PSake/Invoke-Build are not mutually exclusive. You can call ModuleForge functions (`Build-MFProject`, `Resolve-MFModuleCase`) from within a PSake task file or Invoke-Build script, or invoke the standalone `./scripts/Invoke-MFPester.ps1` script for test runs, using ModuleForge as a library rather than as the orchestrator. This is a natural pattern if you already have an established build toolchain.
 
 ### Sampler
 
@@ -46,20 +46,22 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 
 | Capability | Detail |
 | --- | --- |
-| **One-command scaffold** | `New-MFProject` + `Add-MFGithubScaffold` or `Add-MFAzureDevOpsScaffold` |
+| **One-command scaffold** | `New-MFProject -Scaffold GitHub,AzureDevOps -ProjectRules -AddConventions` |
+| **Templates kept up to date** | `Get-MFProjectTemplate` and `Update-MFProjectTemplate` update the workflows and scripts a project has, keeping your own changes |
+| **A local preflight** | `Invoke-MFPreFlight` runs what the pipelines will, before a pull request |
 | **Module compilation** | Source folder → single `.psm1` with correct export list |
 | **SemVer with PSGallery V1 compatibility** | Zero-padded counters, lowercase prerelease labels, correct ordering |
 | **Automated changelog** | Commit prefixes feed `Get-MFGitChangeLog` - no manual release notes |
-| **CI/CD with hard-fail tests** | Pester blocks the build; PSScriptAnalyzer and coverage are advisory |
+| **CI/CD with hard-fail tests** | Failing Pester tests fail the pull request, and on GitHub stop Build and Release; PSScriptAnalyzer and coverage are advisory |
 | **Dual CI platform** | GitHub Actions and Azure DevOps with feature parity |
-| **Prerelease workflow** | Build → validate in feed → promote to stable, all via workflow triggers |
+| **Prerelease workflow** | Build → validate in feed → promote to stable, rebuilding the tested commit, all via workflow triggers |
 | **PSGallery publish** | One workflow, version duplicate guard, case resolution included |
 
 ---
 
 ## What ModuleForge Does Not Do
 
-**It is opinionated about structure.** Functions live in `source/functions/`, private helpers in `source/private/`, and so on. If you have an existing project with a different layout, ModuleForge's build step won't adapt to it - you would need to reorganise.
+**It is opinionated about structure.** Exported functions live in `source/functions/` or `source/public/`, private helpers in `source/private/`, and so on. If you have an existing project with a different layout, ModuleForge's build step won't adapt to it - you would need to reorganise.
 
 **It targets GitHub and Azure DevOps.** GitLab, Bitbucket, Bamboo, and TeamCity are not currently supported. Contributions are welcome.
 
@@ -67,7 +69,7 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 
 **It won't suit deeply customised pipelines.** If your CI/CD has ten stages, matrix builds across three operating systems, and custom deployment gates, the scaffolded workflows will feel too simple to build on. They are a starting point, not an enterprise pipeline framework.
 
-**It makes the test scope decision for you.** Pester runs against both your exported functions (`source/functions`) and your private functions (`source/private`), and measures coverage across both; classes, enums, and validation classes are excluded. If you want a separate home for integration tests, a root-level `tests` folder is auto-detected. What is fixed is *which* code is covered - you are still free to organise and write your tests however you like within that.
+**It makes the test scope decision for you.** Pester runs against both your exported functions (`source/functions` or `source/public`) and your private functions (`source/private`), and measures coverage across both; classes, enums, and validation classes are excluded. If you want a separate home for integration tests, a root-level `tests` folder is auto-detected. What is fixed is *which* code is covered - you are still free to organise and write your tests however you like within that.
 
 ---
 

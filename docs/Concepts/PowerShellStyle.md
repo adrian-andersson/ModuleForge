@@ -10,7 +10,7 @@ ModuleForge is deliberately opinionated about *structure* and *workflow*: where 
 
 This page is **not** a rulebook. It is a set of style preferences collected as a convenient starting point for teams who want a house style but would rather not write one from scratch. Adopt what fits, ignore what doesn't, and document any deliberate deviations in your function's `.NOTES` so the next reader knows it was a choice rather than an accident.
 
-> **This is guidance, not enforcement.** Nothing on this page is checked by the ModuleForge build. The only automated style feedback in a scaffolded project comes from PSScriptAnalyzer, which runs as a *soft-fail advisory* on your pull requests, see [Commit Strategy and PR Process](./CommitStrategy_And_PRProcess.md). Everything below is taste.
+> **This is guidance, not enforcement.** The ModuleForge build checks none of it. PSScriptAnalyzer reports some of it on your pull requests, as advice, see [Commit Strategy and PR Process](./CommitStrategy_And_PRProcess.md), and so do the optional [Project Rules](./ProjectRules.md), such as ArrayAddition, NestedFunctions and CrossPlatform. Everything below is taste.
 
 ---
 
@@ -185,7 +185,7 @@ Recommended habits within that shape:
 - Keep primary logic in `process`.
 - `end` and `clean` are optional. Prefer `clean` over `end` where both would apply, but note that **`clean` requires PowerShell 7.3+**, so call it out in `.NOTES` if you use it.
 - **Avoid nested functions** inside `begin` / `process` / `end` / `clean`. If you need a helper, make it a standalone private function under `source/private/` (it follows these same conventions and is not exported).
-- Write good Descriptions and Examples, and review them after function changes. The inline-help gets translated to Markdown if you have enabled the DocSite and good documentation stands out for all the right reasons.
+- Write good Descriptions and Examples, and review them after function changes. The inline-help gets translated to Markdown if you have a [documentation site](../tutorials/github/github-tutorial-04-documentation-site.md), and good documentation stands out for all the right reasons.
 - If you have a PSScriptAnalyzer rule that you want to accept, you can add the appropriate bypass rule just under the meta-data section and suppress it properly. E.g: `[Diagnostics.CodeAnalysis.SuppressMessage('PSAvoidUsingWriteHost', '', Justification='Write-Host makes sense in this function')]`
 - When reusing a variable name inside a `.ForEach{}` loop, clear it at the top of each iteration rather than trusting it to be empty:
 
@@ -200,7 +200,7 @@ Recommended habits within that shape:
 
 ## Code Examples and Pester Test Samples
 
-If you want examples that follow the styles in this guide, you are welcome to inspect the source code and pester tests of ModuleForge itself.
+If you want examples that follow the styles in this guide, you are welcome to inspect the source code and Pester tests of ModuleForge itself.
 
 ---
 

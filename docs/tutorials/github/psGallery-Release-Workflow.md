@@ -1,13 +1,13 @@
 ---
 layout: default
 title: Publishing your private modules to PSGallery
-parent: Github
+parent: GitHub
 grand_parent: Tutorials
 nav_order: 3
 ---
 # Publishing your private modules to PSGallery
 
-The `psgalleryRelease.yml` workflow publishes a tagged release from your GitHub Packages feed directly to [PSGallery](https://www.powershellgallery.com/). It is included in the ModuleForge GitHub scaffold and is triggered manually - you choose which release to publish and when.
+The `psgalleryRelease.yml` workflow publishes a tagged release from your GitHub Packages feed directly to [PSGallery](https://www.powershellgallery.com/). It is an optional workflow for GitHub projects, and you run it by hand, choosing which release to publish and when.
 
 > **PSGallery is permanent.** Once a version is published it cannot be deleted, only unlisted. Publish intentionally.
 
@@ -26,7 +26,7 @@ It adds `.github/workflows/psgalleryRelease.yml`, or, in a project from before M
 Commit the new file to `main` before continuing:
 
 ```text
-chore: add PSGallery release workflow
+ci: releases can be published to PSGallery
 ```
 
 ---
@@ -67,7 +67,7 @@ Controls which tagged release is published. The workflow fetches your full relea
 | `latest-stable` | The most recent release that is **not** marked as a prerelease |
 | `latest-prerelease` | The most recent release that **is** marked as a prerelease |
 
-> If you publish a prerelease version to PSGallery, it will appear there as a prerelease - hidden from `Find-PSResource` / `Find-Module` unless `-AllowPrerelease` is passed. Use `latest-stable` unless you specifically intend to publish a prerelease to PSGallery.
+> If you publish a prerelease version to PSGallery, it will appear there as a prerelease - hidden unless someone asks for prereleases, with `Find-PSResource -Prerelease` or `Find-Module -AllowPrerelease`. Use `latest-stable` unless you specifically intend to publish a prerelease to PSGallery.
 
 #### `dependency_source` (optional)
 
@@ -104,7 +104,7 @@ Leave it at the default unless you are testing a ModuleForge prerelease. Before 
 
 **"Module not found after install"** - The case resolution step failed. Check that `moduleForgeConfig.xml` is present and `moduleName` matches the module's manifest name exactly.
 
-**Workflow passes but module doesn't appear on PSGallery** - PSGallery indexing can take several minutes. Wait a few minutes and search again. If the module is a prerelease, use `Find-PSResource -Name YourModule -AllowPrerelease` to find it.
+**Workflow passes but module doesn't appear on PSGallery** - PSGallery indexing can take several minutes. Wait a few minutes and search again. If the module is a prerelease, use `Find-PSResource -Name YourModule -Prerelease` to find it.
 
 ---
 

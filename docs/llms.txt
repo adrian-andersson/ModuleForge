@@ -13,7 +13,7 @@ Key commands: New-MFProject starts a project; New-MFFunction adds a function and
 
 ## Guides
 
-- [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html): the Release choices, dry runs, and what a release does
+- [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html): the Release choices, the Pester gate, how Promote to Stable rebuilds what you tested, dry runs, and what a release does
 - [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html): the commit prefixes, scopes and breaking changes that write the release notes, and choosing a project's own
 - [FAQ and Troubleshooting](https://adrian-andersson.github.io/ModuleForge/faq.html): common questions and fixes
 - [Making the Most of Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/releases.html): the prerelease-to-stable rhythm in practice, and reading release notes

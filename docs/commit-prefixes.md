@@ -36,12 +36,22 @@ The **Type of change** column matches the pull request template. Any other prefi
 ## Commit Format
 
 ```
-<prefix>(<scope>)!: <short description in imperative mood>
+<prefix>(<scope>)!: <what the change does, as it will read in the release notes>
 ```
 
-The scope and `!` are optional, so most commits are just `<prefix>: <description>`. The description should complete the sentence "If applied, this commit will…". Keep it under 72 characters.
+The scope and `!` are optional, so many commits are just `<prefix>: <description>`.
 
-Only the first line, the subject, appears in the release notes. The body is yours for the detail, and the notes can [link to each change](./tutorials/releases.md#after-the-run), so readers can find it.
+Only the first line, the subject, appears in the release notes, so write it for someone reading them: **describe the result, in the present tense**, as the module now behaves. With the function as its scope, the subject reads as a sentence about it:
+
+```
+fix(Build-MFProject): fails when a source file can't be read, naming the file
+```
+
+rather than what you did to the code, such as `fix: handle IOException in file loop`.
+
+**120 characters or fewer reads best**, as one line in the release notes. It's a suggestion, not a limit: `Invoke-MFPreFlight`'s Commits check notes a longer subject, but never fails it. The body is yours for the detail, and the notes can [link to each change](./tutorials/releases.md#after-the-run), so readers can find it.
+
+> Older ModuleForge guidance asked for the imperative mood, "If applied, this commit will…", in under 72 characters, the git convention. It suits a commit log, but release notes read better when each line says what's different.
 
 ---
 
@@ -50,55 +60,55 @@ Only the first line, the subject, appears in the release notes. The body is your
 ### `feat:` - New function or capability
 
 ```
-feat: add Get-MFDependencyTree to map function call chains
-feat: add -IncludeChangeLog switch to Write-MFModuleDocs
+feat: Get-MFDependencyTree maps which functions call which
+feat(Write-MFModuleDocs): -IncludeChangeLog adds the changelog to the docs site
 ```
 
-Appears under **New Features** in the changelog. Signals a minor version bump.
+Appears under **New Features** in the changelog. It's a Feature, so the first one since the last stable release is the time for **New Prerelease Series: minor**.
 
 ---
 
 ### `fix:` - Bug fix
 
 ```
-fix: resolve incorrect version bump when patch increment is selected
-fix: handle empty commit history in Get-MFGitChangeLog
+fix(Get-MFNextSemver): a patch increment from a prerelease gives the next patch, not the same version
+fix(Get-MFGitChangeLog): returns an empty changelog for a repository with no commits, rather than failing
 ```
 
-Appears under **Bug Fixes** in the changelog. Signals a patch version bump.
+Appears under **Bug Fixes** in the changelog. A Fix: it goes in the next prerelease.
 
 ---
 
 ### `docs:` - Documentation only
 
 ```
-docs: update tutorial to use PSResourceGet syntax
-docs: add BeforeAll pattern to Pester testing guide
+docs: the tutorials install with PSResourceGet
+docs(Pester): the testing guide shows the BeforeAll pattern
 ```
 
-Appears under **Documentation Changes** in the changelog. No version bump - documentation changes do not trigger a release on their own.
+Appears under **Documentation Changes** in the changelog. Documentation changes don't need a release on their own.
 
 ---
 
 ### `refactor:` - Code change with no behaviour change
 
 ```
-refactor: extract version parsing into private function
-refactor: simplify dependency resolution logic
+refactor(Get-MFNextSemver): reads versions with a private function it shares with Get-MFGitLatestVersion
+refactor: dependency resolution is simpler, with the same results
 ```
 
-Appears under **Code Rewrite/Refactor** in the changelog. Signals a patch version bump.
+Appears under **Code Rewrite/Refactor** in the changelog. A Fix, as far as the Release choice goes: it goes in the next prerelease.
 
 ---
 
 ### `perf:` - Performance improvement
 
 ```
-perf: cache dependency tree results for large source folders
-perf: reduce redundant git calls in Get-MFGitLatestVersion
+perf(Get-MFDependencyTree): caches its results, so large source folders map faster
+perf(Get-MFGitLatestVersion): calls git once, not once per tag
 ```
 
-Appears under **Performance Improvements** in the changelog. Signals a patch version bump.
+Appears under **Performance Improvements** in the changelog. A Fix, as far as the Release choice goes: it goes in the next prerelease.
 
 ---
 
@@ -106,32 +116,32 @@ Appears under **Performance Improvements** in the changelog. Signals a patch ver
 
 ```
 chore: tidy the .gitignore
-chore: bump required PSScriptAnalyzer version to 1.24.0
+chore: pin PSScriptAnalyzer 1.25.0 in BuildDependencies.psd1
 ```
 
-Excluded from the default changelog. No version bump.
+Excluded from the default changelog. Doesn't need a release on its own.
 
 ---
 
 ### `ci:` - Workflows and pipelines
 
 ```
-ci: update GitHub Actions runner to ubuntu-24.04
+ci: the workflows run on ubuntu-24.04
 ci: Pester runs stop after 30 minutes, so a hung test fails rather than holding a runner
 ```
 
-Excluded from the default changelog, listed under **CI and Pipeline Changes** if your project turns it on. No version bump.
+Excluded from the default changelog, listed under **CI and Pipeline Changes** if your project turns it on. Doesn't need a release on its own.
 
 ---
 
 ### `test:` - Adding or updating tests only
 
 ```
-test: add coverage for empty parameter set in New-MFProject
-test: fix BeforeAll dependency order for class-dependent functions
+test(New-MFProject): covers an empty parameter set
+test: class-dependent functions' tests load the classes first
 ```
 
-Excluded from the default changelog. No version bump.
+Excluded from the default changelog. Doesn't need a release on its own.
 
 ---
 
@@ -141,8 +151,8 @@ Put the part of your module a change is about in brackets after the prefix, usua
 
 ```
 feat(Get-LaunchSiteReport): the report says when it was made
-fix(Get-LaunchSiteReport): count only the search paths that aren't empty
-docs: add a tutorial for private feeds
+fix(Get-LaunchSiteReport): counts only the search paths that aren't empty
+docs: a tutorial for private feeds
 ```
 
 The release notes group changes by scope, under each section:
@@ -154,10 +164,10 @@ The release notes group changes by scope, under each section:
 
 ## Bug Fixes
 - Get-LaunchSiteReport
-  - count only the search paths that aren't empty
+  - counts only the search paths that aren't empty
 
 ## Documentation Changes
-- add a tutorial for private feeds
+- a tutorial for private feeds
 ```
 
 Changes without a scope are listed first, as they are. Scopes are optional, so use them where grouping helps a reader.
@@ -169,13 +179,13 @@ Changes without a scope are listed first, as they are. Scopes are optional, so u
 Mark a change that breaks something released as stable with `!` after the prefix, or its scope:
 
 ```
-feat(Get-LaunchCredential)!: report the API key's length as ApiKeyCharacters, not ApiKeyLength
+feat(Get-LaunchCredential)!: reports the API key's length as ApiKeyCharacters, not ApiKeyLength
 ```
 
 Or add a `BREAKING CHANGE:` line to the commit's body:
 
 ```
-refactor: rename -Path to -LiteralPath
+refactor(Get-Thing): -Path is now -LiteralPath, so wildcards are read as text
 
 BREAKING CHANGE: -Path is now -LiteralPath
 ```
