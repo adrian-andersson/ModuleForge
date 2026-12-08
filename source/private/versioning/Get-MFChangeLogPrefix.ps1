@@ -53,14 +53,14 @@ function Get-MFChangeLogPrefix
 
         #Type is the pull request template's type of change. Example is for Get-MFGitPrefixHelp
         $defaults = @(
-            @{ Prefix = 'feat'; Heading = 'New Features'; Included = $true; Type = 'Feature'; Example = 'add -IncludeChangeLog switch to Write-MFModuleDocs' }
-            @{ Prefix = 'fix'; Heading = 'Bug Fixes'; Included = $true; Type = 'Fix'; Example = 'handle empty commit history in Get-MFGitChangeLog' }
-            @{ Prefix = 'perf'; Heading = 'Performance Improvements'; Included = $true; Type = 'Fix'; Example = 'reduce redundant git calls in Get-MFGitLatestVersion' }
-            @{ Prefix = 'refactor'; Heading = 'Code Rewrite/Refactor'; Included = $true; Type = 'Fix'; Example = 'simplify dependency resolution logic' }
-            @{ Prefix = 'docs'; Heading = 'Documentation Changes'; Included = $true; Type = 'Non-module'; Example = 'update tutorial to use PSResourceGet syntax' }
+            @{ Prefix = 'feat'; Heading = 'New Features'; Included = $true; Type = 'Feature'; Example = 'Write-MFModuleDocs -IncludeChangeLog adds a changelog page' }
+            @{ Prefix = 'fix'; Heading = 'Bug Fixes'; Included = $true; Type = 'Fix'; Example = 'Get-MFGitChangeLog returns an empty changelog for a new repository' }
+            @{ Prefix = 'perf'; Heading = 'Performance Improvements'; Included = $true; Type = 'Fix'; Example = 'Get-MFGitLatestVersion calls git once, not once per tag' }
+            @{ Prefix = 'refactor'; Heading = 'Code Rewrite/Refactor'; Included = $true; Type = 'Fix'; Example = 'dependency resolution is simpler, with the same results' }
+            @{ Prefix = 'docs'; Heading = 'Documentation Changes'; Included = $true; Type = 'Non-module'; Example = 'the tutorials install with PSResourceGet' }
             @{ Prefix = 'chore'; Heading = 'Chores'; Included = $false; Type = 'Non-module'; Example = 'tidy the .gitignore' }
-            @{ Prefix = 'ci'; Heading = 'CI and Pipeline Changes'; Included = $false; Type = 'Non-module'; Example = 'update GitHub Actions runner to ubuntu-24.04' }
-            @{ Prefix = 'test'; Heading = 'Testing'; Included = $false; Type = 'Non-module'; Example = 'add coverage for empty parameter set in New-MFProject' }
+            @{ Prefix = 'ci'; Heading = 'CI and Pipeline Changes'; Included = $false; Type = 'Non-module'; Example = 'the workflows run on ubuntu-24.04' }
+            @{ Prefix = 'test'; Heading = 'Testing'; Included = $false; Type = 'Non-module'; Example = 'New-MFProject''s tests cover an empty parameter set' }
         )
     }
     process{
