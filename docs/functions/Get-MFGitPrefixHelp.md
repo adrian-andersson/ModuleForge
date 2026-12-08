@@ -48,7 +48,7 @@ ModuleForge commit prefixes
 Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
 FORMAT
-  <prefix>(<scope>)!: <short description in imperative mood>
+  <prefix>(<scope>)!: <what the change does, as the release notes will say it>
 ...
 
 ### EXAMPLE 2
