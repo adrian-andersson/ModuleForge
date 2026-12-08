@@ -110,6 +110,10 @@ Start from the [test sample](#a-test). What it shows, and why:
 - **It loads its dependencies by file name** with `scripts/Get-MFTestDependency.ps1`, which finds each one anywhere under `source/`. Files can move between folders without breaking tests.
 - **It checks the function came from the file, not an installed copy of the module**, which would pass for the wrong reason.
 - **Mock anything that reaches outside the function:** other modules, the network, the file system outside `$TestDrive`, and the date and time when results depend on them.
+- **Tests run unattended, with no one to answer a prompt:** in CI, in `Invoke-MFPreFlight`'s background process, and in an AI assistant's shell. A test that waits for input doesn't fail, it hangs until the run times out. So:
+  - **Mock what asks the user:** `Read-Host`, `Get-Credential`, `Out-GridView`, and anything that opens a window or a browser.
+  - **Answer confirmations in the call**, with `-Confirm:$false` or `-Force`, and give every mandatory parameter, as a missing one prompts for it.
+  - **Write functions to take their input as parameters**, with prompting, if any, only as a fallback when one isn't given. They're then easy to test, and to script.
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
 
