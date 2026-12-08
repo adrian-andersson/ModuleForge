@@ -15,7 +15,10 @@ function Invoke-MFPreFlight
                              default branch. A Warning for a subject with no prefix, or one the project doesn't know, as
                              it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
                              it reads poorly as a line in the notes, without changing the status
-              Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it
+              Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
+                             -TestScope Changed runs only the tests for the files changed since the branch left the
+                             default branch, without coverage: a quicker check while you work, but the full run is the one
+                             that counts, as a test that only uses a changed function through another isn't found
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
@@ -54,6 +57,19 @@ function Invoke-MFPreFlight
             ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.2.0-prev003: 4 entries
 
         .EXAMPLE
+            Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest
+
+            #### DESCRIPTION
+            A quicker check while you work: only the tests for what the branch has changed, and no build.
+
+            #### OUTPUT
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ...
+            Tests        Passed   00:00:05 12 passed, 0 failed, from 2 test files for the 3 files changed since it left main. Only these, so no coverage
+            ...
+
+        .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
             #### DESCRIPTION
@@ -85,6 +101,11 @@ function Invoke-MFPreFlight
         [Parameter()]
         [ValidateSet('Prerelease','Stable')]
         [string]$ReleaseNotes = 'Prerelease',
+        #The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
+        #branch left the default branch, or on it, since the last release, for a quicker check while you work
+        [Parameter()]
+        [ValidateSet('All','Changed')]
+        [string]$TestScope = 'All',
         #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
         [switch]$FailOnError,
         #Name of the ModuleForge config file
@@ -178,6 +199,22 @@ function Invoke-MFPreFlight
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
         $knownPrefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue | ForEach-Object { $_.Prefix })
 
+        #Where the work being checked starts, for the Commits check and -TestScope Changed: where the branch left the default
+        #branch, or on the default branch, the last release. Run from the project's root
+        $getSince = {
+            $current = "$(git branch --show-current 2>$null)".Trim()
+            $default = "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
+            if(!$default){ $default = @('main','master').Where({ git rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
+            $defaultName = $default -replace '^origin/', ''
+            if($default -and $current -and $current -ne $defaultName)
+            {
+                $base = "$(git merge-base HEAD $default 2>$null)".Trim()
+                if($base){ return @{ Base = $base; From = "since it left $defaultName" } }
+            }
+            $lastTag = @(Get-MFGitVersionTag -ErrorAction Stop)[0].Tag
+            if($lastTag){ @{ Base = $lastTag; From = "since $lastTag" } }else{ @{ Base = $null; From = 'since the first commit' } }
+        }
+
         foreach($step in $steps)
         {
             $progress.Step = $step
@@ -212,24 +249,9 @@ function Invoke-MFPreFlight
                 'Commits' {
                     try{
                         Push-Location -LiteralPath $root
-                        #The branch's own commits, since it left the default branch. On the default branch, since the last release
-                        $current = "$(git branch --show-current 2>$null)".Trim()
-                        $default = "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
-                        if(!$default){ $default = @('main','master').Where({ git rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
-                        $defaultName = $default -replace '^origin/', ''
-                        $range = $null
-                        $from = $null
-                        if($default -and $current -and $current -ne $defaultName)
-                        {
-                            $base = "$(git merge-base HEAD $default 2>$null)".Trim()
-                            if($base){ $range = "$base..HEAD"; $from = "since it left $defaultName" }
-                        }
-                        if(!$range)
-                        {
-                            $lastTag = @(Get-MFGitVersionTag -ErrorAction Stop)[0].Tag
-                            $range = if($lastTag){ "$lastTag..HEAD" }
-                            $from = if($lastTag){ "since $lastTag" }else{ 'since the first commit' }
-                        }
+                        $since = & $getSince
+                        $range = if($since.Base){ "$($since.Base)..HEAD" }
+                        $from = $since.From
                         $commits = @(Get-MFGitCommit -Range $range)
                         #Problems lose a commit from the release notes, so they're a Warning. Notes are only advice: a long
                         #subject reads poorly as a line in the notes, but nothing is lost, so it doesn't change the status
@@ -289,12 +311,41 @@ function Invoke-MFPreFlight
                         & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
                         continue
                     }
+                    #-TestScope Changed: only the tests for what's changed, without coverage, as it would only measure some
+                    $scopeArguments = ''
+                    $scopeNote = ''
+                    $untested = @()
+                    if($TestScope -eq 'Changed')
+                    {
+                        try{
+                            Push-Location -LiteralPath $root
+                            $since = & $getSince
+                        }catch{
+                            $since = @{ Base = $null }
+                        }finally{
+                            Pop-Location
+                        }
+                        if(!$since.Base)
+                        {
+                            $scopeNote = ', every test, as there was nothing to compare the changes with'
+                        }else{
+                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base
+                            $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
+                            if(!$changes.TestFiles.Count)
+                            {
+                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)" $untested
+                                continue
+                            }
+                            $scopeArguments = " -SkipCodeCoverage -TestPath $(($changes.TestFiles | ForEach-Object { & $quote (Join-Path -Path $root -ChildPath $_) }) -join ',')"
+                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From). Only these, so no coverage"
+                        }
+                    }
                     $progress.Total = 0
                     $progress.Failed = 0
                     $progress.Files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
                     $progress.Detail = 'finding the tests'
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
-`$r = & $(& $quote $script) -Verbosity Normal
+`$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
     Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
@@ -304,8 +355,9 @@ function Invoke-MFPreFlight
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     $summary = "$($run.Passed) passed, $($run.Failed) failed$(if($null -ne $run.Coverage){ ", coverage $($run.Coverage)%" })"
                     if($run.FailedContainers){ $summary += ", $($run.FailedContainers) test files failed outside a test" }
+                    $summary += $scopeNote
                     $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }
-                    & $newResult $step $status $summary @($run.FailedTests)
+                    & $newResult $step $status $summary @(@($run.FailedTests) + $untested)
                 }
                 'Lint' {
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @'
