@@ -82,7 +82,9 @@ LONG DESCRIPTION
         New Prerelease Series: major    once, for a breaking change
         New Prerelease Series: minor    once, for new features
         Next Prerelease                 each build after that
-        Promote to Stable               when the prerelease is good
+        Promote to Stable               when the last prerelease is tested
+    Promote to Stable rebuilds that prerelease's commit, so it stops if
+    anything has merged since, unless you allow unreleased changes.
     Prefixes don't choose the version. Invoke-MFPreFlight says which choice
     the changes since the last stable release need.
 
