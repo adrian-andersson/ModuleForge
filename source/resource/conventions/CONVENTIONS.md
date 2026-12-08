@@ -213,11 +213,11 @@ Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight`
 
 - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
 - **Next Prerelease**, for each build after that, as often as you like.
-- **Promote to Stable**, when the latest prerelease is tested and ready. It builds the same changes as a stable version.
+- **Promote to Stable**, when the latest prerelease is tested and ready. It rebuilds the commit that prerelease was built from, as the stable version, rather than relabelling the prerelease's package, as the version is written into the manifest and the release notes. It stops if anything has been merged since that prerelease, as no prerelease has tested it: run Next Prerelease first, or tick **allow_unreleased_changes** to promote anyway.
 
 Before you run it:
 
-- **Pester must have passed on the newest commit on `main`.** Build and Release checks this first, and stops if not. So merge one pull request, let its Pester run finish, then build. If several pull requests merge in a row, let Pester finish on the last, or rebase each onto `main` before merging it.
+- **Pester must have passed on the commit being released.** Build and Release checks this first, and stops if not. For a merge, the run on the pull request's last commit counts. On GitHub it looks the run up by commit, so Pester running on another pull request meanwhile doesn't matter. On Azure DevOps, the branch policy's build validation runs Pester on each pull request instead. If several pull requests merge in a row, rebase each onto `main` before merging it, so the last one's Pester run tested them together.
 - **Try a dry run** when unsure. It works out the version and builds, without tagging, releasing or publishing anything.
 
 Each run starts its summary with a **release plan**, the latest version, the choice, and the version it builds, then tags the commit, publishes the package, and, on GitHub, adds a release with the notes. A rerun of a run that already tagged its commit finishes that version, rather than making another.

@@ -31,9 +31,10 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
         $semver = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('$nextVersion = get-mfNextSemver @nextVerSplat', [StringComparison]::OrdinalIgnoreCase) })
         #The last reading of the choice before it, in case a template reads it in an earlier step too
         $first = [array]::FindLastIndex($lines, $semver, [Predicate[string]]{ param($l) $l.Contains('$choice = ($env:RELEASE', [StringComparison]::OrdinalIgnoreCase) })
-        #The } closing the first release's else
-        $last = $semver + 1
         $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
+        #The } closing the first release's else, at the same indent as the choice
+        $last = $semver + 1
+        while($lines[$last].Trim() -ne '}' -or ($lines[$last].Length - $lines[$last].TrimStart().Length) -ne $indent){ $last++ }
         $code = ($lines[$first..$last] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
         $patternLine = ($lines | Where-Object { $_.TrimStart().StartsWith('$semverTag = ') } | Select-Object -First 1).Trim()
         $code = "$patternLine`n$code"
@@ -49,11 +50,13 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
         Pop-Location
 
         $invokeVersion = {
-            param([string]$Release, [string[]]$Tags, [object]$StartVersion, [string]$Latest = '1.0.0')
+            param([string]$Release, [string[]]$Tags, [object]$StartVersion, [string]$Latest = '1.0.0', [int]$CommitsAfter, [switch]$Allow)
             Push-Location $repo
             try{
                 git tag --list | ForEach-Object { git tag -d $_ } | Out-Null
                 $Tags.ForEach{ git tag $_ }
+                for($i = 1; $i -le $CommitsAfter; $i++){ git commit -q --allow-empty -m "fix: after the prerelease $i" }
+                $env:ALLOW_UNRELEASED_CHANGES = if($Allow){ 'true' }else{ 'false' }
                 $config = [PSCustomObject]@{ moduleName = 'TestModule' }
                 if($null -ne $StartVersion){ $config | Add-Member -NotePropertyName startVersion -NotePropertyValue $StartVersion }
                 $config | Export-Clixml -Path (Join-Path $repo 'moduleForgeConfig.xml')
@@ -62,7 +65,7 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
                 . ([scriptblock]::Create($code))
                 "$nextVersion"
             }finally{
-                Remove-Item Env:RELEASE -ErrorAction Ignore
+                Remove-Item Env:RELEASE, Env:ALLOW_UNRELEASED_CHANGES -ErrorAction Ignore
                 Pop-Location
             }
         }
@@ -88,6 +91,22 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
 
     It 'Should ignore the start version once there is a release' {
         & $invokeVersion -Release 'Next Prerelease (x.y.z-prevN -> prevN+1)' -Tags @('v1.2.0') -StartVersion 5 -Latest '1.2.0' | Should -Be '1.2.1-prev001'
+    }
+
+    It 'Should promote the last prerelease when nothing has been merged since' {
+        & $invokeVersion -Release 'Promote to Stable (rebuilds the last prerelease''s commit as x.y.z)' -Tags @('v1.1.0-prev002') -Latest '1.1.0-prev002' | Should -Be '1.1.0'
+    }
+
+    It 'Should refuse Promote to Stable with commits since the last prerelease, naming them' {
+        { & $invokeVersion -Release 'Promote to Stable (rebuilds the last prerelease''s commit as x.y.z)' -Tags @('v1.1.0-prev002') -Latest '1.1.0-prev002' -CommitsAfter 2 } | Should -Throw '*2 commit(s) since v1.1.0-prev002*fix: after the prerelease*'
+    }
+
+    It 'Should promote anyway with commits since the last prerelease when allow_unreleased_changes is ticked' {
+        & $invokeVersion -Release 'Promote to Stable (rebuilds the last prerelease''s commit as x.y.z)' -Tags @('v1.1.0-prev002') -Latest '1.1.0-prev002' -CommitsAfter 1 -Allow | Should -Be '1.1.0'
+    }
+
+    It 'Should let Next Prerelease take commits since the last prerelease' {
+        & $invokeVersion -Release 'Next Prerelease (x.y.z-prevN -> prevN+1)' -Tags @('v1.1.0-prev002') -Latest '1.1.0-prev002' -CommitsAfter 1 | Should -Be '1.1.0-prev003'
     }
 
     It 'Should treat a tag that is not a semantic version as no release' {
