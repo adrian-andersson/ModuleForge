@@ -30,7 +30,7 @@ function Add-MFProjectScripts
             Add-MFProjectScripts -Force
 
             #### DESCRIPTION
-            Copies script templates and overwrites any existing files in the scripts folder.
+            Copies script templates, overwriting any existing files in the scripts folder, and BuildDependencies.psd1, resetting its pins. To update the scripts and keep your changes, use Update-MFProjectTemplate instead.
 
         .NOTES
             Author: Adrian Andersson

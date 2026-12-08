@@ -19,7 +19,7 @@ function Get-MFGitPrefixHelp
         Full guide: https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html
 
         FORMAT
-          <prefix>(<scope>)!: <short description in imperative mood>
+          <prefix>(<scope>)!: <what the change does, as the release notes will say it>
         ...
 
     .EXAMPLE
@@ -78,8 +78,8 @@ function Get-MFGitPrefixHelp
         $sections = [ordered]@{
             Format = @(
                 'FORMAT'
-                '  <prefix>(<scope>)!: <short description in imperative mood>'
-                '  Should complete "If applied, this commit will...". Under 72 characters.'
+                '  <prefix>(<scope>)!: <what the change does, as the release notes will say it>'
+                '  Describe the result, in the present tense. 120 characters or fewer reads best.'
                 '  (<scope>) is optional, and lists the entry under a bullet for the scope.'
                 '  ! is optional, and lists it first, under Breaking Changes.'
             )
@@ -93,8 +93,8 @@ function Get-MFGitPrefixHelp
             Examples = @(
                 'EXAMPLES'
                 $($prefixes.where{$_.Example}.foreach{"  $($_.Prefix): $($_.Example)"})
-                '  feat(Get-Thing): add -Force to skip the confirmation'
-                '  fix(Get-Thing)!: return objects, not strings'
+                '  feat(Get-Thing): adds -Force, to skip the confirmation'
+                '  fix(Get-Thing)!: returns objects, not strings'
             )
             Release = @(
                 'RELEASE'
@@ -104,7 +104,8 @@ function Get-MFGitPrefixHelp
                 '  One or more feat:              New Prerelease Series: minor'
                 '  Anything else                  Next Prerelease'
                 '  Start a series once, run Next Prerelease until it is ready, then'
-                '  Promote to Stable.'
+                '  Promote to Stable. It rebuilds the last prerelease, so if anything has'
+                '  merged since, build a Next Prerelease and test that first.'
             )
             Gotchas = @(
                 'GOTCHAS'
