@@ -26,10 +26,11 @@ function Invoke-MFPreFlight
               ReleaseNotes   the next release's notes, with the title Build and Release gives them
 
             Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
-            change the result, and your session is left as it was. -Skip leaves checks out.
+            change the result, and your session is left as it was. -Skip leaves checks out. While a check runs, the
+            progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
 
-            Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), a
-            Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+            Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
+            Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
             -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
 
         .EXAMPLE
@@ -39,18 +40,18 @@ function Invoke-MFPreFlight
             Every check, for the project in the current folder.
 
             #### OUTPUT
-            Step         Status   Summary
-            ----         ------   -------
-            ModuleForge  Passed   1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
-            Templates    Passed   14 current, 1 changed by you
-            Commits      Warning  1 of 3 commits since it left main would be left out of the release notes by mistake
-            Tests        Passed   37 passed, 0 failed, coverage 97%
-            Lint         Findings 0 errors, 3 warnings, 1 information, in 12 files
-            ProjectRules Passed   ArrayAddition Clean, HelpExamples Clean
-            Build        Passed   0.0.0-zprev004
-            BuildTest    Passed   27 passed, 0 failed, against 0.0.0-zprev004
-            NextRelease  Passed   Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested. 2 new features since v1.1.0
-            ReleaseNotes Passed   Prerelease Change Log since v1.2.0-prev003: 4 entries
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+            Templates    Passed   00:00:01 14 current, 1 changed by you
+            Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes by mistake
+            Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
+            Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
+            ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
+            Build        Passed   00:00:04 0.0.0-zprev004
+            BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
+            NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested. 2 new features since v1.1.0
+            ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.2.0-prev003: 4 entries
 
         .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
@@ -107,13 +108,59 @@ function Invoke-MFPreFlight
 
         $newResult = {
             param([string]$Step, [string]$Status, [string]$Summary, $Detail)
-            $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail }
+            $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Duration = $null; Summary = $Summary; Detail = $Detail }
             $item.PSObject.Members.Add([Management.Automation.PSMemberSet]::new('PSStandardMembers', [Management.Automation.PSMemberInfo[]]@(
-                [Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('Step','Status','Summary'))
+                [Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('Step','Status','Duration','Summary'))
             )))
             $item
         }
         $quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
+
+        #Progress: the check, what it's on, and how long it's taken, so a long check, such as the tests, is seen to be working
+        $progress = @{ Step = ''; Index = 0; Count = 1; Detail = ''; Fraction = 0; Shown = [datetime]::MinValue }
+        $formatElapsed = {
+            param([TimeSpan]$Elapsed)
+            if($Elapsed.TotalMinutes -ge 1){ '{0}m {1:00}s' -f [int][math]::Floor($Elapsed.TotalMinutes), $Elapsed.Seconds }else{ '{0}s' -f $Elapsed.Seconds }
+        }
+        $showProgress = {
+            param($Elapsed, [switch]$Force)
+            #At most four times a second, as a test run can write thousands of lines
+            if(!$Force -and ([datetime]::UtcNow - $progress.Shown).TotalMilliseconds -lt 250){ return }
+            $progress.Shown = [datetime]::UtcNow
+            $status = $progress.Step
+            if($progress.Detail){ $status += ": $($progress.Detail)" }
+            if($null -ne $Elapsed){ $status += ", $(& $formatElapsed $Elapsed)" }
+            $percent = [math]::Min(100, [int](100 * ($progress.Index + $progress.Fraction) / $progress.Count))
+            Write-Progress -Activity 'Invoke-MFPreFlight' -Status $status -PercentComplete $percent
+        }
+        #For most checks, the last line the check wrote
+        $onOutput = {
+            param([string]$Line, $Elapsed)
+            if($Line.Trim())
+            {
+                $text = $Line.Trim()
+                $progress.Detail = if($text.Length -gt 80){ $text.Substring(0, 77) + '...' }else{ $text }
+            }
+            & $showProgress $Elapsed
+        }
+        #For the tests, the test files Pester has finished, out of all of them, and the tests that failed. A file that passes
+        #gets a line of its own. One with a failure doesn't, but its failures name it, so files are counted by the names seen
+        $onTestOutput = {
+            param([string]$Line, $Elapsed)
+            if($Line)
+            {
+                if($Line -match '^Running tests from (\d+) files?'){ $progress.Total = [int]$Matches[1] }
+                foreach($match in [regex]::Matches($Line, '[^\s,''"]+\.Tests\.ps1', 'IgnoreCase')){ $null = $progress.Files.Add($match.Value) }
+                if($Line -match '^\[-\] ' -and $Line -notmatch '^\[-\] Discovery in '){ $progress.Failed++ }
+                if($progress.Total)
+                {
+                    $done = [math]::Min($progress.Files.Count, $progress.Total)
+                    $progress.Fraction = $done / $progress.Total
+                    $progress.Detail = "$done of $($progress.Total) test files$(if($progress.Failed){ ", $($progress.Failed) failed so far" })"
+                }
+            }
+            & $showProgress $Elapsed
+        }
     }
     process{
         $getRootSplat = @{ConfigFile = $ConfigFile}
@@ -133,7 +180,13 @@ function Invoke-MFPreFlight
 
         foreach($step in $steps)
         {
-            Write-Progress -Activity 'Invoke-MFPreFlight' -Status $step -PercentComplete (100 * $steps.IndexOf($step) / $steps.Count)
+            $progress.Step = $step
+            $progress.Index = $steps.IndexOf($step)
+            $progress.Count = $steps.Count
+            $progress.Detail = ''
+            $progress.Fraction = 0
+            & $showProgress -Force
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
             $stepResult = switch($step)
             {
                 'Templates' {
@@ -236,8 +289,12 @@ function Invoke-MFPreFlight
                         & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
                         continue
                     }
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
-`$r = & $(& $quote $script) -Verbosity None
+                    $progress.Total = 0
+                    $progress.Failed = 0
+                    $progress.Files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    $progress.Detail = 'finding the tests'
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
+`$r = & $(& $quote $script) -Verbosity Normal
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
     Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
@@ -251,13 +308,13 @@ function Invoke-MFPreFlight
                     & $newResult $step $status $summary @($run.FailedTests)
                 }
                 'Lint' {
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @'
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @'
 if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ $result = @{ NotAvailable = $true }; return }
 $paths = @('functions','public','private' | ForEach-Object { Join-Path -Path 'source' -ChildPath $_ } | Where-Object { Test-Path $_ })
 $files = @(if($paths){ Get-ChildItem -Recurse -Include '*.ps1' -Exclude '*.Tests.ps1' -Path $paths })
 #The lint pipeline's settings, given explicitly, so a settings file in the project can't change them
 $settings = @{ Severity = @('Error','Warning','Information'); ExcludeRules = @('PSAvoidTrailingWhitespace') }
-$findings = @(foreach($file in $files){ Invoke-ScriptAnalyzer -Path $file.FullName -Settings $settings })
+$findings = @(foreach($file in $files){ Write-Host "$([array]::IndexOf($files, $file) + 1) of $($files.Count) files: $($file.Name)"; Invoke-ScriptAnalyzer -Path $file.FullName -Settings $settings })
 $result = @{
     Files = $files.Count
     Errors = @($findings | Where-Object Severity -eq 'Error').Count
@@ -279,9 +336,9 @@ $result = @{
                         & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
                         continue
                     }
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvailable = `$true }; return }
-`$r = & $(& $quote $script) -ProjectPath $(& $quote $root) 6>`$null
+`$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
 `$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count } }) }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
@@ -293,9 +350,9 @@ if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvaila
                     & $newResult $step $status $summary $sets
                 }
                 'Build' {
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 Import-Module $(& $quote $moduleForgeImport) -Force
-`$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile) 6>`$null)" }
+`$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile))" }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "$($run.Error)"; continue }
                     $built = $run.Version
@@ -314,7 +371,7 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                         continue
                     }
                     #The build folder first in PSModulePath, so the tests find the local build as Build Test finds the release
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -Script @"
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 `$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
 `$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
 `$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) }
@@ -350,7 +407,8 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                     }
                 }
             }
-            #Each result as its check finishes, and the failures kept for -FailOnError
+            #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError
+            $stepResult.Duration = [TimeSpan]::FromSeconds([math]::Round($stopwatch.Elapsed.TotalSeconds))
             $stepResult
             if($stepResult.Status -eq 'Failed'){ $failed.Add($step) }
         }

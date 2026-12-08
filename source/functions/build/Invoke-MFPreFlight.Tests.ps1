@@ -150,6 +150,39 @@ Describe 'Invoke-MFPreFlight when checks fail' {
     }
 }
 
+Describe 'Invoke-MFPreFlight progress and durations' {
+    It 'Should give each check''s duration, in whole seconds, and show it' {
+        Mock Invoke-MFChildPowerShell $passingRun
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'durations') -Skip (& $skipAllBut 'ModuleForge','Lint'))
+        $results.Duration | ForEach-Object { $_ | Should -BeOfType [TimeSpan]; $_.Milliseconds | Should -Be 0 }
+        ($results | Format-Table | Out-String) | Should -BeLike '*Duration*'
+    }
+
+    #Each line a little apart, as the progress is shown at most four times a second
+    It 'Should show the test files Pester has finished, and the failures so far, as Pester writes them' {
+        Mock Write-Progress {}
+        Mock Invoke-MFChildPowerShell {
+            foreach($line in @(
+                'Running tests from 4 files.'
+                '[+] C:\p\source\functions\Get-A.Tests.ps1 1.2s (3 tests)'
+                '[-] Get-B.Should work 30ms'
+                ' at <ScriptBlock>, C:\p\source\functions\Get-B.Tests.ps1:12'
+                '[-] Discovery in C:\p\tests\Broken.Tests.ps1 failed with:'
+            )){ Start-Sleep -Milliseconds 260; & $OnOutput $line ([TimeSpan]::FromSeconds(135)) }
+            & $passingRun
+        } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'progress') -Skip (& $skipAllBut 'Tests')
+        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Tests: 3 of 4 test files, 1 failed so far, 2m 15s' }
+    }
+
+    It 'Should show the last line a check wrote, with the time it''s taken' {
+        Mock Write-Progress {}
+        Mock Invoke-MFChildPowerShell { Start-Sleep -Milliseconds 260; & $OnOutput '3 of 9 files: Get-Thing.ps1' ([TimeSpan]::FromSeconds(4)); & $passingRun } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'lintProgress') -Skip (& $skipAllBut 'Lint')
+        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Lint: 3 of 9 files: Get-Thing.ps1, 4s' }
+    }
+}
+
 Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
     BeforeAll{
         Mock Invoke-MFChildPowerShell $passingRun
