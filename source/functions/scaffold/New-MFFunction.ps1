@@ -25,6 +25,11 @@ function New-MFFunction
             It won't create a file whose name is already used anywhere under source, as the build and the tests both find
             files by name. A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
 
+            -Only makes one of the two files. -Only Test is for code that's already written, such as a module brought
+            across from another project: it finds the file by name, makes its test, and lists the files it uses in the
+            test's BeforeAll, from Get-MFDependencyTree, so the test loads what it needs. -SkipDependency leaves them out.
+            Pipe files from Get-ChildItem to make a test for each.
+
         .EXAMPLE
             New-MFFunction -Name Get-Thing
 
@@ -32,7 +37,7 @@ function New-MFFunction
             Adds a public function, exported by the module, and its test.
 
             #### OUTPUT
-            source/functions/Get-Thing.ps1 and source/functions/Get-Thing.Tests.ps1, or in source/public, when that's the
+            source/public/Get-Thing.ps1 and source/public/Get-Thing.Tests.ps1, or in source/functions, when that's the
             project's preferredPublicFolder
 
         .EXAMPLE
@@ -54,6 +59,35 @@ function New-MFFunction
             #### OUTPUT
             source/validationClasses/ValidateThingNameAttribute.ps1 and its test
 
+        .EXAMPLE
+            New-MFFunction -Name Get-Report -Only Test
+
+            #### DESCRIPTION
+            Makes a test for Get-Report.ps1, which is already under source. Its BeforeAll loads the files Get-Report
+            uses, and the files they use, before Get-Report itself.
+
+            #### OUTPUT
+            Get-Report.Tests.ps1, beside Get-Report.ps1, or in the tests folder
+
+        .EXAMPLE
+            Get-ChildItem source/public -Recurse -Filter *.ps1 | Where-Object Name -notlike '*.Tests.ps1' | New-MFFunction -Only Test
+
+            #### DESCRIPTION
+            Makes a test for every exported function, after moving a module's functions into source/public. A function
+            that already has a test is refused, and the rest carry on.
+
+            #### OUTPUT
+            A test file for each function
+
+        .EXAMPLE
+            New-MFFunction -Name Get-Thing -Only Function
+
+            #### DESCRIPTION
+            Makes only the source file, without a test.
+
+            #### OUTPUT
+            source/public/Get-Thing.ps1
+
         .OUTPUTS
             [System.IO.FileInfo] - The source file and the test file it created
 
@@ -64,10 +98,21 @@ function New-MFFunction
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([System.IO.FileInfo])]
     PARAM(
-        #The name of the function, class, enum or validation attribute. A function's name is Verb-Noun, such as Get-Thing
-        [Parameter(Mandatory, Position = 0)]
-        [ValidatePattern('^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)?$')]
+        #The name of the function, class, enum or validation attribute. A function's name is Verb-Noun, such as Get-Thing.
+        #A file name, such as Get-Thing.ps1, is read as its name, so files from Get-ChildItem can be piped in
+        [Parameter(Mandatory, Position = 0, ValueFromPipelineByPropertyName)]
+        [ValidatePattern('^[A-Za-z][A-Za-z0-9]*(-[A-Za-z0-9]+)?(\.ps1)?$')]
         [string]$Name,
+        #Make only one of the two files. Function makes only the source file, of whatever type. Test makes only the test,
+        #for a function, class, enum or validation attribute already under source, such as one brought from another
+        #project. It's found by name, and the test goes beside it, or in the tests folder
+        [Parameter()]
+        [ValidateSet('Function','Test')]
+        [string]$Only,
+        #With -Only Test, load only the file under test, rather than also listing the files it uses, from
+        #Get-MFDependencyTree, in the test's BeforeAll
+        [Parameter()]
+        [switch]$SkipDependency,
         #What to add, which decides the source folder: Functions, the default, which are exported, and also called Public;
         #Private helper functions; Classes; Enums; or ValidationClasses, for validation attributes
         [Parameter()]
@@ -131,8 +176,17 @@ function New-MFFunction
             }
             $previous[$Second.Length]
         }
+
+        #What each project's source files depend on, worked out once however many names are piped in
+        $detailCache = @{}
     }
     process{
+        #A file name, such as Get-Thing.ps1 from Get-ChildItem, is read as its name
+        $Name = $Name -replace '\.ps1$',''
+        if($SkipDependency -and $Only -ne 'Test')
+        {
+            write-warning '-SkipDependency only changes -Only Test, as a new file has no dependencies yet'
+        }
         $configPath = Join-Path $ModulePath 'moduleForgeConfig.xml'
         if(!(Test-Path $configPath))
         {
@@ -149,9 +203,44 @@ function New-MFFunction
         $types.Functions.Folder = $preferredPublic.ToLowerInvariant()
         #Public is another name for Functions
         if($Type -eq 'Public'){ $Type = 'Functions' }
+        $sourceRoot = Join-Path $ModulePath 'source'
+
+        #A test for a file that's already there: its type and folder come from where it is
+        $existingSource = $null
+        if($Only -eq 'Test')
+        {
+            $candidates = @("$Name.ps1"; if($Name -notlike '*Attribute'){ "$($Name)Attribute.ps1" })
+            $found = @(foreach($candidate in $candidates){
+                Get-ChildItem -Path $sourceRoot -Recurse -File -Filter $candidate -ErrorAction Ignore
+            })
+            if(!$found)
+            {
+                throw "There's no $Name.ps1 under source to make a test for. -Only Test makes a test for a file that's already there. Without -Only, New-MFFunction makes both"
+            }
+            if($found.Count -gt 1)
+            {
+                throw "$Name is in more than one file under source: $($found.FullName -join ', '). Each name can only be used once, as the build and the tests find files by name"
+            }
+            $existingSource = $found[0]
+            $Name = $existingSource.BaseName
+            $group = ($existingSource.FullName.Substring($sourceRoot.Length).TrimStart('\','/') -split '[\\/]')[0]
+            $Type = switch($group){
+                'functions' { 'Functions' }
+                'public' { 'Functions' }
+                'private' { 'Private' }
+                'classes' { 'Classes' }
+                'enums' { 'Enums' }
+                'validationClasses' { 'ValidationClasses' }
+                default { throw "$($existingSource.FullName) isn't in a folder New-MFFunction makes tests for: functions, public, private, classes, enums or validationClasses" }
+            }
+            write-verbose "Making a test for $($existingSource.FullName), a $($types[$Type].Kind)"
+        }
         $typeDetail = $types[$Type]
 
-        if($typeDetail.Kind -eq 'function')
+        if($existingSource)
+        {
+            #Already written, so its name isn't checked again
+        }elseif($typeDetail.Kind -eq 'function')
         {
             if($Name -notmatch '^(?<verb>[A-Za-z]+)-(?<noun>[A-Za-z0-9]+)$')
             {
@@ -176,7 +265,7 @@ function New-MFFunction
         $shortName = $Name
         if($Type -eq 'ValidationClasses')
         {
-            if($Name -notlike '*Attribute')
+            if($Name -notlike '*Attribute' -and !$existingSource)
             {
                 $Name = "$($Name)Attribute"
                 write-warning "Named $Name, so it can be used on a parameter as [$shortName()]"
@@ -184,9 +273,12 @@ function New-MFFunction
             $shortName = $Name -replace 'Attribute$',''
         }
 
-        $sourceRoot = Join-Path $ModulePath 'source'
         $sourceFolder = Join-Path $sourceRoot $typeDetail.Folder
-        if($Folder)
+        if($existingSource)
+        {
+            $sourceFolder = $existingSource.DirectoryName
+            if($Folder){ write-warning "-Folder is left out with -Only Test, as the test goes beside $($existingSource.Name), or in the tests folder" }
+        }elseif($Folder)
         {
             #A subfolder of the type's folder only, so the file can't end up outside source, or in another type's folder
             if(($Folder -split '[\\/]') -contains '..' -or ($Folder -split '[\\/]') -contains '.')
@@ -207,7 +299,9 @@ function New-MFFunction
         $testFile = Join-Path $testFolder "$Name.Tests.ps1"
 
         #The build and the tests find files by name, so a name can only be used once
-        foreach($fileName in "$Name.ps1","$Name.Tests.ps1")
+        $makeSource = $Only -ne 'Test'
+        $makeTest = $Only -ne 'Function'
+        foreach($fileName in @(if($makeSource){ "$Name.ps1" }; if($makeTest){ "$Name.Tests.ps1" }))
         {
             $existing = Get-ChildItem -Path $sourceRoot,(Join-Path $ModulePath 'tests') -Recurse -File -Filter $fileName -ErrorAction Ignore | Select-Object -First 1
             if($existing)
@@ -223,14 +317,56 @@ function New-MFFunction
         }
 
         #The test loads the file under test with this, and older projects may not have it. Skips existing files
-        if(!(Test-Path (Join-Path $ModulePath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1')) -and $PSCmdlet.ShouldProcess($ModulePath, 'Add the project scripts the test uses'))
+        if($makeTest -and !(Test-Path (Join-Path $ModulePath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1')) -and $PSCmdlet.ShouldProcess($ModulePath, 'Add the project scripts the test uses'))
         {
             Add-MFProjectScripts -ModulePath $ModulePath -WarningAction SilentlyContinue
         }
 
+        $testContent = if($makeTest){ & $fill $typeDetail.Test }
+        if($existingSource -and !$SkipDependency)
+        {
+            #The files it uses, and the files they use, each before what needs it, so the test loads them in a working order
+            if(!$detailCache.ContainsKey($sourceRoot))
+            {
+                $detailCache[$sourceRoot] = try{
+                    @(Get-MFFolderItemDetails -Path $sourceRoot -WarningAction SilentlyContinue -ErrorAction Stop)
+                }catch{
+                    write-warning "Couldn't work out what the files under source depend on, so the test only loads $Name.ps1. Add what it needs to its BeforeAll. $($_.Exception.Message)"
+                    @()
+                }
+            }
+            $byFile = @{}
+            foreach($item in $detailCache[$sourceRoot]){ $byFile["$($item.Name)"] = $item }
+            $ordered = [System.Collections.Generic.List[string]]::new()
+            $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            $visit = {
+                param([string]$FileName)
+                if(!$seen.Add($FileName)){ return }
+                foreach($dependency in @($byFile[$FileName].Dependencies))
+                {
+                    #The reference is a relative path, with either separator
+                    $leaf = [regex]::Match("$($dependency.ReferenceFile)", '[^\\/]+$').Value
+                    if($leaf){ & $visit $leaf }
+                }
+                $ordered.Add($FileName)
+            }
+            & $visit "$Name.ps1"
+            $dependencyNames = @($ordered.Where{ $_ -ne "$Name.ps1" })
+            write-verbose "$Name.ps1 depends on $($dependencyNames.Count) file(s): $($dependencyNames -join ', ')"
+            if($dependencyNames.Count)
+            {
+                $testContent = [regex]::Replace($testContent, '(?m)^(?<indent>[ \t]*)"\$(functionName|typeName)\.ps1"', {
+                    param($match)
+                    $indent = $match.Groups['indent'].Value
+                    $lineEnd = if($testContent.Contains("`r`n")){ "`r`n" }else{ "`n" }
+                    (@($dependencyNames).ForEach{ "$indent'$_'" } -join $lineEnd) + $lineEnd + $match.Value
+                })
+            }
+        }
+
         foreach($file in @(
-            @{ Path = $sourceFile; Content = & $fill $typeDetail.Template }
-            @{ Path = $testFile; Content = & $fill $typeDetail.Test }
+            if($makeSource){ @{ Path = $sourceFile; Content = & $fill $typeDetail.Template } }
+            if($makeTest){ @{ Path = $testFile; Content = $testContent } }
         ))
         {
             if($PSCmdlet.ShouldProcess($file.Path, "Create $($typeDetail.Kind) file"))
