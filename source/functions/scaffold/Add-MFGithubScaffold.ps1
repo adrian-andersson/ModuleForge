@@ -160,7 +160,7 @@ function Add-MFGithubScaffold
         }
         #CONVENTIONS.md lists the platforms and their workflows, so bring it up to date
         $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
-        $warning = "We've added the GitHub Actions workflows and PR template to your repo. GitHub will pick these up automatically once you push to GitHub.`n`nYou may need to enable workflow permissions (read/write) and configure any required secrets for the build and release workflow to run.`n`nSee https://docs.github.com/actions or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional workflows, such as Build Test or PSGallery Release, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
+        $warning = "We've added the GitHub Actions workflows and PR template to your repo. GitHub will pick these up automatically once you push to GitHub.`n`nYou may need to enable workflow permissions (read/write) for the build and release workflow to run.`n`nProtect your main branch, so changes reach it through pull requests that Pester has checked: `nhttps://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-01-getting-started.html#protect-the-main-branch`n`nSee https://docs.github.com/actions or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional workflows, such as Build Test or PSGallery Release, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
         Write-Warning $warning
 
     }
