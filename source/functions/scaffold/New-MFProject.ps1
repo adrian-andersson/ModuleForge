@@ -94,11 +94,11 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
         [string]$PreferredTestFileLocation = 'SideBySide',
-        #The folder for exported functions: source/functions or source/public. The build reads both, so this decides
+        #The folder for exported functions: source/public, the default since 1.5, or source/functions. The build reads both, so this decides
         #which one the project starts with, and where New-MFFunction puts an exported function
         [Parameter()]
         [ValidateSet('Functions','Public')]
-        [string]$PreferredPublicFolder = 'Functions',
+        [string]$PreferredPublicFolder = 'Public',
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,

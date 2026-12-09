@@ -172,6 +172,8 @@ describe 'Build-MFProject' {
             moduleTags = @('pester','testing')
             ExternalModuleDependencies = @('Microsoft.PowerShell.PSResourceGet')
             PrivateData = @{ TestKey = 'TestValue' }
+            #The layout from before 1.5, as these tests write to source/functions. Public is tested on its own below
+            PreferredPublicFolder = 'Functions'
         }
         write-verbose 'Creating ModuleForge Test Project'
         new-mfProject @mfProjSplat
@@ -650,7 +652,7 @@ Describe 'Build-MFProject with about topics in source/about' {
         $aboutProject = Join-Path $testPath 'aboutTopics'
         $null = New-Item -ItemType Directory -Path $aboutProject -Force
         Set-Location $aboutProject
-        New-MFProject -ModuleName 'AboutModule' -Description 'About topics' -ModulePath $aboutProject 6>$null
+        New-MFProject -ModuleName 'AboutModule' -Description 'About topics' -ModulePath $aboutProject -PreferredPublicFolder Functions 6>$null
         'function Get-AboutThing { [CmdletBinding()] param() ''thing'' }' | Set-Content (Join-Path $aboutProject 'source/functions/Get-AboutThing.ps1')
         $aboutSource = Join-Path $aboutProject 'source/about'
         "TOPIC`n    about_AboutModule`n`nSHORT DESCRIPTION`n    Says what AboutModule is for." | Set-Content (Join-Path $aboutSource 'en-US/about_AboutModule.help.txt')

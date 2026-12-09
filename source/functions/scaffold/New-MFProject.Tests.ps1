@@ -310,10 +310,10 @@ Describe 'New-MFProject trims a trailing path separator' {
     It 'Should default sourceProvenance to Auto, so a private repository is not named in its modules' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).sourceProvenance | Should -Be 'Auto'
     }
-    It 'Should default preferredPublicFolder to Functions, and start with source/functions' {
-        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredPublicFolder | Should -Be 'Functions'
-        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Exist
-        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Not -Exist
+    It 'Should default preferredPublicFolder to Public, and start with source/public' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredPublicFolder | Should -Be 'Public'
+        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Exist
+        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Not -Exist
     }
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'
