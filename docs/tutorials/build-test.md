@@ -106,7 +106,7 @@ Describe 'Published MyModule' {
 
 Good candidates are the things unit tests can't reach: resource files read through `$PSScriptRoot`, classes and enums used through your commands, validation attributes, and aliases.
 
-If a `.mfignore` file leaves some of `source/functions` out of the build on purpose, `Module.Build.Tests.ps1` reports those functions as missing, because it reads them from the source. Put your own checks in files of your own rather than editing it: ModuleForge keeps `Module.Build.Tests.ps1` up to date with `Update-MFProjectTemplate`, and an edited copy gets its updates as a `.new` file to merge by hand.
+If a `.mfignore` file leaves some of `source/public` out of the build on purpose, `Module.Build.Tests.ps1` reports those functions as missing, because it reads them from the source. Put your own checks in files of your own rather than editing it: ModuleForge keeps `Module.Build.Tests.ps1` up to date with `Update-MFProjectTemplate`, and an edited copy gets its updates as a `.new` file to merge by hand.
 
 ---
 

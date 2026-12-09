@@ -65,7 +65,7 @@ Each **Commit:** below is one commit on this branch, with the message shown.
 
 ## Part 2: Understanding the Full Source Structure
 
-The basic tutorial only uses `source/functions/`. ModuleForge supports several folder types, each compiled in a fixed order:
+The basic tutorial only uses `source/public/`. ModuleForge supports several folder types, each compiled in a fixed order:
 
 | Folder | Purpose | Output |
 |---|---|---|
@@ -73,7 +73,7 @@ The basic tutorial only uses `source/functions/`. ModuleForge supports several f
 | `validationClasses/` | Custom `ValidateArgumentsAttribute` subclasses | Separate `Validators.ps1` via `ScriptsToProcess` |
 | `classes/` | PowerShell classes | Inlined into psm1 |
 | `private/` | Internal helpers - not exported | Inlined into psm1 |
-| `functions/` or `public/` | Public exported functions. Either name, or both | Inlined into psm1, names added to `FunctionsToExport` |
+| `public/` | Public exported functions. Projects from before ModuleForge 1.5 use `functions/`, which still works, and both can be used together | Inlined into psm1, names added to `FunctionsToExport` |
 | `resource/` | Data files, templates, bundled assets | Copied as-is to module output |
 | `bin/` | Binary dependencies | Copied as-is to module output |
 | `about/en-US/` | About topics, `about_*.help.txt` | Copied to the module output, where `Get-Help` finds them |
@@ -315,7 +315,7 @@ feat: the Galactic Reception Centre's welcome text ships with the module, as a r
 
 ### Start-Blastoff
 
-Create `source/functions/Launch/Start-Blastoff.ps1`. Note the `[SpaceSuitType]` typed parameter and the `Set-Alias` call at the bottom - `Set-Alias` at module scope is compiled into the psm1 verbatim and runs at module load time. ModuleForge also reads its literal name, `blastOff`, and lists it in the manifest's `AliasesToExport`, so the alias is exported. An alias whose name is a variable can't be listed, so use a literal name, or `[Alias()]` on the function:
+Create `source/public/Launch/Start-Blastoff.ps1`. Note the `[SpaceSuitType]` typed parameter and the `Set-Alias` call at the bottom - `Set-Alias` at module scope is compiled into the psm1 verbatim and runs at module load time. ModuleForge also reads its literal name, `blastOff`, and lists it in the manifest's `AliasesToExport`, so the alias is exported. An alias whose name is a variable can't be listed, so use a literal name, or `[Alias()]` on the function:
 
 ```powershell
 function Start-Blastoff
@@ -392,7 +392,7 @@ feat(Start-Blastoff): counts down and launches a rocket, with its astronauts sui
 
 ### New-AlienVisitor
 
-Create `source/functions/Visitors/New-AlienVisitor.ps1`. Note `[ArgumentCompletions()]` stacked above `[ValidateAlienFoodAttribute()]` on the `$FavoriteFood` parameter:
+Create `source/public/Visitors/New-AlienVisitor.ps1`. Note `[ArgumentCompletions()]` stacked above `[ValidateAlienFoodAttribute()]` on the `$FavoriteFood` parameter:
 
 ```powershell
 function New-AlienVisitor
@@ -462,7 +462,7 @@ feat(New-AlienVisitor): creates an AlienVisitor, with their home planet and favo
 
 ### Get-GalacticAmbassador
 
-Create `source/functions/Visitors/Get-GalacticAmbassador.ps1`:
+Create `source/public/Visitors/Get-GalacticAmbassador.ps1`:
 
 ```powershell
 function Get-GalacticAmbassador
@@ -547,7 +547,7 @@ feat(Get-GalacticAmbassador): creates a GalacticAmbassador, and returns their in
 
 ### Get-GalacticReception
 
-Create `source/functions/Visitors/Get-GalacticReception.ps1`. This function depends on both `New-AlienVisitor` (another public function) and `Get-AlienVisitorWelcome` (the private function), making it the most connected piece in the module:
+Create `source/public/Visitors/Get-GalacticReception.ps1`. This function depends on both `New-AlienVisitor` (another public function) and `Get-AlienVisitorWelcome` (the private function), making it the most connected piece in the module:
 
 ```powershell
 function Get-GalacticReception
@@ -621,7 +621,7 @@ feat(Get-GalacticReception): welcomes an AlienVisitor with a formal reception
 
 ### Get-WelcomeMessage
 
-Create `source/functions/Visitors/Get-WelcomeMessage.ps1`. This function reads from the bundled resource file and demonstrates the `$mockPsScriptRoot` pattern:
+Create `source/public/Visitors/Get-WelcomeMessage.ps1`. This function reads from the bundled resource file and demonstrates the `$mockPsScriptRoot` pattern:
 
 ```powershell
 function Get-WelcomeMessage
@@ -737,7 +737,7 @@ Pester runs individual source files in isolation - unlike the built module where
 
 ### Start-Blastoff.Tests.ps1
 
-Create `source/functions/Launch/Start-Blastoff.Tests.ps1`. Its only dependency is the `SpaceSuitType` enum:
+Create `source/public/Launch/Start-Blastoff.Tests.ps1`. Its only dependency is the `SpaceSuitType` enum:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -804,7 +804,7 @@ test(Start-Blastoff): covers its output, validation and errors
 
 ### New-AlienVisitor.Tests.ps1
 
-Create `source/functions/Visitors/New-AlienVisitor.Tests.ps1`. The validation class loads before the class that uses it:
+Create `source/public/Visitors/New-AlienVisitor.Tests.ps1`. The validation class loads before the class that uses it:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -870,7 +870,7 @@ test(New-AlienVisitor): covers its output, validation and errors
 
 ### Get-GalacticAmbassador.Tests.ps1
 
-Create `source/functions/Visitors/Get-GalacticAmbassador.Tests.ps1`:
+Create `source/public/Visitors/Get-GalacticAmbassador.Tests.ps1`:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -955,7 +955,7 @@ test(Get-GalacticAmbassador): covers its output, validation and errors
 
 ### Get-GalacticReception.Tests.ps1
 
-Create `source/functions/Visitors/Get-GalacticReception.Tests.ps1`. This test loads the most dependencies - the full Visitors chain - to mirror what the compiled module provides automatically:
+Create `source/public/Visitors/Get-GalacticReception.Tests.ps1`. This test loads the most dependencies - the full Visitors chain - to mirror what the compiled module provides automatically:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -1021,7 +1021,7 @@ test(Get-GalacticReception): covers its output, validation and errors
 
 ### Get-WelcomeMessage.Tests.ps1
 
-Create `source/functions/Visitors/Get-WelcomeMessage.Tests.ps1`. This is the only test that uses `$mockPsScriptRoot` - note it is set before dot-sourcing the function and cleaned up in `AfterAll`. Also note that Pester's `$TestDrive` provides a clean empty temporary directory, used here to exercise the missing-file error path:
+Create `source/public/Visitors/Get-WelcomeMessage.Tests.ps1`. This is the only test that uses `$mockPsScriptRoot` - note it is set before dot-sourcing the function and cleaned up in `AfterAll`. Also note that Pester's `$TestDrive` provides a clean empty temporary directory, used here to exercise the missing-file error path:
 
 ```powershell
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -1099,19 +1099,19 @@ Get-MFDependencyTree
 ```
 
 ```
-.\source\functions\Visitors\Get-GalacticAmbassador.ps1
+.\source\public\Visitors\Get-GalacticAmbassador.ps1
      >--DEPENDS-ON--> .\source\classes\Visitors\GalacticAmbassador.ps1
-.\source\functions\Visitors\Get-GalacticReception.ps1
+.\source\public\Visitors\Get-GalacticReception.ps1
      >--DEPENDS-ON--> .\source\private\Visitors\Get-AlienVisitorWelcome.ps1
          >--DEPENDS-ON--> .\source\classes\Visitors\AlienVisitor.ps1
-     >--DEPENDS-ON--> .\source\functions\Visitors\New-AlienVisitor.ps1
+     >--DEPENDS-ON--> .\source\public\Visitors\New-AlienVisitor.ps1
          >--DEPENDS-ON--> .\source\classes\Visitors\AlienVisitor.ps1
          >--DEPENDS-ON--> .\source\validationClasses\Visitors\ValidateAlienFoodAttribute.ps1
      >--DEPENDS-ON--> .\source\classes\Visitors\AlienVisitor.ps1
-.\source\functions\Visitors\New-AlienVisitor.ps1
+.\source\public\Visitors\New-AlienVisitor.ps1
      >--DEPENDS-ON--> .\source\classes\Visitors\AlienVisitor.ps1
      >--DEPENDS-ON--> .\source\validationClasses\Visitors\ValidateAlienFoodAttribute.ps1
-.\source\functions\Launch\Start-Blastoff.ps1
+.\source\public\Launch\Start-Blastoff.ps1
      >--DEPENDS-ON--> .\source\enums\Launch\SpaceSuitType.ps1
 .\source\private\Visitors\Get-AlienVisitorWelcome.ps1
      >--DEPENDS-ON--> .\source\classes\Visitors\AlienVisitor.ps1

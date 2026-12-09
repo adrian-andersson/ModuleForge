@@ -61,7 +61,7 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 
 ## What ModuleForge Does Not Do
 
-**It is opinionated about structure.** Exported functions live in `source/functions/` or `source/public/`, private helpers in `source/private/`, and so on. If you have an existing project with a different layout, ModuleForge's build step won't adapt to it - you would need to reorganise.
+**It is opinionated about structure.** Exported functions live in `source/public/`, or `source/functions/` in older projects, private helpers in `source/private/`, and so on. If you have an existing project with a different layout, ModuleForge's build step won't adapt to it - you would need to reorganise. [Bringing an Existing Module to ModuleForge](../tutorials/migrating-existing-module.md) shows how.
 
 **It targets GitHub and Azure DevOps.** GitLab, Bitbucket, Bamboo, and TeamCity are not currently supported. Contributions are welcome.
 
@@ -69,7 +69,7 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 
 **It won't suit deeply customised pipelines.** If your CI/CD has ten stages, matrix builds across three operating systems, and custom deployment gates, the scaffolded workflows will feel too simple to build on. They are a starting point, not an enterprise pipeline framework.
 
-**It makes the test scope decision for you.** Pester runs against both your exported functions (`source/functions` or `source/public`) and your private functions (`source/private`), and measures coverage across both; classes, enums, and validation classes are excluded. If you want a separate home for integration tests, a root-level `tests` folder is auto-detected. What is fixed is *which* code is covered - you are still free to organise and write your tests however you like within that.
+**It makes the test scope decision for you.** Pester runs against both your exported functions (`source/public`, or `source/functions` in older projects) and your private functions (`source/private`), and measures coverage across both; classes, enums, and validation classes are excluded. If you want a separate home for integration tests, a root-level `tests` folder is auto-detected. What is fixed is *which* code is covered - you are still free to organise and write your tests however you like within that.
 
 ---
 

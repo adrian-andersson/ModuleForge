@@ -12,8 +12,9 @@ ModuleForge is built to work well with AI coding assistants, such as Claude Code
 | --- | --- |
 | The project's rules and facts | `CONVENTIONS.md`, with a Project facts block ModuleForge keeps true, and `AGENTS.md` pointing to it |
 | How ModuleForge works | `Get-Help about_ModuleForge` |
-| Where the project stands | `Get-MFProject`, in about a second |
+| Where the project stands | `Get-MFProject`, in about a second, or `Get-MFProject -AsJson` |
 | The right way to add things | `New-MFFunction`, and the commands in the Project facts |
+| Commit messages the release notes will list | `Test-MFCommitMessage`, before each commit |
 | Proof the change works | `Invoke-MFPreFlight`, which runs what the pipelines will |
 
 ---
@@ -70,6 +71,12 @@ It shows where the project stands, without running anything slow: the settings, 
 (Get-MFProject).NextReleaseDetail.Features   # the commits that call for a new minor series
 ```
 
+An assistant working in a terminal reads JSON more reliably than a table, which cuts long values off. `Get-MFProject -AsJson` gives every field, including the version tags it read:
+
+```powershell
+Get-MFProject -AsJson
+```
+
 For how ModuleForge itself works, `Get-Help about_ModuleForge` sets out the workflow, and each command has its own help.
 
 ---
@@ -78,8 +85,28 @@ For how ModuleForge itself works, `Get-Help about_ModuleForge` sets out the work
 
 - **`New-MFFunction -Name Get-Thing`** makes the function and its test, in the right folders, from the project's templates. `-Type Private`, `Classes`, `Enums` or `ValidationClasses` for other kinds.
 - **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprevNNN` and imports it, to try a change in the session. PowerShell can't reload classes or enums once imported, so a change to one needs a new session.
-- **`./scripts/Invoke-MFPester.ps1`** runs the tests with coverage, as the pull request pipeline does.
-- **`Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest`** is the quick check while working. It runs only the tests for the files changed on the branch, including ones not yet committed, and lint and Project Rules on everything, in a fraction of the time. The Tests result's Detail names any changed file that no test mentions, which is often a test still to write. It measures no coverage, so it doesn't replace the full preflight below.
+- **`./scripts/Invoke-MFPester.ps1`** runs the tests with coverage, as the pull request pipeline does. With `-AsJson`, it writes only a summary: the counts, and each failed test with its file and the first line of its error.
+- **`Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest`** is the quick check while working. It runs the tests for the files changed on the branch, including ones not yet committed, and for every file that uses them, found from the dependency tree, so a change to a private function also runs the tests of the functions that call it. Lint and Project Rules check everything, in a fraction of the time. `-TestScope Changed` runs only the tests for the changed files, which is quicker still. The Tests result's Detail names any changed file that no test mentions, which is often a test still to write. Neither measures coverage, so they don't replace the full preflight below.
+
+### Before each commit: Test-MFCommitMessage
+
+The commit subjects become the release notes, so a commit with the wrong prefix is a change the notes leave out. `Test-MFCommitMessage` says, before the commit, whether the notes will list it:
+
+```powershell
+Test-MFCommitMessage 'feature(Get-Thing): adds -Force'
+```
+
+```
+Valid      : False
+Subject    : feature(Get-Thing): adds -Force
+Outcome    : UnknownPrefix
+Prefix     : feature
+Scope      : Get-Thing
+Reason     : feature: isn't a prefix this project knows, so it's left out of the release notes
+Suggestion : feat(Get-Thing): adds -Force
+```
+
+It reads the message as the release notes will, with the project's own prefixes. Outcome is `Listed`, with the Heading it goes under, `Breaking`, `LeftOut` or `Skipped` on purpose, or `NoPrefix` or `UnknownPrefix` by mistake, with a Suggestion. Pass the whole message, body included, to catch `BREAKING CHANGE:` and `skip-changelog: true`.
 
 ---
 
@@ -111,13 +138,13 @@ Each result has a Status of Passed, Failed, Findings, Warning or Skipped, a Dura
 An assistant working in a terminal can read the results as JSON, rather than a table:
 
 ```powershell
-Invoke-MFPreFlight | ConvertTo-Json -Depth 5
+Invoke-MFPreFlight -AsJson
 ```
 
-Or only what needs attention:
+It's one array, with every result, and versions and durations as text, so it reads the same on any PowerShell. With `-FailOnError`, the JSON comes first, then the error. Or only what needs attention:
 
 ```powershell
-Invoke-MFPreFlight | Where-Object Status -in 'Failed','Warning','Findings' | ConvertTo-Json -Depth 5
+Invoke-MFPreFlight -AsJson | ConvertFrom-Json | Where-Object Status -in 'Failed','Warning','Findings'
 ```
 
 ### A git pre-push hook
@@ -133,7 +160,22 @@ A failed check stops the push. Findings and Warnings don't, as they're advice. G
 
 ---
 
-## 5. What stays with people
+## 5. Your module's docs, for AI tools
+
+If your module has a docs site from `Write-MFModuleDocs`, `-LlmsTxt` also writes two files beside the pages, following [llmstxt.org](https://llmstxt.org):
+
+- **`llms.txt`**: the module's name and description, every function with its synopsis, and the other pages, as links.
+- **`llms-full.txt`**: every function page in one file, so an AI tool can read the module's commands in one go.
+
+```powershell
+Write-MFModuleDocs -ModuleName MyModule -LlmsTxt
+```
+
+It's off by default. On a docs site, they're published with the rest, at `/llms.txt` and `/llms-full.txt`.
+
+---
+
+## 6. What stays with people
 
 - **Releases.** Build and Release is run by hand, when a person decides a version is ready. `Invoke-MFPreFlight` and `Get-MFProject` say which Release choice to make, and `CONVENTIONS.md` tells assistants not to run it.
 - **Reviewing pull requests**, including the commit subjects, which become the release notes.

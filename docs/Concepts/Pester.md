@@ -10,9 +10,9 @@ nav_order: 4
 
 ## Role in the CI/CD Pipeline
 
-Pester tests are a hard-fail gate in the CI pipeline - a failed test fails the pull request's check, and on GitHub, Build and Release won't release code whose tests failed. Code coverage is tracked as a soft-fail advisory: it surfaces in PR comments and is visible in the pipeline output, but does not block a merge on its own. The goal is to meet the default Pester coverage threshold, which gives a meaningful signal without making coverage an absolute blocker.
+Pester tests are a hard-fail gate in the CI pipeline - a failed test fails the pull request's check, and on GitHub, Build and Release won't release code whose tests failed. The pull request comment leads with each failed test, its file and its error, then any test files that couldn't run, and lists skipped tests below them. Code coverage is tracked as a soft-fail advisory: it surfaces in PR comments, under a badge about coverage alone, and is visible in the pipeline output, but does not block a merge on its own. The goal is to meet the default Pester coverage threshold, which gives a meaningful signal without making coverage an absolute blocker.
 
-> **Scope of coverage:** ModuleForge runs tests and measures code coverage against both your exported functions (`source/functions` or `source/public`) and your private functions (`source/private`). Classes, enums, and validation classes are deliberately excluded - Pester's coverage instrumentation for PowerShell classes is unreliable, so their tests run but aren't measured - as are the binary and template folders (`bin`, `lib`, `resource`), which hold no PowerShell logic. This scope covers the code paths that matter while keeping the automation simple.
+> **Scope of coverage:** ModuleForge runs tests and measures code coverage against both your exported functions (`source/public`, or `source/functions` in older projects) and your private functions (`source/private`). Classes, enums, and validation classes are deliberately excluded - Pester's coverage instrumentation for PowerShell classes is unreliable, so their tests run but aren't measured - as are the binary and template folders (`bin`, `lib`, `resource`), which hold no PowerShell logic. This scope covers the code paths that matter while keeping the automation simple.
 >
 > Because private functions are in scope, you can practise test-driven development at the private function level and have the pipeline pick it up automatically - write `PrivateHelper.Tests.ps1` alongside `PrivateHelper.ps1` in `source/private` and it is discovered, run, and measured for coverage exactly like an exported function. Tests against exported functions still behave more like integration tests (they exercise the whole call chain), but you are no longer limited to that style.
 >
@@ -34,7 +34,7 @@ The typical flow looks like this:
 
 | To | Run |
 | --- | --- |
-| Run one test file | `Invoke-Pester ./source/functions/Get-Thing.Tests.ps1` |
+| Run one test file | `Invoke-Pester ./source/public/Get-Thing.Tests.ps1` |
 | Run every test, with coverage, as the pipeline does | `./scripts/Invoke-MFPester.ps1` |
 | Run only the tests for what you've changed, while you work | `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` |
 | Check everything the pipelines will, before a pull request | `Invoke-MFPreFlight` |
