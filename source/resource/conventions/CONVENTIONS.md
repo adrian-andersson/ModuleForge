@@ -154,7 +154,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 ## Commits and pull requests
 
-Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line.
+Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line, and `Test-MFCommitMessage` checks a message before you commit it.
 
 - **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
 - **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).

@@ -75,6 +75,8 @@ LONG DESCRIPTION
     feat: and fix: are the main prefixes. A scope, usually the function's
     name, groups entries. ! marks a breaking change, listed first.
     Get-MFGitPrefixHelp lists them all, and the gotchas.
+    Test-MFCommitMessage 'feat(Get-Thing): adds -Force' checks one before
+    you commit it, and suggests a fix.
 
   RELEASE
     Build and Release, run by hand in GitHub Actions or Azure DevOps, asks
@@ -109,7 +111,10 @@ LONG DESCRIPTION
       and its folder follow the project's settings.
     - Run Invoke-MFPreFlight before saying work is done, and report what it
       says, including Findings and Warnings.
-    - Write commit subjects as release notes, with a prefix.
+    - Write commit subjects as release notes, with a prefix. Check each with
+      Test-MFCommitMessage before committing.
+    - Change settings with Update-MFProject, never by editing
+      moduleForgeConfig.xml.
     - Don't edit the files ModuleForge manages to update them. Use
       Update-MFProjectTemplate, and bring changes across from the .new files.
     - Don't release or publish. Releases are run by hand.
@@ -120,4 +125,5 @@ SEE ALSO
     Get-Help Invoke-MFPreFlight
     Get-Help Get-MFProjectTemplate
     Get-MFGitPrefixHelp
+    Get-Help Test-MFCommitMessage
     https://adrian-andersson.github.io/ModuleForge/

@@ -101,6 +101,8 @@ function ConvertTo-MFConventionsBlock
         $lines.Add('| Check what you''ve changed, quickly, while you work | `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` |')
         $lines.Add('| Check everything before a pull request | `Invoke-MFPreFlight` |')
         $lines.Add('| Look up commit prefixes | `Get-MFGitPrefixHelp` |')
+        $lines.Add('| Check a commit message before committing | `Test-MFCommitMessage ''feat(Get-Thing): adds -Force''` |')
+        $lines.Add('| Change a setting, never by editing `moduleForgeConfig.xml` | `Update-MFProject`, such as `Update-MFProject -ModuleTags reports` |')
         $lines.Add('| Update the workflows, scripts and this block | `Update-MFProjectTemplate` |')
         $lines.Add('| Read how ModuleForge works | `Get-Help about_ModuleForge` |')
         $lines.Add('<!-- moduleforge:end -->')
