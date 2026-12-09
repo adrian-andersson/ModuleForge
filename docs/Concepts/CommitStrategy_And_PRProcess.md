@@ -95,7 +95,7 @@ The commit prefix convention and the pull request template work together:
 
 1. Commit prefixes feed `Get-MFGitChangeLog`, which generates the release notes automatically
 2. The types of change and the Release choice on the pull request say which Build and Release choice to run
-3. The lint workflow posts a **Commit Summary** on the pull request: how many commits have each prefix, any that would be left out of the release notes by mistake, the Release choice they call for, and a preview of their release notes. It's advisory, like the lint, and updates with each push on GitHub
+3. The lint workflow posts a **Commit Summary** on the pull request: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. It's advisory, like the lint, and updates with each push on GitHub
 
 This means a well-prefixed commit history produces accurate, zero-effort release notes on every tag.
 

@@ -106,7 +106,7 @@ Reason     : feature: isn't a prefix this project knows, so it's left out of the
 Suggestion : feat(Get-Thing): adds -Force
 ```
 
-It reads the message as the release notes will, with the project's own prefixes. Outcome is `Listed`, with the Heading it goes under, `Breaking`, `LeftOut` or `Skipped` on purpose, or `NoPrefix` or `UnknownPrefix` by mistake, with a Suggestion. Pass the whole message, body included, to catch `BREAKING CHANGE:` and `skip-changelog: true`.
+It reads the message as the release notes will, with the project's own prefixes. Outcome is `Listed`, with the Heading it goes under, `Breaking`, `LeftOut` or `Skipped` on purpose, or `NoPrefix` or `UnknownPrefix`, perhaps by mistake, with a Suggestion. Pass the whole message, body included, to catch `BREAKING CHANGE:` and `skip-changelog: true`.
 
 ---
 
