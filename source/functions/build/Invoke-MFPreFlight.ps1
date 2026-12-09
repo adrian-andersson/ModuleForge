@@ -21,8 +21,10 @@ function Invoke-MFPreFlight
                              that counts, as a test that only uses a changed function through another isn't found.
                              -TestScope Affected finds those too: the tests for every source file that uses a changed one,
                              directly or through others, from Get-MFDependencyTree's reading of the source
-              Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
-              ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
+              Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
+                             rules, then each finding's file and line, up to 50. Findings are advisory, as there
+              ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
+                             the file and line of its first 20 findings. Findings are advisory, as there
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
@@ -278,10 +280,15 @@ function Invoke-MFPreFlight
                     $missing = $templates.Where({ $_.Status -eq 'Missing' }).Count
                     $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
                     $current = $templates.Where({ $_.Status -eq 'Current' }).Count
-                    $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })" })
+                    $leftover = $templates.Where({ $_.Status -eq 'Leftover' }).Count
+                    $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised','Leftover' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$(if($_.Note){ ". $($_.Note)" })" })
+                    #A leftover .example changes nothing CI does, but it's clutter, and can be mistaken for the real workflow
+                    $leftoverText = if($leftover){ ", $leftover .example left from an earlier ModuleForge" }
                     if($outdated -or $missing)
                     {
-                        & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you. Update-MFProjectTemplate updates them" $attention
+                        & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them" $attention
+                    }elseif($leftover){
+                        & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText. The Detail says what to do with each" $attention
                     }else{
                         & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
                     }
@@ -415,13 +422,21 @@ $result = @{
     Warnings = @($findings | Where-Object Severity -eq 'Warning').Count
     Informations = @($findings | Where-Object Severity -eq 'Information').Count
     Top = @($findings | Group-Object -Property RuleName | Sort-Object -Property Count -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Name): $($_.Count)" })
+    #Where each finding is, from the project root, so it can be found without running the analyzer again
+    Where = @($findings | Sort-Object -Property ScriptPath, Line | Select-Object -First 50 | ForEach-Object {
+        $at = if($_.ScriptPath){ [IO.Path]::GetRelativePath($PWD.ProviderPath, $_.ScriptPath).Replace('\', '/') }else{ "$($_.ScriptName)" }
+        if($_.Line){ $at += ":$($_.Line)" }
+        '{0} {1} ({2}): {3}' -f $at, $_.RuleName, $_.Severity, ("$($_.Message)" -split '\r?\n')[0]
+    })
+    More = [math]::Max(0, $findings.Count - 50)
 }
 '@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
                     $total = $run.Errors + $run.Warnings + $run.Informations
                     $status = if($total){ 'Findings' }else{ 'Passed' }
-                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files" @($run.Top)
+                    $detail = @(@($run.Top) + @($run.Where) + @(if($run.More){ "and $($run.More) more" }))
+                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files" $detail
                 }
                 'ProjectRules' {
                     $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
@@ -433,7 +448,16 @@ $result = @{
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvailable = `$true }; return }
 `$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
-`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count } }) }
+#Where each finding is, from the project root: the first 20 of each rule set
+`$where = {
+    param(`$Findings)
+    @(`$Findings | Select-Object -First 20 | ForEach-Object {
+        `$at = if(`$_.ScriptPath){ [IO.Path]::GetRelativePath(`$PWD.ProviderPath, `$_.ScriptPath).Replace('\', '/') }else{ "`$(`$_.ScriptName)" }
+        if(`$_.Line){ `$at += ":`$(`$_.Line)" }
+        '{0} {1}: {2}' -f `$at, `$_.RuleName, ("`$(`$_.Message)" -split '\r?\n')[0]
+    }) + @(if(@(`$Findings).Count -gt 20){ "and `$(@(`$Findings).Count - 20) more" })
+}
+`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; Where = @(& `$where `$_.Findings) } }) }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }

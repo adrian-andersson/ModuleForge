@@ -146,6 +146,30 @@ Describe 'Invoke-MFPreFlight when checks fail' {
         (& $statusOf $results 'ProjectRules').Summary | Should -Be 'CrossPlatform 3, HelpExamples Clean'
     }
 
+    It 'Should give the commonest lint rules, then where each finding is, saying how many more there are' {
+        Mock Invoke-MFChildPowerShell {
+            [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 52; Informations = 0; Top = @('PSAvoidUsingWriteHost: 52'); Where = @('source/private/Get-Thing.ps1:12 PSAvoidUsingWriteHost (Warning): Uses Write-Host'); More = 2 }
+        } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        $lint = @(Invoke-MFPreFlight -ModulePath (& $newProject 'lintWhere') -Skip (& $skipAllBut 'Lint'))[0]
+        $lint.Detail | Should -Be @('PSAvoidUsingWriteHost: 52', 'source/private/Get-Thing.ps1:12 PSAvoidUsingWriteHost (Warning): Uses Write-Host', 'and 2 more')
+    }
+
+    It 'Should ask for where each lint finding is, from the project root' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 0; Errors = 0; Warnings = 0; Informations = 0; Top = @(); Where = @(); More = 0 } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        $lint = @(Invoke-MFPreFlight -ModulePath (& $newProject 'lintAsks') -Skip (& $skipAllBut 'Lint'))[0]
+        $lint.Detail | Should -BeNullOrEmpty
+        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Where = *GetRelativePath*' -and $Script -like '*More = *' }
+    }
+
+    It 'Should keep where each rule set''s findings are in the Project Rules Detail' {
+        Mock Invoke-MFChildPowerShell {
+            [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Findings'; Findings = 1; Where = @('source/private/Get-Thing.ps1:3 Measure-MFCrossPlatformExe: names a .exe') }) }
+        } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesWhere') -Skip (& $skipAllBut 'ProjectRules'))[0]
+        $rules.Detail[0].Where | Should -Be 'source/private/Get-Thing.ps1:3 Measure-MFCrossPlatformExe: names a .exe'
+        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' -and $Script -like '*Where = @(& $where*' }
+    }
+
     It 'Should skip Build Test when the build failed, as there''s nothing to test' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Error = 'Unable to read source/functions/Get-Thing.ps1' } } -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*' }
         $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'failedBuild') -Skip (& $skipAllBut 'Build','BuildTest'))
@@ -317,6 +341,27 @@ Describe 'Invoke-MFPreFlight Templates' {
         $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'customisedTemplates') -Skip (& $skipAllBut 'Templates'))[0]
         $templates.Status | Should -Be 'Passed'
         $templates.Summary | Should -Be '1 current, 1 changed by you'
+    }
+
+    It 'Should warn about a .example left from an earlier ModuleForge, saying what to do with it' {
+        Mock Get-MFProjectTemplate { @(
+            [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Current' }
+            [PSCustomObject]@{ Path = '.github/workflows/buildTest.yml.example'; Status = 'Leftover'; Note = 'Add-MFProjectWorkflow -Name BuildTest turns it on, keeping any changes made to it. Or delete it' }
+        ) }
+        $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverTemplates') -Skip (& $skipAllBut 'Templates'))[0]
+        $templates.Status | Should -Be 'Warning'
+        $templates.Summary | Should -Be '1 current, 0 changed by you, 1 .example left from an earlier ModuleForge. The Detail says what to do with each'
+        $templates.Detail | Should -Be '.github/workflows/buildTest.yml.example: Leftover. Add-MFProjectWorkflow -Name BuildTest turns it on, keeping any changes made to it. Or delete it'
+    }
+
+    It 'Should name leftovers alongside outdated templates' {
+        Mock Get-MFProjectTemplate { @(
+            [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Outdated'; Version = '1.4.1' }
+            [PSCustomObject]@{ Path = '.github/workflows/docsUpdate.yml.example'; Status = 'Leftover'; Note = 'Unused, as .github/workflows/docsUpdate.yml is there. Delete it' }
+        ) }
+        $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverAndOutdated') -Skip (& $skipAllBut 'Templates'))[0]
+        $templates.Summary | Should -Be '1 outdated, 0 missing, 0 changed by you, 1 .example left from an earlier ModuleForge. Update-MFProjectTemplate updates them'
+        $templates.Detail.Count | Should -Be 2
     }
 }
 
