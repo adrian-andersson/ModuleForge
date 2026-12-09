@@ -21,7 +21,7 @@ Initialises a `.GitHub` scaffold in a PowerShell module, including GH Actions wo
 
 ```
 Add-MFGithubScaffold [[-ModulePath] <string>] [[-ConfigFile] <string>] [[-GithubFolder] <string>]
- [-Force]
+ [-Force] [<CommonParameters>]
 ```
 
 ## ALIASES

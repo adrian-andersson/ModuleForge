@@ -21,6 +21,7 @@ Brings the workflows, scripts and Project Rules ModuleForge gave a project up to
 
 ```
 Update-MFProjectTemplate [[-ModulePath] <string>] [[-ConfigFile] <string>] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

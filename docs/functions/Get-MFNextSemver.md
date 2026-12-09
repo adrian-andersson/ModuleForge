@@ -20,19 +20,20 @@ Increments the version of a Semantic Version (SemVer) object.
 ### default (Default)
 
 ```
-Get-MFNextSemver -Version <string> [-Increment <string>] [-StableRelease]
+Get-MFNextSemver -Version <string> [-Increment <string>] [-StableRelease] [<CommonParameters>]
 ```
 
 ### preRelease
 
 ```
 Get-MFNextSemver -Version <string> [-Increment <string>] [-PreRelease] [-PreReleaseLabel <string>]
+ [<CommonParameters>]
 ```
 
 ### Initial
 
 ```
-Get-MFNextSemver [-PreReleaseLabel <string>] [-InitialPreRelease]
+Get-MFNextSemver [-PreReleaseLabel <string>] [-InitialPreRelease] [<CommonParameters>]
 ```
 
 ## ALIASES

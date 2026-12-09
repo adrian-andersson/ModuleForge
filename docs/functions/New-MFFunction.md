@@ -20,8 +20,8 @@ Adds a function, class, enum or validation attribute to a ModuleForge project, w
 ### All parameter sets
 
 ```
-New-MFFunction [-Name] <string> [-Type <string>] [-Folder <string>] [-ModulePath <string>] [-Force]
- [-WhatIf] [-Confirm]
+New-MFFunction [-Name] <string> [-Only <string>] [-SkipDependency] [-Type <string>]
+ [-Folder <string>] [-ModulePath <string>] [-Force] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -58,6 +58,13 @@ It won't create a file whose name is already used anywhere under source, as the 
 files by name.
 A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
 
+-Only makes one of the two files.
+-Only Test is for code that's already written, such as a module brought
+across from another project: it finds the file by name, makes its test, and lists the files it uses in the
+test's BeforeAll, from Get-MFDependencyTree, so the test loads what it needs.
+-SkipDependency leaves them out.
+Pipe files from Get-ChildItem to make a test for each.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
@@ -68,7 +75,7 @@ New-MFFunction -Name Get-Thing
 Adds a public function, exported by the module, and its test.
 
 #### OUTPUT
-source/functions/Get-Thing.ps1 and source/functions/Get-Thing.Tests.ps1, or in source/public, when that's the
+source/public/Get-Thing.ps1 and source/public/Get-Thing.Tests.ps1, or in source/functions, when that's the
 project's preferredPublicFolder
 
 ### EXAMPLE 2
@@ -93,6 +100,40 @@ The name gets Attribute added to the end, so it's used on a parameter as
 
 #### OUTPUT
 source/validationClasses/ValidateThingNameAttribute.ps1 and its test
+
+### EXAMPLE 4
+
+New-MFFunction -Name Get-Report -Only Test
+
+#### DESCRIPTION
+Makes a test for Get-Report.ps1, which is already under source.
+Its BeforeAll loads the files Get-Report
+uses, and the files they use, before Get-Report itself.
+
+#### OUTPUT
+Get-Report.Tests.ps1, beside Get-Report.ps1, or in the tests folder
+
+### EXAMPLE 5
+
+Get-ChildItem source/public -Recurse -Filter *.ps1 | Where-Object Name -notlike '*.Tests.ps1' | New-MFFunction -Only Test
+
+#### DESCRIPTION
+Makes a test for every exported function, after moving a module's functions into source/public.
+A function
+that already has a test is refused, and the rest carry on.
+
+#### OUTPUT
+A test file for each function
+
+### EXAMPLE 6
+
+New-MFFunction -Name Get-Thing -Only Function
+
+#### DESCRIPTION
+Makes only the source file, without a test.
+
+#### OUTPUT
+source/public/Get-Thing.ps1
 
 ## PARAMETERS
 
@@ -186,7 +227,8 @@ HelpMessage: ''
 ### -Name
 
 The name of the function, class, enum or validation attribute.
-A function's name is Verb-Noun, such as Get-Thing
+A function's name is Verb-Noun, such as Get-Thing.
+A file name, such as Get-Thing.ps1, is read as its name, so files from Get-ChildItem can be piped in
 
 ```yaml
 Type: System.String
@@ -197,6 +239,54 @@ ParameterSets:
 - Name: (All)
   Position: 0
   IsRequired: true
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: true
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Only
+
+Make only one of the two files.
+Function makes only the source file, of whatever type.
+Test makes only the test,
+for a function, class, enum or validation attribute already under source, such as one brought from another
+project.
+It's found by name, and the test goes beside it, or in the tests folder
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -SkipDependency
+
+With -Only Test, load only the file under test, rather than also listing the files it uses, from
+Get-MFDependencyTree, in the test's BeforeAll
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
@@ -257,6 +347,10 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 [about_CommonParameters](https://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
+
+### System.String
+
+{{ Fill in the Description }}
 
 ## OUTPUTS
 

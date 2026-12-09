@@ -20,7 +20,7 @@ Fix module folder casing after a NuGet install so Get-Module and Import-Module c
 ### All parameter sets
 
 ```
-Resolve-MFModuleCase [-ModuleName] <string> [[-ModuleFolder] <string[]>]
+Resolve-MFModuleCase [-ModuleName] <string> [[-ModuleFolder] <string[]>] [<CommonParameters>]
 ```
 
 ## ALIASES

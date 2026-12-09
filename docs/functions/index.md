@@ -36,6 +36,7 @@ Reference documentation for all exported ModuleForge functions.
 - [Register-MFLocalPsResourceRepository](./Register-MFLocalPsResourceRepository.md)
 - [Remove-MFLocalPsResourceRepository](./Remove-MFLocalPsResourceRepository.md)
 - [Resolve-MFModuleCase](./Resolve-MFModuleCase.md)
+- [Test-MFCommitMessage](./Test-MFCommitMessage.md)
 - [Update-MFProject](./Update-MFProject.md)
 - [Update-MFProjectTemplate](./Update-MFProjectTemplate.md)
 - [Write-MFModuleDocs](./Write-MFModuleDocs.md)

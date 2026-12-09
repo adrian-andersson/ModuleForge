@@ -21,14 +21,14 @@ Capture some basic parameters, and create the scaffold file structure
 
 ```
 New-MFProject [-ModuleName] <string> [-Description] <string> [[-MinimumPsVersion] <version>]
- [[-StartVersion] <int>] [[-TestDependencies] <string>] [[-SourceProvenance] <string>]
+ [[-StartVersion] <string>] [[-TestDependencies] <string>] [[-SourceProvenance] <string>]
  [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
  [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
  [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>] [[-ModuleTags] <string[]>]
  [[-ModulePath] <string>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
  [[-ConfigFile] <string>] [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
  [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>]
- [-ProjectRules] [-AddConventions] [-WhatIf] [-Confirm]
+ [-ProjectRules] [-AddConventions] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -442,13 +442,13 @@ HelpMessage: ''
 
 ### -PreferredPublicFolder
 
-The folder for exported functions: source/functions or source/public.
+The folder for exported functions: source/public, the default since 1.5, or source/functions.
 The build reads both, so this decides
 which one the project starts with, and where New-MFFunction puts an exported function
 
 ```yaml
 Type: System.String
-DefaultValue: Functions
+DefaultValue: Public
 SupportsWildcards: false
 Aliases: []
 ParameterSets:
@@ -624,14 +624,16 @@ HelpMessage: ''
 
 ### -StartVersion
 
-The major version of the first release, used while the project has no version tag: 1 starts at 1.0.0-prev001,
-and 0 at 0.0.0-prev001.
-Higher suits a project moved from another code base.
-Change it before the first release
-with Update-MFProject -StartVersion
+Where the first release starts, used while the project has no version tag.
+A major version: 1 starts at
+1.0.0-prev001, and 0 at 0.0.0-prev001.
+Or a full version, such as 2.3.0, for a project moved from versions it
+has already published, though a new major is recommended.
+Change it before the first release with
+Update-MFProject -StartVersion
 
 ```yaml
-Type: System.Int32
+Type: System.String
 DefaultValue: 1
 SupportsWildcards: false
 Aliases: []

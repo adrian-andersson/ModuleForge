@@ -20,7 +20,7 @@ Generate a dependency tree of ModuleForge PowerShell scripts, either in terminal
 ### All parameter sets
 
 ```
-Get-MFDependencyTree [[-ReferenceData] <Object[]>] [[-OutputType] <string>]
+Get-MFDependencyTree [[-ReferenceData] <Object[]>] [[-OutputType] <string>] [<CommonParameters>]
 ```
 
 ## ALIASES

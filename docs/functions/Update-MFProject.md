@@ -21,14 +21,14 @@ Update the parameters of a moduleForge project
 
 ```
 Update-MFProject [[-ModuleName] <string>] [[-Description] <string>] [[-MinimumPsVersion] <version>]
- [[-TestDependencies] <string>] [[-StartVersion] <int>] [[-SourceProvenance] <string>]
+ [[-TestDependencies] <string>] [[-StartVersion] <string>] [[-SourceProvenance] <string>]
  [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
  [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
  [[-ChangeLogTypes] <hashtable>] [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>]
  [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
  [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
  [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-ModulePath] <string>]
- [[-ConfigFile] <string>] [-WhatIf] [-Confirm]
+ [[-ConfigFile] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -568,12 +568,13 @@ HelpMessage: ''
 
 ### -StartVersion
 
-The major version of the first release, while the project has no version tag: 1 starts at 1.0.0-prev001.
+Where the first release starts, while the project has no version tag: a major version, such as 1 for 1.0.0-prev001,
+or a full version, such as 2.3.0.
 See New-MFProject
 
 ```yaml
-Type: System.Int32
-DefaultValue: 0
+Type: System.String
+DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
 ParameterSets:

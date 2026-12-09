@@ -21,7 +21,8 @@ Generates and updates function documentation using Microsoft.PowerShell.PlatyPS,
 
 ```
 Write-MFModuleDocs [[-ModulePath] <string>] [-ModuleName] <string> [[-DocsFolder] <string>]
- [[-FunctionsFolder] <string>] [-IncludeChangeLog] [-SkipIndex] [-StampAllDocs]
+ [[-FunctionsFolder] <string>] [-IncludeChangeLog] [-SkipIndex] [-StampAllDocs] [-LlmsTxt]
+ [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -73,6 +74,14 @@ Write-MFModuleDocs -ModuleName 'MyCustomModule' -SkipIndex
 
 #### DESCRIPTION
 Generates function documentation without updating index.md.
+
+### EXAMPLE 4
+
+Write-MFModuleDocs -ModuleName 'MyCustomModule' -LlmsTxt
+
+#### DESCRIPTION
+Also writes docs/llms.txt, listing every function with its synopsis, and docs/llms-full.txt, with every
+function page in one file, for AI assistants to read.
 
 ## PARAMETERS
 
@@ -126,6 +135,28 @@ HelpMessage: ''
 ### -IncludeChangeLog
 
 If specified, retrieves and includes a Markdown changelog based on Git commit history.
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -LlmsTxt
+
+If specified, also writes llms.txt and llms-full.txt to the docs folder, for AI assistants: a list of every
+function with its synopsis and the other pages, and every function page in one file
 
 ```yaml
 Type: System.Management.Automation.SwitchParameter

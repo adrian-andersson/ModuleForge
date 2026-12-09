@@ -21,6 +21,7 @@ Add a local file-based PowerShell repository into the systems temp location
 
 ```
 Register-MFLocalPsResourceRepository [[-RepositoryName] <string>] [[-Path] <string>]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

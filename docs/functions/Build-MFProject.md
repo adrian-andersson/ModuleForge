@@ -22,7 +22,7 @@ Grab all the files from source, compile them into a single PowerShell module fil
 ```
 Build-MFProject [-Version] <semver> [[-ModulePath] <string>] [[-ConfigFile] <string>]
  [[-ReleaseNotes] <string>] [-ExportClasses] [-ExportEnums] [-NoExternalFiles]
- [-IncludeReleaseNotesInDescription] [-NoBuildProvenance]
+ [-IncludeReleaseNotesInDescription] [-NoBuildProvenance] [<CommonParameters>]
 ```
 
 ## ALIASES

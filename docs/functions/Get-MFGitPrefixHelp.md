@@ -20,7 +20,7 @@ Displays a terminal friendly quick reference for ModuleForge commit prefixes.
 ### All parameter sets
 
 ```
-Get-MFGitPrefixHelp [[-Section] <string>]
+Get-MFGitPrefixHelp [[-Section] <string>] [<CommonParameters>]
 ```
 
 ## ALIASES

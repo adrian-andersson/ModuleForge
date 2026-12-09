@@ -21,7 +21,7 @@ Adds a scripts scaffold to a ModuleForge project.
 
 ```
 Add-MFProjectScripts [[-ModulePath] <string>] [[-ConfigFile] <string>] [[-ScriptsFolder] <string>]
- [-Force]
+ [-Force] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -37,6 +37,8 @@ Skips existing files by default.
 
 Includes Invoke-MFPester.ps1  - a standalone Pester runner that does not depend on
 the ModuleForge module, safe for use in clean CI environments.
+And Get-MFCommitSummary.ps1,
+which the lint pipeline runs to summarise a pull request's commits as the release notes will read them.
 
 Also adds BuildDependencies.psd1 to the project root if it is missing.
 It pins the modules the CI

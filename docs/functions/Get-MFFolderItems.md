@@ -20,13 +20,14 @@ Retrieves a filtered list of files from a specified folder, processing '.mfignor
 ### Default (Default)
 
 ```
-Get-MFFolderItems -Path <string> [-PSScriptsOnly]
+Get-MFFolderItems -Path <string> [-PSScriptsOnly] [<CommonParameters>]
 ```
 
 ### Copy
 
 ```
 Get-MFFolderItems -Path <string> [-PSScriptsOnly] [-Destination <string>] [-Copy]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

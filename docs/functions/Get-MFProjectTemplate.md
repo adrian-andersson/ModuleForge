@@ -20,7 +20,8 @@ Shows whether each workflow, script and Project Rules file ModuleForge gave a pr
 ### All parameter sets
 
 ```
-Get-MFProjectTemplate [[-ModulePath] <string>] [[-ConfigFile] <string>]
+Get-MFProjectTemplate [[-ModulePath] <string>] [[-ConfigFile] <string>] [-AsJson]
+ [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -51,6 +52,7 @@ project's settings, and Outdated when they've changed, such as a workflow turned
 
 Line endings and white space at the end of a file are ignored, as git and editors change them.
 Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
+-AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
 ## EXAMPLES
 
@@ -83,7 +85,46 @@ Path                                   Status     Version
 .github/workflows/buildandrelease.yml  Customised
 .github/workflows/pesterTest.yml       Outdated   1.4.1
 
+### EXAMPLE 3
+
+Get-MFProjectTemplate -AsJson
+
+#### DESCRIPTION
+Every file, as JSON, with its full path and the template an update would write.
+
+#### OUTPUT
+[
+  {
+    "Path": ".github/workflows/pesterTest.yml",
+    "Status": "Outdated",
+    "Version": "1.4.1",
+    ...
+  },
+  ...
+]
+
 ## PARAMETERS
+
+### -AsJson
+
+Return JSON, with every field, for a script or an AI assistant to read
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -ConfigFile
 

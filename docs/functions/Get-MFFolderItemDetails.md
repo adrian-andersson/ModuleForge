@@ -20,7 +20,7 @@ This function analyses a PS1 file, returning its content, any functions, classes
 ### All parameter sets
 
 ```
-Get-MFFolderItemDetails [[-Path] <string>]
+Get-MFFolderItemDetails [[-Path] <string>] [<CommonParameters>]
 ```
 
 ## ALIASES
