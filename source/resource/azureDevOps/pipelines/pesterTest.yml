@@ -78,13 +78,14 @@ jobs:
           write-host "##vso[task.setvariable variable=toolSources;isOutput=true]$($env:MF_TEST_MODULE_SOURCES)"
           #Failed and skipped tests, and test files that didn't run, for the comment. The first few of each, as the log has them all
           $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath((Get-Location).Path, "$Path") -replace '\\','/' } }
-          $firstLine = { param($ErrorRecord) if($ErrorRecord){ @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() })[0] } }
+          #The error's first line, and the Expected, But was and Actual lines Pester puts under it, as for two strings that differ
+          $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3)) -join "`n" } }
           #Describe › Context › It, and the error of the block whose setup failed when the test has none of its own
           $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join ' › ' }
-          $testError = { param($Test) $message = & $firstLine $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $firstLine $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
+          $testError = { param($Test) $message = & $errorText $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
           $details = [ordered]@{
             failed = @($pesterCapture.Failed | Select-Object -First 20 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File; error = & $testError $_ } })
-            containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $firstLine $_.ErrorRecord } })
+            containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $errorText $_.ErrorRecord } })
             containerCount = [int]$pesterCapture.FailedContainersCount
             skipped = @($pesterCapture.Skipped | Select-Object -First 50 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File } })
           }
@@ -175,6 +176,8 @@ jobs:
                 if($value.Length -gt $Max){ $value = $value.Substring(0, $Max) + '…' }
                 $value.Replace('\','\\').Replace('|','\|').Replace('`',"'").Replace('<','&lt;').Replace('>','&gt;').Replace('@',"@$([char]0x200B)")
               }
+              #An error over several lines, each line escaped, then kept apart with <br> in its cell
+              $cellLines = { param($Text) @("$Text" -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { & $cell $_ }) -join '<br>' }
               $failedTests = @($details.failed | Where-Object { $_ -and $_.name })
               $failedFiles = @($details.containers | Where-Object { $_ -and $_.file })
               $skippedTests = @($details.skipped | Where-Object { $_ -and $_.name })
@@ -186,7 +189,7 @@ jobs:
                   '#### ❌ Failed tests'
                   '| Test | File | Error |'
                   '| --- | --- | --- |'
-                  $failedTests.ForEach{ "| $(& $cell $_.name) | $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  $failedTests.ForEach{ "| $(& $cell $_.name) | $(& $cell $_.file 80) | $(& $cellLines $_.error) |" }
                   if($failedCount -gt $failedTests.Count){ "_And $($failedCount - $failedTests.Count) more, in the run's log._" }
                 }
                 if($failedFiles.Count)
@@ -195,7 +198,7 @@ jobs:
                   '#### ⚠️ Test files that didn''t run'
                   '| File | Error |'
                   '| --- | --- |'
-                  $failedFiles.ForEach{ "| $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  $failedFiles.ForEach{ "| $(& $cell $_.file 80) | $(& $cellLines $_.error) |" }
                   if($failedFileCount -gt $failedFiles.Count){ "_And $($failedFileCount - $failedFiles.Count) more, in the run's log._" }
                 }
                 if($skippedTests.Count)
