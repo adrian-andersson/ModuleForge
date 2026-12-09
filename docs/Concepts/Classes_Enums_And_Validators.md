@@ -31,10 +31,12 @@ The module manifest supports a `NestedModules` parameter (`New-ModuleManifest -N
 
 ## ScriptsToProcess
 
-`ScriptsToProcess` (`New-ModuleManifest -ScriptsToProcess @('script1','script2')`) dot-sources the listed scripts at session scope just before importing the module. This makes types available at both session and module scope.
+`ScriptsToProcess` (`New-ModuleManifest -ScriptsToProcess @('script1','script2')`) dot-sources the listed scripts into the scope that imports the module, just before importing it. Imported at the prompt, or at the top of a script, that's the session, so the types are available to the session and to the module.
+
+Imported from inside another module, they land in that module's scope instead, and the session can't see them. Functions using a validator then fail with _Cannot find the type for custom attribute_. So import a module with validators at the top level, or with `using module`. `Invoke-MFBuildPreRelease -Import` imports from inside ModuleForge, so from 1.5.0-prev018 it runs the build's `ScriptsToProcess` in your session itself first, as a top-level import would.
 
 - **Validators must be loaded via `ScriptsToProcess`** - this is the only reliable way to make them visible to functions at parse time
-- The trade-off is that `ScriptsToProcess` runs at session scope, so validators remain in the session after the module is imported
+- The trade-off is that `ScriptsToProcess` runs in the importer's scope, so validators remain in the session after the module is imported
 - For standard modules this session exposure is acceptable given there is no alternative; for DSL modules it is actually desirable
 - **Important limitation:** because `ScriptsToProcess` runs before the module is fully established, validator classes cannot load resources from the module's `resource` folder - the path context is not available at that point, so any file-based lookups inside a validator class will fail due to scoping
 
@@ -63,6 +65,31 @@ When deciding whether a custom validator is the right tool, follow this order of
     ```
 
     The completions are offered by the shell and the validation runs when the value is bound - the two attributes work independently.
+
+## Exporting Classes and Enums
+
+By default, classes and enums stay inside the module: its functions can use them, and nothing outside can. That's usually right, as they're the module's implementation, not its public surface. A caller who needs an object of one of them can be given a function that makes it.
+
+`Build-MFProject -ExportClasses` and `-ExportEnums` change that. They move the classes, or the enums, out of the `.psm1` into `<Module>.Classes.ps1` or `<Module>.Enums.ps1`, listed in `ScriptsToProcess`, as validators are. Then they load into the scope that imports the module, so callers can use them directly: `[MyClass]::new()`, a cast to `[MyEnum]`, or a parameter typed with one.
+
+**Prefer not to.** The cost:
+
+- **They land in the importer's scope, and stay there.** Every class or enum is in the session, whether the caller wanted it or not, and removing the module doesn't remove them.
+- **They never reload in that session.** A session that imported one version keeps it, so a new build's change to a class needs a new session.
+- **They become something callers rely on**, so renaming or changing one is a breaking change.
+
+**When it's worth it:** callers genuinely need the type itself, such as a DSL, or a module whose functions take or return its own classes and callers build them. If that's your module, and you understand the above, it's an effective way to expose them.
+
+**It's a manual change on purpose.** There's no project setting or workflow option for it, as it's meant to be a considered choice, not a default. Add the switches to the `Build-mfProject` line in your Build and Release workflow or pipeline:
+
+```powershell
+Build-mfProject -version $nextVersion -InformationAction Continue -releaseNotes $changeLog -ExportClasses -ExportEnums
+```
+
+Then:
+
+- **`Get-MFProjectTemplate` reports the workflow as Customised**, so `Update-MFProjectTemplate` writes later updates beside it as a `.new` file, for you to bring across, rather than replacing it.
+- **Local builds don't follow it.** `Invoke-MFBuildPreRelease` and `Invoke-MFPreFlight` build without the switches, so classes and enums stay inside the module there. To check an exported build locally, run `Build-MFProject -Version 0.0.0-zprev001 -ExportClasses -ExportEnums` and import `build/<Module>` in a new session.
 
 ## A Note on DSC Resources
 
