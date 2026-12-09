@@ -26,7 +26,9 @@ You have a module that works, with its own layout, manifest, and perhaps a relea
 
 How you start there depends on your tags.
 
-### No version tags yet
+Chose one method below that best suits your needs
+
+### Method 1: No version tags yet - Configure StartVersion
 
 Set the start version when you create the project, as in the next step:
 
@@ -38,11 +40,15 @@ Your first release is then `3.0.0-prev001`. `Update-MFProject -StartVersion 3` c
 
 `-StartVersion` also takes a full version, such as `2.5.0`, if you'd rather carry on a minor version. The first release is then `2.5.0-prev001`. Pick one you haven't published.
 
-### Version tags that match what you've published
+### Method 2: Version tags that match what you've published - Continue on as is
 
-There's nothing to set: ModuleForge carries on from your newest tag. To start the new major version, mark the move as a breaking change, as in [Commit](#commit-and-release) below, and your first Build and Release suggests **New Prerelease Series: major**.
+> I.e. Your git repo and releases already used tags for versions
 
-### Releases you published, but never tagged
+If your module used Semver compatible tags, there's nothing to set: ModuleForge carries on from your newest tag. To start the new major version, mark the move as a breaking change, as in [Commit](#commit-and-release) below, and your first Build and Release suggests **New Prerelease Series: major**.
+
+If your module used a different versioning system, suggest you try seeding a tag
+
+### Method 3: Releases you published, but never tagged - Seed a Tag
 
 Seed a tag, so ModuleForge knows where you are. Tag the last commit before the move with the newest version you've published:
 
@@ -55,7 +61,7 @@ git switch feature/moduleforge
 
 The tag needs the exact shape `vMAJOR.MINOR.PATCH`. Your first release's notes then start from that tag, and the next version follows on from it, as with tags you already had.
 
-### Tags that will get in the way
+### Method 4: Tags that will get in the way
 
 Most repositories with many tags are fine, as tags that aren't semantic versions are ignored. Tags get in the way when they look like versions, but aren't your releases:
 
