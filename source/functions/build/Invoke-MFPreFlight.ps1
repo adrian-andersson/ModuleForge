@@ -19,6 +19,8 @@ function Invoke-MFPreFlight
                              it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
                              it reads poorly as a line in the notes, without changing the status
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
+                             The Detail gives each failed test's file and line, its name, and its error, with the Expected
+                             and But was lines under it, then each test file that failed outside a test.
                              -TestScope Changed runs only the tests for the files changed since the branch left the
                              default branch, without coverage: a quicker check while you work, but the full run is the one
                              that counts, as a test that only uses a changed function through another isn't found.
@@ -106,7 +108,7 @@ function Invoke-MFPreFlight
                 "Status": "Failed",
                 "Duration": "00:00:09",
                 "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
-                "Detail": [ "Get-Report.Should total each line" ]
+                "Detail": [ "source/public/Get-Report.Tests.ps1:12 Get-Report.Should total each line: Expected 3, but got 2." ]
               },
               ...
             ]
@@ -171,6 +173,31 @@ function Invoke-MFPreFlight
             $prerelease = $moduleForge.PrivateData.PSData.Prerelease
             "$($moduleForge.Version)$(if($prerelease){ "-$prerelease" })"
         }
+
+        #Run in the Tests and BuildTest checks' new processes: a line for each failed test, as Lint gives each finding, with
+        #where it is, its name, and why: the error's first line, and the Expected and But was lines Pester puts under it.
+        #A test with no error of its own gets the error of the setup that failed. Then each test file that failed outside a test
+        $failedTestLines = @'
+$failedTestLines = {
+    param($Run)
+    $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath($PWD.ProviderPath, "$Path").Replace('\', '/') } }
+    $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3) | ForEach-Object { $_.Trim() }) -join ' | ' } }
+    foreach($test in $Run.Failed)
+    {
+        $message = & $errorText $test.ErrorRecord
+        $block = $test.Block
+        while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }
+        $at = & $relative $test.ScriptBlock.File
+        if($test.ScriptBlock.StartPosition.StartLine){ $at += ":$($test.ScriptBlock.StartPosition.StartLine)" }
+        '{0} {1}: {2}' -f $at, $test.ExpandedPath, $(if($message){ $message }else{ 'Didn''t run, as its setup failed' })
+    }
+    foreach($container in @($Run.Containers | Where-Object Result -eq 'Failed'))
+    {
+        $file = if($container.Item.FullName){ $container.Item.FullName }else{ $container.Item }
+        'Container: {0}: {1}' -f (& $relative $file), (& $errorText $container.ErrorRecord)
+    }
+}
+'@
 
         $newResult = {
             param([string]$Step, [string]$Status, [string]$Summary, $Detail)
@@ -406,10 +433,11 @@ function Invoke-MFPreFlight
                     $progress.Detail = 'finding the tests'
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
 `$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
+$failedTestLines
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
     Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
-    FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) + @(`$r.Containers | Where-Object Result -eq 'Failed' | ForEach-Object { "Container: `$(`$_.Item)" })
+    FailedTests = @(& `$failedTestLines `$r)
 }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
@@ -503,7 +531,8 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 `$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
 `$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
-`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) }
+$failedTestLines
+`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(& `$failedTestLines `$r) }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }

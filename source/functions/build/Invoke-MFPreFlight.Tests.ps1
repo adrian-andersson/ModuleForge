@@ -126,6 +126,30 @@ Describe 'Invoke-MFPreFlight when checks fail' {
         $tests.Detail | Should -Be @('Get-Thing.Should work')
     }
 
+    It 'Should list each failed test with its file, line and error, and the Expected and But was lines, from a real run' {
+        #A real Pester run in a new process, with a project script that runs the fixture's tests as Invoke-MFPester.ps1 would
+        $project = & $newProject 'realFailures'
+        Set-Content -Path (Join-Path $project 'scripts/Invoke-MFPester.ps1') -Value 'param($Verbosity, [switch]$SkipCodeCoverage, $TestPath) Invoke-Pester -Path (Join-Path $PSScriptRoot ''..'' ''tests'') -PassThru -Output None'
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'tests')
+        Set-Content -Path (Join-Path $project 'tests/Get-Thing.Tests.ps1') -Value @'
+Describe 'Get-Thing' {
+    It 'adds' { 1 + 1 | Should -Be 3 }
+    It 'names' { 'abc' | Should -Be 'abd' }
+}
+Describe 'Setup' {
+    BeforeAll { throw 'setup broke' }
+    It 'never runs' { }
+}
+'@
+        Set-Content -Path (Join-Path $project 'tests/Broken.Tests.ps1') -Value "throw 'cannot load'"
+        $tests = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Tests'))[0]
+        $tests.Status | Should -Be 'Failed'
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:2 Get-Thing.adds: Expected 3, but got 2.'
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:3 Get-Thing.names: Expected strings to be the same, but they were different. | Expected: ''abd'' | But was:  ''abc'''
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:7 Setup.never runs: setup broke'
+        @($tests.Detail | Where-Object { $_ -like 'Container: tests/Broken.Tests.ps1: cannot load*' }).Count | Should -Be 1
+    }
+
     It 'Should fail the tests when a test file fails outside a test, though every test passed' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 10; Failed = 0; Result = 'Failed'; FailedContainers = 1; FailedTests = @('Container: x') } } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'failingContainer') -Skip (& $skipAllBut 'Tests'))[0]
