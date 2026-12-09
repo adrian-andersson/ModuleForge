@@ -44,6 +44,10 @@ Each file has a Status:
   Missing      not there, though the project should have it
   NotEnabled   an optional workflow the project hasn't turned on.
 Add-MFProjectWorkflow turns one on
+  Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
+               name.
+Note says what to do: delete it if its workflow is on, or turn the workflow on with
+               Add-MFProjectWorkflow, which keeps any changes made to it
 
 CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
 its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers.
@@ -52,6 +56,7 @@ project's settings, and Outdated when they've changed, such as a workflow turned
 
 Line endings and white space at the end of a file are ignored, as git and editors change them.
 Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
+It leaves Leftover files alone, warning about each, as deleting them is the project's choice.
 -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
 ## EXAMPLES

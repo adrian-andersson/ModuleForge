@@ -51,8 +51,12 @@ A subject over 120 characters is noted in the Detail, as
                  -TestScope Affected finds those too: the tests for every source file that uses a changed one,
                  directly or through others, from Get-MFDependencyTree's reading of the source
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
+The Detail gives the commonest
+                 rules, then each finding's file and line, up to 50.
 Findings are advisory, as there
   ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1.
+The Detail gives each rule set, with
+                 the file and line of its first 20 findings.
 Findings are advisory, as there
   Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
   BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release

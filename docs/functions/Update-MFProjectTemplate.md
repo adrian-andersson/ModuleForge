@@ -37,6 +37,8 @@ Updates each file Get-MFProjectTemplate reports, by its Status:
   Customised   left as it is, with this ModuleForge's template written beside it as a .new file, such as
                buildandrelease.yml.new, to compare and bring across what you need.
 Then delete the .new file
+  Leftover     a .example file from an earlier ModuleForge, left alone with a warning saying whether to
+               delete it, or turn its workflow on with Add-MFProjectWorkflow
   Current and NotEnabled files are left alone.
 Add-MFProjectWorkflow turns on an optional workflow.
 
