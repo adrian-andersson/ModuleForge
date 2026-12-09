@@ -1,0 +1,5 @@
+{%- comment -%} Just the Docs adds this to every page's footer, in place of footer_content. The build's date and commit come from GitHub Pages, and are left out of a local build, which has no commit to name {%- endcomment -%}
+<p class="text-small text-grey-dk-100 mb-0">Copyright &copy; 2024 Adrian Andersson. Distributed under the <a href="https://github.com/adrian-andersson/ModuleForge/blob/main/LICENSE">MIT License</a>.</p>
+{%- if site.github.build_revision %}
+<p class="text-small text-grey-dk-100 mb-0">Site built {{ site.time | date: "%-d %B %Y" }} from <a href="https://github.com/adrian-andersson/ModuleForge/commit/{{ site.github.build_revision }}">{{ site.github.build_revision | slice: 0, 7 }}</a>.</p>
+{%- endif %}
