@@ -26,6 +26,7 @@ BeforeAll{
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
         'Get-MFProjectTemplate.ps1'
+        'Add-MFBuildDependency.ps1'
         'Add-MFProjectWorkflow.ps1'
         'Add-MFProjectRules.ps1'
         'Get-MFChangeLogPrefix.ps1'

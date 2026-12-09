@@ -14,6 +14,7 @@ function New-MFTemplateFixture
         'github/workflows/buildandrelease.yml'             = 'name: release v2'
         'github/workflows/buildTest.yml.example'           = 'name: buildtest v2'
         'github/workflows/psgalleryRelease.yml.example'    = 'name: psgallery v2'
+        'github/workflows/docsUpdate.yml.example'          = 'name: docs v2'
         'github/PULL_REQUEST_TEMPLATE.md'                  = 'short template v2'
         'github/PULL_REQUEST_TEMPLATE.md.example'          = 'detailed template v2'
         'azureDevOps/pipelines/pesterTest.yml'             = 'name: azd pester v2'
