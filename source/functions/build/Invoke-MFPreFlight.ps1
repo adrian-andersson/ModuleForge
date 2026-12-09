@@ -192,8 +192,6 @@ function Invoke-MFPreFlight
         $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
-        #A commit's subject as the changelog reads it: <type>(<scope>)!: <message>
-        $subjectPattern = '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$'
         #The project's own prefixes, from its changeLogTypes, for the Commits check
         $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
@@ -261,12 +259,12 @@ function Invoke-MFPreFlight
                         {
                             $subject = "$($commit.Subject)"
                             $body = "$($commit.Body)"
+                            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body
                             #Left out on purpose, as the changelog does, so not a problem
-                            if($body -match '(?im)^skip-changelog:\s*true\s*$'){ continue }
-                            if($subject -notmatch $subjectPattern){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
+                            if($read.Skipped){ continue }
+                            if(!$read.HasPrefix){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
                             #A breaking change is listed under Breaking Changes whatever its prefix, as the changelog does
-                            $isBreaking = $Matches.breaking -or $body -match '(?m)^BREAKING[ -]CHANGE:\s*\S'
-                            if(!$isBreaking -and $Matches.type.ToLower() -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
+                            if(!$read.Breaking -and $read.Prefix -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
                             if($subject.Length -gt 120){ $notes.Add("$($commit.ShortHash) '$subject': $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the commit's body") }
                         }
                         $noteSummary = if($notes.Count){ ", and $($notes.Count) with a long subject" }

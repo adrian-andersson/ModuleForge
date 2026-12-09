@@ -7,6 +7,7 @@ BeforeAll{
     #Load This File (the function lives alongside this test in source/private)
     $functionName = 'ConvertTo-MFChangeLogMarkdown'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . ($PSCommandPath -replace 'ConvertTo-MFChangeLogMarkdown\.tests\.ps1$','ConvertFrom-MFCommitMessage.ps1')
 
     $types = @{ feat = 'New Features'; fix = 'Bug Fixes'; docs = 'Documentation Changes'; refactor = 'Code Rewrite/Refactor'; perf = 'Performance Improvements' }
 

@@ -108,16 +108,17 @@ function ConvertTo-MFChangeLogMarkdown
         write-verbose "Sorting $($Commit.Count) commits into sections"
         $entries = foreach($item in $Commit)
         {
-            if("$($item.Subject)" -notmatch '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$')
+            $read = ConvertFrom-MFCommitMessage -Subject "$($item.Subject)" -Body "$($item.Body)"
+            if(!$read.HasPrefix)
             {
                 write-verbose "Not a prefixed commit, so not in the changelog: $($item.Subject)"
                 continue
             }
-            $type = $Matches.type.ToLowerInvariant()
-            $scope = "$($Matches.scope)".Trim()
-            $message = $Matches.message
-            $isBreaking = [bool]$Matches.breaking -or "$($item.Body)" -match '(?m)^BREAKING[ -]CHANGE:\s*\S'
-            if("$($item.Body)" -match '(?im)^skip-changelog:\s*true\s*$')
+            $type = $read.Prefix
+            $scope = $read.Scope
+            $message = $read.Message
+            $isBreaking = $read.Breaking
+            if($read.Skipped)
             {
                 write-verbose "skip-changelog: true, so not in the changelog: $($item.Subject)"
                 continue

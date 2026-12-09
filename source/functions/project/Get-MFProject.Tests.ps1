@@ -23,6 +23,7 @@ BeforeAll{
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
         'Get-MFGitCommit.ps1'
+        'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
     )
     $dependencies.ForEach{ . $_ }

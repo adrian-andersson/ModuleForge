@@ -52,8 +52,6 @@ function Get-MFNextRelease
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
         #Return the sent variables when running debug
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
-        #A commit's subject as the changelog reads it: <type>(<scope>)!: <message>
-        $subjectPattern = '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$'
     }
     process{
         Push-Location -LiteralPath $ModulePath
@@ -66,9 +64,10 @@ function Get-MFNextRelease
             Pop-Location
         }
 
-        $counted = @($commits.Where({ "$($_.Body)" -notmatch '(?im)^skip-changelog:\s*true\s*$' }))
-        $breakingCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and ($Matches.breaking -or "$($_.Body)" -match '(?m)^BREAKING[ -]CHANGE:\s*\S') }))
-        $featureCommits = @($counted.Where({ "$($_.Subject)" -match $subjectPattern -and $Matches.type -eq 'feat' }))
+        #Each commit with how the changelog reads it. A skip-changelog commit doesn't count
+        $counted = @($commits | ForEach-Object { [PSCustomObject]@{ Commit = $_; Read = ConvertFrom-MFCommitMessage -Subject "$($_.Subject)" -Body "$($_.Body)" } } | Where-Object { !$_.Read.Skipped })
+        $breakingCommits = @($counted.Where({ $_.Read.Breaking }).ForEach({ $_.Commit }))
+        $featureCommits = @($counted.Where({ $_.Read.Prefix -eq 'feat' }).ForEach({ $_.Commit }))
         $breaking = $breakingCommits.Count
         $features = $featureCommits.Count
         $since = if($stable){ "since $($stable.Tag)" }else{ 'so far' }
