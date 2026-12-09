@@ -11,6 +11,8 @@ Commit messages in ModuleForge follow a prefix convention that does two things: 
 A well-prefixed commit history produces accurate, zero-effort release notes on every tag - no manual changelog writing required.
 
 > **Quick reference in your terminal:** run `Get-MFGitPrefixHelp` for the prefixes, an example of each, and the common gotchas. `Get-MFGitPrefixHelp -Section Gotchas` shows just the gotchas.
+>
+> **Check a message before you commit:** `Test-MFCommitMessage 'feat(Get-Thing): adds -Force'` says whether the release notes will list it, and under which heading, or why not, with a fix.
 
 ---
 

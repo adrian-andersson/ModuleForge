@@ -22,6 +22,7 @@ The headline features of each ModuleForge release. Every release, including prer
 **Check everything before a pull request**
 - **`Invoke-MFPreFlight`** runs what the pull request and release pipelines will, locally, each in a new process: the tests, lint, Project Rules, a build, and Build Test against it. It also checks your commit subjects will be in the release notes, warns when templates are out of date, says which Release choice to make, and previews the release notes. `-FailOnError` makes it usable in a git hook. A progress bar shows which check it's on and how far through it is, and each result has a Duration.
 - **`Invoke-MFPreFlight -TestScope Changed`** runs only the tests for the files you've changed, for a quick check while you work: `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest`. See [the FAQ](./faq.md#invoke-mfpreflight-takes-too-long-while-im-working).
+- **`Invoke-MFPreFlight -TestScope Affected`** also runs the tests for everything that uses a changed file, found from the dependency tree, so a change to a private function runs the tests of the functions that call it too.
 - **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprev001`, then `zprev002` and on, and imports it into your session, so you can try your changes straight away, with a version no release can have.
 - **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates.
 
@@ -32,6 +33,9 @@ The headline features of each ModuleForge release. Every release, including prer
 **Ready for AI assistants**
 - **`Add-MFConventions`**, or `New-MFProject -AddConventions`, adds `CONVENTIONS.md`: the project's rules, with samples, for contributors and AI assistants, plus a **Project facts** block that ModuleForge keeps up to date from your settings. It adds an `AGENTS.md` pointing to it, which many AI tools read first.
 - **`Get-Help about_ModuleForge`** sets out the workflow, from inside the module.
+- **`Test-MFCommitMessage`** checks a commit message before you commit it: whether the release notes will list it, and under which heading, or why not, with a fix for a prefix they don't know, such as `feature:` to `feat:`.
+- **`-AsJson`** on `Invoke-MFPreFlight`, `Get-MFProject`, `Get-MFProjectTemplate` and `scripts/Invoke-MFPester.ps1` gives every field as JSON, for a script or an assistant to read without a table cutting anything off. `Get-MFProject`'s includes the version tags and the commits behind the next Release choice.
+- **`Write-MFModuleDocs -LlmsTxt`** also writes `llms.txt`, listing every function with its synopsis, and `llms-full.txt`, every function page in one file, for AI tools to read your module's docs.
 - See [Working with AI](./working-with-ai.md).
 
 **About topics for your module**
@@ -76,9 +80,10 @@ The headline features of each ModuleForge release. Every release, including prer
 **Build Test results in your release notes**
 - Build Test adds its result, the ModuleForge version that built the module, and a link to the run, to the tested version's GitHub release, including when tests fail. Azure DevOps shows the same summary on the run's Extensions tab. `Update-MFProject -BuildTestReleaseNotes $false` turns it off, without changing the workflow. See [Testing the Published Module](./tutorials/build-test.md#results-in-your-release-notes).
 
-**Two more Project Rules**
+**More Project Rules**
 - **CrossPlatform** flags code that only works on some platforms: `\` in paths, Windows-only, or Linux and macOS-only, environment variables, commands and tools, registry paths, `.exe`, and paths whose case doesn't match your files.
 - **SecretsScan** flags tokens, API keys, private keys and passwords written into your code, without showing the secret in the report.
+- **HelpExamples** also flags a help example that uses a parameter its function doesn't have, such as one renamed since the example was written.
 - See [Project Rules](./Concepts/ProjectRules.md#crossplatform).
 
 **Builds you can trace back to their source**

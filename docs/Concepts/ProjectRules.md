@@ -40,7 +40,7 @@ Add-MFProjectRules -RuleSet CLM
 | Rule set | Adds | Checks |
 | --- | --- | --- |
 | `CLM` | `PSScriptAnalyzer/clm.psd1` | Compatibility with [Constrained Language Mode](https://learn.microsoft.com/powershell/module/microsoft.powershell.core/about/about_language_modes), with PSScriptAnalyzer's `PSUseConstrainedLanguageMode` rule. Needs PSScriptAnalyzer 1.25.0 or newer |
-| `HelpExamples` | `PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1` | Every public function, in `source/functions` or `source/public`, has at least one `.EXAMPLE` in its comment-based help. Your docs are generated from that help, and an example is the first thing most people look for |
+| `HelpExamples` | `PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1` | Every public function, in `source/functions` or `source/public`, has at least one `.EXAMPLE` in its comment-based help. Your docs are generated from that help, and an example is the first thing most people look for. It also checks each example, in any function under `source`, only uses parameters its function has, allowing aliases, shortened names and common parameters, so an example isn't left behind when a parameter is renamed |
 | `ArrayAddition` | `PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1` | Adding to an array with `+=`, which copies the whole array every time, and recommends a generic list instead. See [ArrayAddition](#arrayaddition) |
 | `NestedFunctions` | `PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1` | A function defined inside another function or a class method, which can't be tested or reused on its own. See [NestedFunctions](#nestedfunctions) |
 | `CrossPlatform` | `PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1` | Code that only works on some platforms: Windows-only paths, environment variables, commands and tools, and their Linux and macOS equivalents. See [CrossPlatform](#crossplatform) |
@@ -60,7 +60,7 @@ To keep a finding on purpose, suppress it on the function it's in, with the rule
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFNestedFunction', '', Justification = 'Why')]
 ```
 
-`CrossPlatform` and `SecretsScan` have a rule for each check, so you can suppress one check and keep the rest. The finding's rule name is the one to use, such as `Measure-MFCrossPlatformEnvironmentVariable`.
+`CrossPlatform`, `SecretsScan` and `HelpExamples` have a rule for each check, so you can suppress one check and keep the rest. The finding's rule name is the one to use, such as `Measure-MFCrossPlatformEnvironmentVariable`. `HelpExamples` has `Measure-MFHelpExample`, for a function with no example, and `Measure-MFHelpExampleParameter`, for an example that uses a parameter its function doesn't have.
 
 ### ArrayAddition
 

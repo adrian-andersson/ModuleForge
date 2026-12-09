@@ -247,6 +247,12 @@ Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest
 
 `-TestScope Changed` finds the files you've changed, including ones not yet committed: since your branch left the default branch, or, on the default branch, since the last release. It runs the test beside each one, any changed test, and any test that names a changed file. Coverage is left out, as a few tests can't measure the whole project, and the Tests result lists any changed file that no test names. Lint and Project Rules still check everything.
 
+`-TestScope Affected` runs those, and the tests for every file that uses a changed one, found from the dependency tree, so a change to a private function also runs the tests of the functions that call it. It takes a couple of seconds more, and catches a change that breaks its callers:
+
+```powershell
+Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
+```
+
 Run the full preflight before you open the pull request, as that's what the pipelines will run.
 
 See [`Invoke-MFBuildPreRelease`](./functions/Invoke-MFBuildPreRelease.md) and [`Build-MFProject`](./functions/Build-MFProject.md) for full parameter references.
