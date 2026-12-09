@@ -58,7 +58,7 @@ function Invoke-MFPreFlight
             ----         ------   -------- -------
             ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
             Templates    Passed   00:00:01 14 current, 1 changed by you
-            Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes by mistake
+            Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
             Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
             Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
@@ -351,7 +351,7 @@ $failedTestLines = {
                         {
                             & $newResult $step 'Passed' "No commits $from"
                         }elseif($problems.Count){
-                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes by mistake$noteSummary" @($problems + $notes)
+                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes, with no prefix this project knows$noteSummary" @($problems + $notes)
                         }else{
                             #Not 'each in the release notes', as known prefixes such as chore: are left out on purpose
                             & $newResult $step 'Passed' "$($commits.Count) commits $from, each with a prefix this project knows$noteSummary" @($notes)

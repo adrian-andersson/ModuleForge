@@ -408,7 +408,7 @@ Describe 'Invoke-MFPreFlight Commits' {
         ) }
         $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'badCommits') -Skip (& $skipAllBut 'Commits'))[0]
         $commits.Status | Should -Be 'Warning'
-        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes by mistake, and 1 with a long subject'
+        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes, with no prefix this project knows, and 1 with a long subject'
         ($commits.Detail -join "`n") | Should -BeLike "*bbb2222*no prefix*"
         ($commits.Detail -join "`n") | Should -BeLike "*ccc3333*feature: isn't a prefix this project knows*"
         ($commits.Detail -join "`n") | Should -BeLike "*ddd4444*125 characters. 120 or fewer reads better*"

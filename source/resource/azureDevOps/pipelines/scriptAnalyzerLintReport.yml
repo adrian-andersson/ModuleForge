@@ -270,7 +270,7 @@ jobs:
         try{
           $base = "origin/$($env:SYSTEM_PULLREQUEST_TARGETBRANCH -replace '^refs/heads/','')"
           $summary = ./scripts/Get-MFCommitSummary.ps1 -Base $base -ReportPath $reportPath -ErrorAction Stop
-          #An open thread when a commit would be left out of the release notes by mistake, so it's noticed
+          #An open thread when a commit would be left out of the release notes, with no prefix the project knows, so it's checked
           if($summary.LeftOut){ $status = 'active' }
         }catch{
           "### 📝 Commit Summary`n`n⚠️ Couldn't summarise the commits: $($_.Exception.Message -replace '[<>@]','')`n"|Out-File -FilePath $reportPath -Encoding UTF8

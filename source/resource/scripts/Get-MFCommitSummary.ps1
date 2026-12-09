@@ -8,9 +8,9 @@
           - a prefix the project lists, such as feat: or fix:, goes under its heading
           - a prefix the project knows but leaves out, such as chore:, is left out on purpose
           - a skip-changelog: true line in the body leaves the commit out on purpose
-          - no prefix, or a prefix the project doesn't know, leaves the commit out by mistake
+          - no prefix, or a prefix the project doesn't know, leaves the commit out, which may be a mistake, so it's named to check
 
-        The report has a table of how many commits went each way, names the commits left out by mistake, says
+        The report has a table of how many commits went each way, names the commits to check, says
         what kind of release the branch needs, and previews its release notes.
 
         Standalone, so CI can run it without installing ModuleForge. It reads the project's changeLogTypes from
@@ -175,7 +175,7 @@ $breaking = @($commits.Where({ $_.Outcome -eq 'Breaking' })).Count
 $features = @($commits.Where({ $_.Outcome -ne 'Breaking' -and $_.Prefix -eq 'feat' -and $_.Outcome -ne 'Skipped' })).Count
 $inNotes = $breaking + @($commits.Where({ $_.Outcome -eq 'Listed' })).Count
 $onPurpose = @($commits.Where({ $_.Outcome -in 'LeftOut','Skipped' })).Count
-#A branch with nothing for the release notes, and nothing left out by mistake, needs no release of its own
+#A branch with nothing for the release notes, and nothing to check, needs no release of its own
 $release = if(!$commits -or (!$inNotes -and !$mistakes -and !$features)){ 'none' }elseif($breaking){ 'major' }elseif($features){ 'minor' }else{ 'patch' }
 
 #One row per prefix used, in the order changelog sections come, then the commits that aren't under a prefix
@@ -191,14 +191,14 @@ foreach($prefix in $prefixes.Keys)
 $unknown = @($commits.Where({ $_.Outcome -eq 'UnknownPrefix' })).Count
 $noPrefix = @($commits.Where({ $_.Outcome -eq 'NoPrefix' })).Count
 $skipped = @($commits.Where({ $_.Outcome -eq 'Skipped' })).Count
-if($unknown){ $rows.Add("| ❌ A prefix this project doesn't know | $unknown | No, by mistake |") }
-if($noPrefix){ $rows.Add("| ❌ No prefix | $noPrefix | No, by mistake |") }
+if($unknown){ $rows.Add("| ⚠️ A prefix this project doesn't know | $unknown | No, check it |") }
+if($noPrefix){ $rows.Add("| ⚠️ No prefix | $noPrefix | No, check it |") }
 if($skipped){ $rows.Add("| ``skip-changelog: true`` | $skipped | No, on purpose |") }
 
 $status = if(!$commits){
     "✅ **No commits** since this branch left ``$(& $escape $Base -Cell)``"
 }elseif($mistakes){
-    "⚠️ **$(& $plural $mistakes.Count 'commit') of $($commits.Count) would be left out of the release notes by mistake**"
+    "⚠️ **$(& $plural $mistakes.Count 'commit') of $($commits.Count) would be left out of the release notes, with no prefix this project knows**"
 }else{
     $where = if(!$onPurpose){ if($commits.Count -eq 1){ 'in the release notes' }else{ 'each in the release notes' } }
         elseif(!$inNotes){ 'left out of the release notes on purpose' }
@@ -247,14 +247,14 @@ if($commits)
 if($mistakes)
 {
     $report.Add('')
-    $report.Add('#### ❌ Left out by mistake')
+    $report.Add('#### ⚠️ Not in the release notes: check these')
     $report.Add('')
     $report.Add('| Commit | Subject |')
     $report.Add('|-|-|')
     $mistakes | Select-Object -First $Top | ForEach-Object { $report.Add("| $(& $escape $_.ShortHash -Cell) | $(& $escape $_.Subject -Cell) |") }
     if($mistakes.Count -gt $Top){ $report.Add(''); $report.Add("_And $($mistakes.Count - $Top) more._") }
     $report.Add('')
-    $report.Add("_Reword each one with a prefix this project knows, such as ``feat:`` or ``fix:``. ``Get-MFGitPrefixHelp`` lists them._")
+    $report.Add("_If one belongs in the release notes, reword it with a prefix this project knows, such as ``feat:`` or ``fix:``. ``Get-MFGitPrefixHelp`` lists them. If it's meant to be left out, ``chore:`` or a ``skip-changelog: true`` line says so._")
 }
 if($notes.Count)
 {
