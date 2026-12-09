@@ -14,6 +14,8 @@
 #
 # Add your own module's dependencies here too, such as anything in RequiredModules, so tests can import them.
 # Microsoft.PowerShell.PSResourceGet is not listed, as it installs everything else. PowerShell 7.4 and newer include it.
+# Add-MFProjectWorkflow adds the modules an optional workflow needs when it turns that workflow on, such as
+# Microsoft.PowerShell.PlatyPS for DocsUpdate.
 @{
     'ModuleForge' = @{
         version = '[1.4.0, 2.0.0)'
@@ -25,10 +27,6 @@
     }
     'PSScriptAnalyzer' = @{
         version = '[1.25.0, 2.0.0)'
-        repository = 'PSGallery'
-    }
-    'Microsoft.PowerShell.PlatyPS' = @{
-        version = '[1.0.3, 2.0.0)'
         repository = 'PSGallery'
     }
 }

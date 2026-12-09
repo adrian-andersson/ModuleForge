@@ -92,6 +92,14 @@ Describe 'Get-MFProject' {
         @($project.TemplateDetail).Count | Should -BeGreaterThan 0
     }
 
+    It 'Should count .example files left from an earlier ModuleForge, pointing to Get-MFProjectTemplate' {
+        $leftovers = & $newProject 'leftovers'
+        Set-Content -LiteralPath (Join-Path $leftovers '.github/workflows/buildTest.yml.example') -Value 'name: old build test'
+        $withLeftover = Get-MFProject -ModulePath $leftovers
+        $withLeftover.Templates | Should -BeLike '*, 1 .example left from an earlier ModuleForge. Update-MFProjectTemplate updates them. Get-MFProjectTemplate says what to do with each .example'
+        @($withLeftover.TemplateDetail.Where({ $_.Status -eq 'Leftover' })).Count | Should -Be 1
+    }
+
     It 'Should still give the facts when git can''t read the history' {
         Mock Get-MFNextRelease { throw 'fatal: not a git repository' }
         $noGit = Get-MFProject -ModulePath (& $newProject 'noGit')

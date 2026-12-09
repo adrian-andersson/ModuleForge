@@ -131,8 +131,10 @@ function Get-MFProject
             if($count['Outdated']){ "$($count['Outdated']) outdated" }
             if($count['Missing']){ "$($count['Missing']) missing" }
             if($count['Customised']){ "$($count['Customised']) changed by you" }
+            if($count['Leftover']){ "$($count['Leftover']) .example left from an earlier ModuleForge" }
         ) -join ', '
         if($count['Outdated'] -or $count['Missing']){ $templateSummary += '. Update-MFProjectTemplate updates them' }
+        if($count['Leftover']){ $templateSummary += '. Get-MFProjectTemplate says what to do with each .example' }
 
         $result = [ordered]@{}
         foreach($property in $facts.PSObject.Properties){ $result[$property.Name] = $property.Value }

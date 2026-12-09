@@ -18,6 +18,7 @@ BeforeAll{
         'Get-MFProjectFacts.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'Update-MFConventionsBlock.ps1'
+        'Add-MFBuildDependency.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -185,5 +186,42 @@ Describe 'Add-MFProjectWorkflow' {
         $notProject = Join-Path $TestDrive 'notProject'
         $null = New-Item -ItemType Directory -Path $notProject -Force
         { Add-MFProjectWorkflow -Name BuildTest -Platform GitHub -ModulePath $notProject } | Should -Throw '*No ModuleForge config*'
+    }
+}
+
+Describe 'Add-MFProjectWorkflow and BuildDependencies.psd1' {
+    BeforeAll{
+        $pins = @(
+            '# The project''s pins'
+            '@{'
+            '    ''Pester'' = @{'
+            '        version = ''[6.0.0, 7.0.0)'''
+            '        repository = ''PSGallery'''
+            '    }'
+            '}'
+        ) -join "`n"
+    }
+
+    It 'Should pin PlatyPS when it turns on DocsUpdate, as only the docs update needs it' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'docsPin' -Files ($gitHubProject + @{ 'BuildDependencies.psd1' = $pins })
+        $result = @(Add-MFProjectWorkflow -Name DocsUpdate -ModulePath $project)
+        $result.Path | Should -Contain '.github/workflows/docsUpdate.yml'
+        $result.Path | Should -Contain 'BuildDependencies.psd1'
+        $data = Import-PowerShellDataFile -LiteralPath (Join-Path $project 'BuildDependencies.psd1')
+        $data['Microsoft.PowerShell.PlatyPS'].version | Should -Be '[1.0.3, 2.0.0)'
+        $data['Pester'].version | Should -Be '[6.0.0, 7.0.0)'
+    }
+
+    It 'Should not pin PlatyPS for another workflow' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'otherPin' -Files ($gitHubProject + @{ 'BuildDependencies.psd1' = $pins })
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        (Import-PowerShellDataFile -LiteralPath (Join-Path $project 'BuildDependencies.psd1')).ContainsKey('Microsoft.PowerShell.PlatyPS') | Should -BeFalse
+    }
+
+    It 'Should turn on DocsUpdate without a BuildDependencies.psd1, pinning nothing' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'noPins' -Files $gitHubProject
+        $result = @(Add-MFProjectWorkflow -Name DocsUpdate -ModulePath $project)
+        $result.Path | Should -Not -Contain 'BuildDependencies.psd1'
+        Test-Path (Join-Path $project 'BuildDependencies.psd1') | Should -BeFalse
     }
 }

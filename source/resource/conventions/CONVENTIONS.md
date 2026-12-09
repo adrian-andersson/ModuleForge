@@ -119,13 +119,7 @@ Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, 
 
 ### Testing on more platforms
 
-The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. Test wherever the module is meant to run:
-
-- **Windows and macOS, on GitHub:** `pesterTest.yml` has an optional job for them at the end, commented out. Remove the `#` from its lines. Those runs fail the check if a test fails, while the pull request comment and coverage come from the Ubuntu run.
-- **Windows and macOS, on Azure DevOps:** the Pester pipeline runs on `ubuntu-latest`. Add a job for each other `vmImage`, such as `windows-latest`, running `./scripts/Invoke-MFPester.ps1`.
-- **An older PowerShell,** when the Project facts' **Runs on** is lower than 7: the templates only test with PowerShell 7, so add a job that runs the tests on that version too, such as Windows PowerShell 5.1 on a Windows runner.
-
-A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file, for you to bring the changes across.
+The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. `pesterTest.yml` has an optional Windows and macOS job, commented out, and a module whose **Runs on** is lower than 7 needs a job on that version too: see the [FAQ](https://adrian-andersson.github.io/ModuleForge/faq.html#cicd-and-runners). A workflow changed like this is the project's own from then on, and `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file.
 
 **In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there.
 
@@ -218,14 +212,9 @@ Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight`
 
 - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
 - **Next Prerelease**, for each build after that, as often as you like.
-- **Promote to Stable**, when the latest prerelease is tested and ready. It rebuilds the commit that prerelease was built from, as the stable version, rather than relabelling the prerelease's package, as the version is written into the manifest and the release notes. It stops if anything has been merged since that prerelease, as no prerelease has tested it: run Next Prerelease first, or tick **allow_unreleased_changes** to promote anyway.
+- **Promote to Stable**, when the latest prerelease is tested and ready. It stops if anything has been merged since that prerelease.
 
-Before you run it:
-
-- **Pester must have passed on the commit being released.** Build and Release checks this first, and stops if not. For a merge, the run on the pull request's last commit counts. On GitHub it looks the run up by commit, so Pester running on another pull request meanwhile doesn't matter. On Azure DevOps, the branch policy's build validation runs Pester on each pull request instead. If several pull requests merge in a row, rebase each onto `main` before merging it, so the last one's Pester run tested them together.
-- **Try a dry run** when unsure. It works out the version and builds, without tagging, releasing or publishing anything.
-
-Each run starts its summary with a **release plan**, the latest version, the choice, and the version it builds, then tags the commit, publishes the package, and, on GitHub, adds a release with the notes. A rerun of a run that already tagged its commit finishes that version, rather than making another.
+Pester must have passed on the commit being released, or Build and Release stops. Dry runs, the release plan and promoting are in the [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html).
 
 ---
 
@@ -258,43 +247,13 @@ If the Project facts list no Project Rules, and you don't plan to add any, delet
 
 ## Workflows, pipelines and support files
 
-ModuleForge gives a project the files its pipelines need. Add them with these commands, and keep them up to date with `Update-MFProjectTemplate`:
-
-| Command | Adds |
-| --- | --- |
-| `Add-MFGithubScaffold` | GitHub Actions workflows, in `.github/workflows/`, and a pull request template |
-| `Add-MFAzureDevOpsScaffold` | Azure DevOps pipelines, in `.azuredevops/pipelines/`, and a pull request template |
-| `Add-MFProjectWorkflow -Name <Name>` | An optional workflow: `BuildTest`, `ProjectRules`, `DocsUpdate` or `PSGalleryRelease`, or the other pull request template, `DetailedPullRequestTemplate` or `PullRequestTemplate` |
-| `Add-MFProjectRules` | Project Rules, in `PSScriptAnalyzer/`, and their workflow |
-| `Add-MFProjectScripts` | The `scripts/` the workflows run. The scaffolds add these too |
-| `Add-MFConventions` | This file, and `AGENTS.md` |
-
-Both scaffolds add the same workflows: Pester and lint on each pull request, and Build and Release, run by hand. The platforms differ in how they're set up:
-
-| | GitHub Actions | Azure DevOps |
-| --- | --- | --- |
-| Starting the workflows | GitHub picks them up once they're pushed | Create a pipeline for each file in `.azuredevops/pipelines/`, by hand |
-| Running on pull requests | Automatic | Add the Pester, lint and Project Rules pipelines to `main`'s branch policies, as build validation |
-| Where releases go | GitHub Packages, with a GitHub release for each version | The Azure Artifacts feed in Build and Release's settings |
-| Extra optional workflows | `DocsUpdate`, which needs a `DOCS_PAT` secret and a `docs` branch, and `PSGalleryRelease`, which needs a `PSGALLERY` secret | None |
-| Build Test | Starts after Build and Release | Starts after Build and Release, which its trigger names. Call that pipeline `Build and Release`, or change the trigger's `source:` to its name |
-
-`Get-MFProjectTemplate` shows which of these files are current, outdated or changed by you. Change a ModuleForge file only when you mean to, as `Update-MFProjectTemplate` then writes its new version beside yours as a `.new` file, for you to compare, rather than updating it.
+ModuleForge gives the project its workflows, pipelines and `scripts/`, listed in the [Project facts](#project-facts). `Get-MFProjectTemplate` shows which are current, outdated or changed by you, and `Update-MFProjectTemplate` updates them. `Add-MFProjectWorkflow -Name <Name>` turns on an optional one. Change a ModuleForge file only when you mean to, as `Update-MFProjectTemplate` then writes its new version beside yours as a `.new` file, for you to compare, rather than updating it.
 
 ---
 
 ## Upgrading ModuleForge
 
-A newer ModuleForge can bring updated workflows, scripts, Build Test and Project Rules. Upgrade in a branch and pull request of its own, so it's easy to review, and to undo:
-
-1. **Read [What's New](https://adrian-andersson.github.io/ModuleForge/whats-new.html)** for the version, especially its upgrade notes.
-2. **Install it locally:** `Install-PSResource ModuleForge`, with `-Prerelease` for a prerelease, then start a new session, so the new version is the one loaded.
-3. **Move the pin in `BuildDependencies.psd1`**, so CI builds with the same version. `Invoke-MFPreFlight` warns when the two differ.
-4. **Update the project's files:** `Get-MFProjectTemplate` shows what's outdated, and `Update-MFProjectTemplate` updates it, along with the Project facts in this file. For each file you've changed, it writes ModuleForge's new version beside it as a `.new` file: bring across what you want, then delete the `.new` file.
-5. **Add anything new you want:** `Update-MFProjectTemplate` only updates what the project already has, so add new rule sets with `Add-MFProjectRules -RuleSet <Name>`, and new optional workflows with `Add-MFProjectWorkflow -Name <Name>`.
-6. **Run `Invoke-MFPreFlight`**, and commit with `ci:` or `chore:`, such as `ci: workflows and scripts from ModuleForge 1.6.0`.
-
-The text of this file, outside the Project facts, is the project's own, so an upgrade doesn't change it. To see what a newer ModuleForge would write, run `Add-MFConventions -Force` in a scratch copy of the project, and bring across what's useful.
+Upgrade in a branch and pull request of its own, moving the pin in `BuildDependencies.psd1` with the version you use locally, then run `Update-MFProjectTemplate` and `Invoke-MFPreFlight`. The steps are in [Updating Your Workflows and Templates](https://adrian-andersson.github.io/ModuleForge/tutorials/updating-scaffold.html). The text of this file, outside the Project facts, is the project's own, so an upgrade doesn't change it.
 
 ---
 

@@ -120,3 +120,18 @@ Describe 'Update-MFProjectTemplate CONVENTIONS.md' {
         @(Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'CONVENTIONS.md' }).Status | Should -Be 'Current'
     }
 }
+
+Describe 'Update-MFProjectTemplate leftover .example files' {
+    It 'Should warn about each, saying what to do, and delete nothing' {
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'leftover' -Files @{
+            '.github/workflows/pesterTest.yml'        = 'name: pester v2'
+            '.github/PULL_REQUEST_TEMPLATE.md'        = 'short template v2'
+            '.github/workflows/buildTest.yml.example' = 'name: buildtest v1'
+        }
+        $result = @(Update-MFProjectTemplate -ModulePath $project -WarningVariable warned 3>$null)
+        Test-Path (Join-Path $project '.github/workflows/buildTest.yml.example') | Should -BeTrue
+        $result.Path | Should -Not -Contain '.github/workflows/buildTest.yml.example'
+        "$warned".Contains('.github/workflows/buildTest.yml.example is left from an earlier ModuleForge') | Should -BeTrue
+        "$warned".Contains('Add-MFProjectWorkflow -Name BuildTest') | Should -BeTrue
+    }
+}

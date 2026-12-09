@@ -18,6 +18,8 @@ function Add-MFProjectWorkflow
             being swapped, such as the short pull request template for the detailed one. -Force replaces it anyway.
 
             On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
+            Turning on DocsUpdate also pins Microsoft.PowerShell.PlatyPS, which only it needs, in BuildDependencies.psd1,
+            unless the file already lists it.
             Get-MFProjectTemplate shows which are turned on. CONVENTIONS.md's Project facts, which list them, are
             brought up to date.
 
@@ -169,6 +171,11 @@ function Add-MFProjectWorkflow
                         Write-Warning "Azure DevOps doesn't create pipelines by itself. Create a pipeline for $($template.ProjectPath)"
                     }
                     [PSCustomObject]@{ Path = $template.ProjectPath; Action = $action }
+                    #The docs update is the only workflow that needs PlatyPS, so BuildDependencies.psd1 only pins it now
+                    if($workflow -eq 'DocsUpdate' -and (Add-MFBuildDependency -ModulePath $root -Name 'Microsoft.PowerShell.PlatyPS' -Version '[1.0.3, 2.0.0)'))
+                    {
+                        [PSCustomObject]@{ Path = 'BuildDependencies.psd1'; Action = 'Pinned Microsoft.PowerShell.PlatyPS' }
+                    }
                 }
             }
         }

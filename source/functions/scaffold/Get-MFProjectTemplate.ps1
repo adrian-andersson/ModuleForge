@@ -16,6 +16,9 @@ function Get-MFProjectTemplate
               Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else
               Missing      not there, though the project should have it
               NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
+              Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
+                           name. Note says what to do: delete it if its workflow is on, or turn the workflow on with
+                           Add-MFProjectWorkflow, which keeps any changes made to it
 
             CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
             its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers. That block is Current when it matches the
@@ -23,6 +26,7 @@ function Get-MFProjectTemplate
 
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
+            It leaves Leftover files alone, warning about each, as deleting them is the project's choice.
             -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
         .EXAMPLE
@@ -178,6 +182,36 @@ function Get-MFProjectTemplate
                     FullPath   = $fullPath
                     Source     = $source
                     Block      = $null
+                    Note       = $null
+                }
+
+                #An earlier ModuleForge put optional workflows, and the detailed pull request template, in the project as
+                #.example files, to rename when wanted. Workflows are now turned on by name, so one left behind is either
+                #unused, as the workflow is on, or waiting to be turned on
+                $leftover = "$fullPath.example"
+                if(Test-Path -LiteralPath $leftover -PathType Leaf)
+                {
+                    #The pull request template's .example was the detailed one
+                    $turnOn = if($template.Kind -eq 'PullRequestTemplate'){ 'DetailedPullRequestTemplate' }else{ $template.Name }
+                    $note = if($status -ne 'NotEnabled' -and $status -ne 'Missing')
+                    {
+                        "Unused, as $($template.ProjectPath) is there. Delete it"
+                    }else{
+                        "Add-MFProjectWorkflow -Name $turnOn turns it on, keeping any changes made to it. Or delete it"
+                    }
+                    [PSCustomObject]@{
+                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                        Path       = "$($template.ProjectPath).example"
+                        Status     = 'Leftover'
+                        Version    = $null
+                        Platform   = $template.Platform
+                        Kind       = $template.Kind
+                        Name       = $turnOn
+                        FullPath   = $leftover
+                        Source     = $null
+                        Block      = $null
+                        Note       = $note
+                    }
                 }
             }
 
@@ -203,6 +237,7 @@ function Get-MFProjectTemplate
                         FullPath   = $conventions
                         Source     = $null
                         Block      = $block
+                        Note       = $null
                     }
                 }else{
                     write-verbose 'CONVENTIONS.md has no ModuleForge block, so it''s all the project''s own'

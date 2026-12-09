@@ -10,6 +10,8 @@ function Update-MFProjectTemplate
               Missing      added
               Customised   left as it is, with this ModuleForge's template written beside it as a .new file, such as
                            buildandrelease.yml.new, to compare and bring across what you need. Then delete the .new file
+              Leftover     a .example file from an earlier ModuleForge, left alone with a warning saying whether to
+                           delete it, or turn its workflow on with Add-MFProjectWorkflow
               Current and NotEnabled files are left alone. Add-MFProjectWorkflow turns on an optional workflow.
 
             In CONVENTIONS.md, only the block of project facts between ModuleForge's markers is updated, so it matches the
@@ -111,6 +113,10 @@ function Update-MFProjectTemplate
                         Write-Warning "$($template.Path) has your changes, so ModuleForge's template is beside it as $(Split-Path -Path $template.Path -Leaf).new. Bring across what you need, then delete the .new file"
                         $action = 'WroteNew'
                     }
+                }
+                'Leftover' {
+                    #Deleting a file is the project's choice, as it may hold changes, so only say what to do
+                    Write-Warning "$($template.Path) is left from an earlier ModuleForge. $($template.Note)"
                 }
                 default {
                     write-verbose "$($template.Path) is $($template.Status), so it's left as it is"

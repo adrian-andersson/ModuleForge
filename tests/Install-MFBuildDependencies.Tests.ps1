@@ -205,11 +205,14 @@ Describe 'BuildDependencies.psd1 template' {
     It 'Should be a valid data file' {
         $template | Should -BeOfType [hashtable]
     }
-    It 'Should pin <_> to a version range on PSGallery' -ForEach @('ModuleForge','Pester','PSScriptAnalyzer','Microsoft.PowerShell.PlatyPS') {
+    It 'Should pin <_> to a version range on PSGallery' -ForEach @('ModuleForge','Pester','PSScriptAnalyzer') {
         $template[$_].version | Should -Match '^\[.+\)$'
         $template[$_].repository | Should -Be 'PSGallery'
     }
     It 'Should not list PSResourceGet, which installs everything else' {
         $template.ContainsKey('Microsoft.PowerShell.PSResourceGet') | Should -BeFalse
+    }
+    It 'Should not list PlatyPS, which Add-MFProjectWorkflow pins when it turns on DocsUpdate, the only workflow that needs it' {
+        $template.ContainsKey('Microsoft.PowerShell.PlatyPS') | Should -BeFalse
     }
 }
