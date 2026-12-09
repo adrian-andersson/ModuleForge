@@ -8,7 +8,10 @@ function Invoke-MFPreFlight
             Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
               ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                              A Warning when CI would build with a different one, such as a prerelease the pin doesn't
-                             allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
+                             allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases.
+                             Also against the newest on the PowerShell Gallery: a Warning when it's behind, with the
+                             Update-PSResource command to catch up. Ahead, as a build from source is, is fine. An
+                             unreachable gallery is noted in the Summary, and gives up after 10 seconds
               Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                              reports. A Warning when any are outdated or missing
               Commits        the branch's commits, since it left the default branch, or since the last release on the
@@ -348,7 +351,15 @@ function Invoke-MFPreFlight
                         & $newResult $step 'Skipped' 'Not run from the ModuleForge module, so its version is unknown'
                     }else{
                         $pinStatus = Get-MFDependencyPinStatus -Version $moduleForgeVersion -Pin $pin
-                        & $newResult $step $pinStatus.Status $pinStatus.Summary
+                        #And against the newest on the gallery. Offline, or a slow gallery, is a note, never a failure
+                        $galleryStatus = try{
+                            $gallery = Find-MFGalleryModuleVersion -Name 'ModuleForge' -ErrorAction Stop
+                            Get-MFGalleryVersionStatus -Version $moduleForgeVersion -Stable $gallery.Stable -Latest $gallery.Latest
+                        }catch{
+                            [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
+                        }
+                        $status = if('Warning' -in $pinStatus.Status, $galleryStatus.Status){ 'Warning' }else{ $pinStatus.Status }
+                        & $newResult $step $status "$($pinStatus.Summary); $($galleryStatus.Summary)"
                     }
                 }
                 'Tests' {

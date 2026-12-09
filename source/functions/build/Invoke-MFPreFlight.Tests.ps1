@@ -13,6 +13,8 @@ BeforeAll{
         'Get-MFProjectRoot.ps1'
         'Test-MFVersionInRange.ps1'
         'Get-MFDependencyPinStatus.ps1'
+        'Find-MFGalleryModuleVersion.ps1'
+        'Get-MFGalleryVersionStatus.ps1'
         'Invoke-MFChildPowerShell.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
@@ -24,6 +26,8 @@ BeforeAll{
         'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    #Never ask the real gallery from these tests
+    Mock Find-MFGalleryModuleVersion { [PSCustomObject]@{ Stable = [semver]'1.4.1'; Latest = [semver]'1.5.0-prev017' } }
     #Stand-ins, mocked in each test, for what the release notes check calls
     function Get-MFGitChangeLog { param([switch]$FromLastTag, [switch]$FromLastStable) }
     function Get-MFProjectTemplate { param([string]$ModulePath, [string]$ConfigFile) }
