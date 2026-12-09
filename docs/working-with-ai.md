@@ -121,11 +121,11 @@ It runs what a pull request and a release will, each check in a new process, so 
 | Check | What it does |
 | --- | --- |
 | ModuleForge | The ModuleForge you have, against the version CI builds with |
-| Templates | Whether the workflows, scripts, Project Rules and Project facts are up to date |
+| Templates | Whether the workflows, scripts, Project Rules and Project facts are up to date, and any `.example` files left from an earlier ModuleForge |
 | Commits | Whether each commit subject will be in the release notes |
 | Tests | The project's own Pester script, with coverage |
-| Lint | PSScriptAnalyzer, with the pipeline's settings |
-| ProjectRules | The project's own rules |
+| Lint | PSScriptAnalyzer, with the pipeline's settings. The Detail gives each finding's file, line and rule |
+| ProjectRules | The project's own rules, with the file and line of each rule set's findings |
 | Build | A local build |
 | BuildTest | Build Test, against that build |
 | NextRelease | The Release choice the changes need |
@@ -185,4 +185,4 @@ It's off by default. On a docs site, they're published with the rest, at `/llms.
 
 ## Does reading all this cost more?
 
-Less, over time. `AGENTS.md` is under 100 tokens, and the Project facts and Rules, which are what an assistant needs first, are about 1,600. All of `CONVENTIONS.md` is about 8,000. Without them, an assistant works the project out by reading its files, and by trying things that fail: a function in the wrong folder, a test that needs an installed module, a commit prefix the release notes drop, a manifest made by hand. Each costs a failed run, its output, the fix and another run. Avoiding one of those usually pays for the reading, and `Get-MFProject` gets a new session going without exploring again.
+Less, over time. `AGENTS.md` is under 100 tokens, and the Project facts and Rules, which are what an assistant needs first, are about 1,600. All of `CONVENTIONS.md` is about 6,800. Without them, an assistant works the project out by reading its files, and by trying things that fail: a function in the wrong folder, a test that needs an installed module, a commit prefix the release notes drop, a manifest made by hand. Each costs a failed run, its output, the fix and another run. Avoiding one of those usually pays for the reading, and `Get-MFProject` gets a new session going without exploring again.

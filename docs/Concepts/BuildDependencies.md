@@ -29,12 +29,10 @@ ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [R
         version = '[1.25.0, 2.0.0)'
         repository = 'PSGallery'
     }
-    'Microsoft.PowerShell.PlatyPS' = @{
-        version = '[1.0.3, 2.0.0)'
-        repository = 'PSGallery'
-    }
 }
 ```
+
+`Add-MFProjectWorkflow` adds what an optional workflow needs when it turns that workflow on, such as `Microsoft.PowerShell.PlatyPS` for `DocsUpdate`, keeping the file's comments and any pin you've already set.
 
 Versions use NuGet range syntax:
 
@@ -85,7 +83,7 @@ PSResourceGet itself isn't in the file, as it does the installing. PowerShell 7.
 | **Lint** and **Project Rules** | PSScriptAnalyzer | Pinned |
 | **Build and Release** | ModuleForge | `dependency_source` input |
 | **PSGallery Release** | ModuleForge | `dependency_source` input |
-| **Docs update** | ModuleForge and PlatyPS | Pinned |
+| **Docs update** | ModuleForge and PlatyPS | Pinned, from when `DocsUpdate` was turned on |
 | **Build Test** | Pester | Pinned |
 
 Each pipeline then imports exactly the version it resolved, so a newer copy elsewhere on a runner can't take its place. The pull request comments say where each module came from: pinned, the latest from PSGallery and why, or the runner's own.
