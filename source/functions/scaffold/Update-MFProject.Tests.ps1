@@ -13,6 +13,7 @@ BeforeAll{
 
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
         'Get-MFLicenseUri.ps1'
         'New-MFProject.ps1'
@@ -237,6 +238,20 @@ Describe 'Update-MFProject' {
         "$warnings" | Should -BeLike '*released v1.2.0 already*'
     }
 
+    It 'Should keep a full startVersion as text, and a major as a number' {
+        Mock Get-MFGitVersionTag { }
+        Update-MFProject -StartVersion '2.3.0'
+        (Import-Clixml -Path $moduleConfig).startVersion | Should -Be '2.3.0'
+        Update-MFProject -StartVersion '2.0.0'
+        (Import-Clixml -Path $moduleConfig).startVersion | Should -BeOfType [int]
+    }
+
+    It 'Should refuse a startVersion that is not a major or a full version, and keep the config' {
+        Mock Get-MFGitVersionTag { }
+        Update-MFProject -StartVersion 4
+        { Update-MFProject -StartVersion '4.1' } | Should -Throw '*major version*'
+        (Import-Clixml -Path $moduleConfig).startVersion | Should -Be 4
+    }
     It 'Should change an existing testDependencies setting' {
         Update-MFProject -TestDependencies None
         (Import-Clixml -Path $moduleConfig).testDependencies | Should -Be 'None'

@@ -13,6 +13,7 @@ BeforeAll{
 
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
         'Get-MFLicenseUri.ps1'
         'Update-MFProject.ps1'
@@ -301,6 +302,18 @@ Describe 'New-MFProject trims a trailing path separator' {
         New-MFProject -ModuleName 'ZeroModule' -description 'Start version test' -ModulePath $zeroPath -StartVersion 0
         (Import-Clixml -Path (join-path $zeroPath -ChildPath 'moduleForgeConfig.xml')).startVersion | Should -Be 0
     }
+    It 'Should keep a full startVersion, such as 2.3.0, for a project moving from versions it has published' {
+        $fullPath = join-path $testPath -ChildPath 'startFull'
+        $null = new-item -ItemType Directory -Path $fullPath -Force
+        New-MFProject -ModuleName 'FullModule' -description 'Start version test' -ModulePath $fullPath -StartVersion '2.3.0' 6>$null
+        (Import-Clixml -Path (join-path $fullPath -ChildPath 'moduleForgeConfig.xml')).startVersion | Should -Be '2.3.0'
+    }
+    It 'Should reject a startVersion that is not a major or a full version, before making anything' {
+        $badPath = join-path $testPath -ChildPath 'startBad'
+        $null = new-item -ItemType Directory -Path $badPath -Force
+        { New-MFProject -ModuleName 'BadModule' -description 'Start version test' -ModulePath $badPath -StartVersion '1.5' } | Should -Throw '*major version*'
+        join-path $badPath -ChildPath 'moduleForgeConfig.xml' | Should -Not -Exist
+    }
     It 'Should reject a negative startVersion' {
         { New-MFProject -ModuleName 'NegativeModule' -description 'Start version test' -ModulePath $testPath -StartVersion -1 } | Should -Throw
     }
@@ -310,10 +323,10 @@ Describe 'New-MFProject trims a trailing path separator' {
     It 'Should default sourceProvenance to Auto, so a private repository is not named in its modules' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).sourceProvenance | Should -Be 'Auto'
     }
-    It 'Should default preferredPublicFolder to Functions, and start with source/functions' {
-        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredPublicFolder | Should -Be 'Functions'
-        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Exist
-        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Not -Exist
+    It 'Should default preferredPublicFolder to Public, and start with source/public' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredPublicFolder | Should -Be 'Public'
+        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Exist
+        join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Not -Exist
     }
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'

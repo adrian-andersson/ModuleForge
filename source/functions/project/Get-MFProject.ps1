@@ -26,7 +26,7 @@ function Get-MFProject
             #### OUTPUT
             ModuleName                : MyModule
             ExportFolders             : {functions}
-            PreferredPublicFolder     : Functions
+            PreferredPublicFolder     : Public
             PreferredTestFileLocation : SideBySide
             Platforms                 : {GitHub}
             OptionalWorkflows         : {BuildTest}

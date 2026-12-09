@@ -85,8 +85,8 @@ function Get-MFNextRelease
             #The first release starts at the project's startVersion, as Build and Release does
             $configPath = Join-Path -Path $ModulePath -ChildPath $ConfigFile
             $projectConfig = if(Test-Path -LiteralPath $configPath){ Import-Clixml -LiteralPath $configPath }
-            $startVersion = if($null -ne $projectConfig.startVersion){ [int]$projectConfig.startVersion }else{ 1 }
-            "Next Prerelease, for the first release, v$startVersion.0.0-prev001"
+            $startVersion = (ConvertTo-MFStartVersion -StartVersion $projectConfig.startVersion).Version
+            "Next Prerelease, for the first release, v$startVersion-prev001"
         }elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
             "New Prerelease Series: $needs"
         }elseif($seriesStarted){

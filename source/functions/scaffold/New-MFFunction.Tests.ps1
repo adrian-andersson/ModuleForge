@@ -12,6 +12,8 @@ BeforeAll{
 
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFFolderItems.ps1'
+        'Get-MFFolderItemDetails.ps1'
         'Add-MFProjectScripts.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -237,5 +239,91 @@ Describe 'What New-MFFunction creates is ready to use' {
     It 'Should have nothing for PSScriptAnalyzer to report' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
         $findings = Get-ChildItem -Path $sideBySide -Recurse -Filter *.ps1 | Where-Object { $_.FullName -notlike '*scripts*' } | ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName }
         $findings | ForEach-Object { "$($_.ScriptName):$($_.Line) $($_.RuleName)" } | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'New-MFFunction -Only' {
+    BeforeAll{
+        #A module brought across from elsewhere: a public function, the private function it calls, and the class that uses
+        $newMigratedProject = {
+            param([hashtable]$Settings = @{})
+            $path = & $newTestProject $Settings
+            $null = New-Item -ItemType Directory -Path (Join-Path $path 'source/functions/reports') -Force
+            "class ReportLine`n{`n    [string]`$Text`n    ReportLine([string]`$Text){ `$this.Text = `$Text }`n}" | Set-Content (Join-Path $path 'source/classes/ReportLine.ps1')
+            "function Format-ReportLine`n{`n    [CmdletBinding()]`n    param([string]`$Text)`n    [ReportLine]::new(`$Text)`n}" | Set-Content (Join-Path $path 'source/private/Format-ReportLine.ps1')
+            "function Get-Report`n{`n    [CmdletBinding()]`n    param()`n    Format-ReportLine -Text 'report'`n}" | Set-Content (Join-Path $path 'source/functions/reports/Get-Report.ps1')
+            $path
+        }
+    }
+
+    It 'Should make only the source file with -Only Function' {
+        $path = & $newTestProject
+        $created = New-MFFunction -Name Get-Thing -Only Function -ModulePath $path
+        $created.FullName | Should -Be (Join-Path $path 'source/functions/Get-Thing.ps1')
+        Join-Path $path 'source/functions/Get-Thing.Tests.ps1' | Should -Not -Exist
+    }
+
+    It 'Should make a test beside an existing function, loading what it uses first, with -Only Test' {
+        $path = & $newMigratedProject
+        $created = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
+        $created.FullName | Should -Be (Join-Path $path 'source/functions/reports/Get-Report.Tests.ps1')
+        Join-Path $path 'source/functions/reports/Get-Report.ps1' | Should -Exist
+        $test = Get-Content $created.FullName -Raw
+        $class = $test.IndexOf("'ReportLine.ps1'")
+        $private = $test.IndexOf("'Format-ReportLine.ps1'")
+        $self = $test.IndexOf('"$functionName.ps1"')
+        $class | Should -BeGreaterThan 0
+        $private | Should -BeGreaterThan $class
+        $self | Should -BeGreaterThan $private
+    }
+
+    It 'Should make a test that runs, for an existing function' {
+        $path = & $newMigratedProject
+        $null = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
+        $result = & $invokeProjectTests (Join-Path $path 'source/functions/reports/Get-Report.Tests.ps1')
+        $result.Result | Should -Be 'Passed'
+        $result.Passed | Should -Be 1
+    }
+
+    It 'Should load only the file under test with -SkipDependency' {
+        $path = & $newMigratedProject
+        $created = New-MFFunction -Name Get-Report -Only Test -SkipDependency -ModulePath $path
+        $test = Get-Content $created.FullName -Raw
+        $test.Contains("'Format-ReportLine.ps1'") | Should -BeFalse
+        $test.Contains('"$functionName.ps1"') | Should -BeTrue
+    }
+
+    It 'Should make a type''s test for an existing class, from where it is' {
+        $path = & $newMigratedProject
+        $created = New-MFFunction -Name ReportLine -Only Test -ModulePath $path
+        $created.FullName | Should -Be (Join-Path $path 'source/classes/ReportLine.Tests.ps1')
+        (Get-Content $created.FullName -Raw).Contains('$typeName') | Should -BeTrue
+    }
+
+    It 'Should put the test in the tests folder when the project prefers it' {
+        $path = & $newMigratedProject @{ preferredTestFileLocation = 'TestsFolder' }
+        $created = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
+        $created.FullName | Should -Be (Join-Path $path 'tests/Get-Report.Tests.ps1')
+    }
+
+    It 'Should make a test for each file piped in from Get-ChildItem' {
+        $path = & $newMigratedProject
+        $created = Get-ChildItem (Join-Path $path 'source') -Recurse -Filter *.ps1 | New-MFFunction -Only Test -ModulePath $path
+        @($created).Count | Should -Be 3
+        foreach($test in 'functions/reports/Get-Report.Tests.ps1','private/Format-ReportLine.Tests.ps1','classes/ReportLine.Tests.ps1')
+        {
+            Join-Path $path 'source' $test | Should -Exist
+        }
+    }
+
+    It 'Should refuse -Only Test when there''s no file to test' {
+        $path = & $newTestProject
+        { New-MFFunction -Name Get-Missing -Only Test -ModulePath $path } | Should -Throw '*no Get-Missing.ps1 under source*'
+    }
+
+    It 'Should refuse -Only Test when the test is already there' {
+        $path = & $newMigratedProject
+        $null = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
+        { New-MFFunction -Name Get-Report -Only Test -ModulePath $path } | Should -Throw '*Get-Report.Tests.ps1 already exists*'
     }
 }

@@ -59,10 +59,10 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('None','PesterAndScriptAnalyzer','All')]
         [string]$TestDependencies,
-        #The major version of the first release, while the project has no version tag: 1 starts at 1.0.0-prev001. See New-MFProject
+        #Where the first release starts, while the project has no version tag: a major version, such as 1 for 1.0.0-prev001,
+        #or a full version, such as 2.3.0. See New-MFProject
         [Parameter()]
-        [ValidateRange(0, [int]::MaxValue)]
-        [int]$StartVersion,
+        [string]$StartVersion,
         #How much of the CI source a build records in the module: Auto, Full, Minimal or None. See New-MFProject
         [Parameter()]
         [ValidateSet('Auto','Full','Minimal','None')]
@@ -184,9 +184,10 @@ function Update-MFProject
         #ContainsKey, as 0 is a start version too
         if($PSBoundParameters.ContainsKey('StartVersion'))
         {
-            write-verbose "Updating Module startVersion from: $($config.startVersion) -> $($StartVersion)"
+            $start = ConvertTo-MFStartVersion -StartVersion $StartVersion
+            write-verbose "Updating Module startVersion from: $($config.startVersion) -> $($start.Stored)"
             #Configs made before this setting existed don't have the property yet
-            $config|Add-Member -NotePropertyName 'startVersion' -NotePropertyValue $StartVersion -Force
+            $config|Add-Member -NotePropertyName 'startVersion' -NotePropertyValue $start.Stored -Force
             #It only decides the first release, so say so when there's been one
             $released = try{
                 Push-Location -LiteralPath $ModulePath

@@ -249,3 +249,76 @@ jobs:
       displayName: 'Post lint comment'
       env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  - job: CommitSummary
+    continueOnError: true
+    condition: eq(variables['Build.Reason'], 'PullRequest')
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: self
+      displayName: 'Checkout repository'
+      #The full history, to find where the branch left the base
+      fetchDepth: 0
+
+    - pwsh: |
+        $staging = $env:BUILD_ARTIFACTSTAGINGDIRECTORY
+        $reportPath = Join-Path -Path $staging -ChildPath 'commitSummary.md'
+        #Advisory, so a summary that can't be made is a note in the comment, not a failed job
+        $status = 'closed'
+        try{
+          $base = "origin/$($env:SYSTEM_PULLREQUEST_TARGETBRANCH -replace '^refs/heads/','')"
+          $summary = ./scripts/Get-MFCommitSummary.ps1 -Base $base -ReportPath $reportPath -ErrorAction Stop
+          #An open thread when a commit would be left out of the release notes by mistake, so it's noticed
+          if($summary.LeftOut){ $status = 'active' }
+        }catch{
+          "### 📝 Commit Summary`n`n⚠️ Couldn't summarise the commits: $($_.Exception.Message -replace '[<>@]','')`n"|Out-File -FilePath $reportPath -Encoding UTF8
+        }
+        Get-Content -Path $reportPath
+        #The comment is posted by the PostCommitSummary job, so this job never holds the access token
+        $status|Out-File -FilePath (Join-Path -Path $staging -ChildPath 'threadStatus.txt') -Encoding UTF8
+      displayName: 'Summarise commits'
+
+    - publish: $(Build.ArtifactStagingDirectory)
+      artifact: commitSummary
+      displayName: 'Publish commit summary'
+
+  - job: PostCommitSummary #This job holds the access token, so it must never checkout or run repository code
+    dependsOn: CommitSummary
+    continueOnError: true
+    condition: and(succeeded(), eq(variables['Build.Reason'], 'PullRequest'))
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: none
+
+    - download: current
+      artifact: commitSummary
+      displayName: 'Download commit summary'
+
+    - pwsh: |
+        $folder = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'commitSummary'
+        $summaryMarkdown = Get-Content -Path (Join-Path -Path $folder -ChildPath 'commitSummary.md') -Raw
+        #1 is active, 4 is closed. Only the two values the summary job writes are trusted
+        $threadStatus = if((Get-Content -Path (Join-Path -Path $folder -ChildPath 'threadStatus.txt') -Raw).Trim() -eq 'active'){ 1 }else{ 4 }
+        $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
+        $headers = @{
+            Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"
+            Accept = 'application/json'
+        }
+        $postBody = @{
+            comments = @(
+                @{
+                    parentCommentId = 0
+                    content = $summaryMarkdown
+                    commentType = 1
+                }
+            )
+            status = $threadStatus
+        }| ConvertTo-Json -Depth 10
+        Invoke-RestMethod -Uri $commentUri -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+      displayName: 'Post commit summary comment'
+      env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
