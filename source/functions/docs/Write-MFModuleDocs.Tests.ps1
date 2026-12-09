@@ -20,6 +20,7 @@ BeforeAll{
         'Add-MFJtdFrontMatter.ps1'
         'Get-MFChildLinkList.ps1'
         'Write-MFSectionIndex.ps1'
+        'Write-MFLlmsTxt.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -345,6 +346,31 @@ Describe 'write-mfModuleDocs' {
         }
     }
 
+    # --- LlmsTxt ---
+
+    Describe 'write-mfModuleDocs with LlmsTxt' {
+        BeforeAll {
+            Remove-Item (join-path $newDocsPath 'llms*.txt') -ErrorAction Ignore
+            write-mfModuleDocs -modulename platyPsTest -path $docsPath -SkipIndex
+            $before = @(Get-ChildItem -Path $newDocsPath -Filter 'llms*.txt').Count
+            write-mfModuleDocs -modulename platyPsTest -path $docsPath -SkipIndex -LlmsTxt
+            $llms = Get-Content (join-path $newDocsPath 'llms.txt') -Raw
+            $full = Get-Content (join-path $newDocsPath 'llms-full.txt') -Raw
+        }
+        It 'Should only write them when asked' {
+            $before | Should -Be 0
+        }
+        It 'Should list each function with its synopsis, under the module name and description' {
+            $llms | Should -Match '^# platyPsTest'
+            $llms.Contains('> A test module for PlatyPS doc generation.') | Should -BeTrue
+            $llms.Contains('- [get-helloWorld](functions/get-helloWorld.md): Returns a greeting message with the provided name.') | Should -BeTrue
+        }
+        It 'Should put every function page in llms-full.txt, without front matter' {
+            $full.Contains('## get-helloWorld') | Should -BeTrue
+            $full.Contains('### SYNOPSIS') | Should -BeTrue
+            $full | Should -Not -Match '(?m)^layout:'
+        }
+    }
     # --- StampAllDocs ---
 
     Describe 'write-mfModuleDocs with StampAllDocs' {
