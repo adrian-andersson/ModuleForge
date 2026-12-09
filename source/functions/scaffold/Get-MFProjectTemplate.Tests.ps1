@@ -191,3 +191,50 @@ Describe 'Get-MFProjectTemplate CONVENTIONS.md' {
         @(Get-MFProjectTemplate -ModulePath $project).Path | Should -Not -Contain 'CONVENTIONS.md'
     }
 }
+
+Describe 'Get-MFProjectTemplate leftover .example files' {
+    BeforeAll{
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'leftovers' -Files @{
+            '.github/workflows/pesterTest.yml'                = 'name: pester v2'
+            '.github/PULL_REQUEST_TEMPLATE.md'                = 'short template v2'
+            '.github/PULL_REQUEST_TEMPLATE.md.example'        = 'detailed template v1'
+            '.github/workflows/buildTest.yml.example'         = 'name: buildtest v1'
+            '.github/workflows/psgalleryRelease.yml'          = 'name: psgallery v2'
+            '.github/workflows/psgalleryRelease.yml.example'  = 'name: psgallery v1'
+        }
+        $results = @(Get-MFProjectTemplate -ModulePath $project)
+    }
+
+    It 'Should report a .example whose workflow isn''t on, saying how to turn it on' {
+        $leftover = & $statusOf $results '.github/workflows/buildTest.yml.example'
+        $leftover.Status | Should -Be 'Leftover'
+        $leftover.Name | Should -Be 'BuildTest'
+        $leftover.Note.Contains('Add-MFProjectWorkflow -Name BuildTest') | Should -BeTrue
+        $leftover.FullPath | Should -Be (Join-Path $project '.github/workflows/buildTest.yml.example')
+    }
+
+    It 'Should report a .example whose workflow is on as unused' {
+        $leftover = & $statusOf $results '.github/workflows/psgalleryRelease.yml.example'
+        $leftover.Status | Should -Be 'Leftover'
+        $leftover.Note.StartsWith('Unused') | Should -BeTrue
+        (& $statusOf $results '.github/workflows/psgalleryRelease.yml').Status | Should -Be 'Current'
+    }
+
+    It 'Should name the detailed template for the pull request template''s .example' {
+        $leftover = & $statusOf $results '.github/PULL_REQUEST_TEMPLATE.md.example'
+        $leftover.Status | Should -Be 'Leftover'
+        $leftover.Name | Should -Be 'DetailedPullRequestTemplate'
+        $leftover.Note.StartsWith('Unused') | Should -BeTrue
+    }
+
+    It 'Should still report the workflow itself, and nothing for a workflow with no .example' {
+        (& $statusOf $results '.github/workflows/buildTest.yml').Status | Should -Be 'NotEnabled'
+        & $statusOf $results '.github/workflows/docsUpdate.yml.example' | Should -BeNullOrEmpty
+        @($results.Where({ $_.Status -eq 'Leftover' })).Count | Should -Be 3
+    }
+
+    It 'Should give every row a Note, empty unless it''s a leftover' {
+        @($results | Where-Object { $_.PSObject.Properties.Name -notcontains 'Note' }).Count | Should -Be 0
+        (& $statusOf $results '.github/workflows/pesterTest.yml').Note | Should -BeNullOrEmpty
+    }
+}
