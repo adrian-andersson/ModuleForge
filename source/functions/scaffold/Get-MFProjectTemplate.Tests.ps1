@@ -15,6 +15,7 @@ BeforeAll{
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFProjectFacts.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
+        'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -78,6 +79,14 @@ Describe 'Get-MFProjectTemplate statuses' {
     It 'Should not check rule sets the project doesn''t have' {
         $results.Path | Should -Not -Contain 'PSScriptAnalyzer/clm.psd1'
         $results.Path | Should -Not -Contain 'PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1'
+    }
+
+    It 'Should give the same results as one JSON array, with -AsJson' {
+        $json = Get-MFProjectTemplate -ModulePath $project -AsJson
+        $json.TrimStart().StartsWith('[') | Should -BeTrue
+        $read = @($json | ConvertFrom-Json)
+        $read.Count | Should -Be $results.Count
+        ($read | Where-Object Path -eq '.github/workflows/buildandrelease.yml').Version | Should -Be '1.4.1'
     }
 
     It 'Should give the full path, and the template an update would write' {

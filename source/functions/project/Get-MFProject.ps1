@@ -9,13 +9,14 @@ function Get-MFProject
               the project's facts      its name, where functions and tests go, the CI and optional workflows in use,
                                        its Project Rules, its commit prefixes, and the ModuleForge version CI builds with,
                                        with defaults filled in for settings an older config doesn't have
-              its versions             the latest release, and the last stable one, from the version tags
+              its versions             the latest release, and the last stable one, from the version tags, with every tag
+                                       read as a version, in VersionTags
               the next release         the Release choice the changes since the last stable release need, as
                                        Invoke-MFPreFlight works it out, with the commits that decided it
               its templates            how many of the files ModuleForge manages are current, outdated, missing or changed
 
             Run from anywhere inside the project. It reads files and git, and runs no tests or builds, so it takes about a
-            second. Invoke-MFPreFlight runs the checks.
+            second. Invoke-MFPreFlight runs the checks. -AsJson returns it all as JSON, for a script or an AI assistant.
 
         .EXAMPLE
             Get-MFProject
@@ -49,6 +50,26 @@ function Get-MFProject
             feat     New Features                 True Feature
             fix      Bug Fixes                    True Fix
 
+        .EXAMPLE
+            Get-MFProject -AsJson
+
+            #### DESCRIPTION
+            Every field as JSON, including the commits behind the next Release choice and the version tags, for a script
+            or an AI assistant to read without a table cutting anything off.
+
+            #### OUTPUT
+            {
+              "ModuleName": "MyModule",
+              ...
+              "NextReleaseDetail": {
+                "Choice": "Next Prerelease",
+                "Features": [ "3f2a1b9 feat(Get-Thing): adds -Force", "8c1d2e4 feat: Get-Other" ],
+                ...
+              },
+              "VersionTags": [ { "Tag": "v1.2.0-prev003", "Version": "1.2.0-prev003" }, ... ],
+              ...
+            }
+
         .NOTES
             Author: Adrian Andersson
     #>
@@ -60,6 +81,9 @@ function Get-MFProject
         [Parameter(ValueFromPipelineByPropertyName)]
         [alias('Path')]
         [string]$ModulePath,
+        #Return JSON, with every field and versions as text, for a script or an AI assistant to read
+        [Parameter()]
+        [switch]$AsJson,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -88,8 +112,12 @@ function Get-MFProject
         #Versions and the next release need git. A project that isn't a repository yet still gets its facts
         $next = $null
         $gitNote = $null
+        $versionTags = @()
         try{
             $next = Get-MFNextRelease -ModulePath $root -ErrorAction Stop
+            #The tags read as versions, newest first, so what decides the next version can be seen
+            Push-Location -LiteralPath $root
+            try{ $versionTags = @(Get-MFGitVersionTag -ErrorAction Stop) }finally{ Pop-Location }
         }catch{
             $gitNote = "git couldn't read the history: $($_.Exception.Message)"
             write-verbose $gitNote
@@ -112,8 +140,9 @@ function Get-MFProject
         $result.LastStableRelease = $next.LastStable
         $result.NextRelease = $(if($next){ $next.Summary }else{ "Unknown, as $gitNote" })
         $result.NextReleaseDetail = $next
+        $result.VersionTags = $versionTags
         $result.Templates = $templateSummary
         $result.TemplateDetail = $templates
-        [PSCustomObject]$result
+        if($AsJson){ [PSCustomObject]$result | ConvertTo-MFJson }else{ [PSCustomObject]$result }
     }
 }

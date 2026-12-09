@@ -21,6 +21,7 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
+        'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Stand-ins, mocked in each test, for what the release notes check calls
@@ -421,6 +422,19 @@ Describe 'Invoke-MFPreFlight -FailOnError' {
         { Invoke-MFPreFlight -ModulePath (& $newProject 'failOnError') -Skip (& $skipAllBut 'Tests','Lint') -FailOnError | ForEach-Object { $collected.Add($_) } } |
             Should -Throw '*1 check failed: Tests*'
         $collected.Step | Should -Be @('Tests','Lint')
+    }
+
+    It 'Should return every result as one JSON array with -AsJson, before stopping with -FailOnError' {
+        $collected = [Collections.Generic.List[object]]::new()
+        { Invoke-MFPreFlight -ModulePath (& $newProject 'asJson') -Skip (& $skipAllBut 'Tests','Lint') -AsJson -FailOnError | ForEach-Object { $collected.Add($_) } } |
+            Should -Throw '*1 check failed: Tests*'
+        $collected.Count | Should -Be 1
+        $collected[0] | Should -BeOfType [string]
+        $read = @($collected[0] | ConvertFrom-Json)
+        $read.Step | Should -Be @('Tests','Lint')
+        $read[0].Status | Should -Be 'Failed'
+        $read[0].Detail | Should -Be @('x')
+        $read[0].Duration | Should -Match '^\d\d:\d\d:\d\d$'
     }
 
     It 'Should not stop when nothing failed, even with findings' {

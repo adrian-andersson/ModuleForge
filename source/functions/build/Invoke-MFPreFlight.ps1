@@ -37,6 +37,8 @@ function Invoke-MFPreFlight
             Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
             Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
             -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
+            -AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
+            assistant, before -FailOnError stops.
 
         .EXAMPLE
             Invoke-MFPreFlight
@@ -86,6 +88,25 @@ function Invoke-MFPreFlight
             ...
 
         .EXAMPLE
+            Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest -AsJson
+
+            #### DESCRIPTION
+            The quick check, as JSON, for an AI assistant: each check's Status, Summary and full Detail, such as the
+            names of the tests that failed, without a table cutting anything off.
+
+            #### OUTPUT
+            [
+              {
+                "Step": "Tests",
+                "Status": "Failed",
+                "Duration": "00:00:09",
+                "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
+                "Detail": [ "Get-Report.Should total each line" ]
+              },
+              ...
+            ]
+
+        .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
             #### DESCRIPTION
@@ -125,6 +146,8 @@ function Invoke-MFPreFlight
         [string]$TestScope = 'All',
         #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
         [switch]$FailOnError,
+        #Return every result together as one JSON array, with the Detail in full, for a script or an AI assistant to read
+        [switch]$AsJson,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -204,6 +227,8 @@ function Invoke-MFPreFlight
         $getRootSplat = @{ConfigFile = $ConfigFile}
         if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
         $root = Get-MFProjectRoot @getRootSplat
+        #With -AsJson, the results are returned together at the end
+        $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
         $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
         $built = $null
@@ -478,10 +503,11 @@ Import-Module $(& $quote $moduleForgeImport) -Force
             }
             #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError
             $stepResult.Duration = [TimeSpan]::FromSeconds([math]::Round($stopwatch.Elapsed.TotalSeconds))
-            $stepResult
+            if($AsJson){ $jsonResults.Add($stepResult) }else{ $stepResult }
             if($stepResult.Status -eq 'Failed'){ $failed.Add($step) }
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
+        if($AsJson){ ConvertTo-MFJson -InputObject $jsonResults.ToArray() }
         if($FailOnError -and $failed.Count)
         {
             throw "Invoke-MFPreFlight: $($failed.Count) check$(if($failed.Count -ne 1){ 's' }) failed: $($failed -join ', ')"
