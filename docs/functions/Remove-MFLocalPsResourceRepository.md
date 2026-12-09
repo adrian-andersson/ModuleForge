@@ -21,7 +21,7 @@ Remove the local test repository that was created with register-mfLocalPsResourc
 
 ```
 Remove-MFLocalPsResourceRepository [[-RepositoryName] <string>] [[-Path] <string>] [-WhatIf]
- [-Confirm]
+ [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES

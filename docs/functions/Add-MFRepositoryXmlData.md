@@ -22,6 +22,7 @@ Uncompress a nuspec (Which is just a zip with a different extension), parse the 
 ```
 Add-MFRepositoryXmlData [-RepositoryUri] <string> [-NugetPackagePath] <string>
  [[-ExtractionPath] <string>] [[-Branch] <string>] [[-Commit] <string>] [-Force]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

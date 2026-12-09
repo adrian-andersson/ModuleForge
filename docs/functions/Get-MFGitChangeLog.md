@@ -21,39 +21,42 @@ Generates a markdown changelog from Git commit messages between the latest and p
 
 ```
 Get-MFGitChangeLog [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
+ [<CommonParameters>]
 ```
 
 ### All
 
 ```
 Get-MFGitChangeLog -All [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
+ [<CommonParameters>]
 ```
 
 ### FromLastTag
 
 ```
 Get-MFGitChangeLog -FromLastTag [-ChangeLogTypes <hashtable>] [-Attribution] [-ProjectUri <string>]
+ [<CommonParameters>]
 ```
 
 ### FromLastStable
 
 ```
 Get-MFGitChangeLog -FromLastStable [-ChangeLogTypes <hashtable>] [-ToTag <string>] [-Attribution]
- [-ProjectUri <string>]
+ [-ProjectUri <string>] [<CommonParameters>]
 ```
 
 ### FromTag
 
 ```
 Get-MFGitChangeLog -FromTag <string> [-ChangeLogTypes <hashtable>] [-ToTag <string>] [-Attribution]
- [-ProjectUri <string>]
+ [-ProjectUri <string>] [<CommonParameters>]
 ```
 
 ### ToTag
 
 ```
 Get-MFGitChangeLog -ToTag <string> [-ChangeLogTypes <hashtable>] [-Attribution]
- [-ProjectUri <string>]
+ [-ProjectUri <string>] [<CommonParameters>]
 ```
 
 ## ALIASES

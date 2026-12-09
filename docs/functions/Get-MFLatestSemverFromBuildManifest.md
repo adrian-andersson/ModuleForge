@@ -21,7 +21,7 @@ Read the current module version from the compiled manifest in the build folder, 
 
 ```
 Get-MFLatestSemverFromBuildManifest [[-ModulePath] <string>] [[-ConfigFile] <string>]
- [[-ModuleNameOverride] <string>]
+ [[-ModuleNameOverride] <string>] [<CommonParameters>]
 ```
 
 ## ALIASES

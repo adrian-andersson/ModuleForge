@@ -21,7 +21,7 @@ Runs the checks a pull request and a release will, locally, before you open the 
 
 ```
 Invoke-MFPreFlight [[-ModulePath] <string>] [[-Skip] <string[]>] [[-ReleaseNotes] <string>]
- [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError]
+ [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError] [-AsJson] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -47,7 +47,9 @@ A subject over 120 characters is noted in the Detail, as
   Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                  -TestScope Changed runs only the tests for the files changed since the branch left the
                  default branch, without coverage: a quicker check while you work, but the full run is the one
-                 that counts, as a test that only uses a changed function through another isn't found
+                 that counts, as a test that only uses a changed function through another isn't found.
+                 -TestScope Affected finds those too: the tests for every source file that uses a changed one,
+                 directly or through others, from Get-MFDependencyTree's reading of the source
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
 Findings are advisory, as there
   ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1.
@@ -68,6 +70,8 @@ progress bar shows what it's on and how long it's taken, such as the test files 
 Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
 Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
 -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
+-AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
+assistant, before -FailOnError stops.
 
 ## EXAMPLES
 
@@ -110,6 +114,43 @@ Only these, so no coverage
 
 ### EXAMPLE 3
 
+Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
+
+#### DESCRIPTION
+As quick, but also the tests for everything that uses what's changed, such as Get-Report's when Get-Thing, which
+it calls, has changed.
+Most of the full run's confidence, in a fraction of its time.
+
+#### OUTPUT
+Step         Status   Duration Summary
+----         ------   -------- -------
+...
+Tests        Passed   00:00:09 31 passed, 0 failed, from 5 test files for the 3 files changed since it left main, and 4 files that use them.
+Only these, so no coverage
+...
+
+### EXAMPLE 4
+
+Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest -AsJson
+
+#### DESCRIPTION
+The quick check, as JSON, for an AI assistant: each check's Status, Summary and full Detail, such as the
+names of the tests that failed, without a table cutting anything off.
+
+#### OUTPUT
+[
+  {
+    "Step": "Tests",
+    "Status": "Failed",
+    "Duration": "00:00:09",
+    "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
+    "Detail": [ "Get-Report.Should total each line" ]
+  },
+  ...
+]
+
+### EXAMPLE 5
+
 (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
 #### DESCRIPTION
@@ -123,6 +164,27 @@ _Everything since v1.1.0, the last stable release._
 ...
 
 ## PARAMETERS
+
+### -AsJson
+
+Return every result together as one JSON array, with the Detail in full, for a script or an AI assistant to read
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -ConfigFile
 
@@ -234,7 +296,9 @@ HelpMessage: ''
 ### -TestScope
 
 The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
-branch left the default branch, or on it, since the last release, for a quicker check while you work
+branch left the default branch, or on it, since the last release, for a quicker check while you work.
+Affected adds
+the tests for every file that uses a changed one
 
 ```yaml
 Type: System.String

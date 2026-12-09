@@ -21,7 +21,7 @@ Turns on one of ModuleForge's optional workflows in a project, by name
 
 ```
 Add-MFProjectWorkflow [-Name] <string[]> [[-Platform] <string[]>] [[-ModulePath] <string>]
- [[-ConfigFile] <string>] [-Force] [-WhatIf] [-Confirm]
+ [[-ConfigFile] <string>] [-Force] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES

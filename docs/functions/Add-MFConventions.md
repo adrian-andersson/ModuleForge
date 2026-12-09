@@ -21,6 +21,7 @@ Adds CONVENTIONS.md, the project's rules and facts for people and AI assistants,
 
 ```
 Add-MFConventions [[-ModulePath] <string>] [[-ConfigFile] <string>] [-Force] [-WhatIf] [-Confirm]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

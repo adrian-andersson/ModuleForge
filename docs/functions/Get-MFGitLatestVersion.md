@@ -20,7 +20,7 @@ Retrieves the latest Git tag version in semantic version format.
 ### All parameter sets
 
 ```
-Get-MFGitLatestVersion
+Get-MFGitLatestVersion [<CommonParameters>]
 ```
 
 ## ALIASES

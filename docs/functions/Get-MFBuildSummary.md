@@ -21,6 +21,7 @@ Summarise a build: its version, exports, size and file hashes, with a markdown v
 
 ```
 Get-MFBuildSummary [[-ModulePath] <string>] [[-ConfigFile] <string>] [[-NugetPackagePath] <string>]
+ [<CommonParameters>]
 ```
 
 ## ALIASES

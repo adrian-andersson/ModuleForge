@@ -21,7 +21,7 @@ Initialises a `.azuredevops` scaffold in a PowerShell module, including YAML Azu
 
 ```
 Add-MFAzureDevOpsScaffold [[-ModulePath] <string>] [[-ConfigFile] <string>] [[-AzdFolder] <string>]
- [-Force]
+ [-Force] [<CommonParameters>]
 ```
 
 ## ALIASES

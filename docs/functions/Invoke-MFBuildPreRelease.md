@@ -21,7 +21,7 @@ Builds the project locally, as a version no release can have, and can import it 
 
 ```
 Invoke-MFBuildPreRelease [[-ModulePath] <string>] [[-Version] <string>] [[-ConfigFile] <string>]
- [-Import]
+ [-Import] [<CommonParameters>]
 ```
 
 ## ALIASES

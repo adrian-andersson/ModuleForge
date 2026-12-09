@@ -21,7 +21,7 @@ Runs, and then summarises the results of PSScriptAnalyzer across a set of PowerS
 
 ```
 Get-MFScriptAnalyzerSummary [[-SourcePath] <string>] [[-Severity] <string[]>]
- [[-Weights] <hashtable>] [[-ExcludeRules] <string[]>] [-SuppressOutput]
+ [[-Weights] <hashtable>] [[-ExcludeRules] <string[]>] [-SuppressOutput] [<CommonParameters>]
 ```
 
 ## ALIASES
