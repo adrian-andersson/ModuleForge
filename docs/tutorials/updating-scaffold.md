@@ -10,6 +10,13 @@ New ModuleForge versions often improve the files it gave your project: the workf
 
 **The short version:** update ModuleForge, make a branch, run `Update-MFProjectTemplate`, look at any `.new` files it writes, move the ModuleForge pin, and open a pull request.
 
+**What `Update-MFProjectTemplate` never changes:**
+
+- **The pins in `BuildDependencies.psd1`**, including the ModuleForge pin's lower bound. CI keeps building with the version the pin allows until you move it, in [step 6](#6-move-the-moduleforge-pin).
+- **`CONVENTIONS.md`, outside its Project facts markers.** It brings the facts between the markers up to date, and leaves your own rules and samples as they are. So a project started on an older ModuleForge can name an older command outside the markers: bring those up to date by hand.
+- **A file you've changed.** It writes ModuleForge's new version beside it as a `.new` file, for you to compare, in [step 5](#5-bring-across-what-you-need-from-each-new-file).
+- **Your code, tests and settings:** `source/`, `tests/` and `moduleForgeConfig.xml`.
+
 > **Why copy the workflows into your project at all?** GitHub can share workflows between repositories, which would avoid updating them like this. ModuleForge doesn't use that, so it works the same way on GitHub and Azure DevOps, and on any other platform it might support in future.
 
 ---
