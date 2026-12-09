@@ -12,12 +12,13 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ## 1.5.0 (in prerelease)
 
-1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev016`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev017`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
 
 **Keep your workflows, scripts and rules up to date**
 - **`Get-MFProjectTemplate`** checks every file ModuleForge gave your project, the workflows, pull request template, `scripts/`, Build Test and Project Rules, and says whether each is current, outdated, missing, or changed by you.
 - **`Update-MFProjectTemplate`** updates the outdated ones and adds the missing ones. A file you've changed is left alone, with ModuleForge's new version written beside it as a `.new` file, to compare. No more re-scaffolding with `-Force` and hand-merging. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
-- **`Add-MFProjectWorkflow -Name BuildTest`** turns on an optional workflow by name: `BuildTest`, `ProjectRules`, `DocsUpdate` or `PSGalleryRelease`, or switches between the short and detailed pull request templates.
+- **`Add-MFProjectWorkflow -Name BuildTest`** turns on an optional workflow by name: `BuildTest`, `ProjectRules`, `DocsUpdate` or `PSGalleryRelease`, or switches between the short and detailed pull request templates. Turning on `DocsUpdate` pins PlatyPS in `BuildDependencies.psd1`, as only that workflow needs it.
+- **`.example` files left from an earlier ModuleForge are reported**, as Leftover, by `Get-MFProjectTemplate`, `Get-MFProject` and `Invoke-MFPreFlight`, each with what to do: delete it, or turn its workflow on with `Add-MFProjectWorkflow`, which keeps your changes. `Update-MFProjectTemplate` warns about them, and leaves deleting them to you.
 
 **Check everything before a pull request**
 - **`Invoke-MFPreFlight`** runs what the pull request and release pipelines will, locally, each in a new process: the tests, lint, Project Rules, a build, and Build Test against it. It also checks your commit subjects will be in the release notes, warns when templates are out of date, says which Release choice to make, and previews the release notes. `-FailOnError` makes it usable in a git hook. A progress bar shows which check it's on and how far through it is, and each result has a Duration.
@@ -35,6 +36,8 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`Get-Help about_ModuleForge`** sets out the workflow, from inside the module.
 - **`Test-MFCommitMessage`** checks a commit message before you commit it: whether the release notes will list it, and under which heading, or why not, with a fix for a prefix they don't know, such as `feature:` to `feat:`.
 - **`-AsJson`** on `Invoke-MFPreFlight`, `Get-MFProject`, `Get-MFProjectTemplate` and `scripts/Invoke-MFPester.ps1` gives every field as JSON, for a script or an assistant to read without a table cutting anything off. `Get-MFProject`'s includes the version tags and the commits behind the next Release choice.
+- **`Invoke-MFPreFlight` says where lint and Project Rules findings are**: each one's file, line and rule, in the Detail, so they can be fixed without running the analyzer again.
+- **A shorter `CONVENTIONS.md`** for new projects, about 700 words fewer, linking to these docs for how ModuleForge's workflows, upgrades and releases work, rather than explaining them in every project.
 - **`Write-MFModuleDocs -LlmsTxt`** also writes `llms.txt`, listing every function with its synopsis, and `llms-full.txt`, every function page in one file, for AI tools to read your module's docs.
 - See [Working with AI](./working-with-ai.md).
 
@@ -117,7 +120,8 @@ The headline features of each ModuleForge release. Every release, including prer
 - **Tests that load other files by folder break if you move a function to `source/public`,** such as a test that loads `New-Thing.ps1` from `functions`. Load it by file name, as tests made by `New-MFFunction` do, with `scripts/Get-MFTestDependency.ps1`, so it's found wherever it is.
 - To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
 - **Upgrade with `Update-MFProjectTemplate`**, not by re-running the scaffold with `-Force`. Its first run on a project updated by hand may show a few files as changed by you. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md#projects-from-before-moduleforge-15).
-- **The scaffolds no longer add `.example` files.** Turn optional workflows on with `Add-MFProjectWorkflow`, which renames a leftover `.example` of one, keeping your changes.
+- **The scaffolds no longer add `.example` files.** Turn optional workflows on with `Add-MFProjectWorkflow`, which renames a leftover `.example` of one, keeping your changes. `Get-MFProjectTemplate` lists the leftovers, and what to do with each.
+- **New projects' `BuildDependencies.psd1` no longer pins PlatyPS**, which only the docs update workflow uses. `Add-MFProjectWorkflow -Name DocsUpdate` adds the pin. Your existing file keeps its pins, so you can remove PlatyPS from it if you don't use that workflow.
 - **`Invoke-MFBuildPreRelease` builds `0.0.0-zprevNNN`**, not your project's next prerelease, such as `1.2.0-prev004`. Use `-Version` to build a particular version.
 - **Promote to Stable stops if anything was merged since the last prerelease**, with the new Build and Release template. Run Next Prerelease, test it, then promote, or tick `allow_unreleased_changes`.
 - **A project with no releases yet starts at `1.0.0-prev001`**, not `1.0.1-prev001`, with the new Build and Release template.

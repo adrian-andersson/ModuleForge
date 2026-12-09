@@ -57,6 +57,7 @@ Path                                   Status     Version
 .github/workflows/docsUpdate.yml       NotEnabled
 scripts/Invoke-MFPester.ps1            Outdated   1.4.1
 scripts/Get-MFTestDependency.ps1       Missing
+.github/workflows/buildTest.yml.example Leftover
 ```
 
 It checks every file ModuleForge gives a project, for the platforms you use and the rule sets you have, and changes nothing. Each file has a status:
@@ -68,6 +69,7 @@ It checks every file ModuleForge gives a project, for the platforms you use and 
 | **Customised** | The same as no ModuleForge template, so you, or someone, changed it | Writes the new template beside it, as `<file>.new` |
 | **Missing** | Not there, though the project should have it | Adds it |
 | **NotEnabled** | An optional workflow you haven't turned on | Leaves it alone |
+| **Leftover** | A `.example` file from an earlier ModuleForge, when optional workflows were turned on by renaming them. Its Note says what to do | Leaves it alone, with a warning saying what to do |
 
 Line endings and white space at the end of a file are ignored, as git and editors change them.
 
@@ -172,7 +174,7 @@ The checks on the pull request run with the updated Pester and lint workflows, s
 ## Projects from before ModuleForge 1.5
 
 - **The first update may show more files as Customised than you expect**, such as a file you updated by hand from an unreleased template. Check each `.new` file as above. Once a file matches a released template again, it's Current from then on.
-- **Optional workflows used to be `.example` files**, enabled by renaming them. They're no longer added. `Add-MFProjectWorkflow` turns an optional workflow on, and renames a leftover `.example` file of it if there is one, keeping your changes. A leftover `.example` of a workflow you've already turned on can be deleted.
+- **Optional workflows used to be `.example` files**, enabled by renaming them. They're no longer added. `Add-MFProjectWorkflow` turns an optional workflow on, and renames a leftover `.example` file of it if there is one, keeping your changes. A leftover `.example` of a workflow you've already turned on can be deleted. `Get-MFProjectTemplate` lists each one as Leftover, with a Note saying which.
 - **Your project may be missing files** that were added since, such as `scripts/Get-MFTestDependency.ps1`. The update adds them.
 
 ---
