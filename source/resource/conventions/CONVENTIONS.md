@@ -154,7 +154,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 ## Commits and pull requests
 
-Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line.
+Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line, and `Test-MFCommitMessage` checks a message before you commit it.
 
 - **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
 - **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).
@@ -236,7 +236,7 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 - **Lint:** PSScriptAnalyzer's built-in rules, over `source/`. Its findings are advice on common PowerShell mistakes and style.
 - **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, listed in the [Project facts](#project-facts):
   - **CLM**: code that won't run in Constrained Language Mode
-  - **HelpExamples**: public functions without a help example
+  - **HelpExamples**: public functions without a help example, and examples that use a parameter their function doesn't have
   - **ArrayAddition**: `+=` on an array, which copies it each time
   - **NestedFunctions**: a function defined inside another
   - **CrossPlatform**: code that only works on some platforms, such as `\` in paths or Windows-only commands
@@ -444,7 +444,7 @@ Describe 'Get-Thing' {
 
 - Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
 - Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Report what it says, including Findings and Warnings.
-- While you work, `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed. It can miss a test that uses a changed function through another, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
+- While you work, `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, and for the files that use them. `-TestScope Changed` is quicker still, without the files that use them. Neither measures coverage, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
 - Use the commands in the [Project facts](#commands), rather than doing their work by hand, and copy the [samples](#samples) rather than writing from scratch. Both match what the build, the docs and Project Rules expect.
 - Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope.
 - Don't release or publish, or run Build and Release. A person runs it by hand, when they decide a version is ready: see [Build and Release is run by hand](#build-and-release-is-run-by-hand). Say which Release choice the changes need, from `Invoke-MFPreFlight`, instead.

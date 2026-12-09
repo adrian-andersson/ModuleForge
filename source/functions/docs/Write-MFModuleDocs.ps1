@@ -40,6 +40,13 @@ function Write-MFModuleDocs
             #### DESCRIPTION
             Generates function documentation without updating index.md.
 
+        .EXAMPLE
+            Write-MFModuleDocs -ModuleName 'MyCustomModule' -LlmsTxt
+
+            #### DESCRIPTION
+            Also writes docs/llms.txt, listing every function with its synopsis, and docs/llms-full.txt, with every
+            function page in one file, for AI assistants to read.
+
         .INPUTS
             [string] - ModulePath is accepted as pipeline input or via direct assignment.
 
@@ -78,7 +85,11 @@ function Write-MFModuleDocs
         #Just The Docs front matter into pages that do not already have a 'layout:' field.
         #Creates parent index pages with child link lists where none exist.
         [Parameter()]
-        [switch]$StampAllDocs
+        [switch]$StampAllDocs,
+        #If specified, also writes llms.txt and llms-full.txt to the docs folder, for AI assistants: a list of every
+        #function with its synopsis and the other pages, and every function page in one file
+        [Parameter()]
+        [switch]$LlmsTxt
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -481,6 +492,14 @@ function Write-MFModuleDocs
                 $indexLines -join "`n" | Out-File $indexPath -Force
                 write-verbose 'Generated new homepage'
             }
+        }
+
+        if($LlmsTxt)
+        {
+            write-verbose 'Writing llms.txt and llms-full.txt'
+            $llmsVersion = $module.Version.ToString()
+            if($module.PrivateData.PSData.Prerelease){ $llmsVersion += "-$($module.PrivateData.PSData.Prerelease)" }
+            Write-MFLlmsTxt -DocsPath $DocsFullPath -ModuleName $ModuleName -Version $llmsVersion -Description $module.Description -FunctionsFolder $FunctionsFolder
         }
     }
 

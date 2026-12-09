@@ -23,6 +23,7 @@ function Get-MFProjectTemplate
 
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
+            -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
         .EXAMPLE
             Get-MFProjectTemplate
@@ -51,6 +52,23 @@ function Get-MFProjectTemplate
             .github/workflows/buildandrelease.yml  Customised
             .github/workflows/pesterTest.yml       Outdated   1.4.1
 
+        .EXAMPLE
+            Get-MFProjectTemplate -AsJson
+
+            #### DESCRIPTION
+            Every file, as JSON, with its full path and the template an update would write.
+
+            #### OUTPUT
+            [
+              {
+                "Path": ".github/workflows/pesterTest.yml",
+                "Status": "Outdated",
+                "Version": "1.4.1",
+                ...
+              },
+              ...
+            ]
+
         .NOTES
             Author: Adrian Andersson
     #>
@@ -62,6 +80,9 @@ function Get-MFProjectTemplate
         [Parameter(ValueFromPipelineByPropertyName)]
         [alias('Path')]
         [string]$ModulePath = $(Get-Location).Path,
+        #Return JSON, with every field, for a script or an AI assistant to read
+        [Parameter()]
+        [switch]$AsJson,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -87,102 +108,111 @@ function Get-MFProjectTemplate
         $historyPath = Join-Path -Path $resourceFolder -ChildPath 'templateHistory.psd1'
         $history = if(Test-Path -LiteralPath $historyPath){ Import-PowerShellDataFile -LiteralPath $historyPath }else{ @{} }
         $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder)
+        $collected = [Collections.Generic.List[psobject]]::new()
     }
     process{
-        $root = (Resolve-Path -LiteralPath $ModulePath -ErrorAction Stop).ProviderPath
-        if(!(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)))
-        {
-            throw "No ModuleForge config found in $root. Please check your module path"
-        }
-
-        #What the project uses: its platforms, by their templates, and its rule sets, by what's in PSScriptAnalyzer
-        $platforms = @('Any') + @(Get-MFProjectPlatform -ModulePath $root -Catalog $catalog)
-        $rulesFolder = Join-Path -Path $root -ChildPath 'PSScriptAnalyzer'
-        $ruleSets = @(
-            Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'rules') -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
-            if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
-        )
-        write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
-
-        foreach($template in $catalog)
-        {
-            if($template.Platform -notin $platforms){ continue }
-            if($template.Kind -eq 'ProjectRule' -and $template.RuleSet -notin $ruleSets){ continue }
-
-            $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
-            $status = $null
-            $version = $null
-            #The template an update would write: the alternative, such as the detailed pull request template, if that's
-            #the one the project has
-            $source = $template.Source
-
-            if(!(Test-Path -LiteralPath $fullPath -PathType Leaf))
+        #Gathered, so -AsJson can return them together
+        $items = @(& {
+            $root = (Resolve-Path -LiteralPath $ModulePath -ErrorAction Stop).ProviderPath
+            if(!(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)))
             {
-                $status = if($template.Optional){ 'NotEnabled' }else{ 'Missing' }
-            }else{
-                $hash = Get-MFTemplateHash -Path $fullPath
-                $known = $history[$template.ProjectPath]
-                $knownAlternative = $history["$($template.ProjectPath)|alternative"]
-                if($hash -eq (Get-MFTemplateHash -Path $template.Source))
+                throw "No ModuleForge config found in $root. Please check your module path"
+            }
+
+            #What the project uses: its platforms, by their templates, and its rule sets, by what's in PSScriptAnalyzer
+            $platforms = @('Any') + @(Get-MFProjectPlatform -ModulePath $root -Catalog $catalog)
+            $rulesFolder = Join-Path -Path $root -ChildPath 'PSScriptAnalyzer'
+            $ruleSets = @(
+                Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'rules') -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
+                if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
+            )
+            write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
+
+            foreach($template in $catalog)
+            {
+                if($template.Platform -notin $platforms){ continue }
+                if($template.Kind -eq 'ProjectRule' -and $template.RuleSet -notin $ruleSets){ continue }
+
+                $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
+                $status = $null
+                $version = $null
+                #The template an update would write: the alternative, such as the detailed pull request template, if that's
+                #the one the project has
+                $source = $template.Source
+
+                if(!(Test-Path -LiteralPath $fullPath -PathType Leaf))
                 {
-                    $status = 'Current'
-                }elseif($template.Alternative -and $hash -eq (Get-MFTemplateHash -Path $template.Alternative.Source)){
-                    $status = 'Current'
-                    $source = $template.Alternative.Source
-                }elseif($known -and $known.ContainsKey($hash)){
-                    #The history holds the first and last releases with this version of the template. The last is the
-                    #one to name, as the project may have been scaffolded by any release up to it
-                    $status = 'Outdated'
-                    $version = @($known[$hash])[-1]
-                }elseif($template.Alternative -and $knownAlternative -and $knownAlternative.ContainsKey($hash)){
-                    $status = 'Outdated'
-                    $version = @($knownAlternative[$hash])[-1]
-                    $source = $template.Alternative.Source
+                    $status = if($template.Optional){ 'NotEnabled' }else{ 'Missing' }
                 }else{
-                    $status = 'Customised'
+                    $hash = Get-MFTemplateHash -Path $fullPath
+                    $known = $history[$template.ProjectPath]
+                    $knownAlternative = $history["$($template.ProjectPath)|alternative"]
+                    if($hash -eq (Get-MFTemplateHash -Path $template.Source))
+                    {
+                        $status = 'Current'
+                    }elseif($template.Alternative -and $hash -eq (Get-MFTemplateHash -Path $template.Alternative.Source)){
+                        $status = 'Current'
+                        $source = $template.Alternative.Source
+                    }elseif($known -and $known.ContainsKey($hash)){
+                        #The history holds the first and last releases with this version of the template. The last is the
+                        #one to name, as the project may have been scaffolded by any release up to it
+                        $status = 'Outdated'
+                        $version = @($known[$hash])[-1]
+                    }elseif($template.Alternative -and $knownAlternative -and $knownAlternative.ContainsKey($hash)){
+                        $status = 'Outdated'
+                        $version = @($knownAlternative[$hash])[-1]
+                        $source = $template.Alternative.Source
+                    }else{
+                        $status = 'Customised'
+                    }
                 }
-            }
 
-            [PSCustomObject]@{
-                PSTypeName = 'ModuleForge.ProjectTemplate'
-                Path       = $template.ProjectPath
-                Status     = $status
-                Version    = $version
-                Platform   = $template.Platform
-                Kind       = $template.Kind
-                Name       = $template.Name
-                FullPath   = $fullPath
-                Source     = $source
-                Block      = $null
-            }
-        }
-
-        #CONVENTIONS.md is the project's own, apart from the block of facts between ModuleForge's markers, which is
-        #checked against what the project's settings give now
-        $conventions = Join-Path -Path $root -ChildPath 'CONVENTIONS.md'
-        if(Test-Path -LiteralPath $conventions -PathType Leaf)
-        {
-            $text = [IO.File]::ReadAllText($conventions)
-            $found = [regex]::Match($text, '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->')
-            if($found.Success)
-            {
-                $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $root -Catalog $catalog -ConfigFile $ConfigFile)
-                $isCurrent = ($found.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim()
                 [PSCustomObject]@{
                     PSTypeName = 'ModuleForge.ProjectTemplate'
-                    Path       = 'CONVENTIONS.md'
-                    Status     = $(if($isCurrent){ 'Current' }else{ 'Outdated' })
-                    Version    = $null
-                    Platform   = 'Any'
-                    Kind       = 'Conventions'
-                    Name       = $null
-                    FullPath   = $conventions
-                    Source     = $null
-                    Block      = $block
+                    Path       = $template.ProjectPath
+                    Status     = $status
+                    Version    = $version
+                    Platform   = $template.Platform
+                    Kind       = $template.Kind
+                    Name       = $template.Name
+                    FullPath   = $fullPath
+                    Source     = $source
+                    Block      = $null
                 }
-            }else{
-                write-verbose 'CONVENTIONS.md has no ModuleForge block, so it''s all the project''s own'
             }
-        }
+
+            #CONVENTIONS.md is the project's own, apart from the block of facts between ModuleForge's markers, which is
+            #checked against what the project's settings give now
+            $conventions = Join-Path -Path $root -ChildPath 'CONVENTIONS.md'
+            if(Test-Path -LiteralPath $conventions -PathType Leaf)
+            {
+                $text = [IO.File]::ReadAllText($conventions)
+                $found = [regex]::Match($text, '(?s)<!-- moduleforge:start.*?<!-- moduleforge:end -->')
+                if($found.Success)
+                {
+                    $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $root -Catalog $catalog -ConfigFile $ConfigFile)
+                    $isCurrent = ($found.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim()
+                    [PSCustomObject]@{
+                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                        Path       = 'CONVENTIONS.md'
+                        Status     = $(if($isCurrent){ 'Current' }else{ 'Outdated' })
+                        Version    = $null
+                        Platform   = 'Any'
+                        Kind       = 'Conventions'
+                        Name       = $null
+                        FullPath   = $conventions
+                        Source     = $null
+                        Block      = $block
+                    }
+                }else{
+                    write-verbose 'CONVENTIONS.md has no ModuleForge block, so it''s all the project''s own'
+                }
+            }
+        })
+        foreach($item in $items){ if($AsJson){ $collected.Add($item) }else{ $item } }
+    }
+    end{
+        #One JSON array for every project checked, rather than one per project
+        if($AsJson){ ConvertTo-MFJson -InputObject $collected.ToArray() }
     }
 }

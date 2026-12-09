@@ -161,6 +161,23 @@ Describe 'Get-MFCommitSummary.ps1' {
         $result = Get-Summary $root
         $result.Report.Contains('_Nothing from this branch will be in the release notes._') | Should -BeTrue
         $result.Report.Contains('Release notes preview') | Should -BeFalse
+        $result.Release | Should -Be 'none'
+        $result.Report.Contains('✅ **1 commit**, left out of the release notes on purpose') | Should -BeTrue
+        $result.Report.Contains('it needs no release of its own') | Should -BeTrue
+    }
+
+    It 'says how the commits are split, and reads right for one commit' {
+        $one = (Get-Summary (New-SummaryRepo -Commit 'fix: one')).Report
+        $one.Contains('✅ **1 commit**, in the release notes') | Should -BeTrue
+        $two = (Get-Summary (New-SummaryRepo -Commit 'fix: one', 'fix: two')).Report
+        $two.Contains('✅ **2 commits**, each in the release notes') | Should -BeTrue
+        $mixed = (Get-Summary (New-SummaryRepo -Commit 'fix: one', 'chore: two', "fix: three`n`nskip-changelog: true")).Report
+        $mixed.Contains('✅ **3 commits**, 1 in the release notes, 2 left out on purpose') | Should -BeTrue
+    }
+
+    It 'still calls for a release when a commit is left out by mistake, as it may be a change' {
+        $result = Get-Summary (New-SummaryRepo -Commit 'tidied things')
+        $result.Release | Should -Be 'patch'
     }
 
     It 'says there are no commits when the branch has none' {

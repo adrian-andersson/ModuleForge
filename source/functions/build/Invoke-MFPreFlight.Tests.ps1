@@ -18,8 +18,10 @@ BeforeAll{
         'Get-MFGitVersionTag.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFGitCommit.ps1'
+        'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
+        'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Stand-ins, mocked in each test, for what the release notes check calls
@@ -200,6 +202,20 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         $tests.Detail | Should -Be @('No test names it: README.md')
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-SkipCodeCoverage -TestPath*Get-A.Tests.ps1*' }
+    }
+
+    It 'Should add the tests for what uses the changes, with -TestScope Affected' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/private/Get-B.ps1'); AffectedFiles = @('source/functions/Get-A.ps1', 'source/functions/Get-R.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1', 'source/functions/Get-R.Tests.ps1'); Untested = @() } }
+        $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'affected') -Skip (& $skipAllBut 'Tests') -TestScope Affected)[0]
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95%, from 2 test files for the 1 files changed since v1.2.0, and 2 files that use them. Only these, so no coverage'
+        Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Affected }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Get-A.Tests.ps1*Get-R.Tests.ps1*' }
+    }
+
+    It 'Should only ask for what uses the changes with -TestScope Affected' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @() } }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'changedOnly') -Skip (& $skipAllBut 'Tests') -TestScope Changed
+        Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { !$Affected }
     }
 
     It 'Should skip the tests when no test goes with the changes' {
@@ -406,6 +422,19 @@ Describe 'Invoke-MFPreFlight -FailOnError' {
         { Invoke-MFPreFlight -ModulePath (& $newProject 'failOnError') -Skip (& $skipAllBut 'Tests','Lint') -FailOnError | ForEach-Object { $collected.Add($_) } } |
             Should -Throw '*1 check failed: Tests*'
         $collected.Step | Should -Be @('Tests','Lint')
+    }
+
+    It 'Should return every result as one JSON array with -AsJson, before stopping with -FailOnError' {
+        $collected = [Collections.Generic.List[object]]::new()
+        { Invoke-MFPreFlight -ModulePath (& $newProject 'asJson') -Skip (& $skipAllBut 'Tests','Lint') -AsJson -FailOnError | ForEach-Object { $collected.Add($_) } } |
+            Should -Throw '*1 check failed: Tests*'
+        $collected.Count | Should -Be 1
+        $collected[0] | Should -BeOfType [string]
+        $read = @($collected[0] | ConvertFrom-Json)
+        $read.Step | Should -Be @('Tests','Lint')
+        $read[0].Status | Should -Be 'Failed'
+        $read[0].Detail | Should -Be @('x')
+        $read[0].Duration | Should -Match '^\d\d:\d\d:\d\d$'
     }
 
     It 'Should not stop when nothing failed, even with findings' {

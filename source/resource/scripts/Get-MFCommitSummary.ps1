@@ -173,7 +173,10 @@ $plural = { param([int]$Count, [string]$Word) "$Count $Word$(if($Count -ne 1){ '
 $mistakes = @($commits.Where({ $_.Outcome -in 'NoPrefix','UnknownPrefix' }))
 $breaking = @($commits.Where({ $_.Outcome -eq 'Breaking' })).Count
 $features = @($commits.Where({ $_.Outcome -ne 'Breaking' -and $_.Prefix -eq 'feat' -and $_.Outcome -ne 'Skipped' })).Count
-$release = if(!$commits){ 'none' }elseif($breaking){ 'major' }elseif($features){ 'minor' }else{ 'patch' }
+$inNotes = $breaking + @($commits.Where({ $_.Outcome -eq 'Listed' })).Count
+$onPurpose = @($commits.Where({ $_.Outcome -in 'LeftOut','Skipped' })).Count
+#A branch with nothing for the release notes, and nothing left out by mistake, needs no release of its own
+$release = if(!$commits -or (!$inNotes -and !$mistakes -and !$features)){ 'none' }elseif($breaking){ 'major' }elseif($features){ 'minor' }else{ 'patch' }
 
 #One row per prefix used, in the order changelog sections come, then the commits that aren't under a prefix
 $rows = [Collections.Generic.List[string]]::new()
@@ -197,13 +200,17 @@ $status = if(!$commits){
 }elseif($mistakes){
     "⚠️ **$(& $plural $mistakes.Count 'commit') of $($commits.Count) would be left out of the release notes by mistake**"
 }else{
-    "✅ **$(& $plural $commits.Count 'commit')**, each in the release notes or left out on purpose"
+    $where = if(!$onPurpose){ if($commits.Count -eq 1){ 'in the release notes' }else{ 'each in the release notes' } }
+        elseif(!$inNotes){ 'left out of the release notes on purpose' }
+        else{ "$inNotes in the release notes, $onPurpose left out on purpose" }
+    "✅ **$(& $plural $commits.Count 'commit')**, $where"
 }
 $releaseLine = switch($release)
 {
     'major' { "**Release:** $(& $plural $breaking 'breaking change'), so the next release starts a new major version" }
     'minor' { "**Release:** $(& $plural $features 'new feature'), so the next release is at least a new minor version" }
     'patch' { '**Release:** no new features or breaking changes, so a patch is enough' }
+    'none'  { if($commits){ '**Release:** nothing here for the release notes, so it needs no release of its own' } }
 }
 
 #The release notes as the changelog lays them out: breaking changes, then each heading, commits with no scope first, then each scope

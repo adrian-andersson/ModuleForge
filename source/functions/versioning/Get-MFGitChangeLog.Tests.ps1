@@ -15,6 +15,7 @@ BeforeAll{
         'Get-MFGitVersionTag.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFGitCommit.ps1'
+        'ConvertFrom-MFCommitMessage.ps1'
         'ConvertTo-MFChangeLogMarkdown.ps1'
     )
     $dependencies.ForEach{ . $_ }

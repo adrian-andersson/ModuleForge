@@ -11,8 +11,9 @@ function Add-MFProjectRules
 
               - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
                                 with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer
-              - HelpExamples    A custom rule that warns when a public function has no .EXAMPLE in its help,
-                                as the docs are generated from it
+              - HelpExamples    Custom rules that warn when a public function has no .EXAMPLE in its help, as the
+                                docs are generated from it, and when an example uses a parameter its function
+                                doesn't have
               - ArrayAddition   A custom rule that flags += on an array, which copies the whole array each time,
                                 and recommends a generic list instead. A Warning in a loop, Information elsewhere
               - NestedFunctions A custom rule that warns when a function is defined inside another function,

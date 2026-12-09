@@ -18,7 +18,9 @@ function Invoke-MFPreFlight
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                              -TestScope Changed runs only the tests for the files changed since the branch left the
                              default branch, without coverage: a quicker check while you work, but the full run is the one
-                             that counts, as a test that only uses a changed function through another isn't found
+                             that counts, as a test that only uses a changed function through another isn't found.
+                             -TestScope Affected finds those too: the tests for every source file that uses a changed one,
+                             directly or through others, from Get-MFDependencyTree's reading of the source
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
@@ -35,6 +37,8 @@ function Invoke-MFPreFlight
             Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
             Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
             -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
+            -AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
+            assistant, before -FailOnError stops.
 
         .EXAMPLE
             Invoke-MFPreFlight
@@ -70,6 +74,39 @@ function Invoke-MFPreFlight
             ...
 
         .EXAMPLE
+            Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
+
+            #### DESCRIPTION
+            As quick, but also the tests for everything that uses what's changed, such as Get-Report's when Get-Thing, which
+            it calls, has changed. Most of the full run's confidence, in a fraction of its time.
+
+            #### OUTPUT
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ...
+            Tests        Passed   00:00:09 31 passed, 0 failed, from 5 test files for the 3 files changed since it left main, and 4 files that use them. Only these, so no coverage
+            ...
+
+        .EXAMPLE
+            Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest -AsJson
+
+            #### DESCRIPTION
+            The quick check, as JSON, for an AI assistant: each check's Status, Summary and full Detail, such as the
+            names of the tests that failed, without a table cutting anything off.
+
+            #### OUTPUT
+            [
+              {
+                "Step": "Tests",
+                "Status": "Failed",
+                "Duration": "00:00:09",
+                "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
+                "Detail": [ "Get-Report.Should total each line" ]
+              },
+              ...
+            ]
+
+        .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
             #### DESCRIPTION
@@ -102,12 +139,15 @@ function Invoke-MFPreFlight
         [ValidateSet('Prerelease','Stable')]
         [string]$ReleaseNotes = 'Prerelease',
         #The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
-        #branch left the default branch, or on it, since the last release, for a quicker check while you work
+        #branch left the default branch, or on it, since the last release, for a quicker check while you work. Affected adds
+        #the tests for every file that uses a changed one
         [Parameter()]
-        [ValidateSet('All','Changed')]
+        [ValidateSet('All','Changed','Affected')]
         [string]$TestScope = 'All',
         #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
         [switch]$FailOnError,
+        #Return every result together as one JSON array, with the Detail in full, for a script or an AI assistant to read
+        [switch]$AsJson,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -187,13 +227,13 @@ function Invoke-MFPreFlight
         $getRootSplat = @{ConfigFile = $ConfigFile}
         if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
         $root = Get-MFProjectRoot @getRootSplat
+        #With -AsJson, the results are returned together at the end
+        $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
         $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
         $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
-        #A commit's subject as the changelog reads it: <type>(<scope>)!: <message>
-        $subjectPattern = '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$'
         #The project's own prefixes, from its changeLogTypes, for the Commits check
         $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
@@ -261,12 +301,12 @@ function Invoke-MFPreFlight
                         {
                             $subject = "$($commit.Subject)"
                             $body = "$($commit.Body)"
+                            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body
                             #Left out on purpose, as the changelog does, so not a problem
-                            if($body -match '(?im)^skip-changelog:\s*true\s*$'){ continue }
-                            if($subject -notmatch $subjectPattern){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
+                            if($read.Skipped){ continue }
+                            if(!$read.HasPrefix){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
                             #A breaking change is listed under Breaking Changes whatever its prefix, as the changelog does
-                            $isBreaking = $Matches.breaking -or $body -match '(?m)^BREAKING[ -]CHANGE:\s*\S'
-                            if(!$isBreaking -and $Matches.type.ToLower() -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($Matches.type): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
+                            if(!$read.Breaking -and $read.Prefix -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
                             if($subject.Length -gt 120){ $notes.Add("$($commit.ShortHash) '$subject': $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the commit's body") }
                         }
                         $noteSummary = if($notes.Count){ ", and $($notes.Count) with a long subject" }
@@ -315,7 +355,7 @@ function Invoke-MFPreFlight
                     $scopeArguments = ''
                     $scopeNote = ''
                     $untested = @()
-                    if($TestScope -eq 'Changed')
+                    if($TestScope -in 'Changed','Affected')
                     {
                         try{
                             Push-Location -LiteralPath $root
@@ -329,15 +369,17 @@ function Invoke-MFPreFlight
                         {
                             $scopeNote = ', every test, as there was nothing to compare the changes with'
                         }else{
-                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base
+                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -Affected:($TestScope -eq 'Affected')
+                            $affectedCount = @($changes.AffectedFiles | Where-Object { $_ }).Count
+                            $usedBy = if($affectedCount){ ", and $affectedCount files that use them" }
                             $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
                             if(!$changes.TestFiles.Count)
                             {
-                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)" $untested
+                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy" $untested
                                 continue
                             }
                             $scopeArguments = " -SkipCodeCoverage -TestPath $(($changes.TestFiles | ForEach-Object { & $quote (Join-Path -Path $root -ChildPath $_) }) -join ',')"
-                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From). Only these, so no coverage"
+                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy. Only these, so no coverage"
                         }
                     }
                     $progress.Total = 0
@@ -461,10 +503,11 @@ Import-Module $(& $quote $moduleForgeImport) -Force
             }
             #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError
             $stepResult.Duration = [TimeSpan]::FromSeconds([math]::Round($stopwatch.Elapsed.TotalSeconds))
-            $stepResult
+            if($AsJson){ $jsonResults.Add($stepResult) }else{ $stepResult }
             if($stepResult.Status -eq 'Failed'){ $failed.Add($step) }
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
+        if($AsJson){ ConvertTo-MFJson -InputObject $jsonResults.ToArray() }
         if($FailOnError -and $failed.Count)
         {
             throw "Invoke-MFPreFlight: $($failed.Count) check$(if($failed.Count -ne 1){ 's' }) failed: $($failed -join ', ')"

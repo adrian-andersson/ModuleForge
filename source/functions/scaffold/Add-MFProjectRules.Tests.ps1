@@ -177,6 +177,66 @@ Describe 'Add-MFProjectRules rules run with Project Rules' {
     }
 }
 
+Describe 'HelpExamples rule for the parameters an example uses' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'exampleParameters' -Folders 'source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
+        $fixture = @'
+function Get-Widget {
+    <#
+        .SYNOPSIS
+            Gets a widget.
+        .EXAMPLE
+            Get-Widget -Name 'a' -Verbose
+        .EXAMPLE
+            PS C:\> Get-Widget -Nam 'a' -Id 2 -WhatIf
+        .EXAMPLE
+            Get-Widget -Colour 'red'
+        .EXAMPLE
+            'a' | Get-Widget -Size 3
+    #>
+    [CmdletBinding()]
+    param(
+        [Alias('Id')]
+        [string]$Name,
+        [string]$Color
+    )
+    $Name
+}
+function Get-Gadget {
+    <#
+        .SYNOPSIS
+            Gets a gadget, with dynamic parameters this can't see.
+        .EXAMPLE
+            Get-Gadget -Anything
+    #>
+    [CmdletBinding()]
+    param()
+    dynamicparam { $null }
+    end { 1 }
+}
+'@
+        $fixture | Set-Content (Join-Path $path 'source/private/Get-Widget.ps1')
+        $findings = @(Invoke-ScriptAnalyzer -Path (Join-Path $path 'source/private/Get-Widget.ps1') -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExampleParameter')
+    }
+    It 'Should report a parameter the function does not have, naming the example' {
+        @($findings.Message | Where-Object { $_.Contains('Example 3') -and $_.Contains('-Colour') }).Count | Should -Be 1
+        @($findings.Message | Where-Object { $_.Contains('Example 4') -and $_.Contains('-Size') }).Count | Should -Be 1
+    }
+    It 'Should accept parameters, aliases, shortened names and common parameters' {
+        $findings.Message | Where-Object { $_.Contains('Example 1') -or $_.Contains('Example 2') } | Should -BeNullOrEmpty
+    }
+    It 'Should leave alone a function with dynamic parameters' {
+        $findings.Message | Where-Object { $_.Contains('Get-Gadget') } | Should -BeNullOrEmpty
+        $findings.Count | Should -Be 2
+    }
+    It 'Should be quiet when it is suppressed by name' {
+        $suppressed = "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFHelpExampleParameter', '')]`nparam()`n" + $fixture
+        $suppressed | Set-Content (Join-Path $path 'source/private/Get-Suppressed.ps1')
+        Invoke-ScriptAnalyzer -Path (Join-Path $path 'source/private/Get-Suppressed.ps1') -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExampleParameter' | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'ArrayAddition rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
     BeforeAll {
         $path = New-TestProject -Name 'arrayAddition' -Folders 'source/functions'

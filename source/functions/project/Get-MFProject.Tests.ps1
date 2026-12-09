@@ -23,7 +23,9 @@ BeforeAll{
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
         'Get-MFGitCommit.ps1'
+        'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
+        'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -50,6 +52,7 @@ Describe 'Check Clean Environment' {
 Describe 'Get-MFProject' {
     BeforeAll{
         Mock Get-MFNextRelease { [PSCustomObject]@{ Choice = 'Next Prerelease'; Summary = 'Next Prerelease. No new features or breaking changes since v1.0.0'; LastStable = 'v1.0.0'; Latest = 'v1.0.1-prev002'; Breaking = @(); Features = @() } }
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.0.1-prev002'; Version = [semver]'1.0.1-prev002' }; [PSCustomObject]@{ Tag = 'v1.0.0'; Version = [semver]'1.0.0' } }
         $root = & $newProject 'project'
         $subFolder = Join-Path $root 'source/functions'
         $project = Get-MFProject -ModulePath $subFolder
@@ -71,6 +74,17 @@ Describe 'Get-MFProject' {
         $project.LastStableRelease | Should -Be 'v1.0.0'
         $project.NextRelease | Should -BeLike 'Next Prerelease.*'
         $project.NextReleaseDetail.Choice | Should -Be 'Next Prerelease'
+        $project.VersionTags.Tag | Should -Be @('v1.0.1-prev002', 'v1.0.0')
+    }
+
+    It 'Should give every field as JSON, with versions as text, with -AsJson' {
+        $json = Get-MFProject -ModulePath $root -AsJson
+        $json | Should -BeOfType [string]
+        $read = $json | ConvertFrom-Json
+        $read.ModuleName | Should -Be 'ProjectModule'
+        $read.NextReleaseDetail.Choice | Should -Be 'Next Prerelease'
+        $read.VersionTags[0].Version | Should -Be '1.0.1-prev002'
+        @($read.TemplateDetail).Count | Should -Be @($project.TemplateDetail).Count
     }
 
     It 'Should summarise the templates, pointing to Update-MFProjectTemplate when some are missing' {
@@ -84,5 +98,6 @@ Describe 'Get-MFProject' {
         $noGit.ModuleName | Should -Be 'ProjectModule'
         $noGit.NextRelease | Should -BeLike "Unknown, as git couldn't read the history*not a git repository*"
         $noGit.LatestRelease | Should -BeNullOrEmpty
+        @($noGit.VersionTags).Count | Should -Be 0
     }
 }

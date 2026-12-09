@@ -75,6 +75,55 @@ Describe 'Invoke-MFPester.ps1 with exported functions in source/public' {
     }
 }
 
+Describe 'Invoke-MFPester.ps1 -AsJson' {
+    BeforeAll{
+        $script = Join-Path $projectRoot 'source/resource/scripts/Invoke-MFPester.ps1'
+        $project = Join-Path $TestDrive 'jsonProject'
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public') -Force
+        $null = New-Item -ItemType File -Path (Join-Path $project 'moduleForgeConfig.xml')
+        'function Get-Thing { 1 }' | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
+        @(
+            "Describe 'Get-Thing' {"
+            "    It 'Should pass' { 1 | Should -Be 1 }"
+            "    It 'Should fail' { 1 | Should -Be 2 }"
+            "    It 'Should skip' -Skip { 1 | Should -Be 1 }"
+            "}"
+        ) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'scripts') -Force
+        Copy-Item $script (Join-Path $project 'scripts/Invoke-MFPester.ps1')
+        $run = "& '$(Join-Path $project 'scripts/Invoke-MFPester.ps1')' -SkipCodeCoverage -AsJson"
+        $output = pwsh -NoProfile -Command $run 6>$null
+        $json = $output -join "`n"
+    }
+
+    It 'Should write only JSON, which reads back' {
+        $json.Trim().StartsWith('{') | Should -BeTrue
+        { $json | ConvertFrom-Json } | Should -Not -Throw
+    }
+
+    It 'Should escape characters outside ASCII, so any console code page carries them' {
+        $json.Contains("$([char]92)u203a") | Should -BeTrue
+    }
+
+    It 'Should give the counts and the result' {
+        $summary = $json | ConvertFrom-Json
+        $summary.Result | Should -Be 'Failed'
+        $summary.Passed | Should -Be 1
+        $summary.Failed | Should -Be 1
+        $summary.Skipped | Should -Be 1
+        $summary.FailedContainers | Should -Be 0
+    }
+
+    It 'Should name each failed test, its file from the project root, and the first line of its error' {
+        $summary = $json | ConvertFrom-Json
+        @($summary.FailedTests).Count | Should -Be 1
+        $summary.FailedTests[0].Name | Should -Be "Get-Thing $([char]0x203A) Should fail"
+        $summary.FailedTests[0].File | Should -Be 'source/public/Get-Thing.Tests.ps1'
+        $summary.FailedTests[0].Error | Should -BeLike '*Expected 2*'
+        $summary.SkippedTests[0].Name | Should -Be "Get-Thing $([char]0x203A) Should skip"
+    }
+}
+
 Describe 'Invoke-MFPester.ps1 with tests beside classes, enums and validation attributes' {
     BeforeAll{
         $script = Join-Path $projectRoot 'source/resource/scripts/Invoke-MFPester.ps1'

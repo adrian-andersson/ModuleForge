@@ -55,6 +55,12 @@
 
         Run only the tests under .\tests\Integration, overriding auto-detection.
 
+    .EXAMPLE
+        .\scripts\Invoke-MFPester.ps1 -AsJson
+
+        Run all tests, and return a JSON summary: the counts, coverage, and each failed test with its file and the first
+        line of its error. For a script or an AI assistant, which then needn't read Pester's output.
+
     .NOTES
         Author: Adrian Andersson
 #>
@@ -72,8 +78,13 @@ PARAM(
     [string[]]$TestPath,
     #Skip code coverage entirely. Required on Constrained Language Mode systems where coverage instrumentation cannot run
     [Parameter()]
-    [switch]$SkipCodeCoverage
+    [switch]$SkipCodeCoverage,
+    #Return a JSON summary, rather than Pester's result: the counts, coverage, and each failed or skipped test with its
+    #file and error. Pester's own output is off, unless -Verbosity is given, so the JSON is all there is to read
+    [Parameter()]
+    [switch]$AsJson
 )
+if($AsJson -and !$PSBoundParameters.ContainsKey('Verbosity')){ $Verbosity = 'None' }
 
 # Walk up from this script's directory to find moduleForgeConfig.xml
 $searchPath = $PSScriptRoot
@@ -169,7 +180,33 @@ $previousLocation = Get-Location
 try
 {
     Set-Location $root
-    Invoke-Pester -Configuration $pesterConfig
+    $run = Invoke-Pester -Configuration $pesterConfig
+    if(!$AsJson){ return $run }
+
+    #A summary to read without Pester's objects: each failed test with its file and the first line of its error, as the
+    #pull request comment shows them. Paths are from the project root
+    $rootFull = ([IO.Path]::GetFullPath("$root")).TrimEnd('\','/')
+    $relative = { param($Path) if("$Path"){ $full = [IO.Path]::GetFullPath("$Path"); if($full.StartsWith("$rootFull", [StringComparison]::OrdinalIgnoreCase)){ $full = $full.Substring($rootFull.Length).TrimStart('\','/') }; $full -replace '\\','/' } }
+    $firstLine = { param($ErrorRecord) if($ErrorRecord){ @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() })[0] } }
+    #A test's name with the blocks it's in, and its error, or its setup's, as a test whose BeforeAll failed has none of its own
+    $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join " $([char]0x203A) " }
+    $testError = { param($Test) $message = & $firstLine $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $firstLine $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
+    $summary = [ordered]@{
+        Result           = "$($run.Result)"
+        Passed           = [int]$run.PassedCount
+        Failed           = [int]$run.FailedCount
+        Skipped          = [int]$run.SkippedCount
+        NotRun           = [int]$run.NotRunCount
+        FailedContainers = [int]$run.FailedContainersCount
+        Duration         = "$($run.Duration)"
+        Coverage         = $(if($run.CodeCoverage){ [math]::Round($run.CodeCoverage.CoveragePercent, 1) })
+        FailedTests      = @($run.Failed | ForEach-Object { [ordered]@{ Name = & $testName $_; File = & $relative $_.ScriptBlock.File; Error = & $testError $_ } })
+        FailedFiles      = @($run.Containers | Where-Object Result -eq 'Failed' | ForEach-Object { [ordered]@{ File = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); Error = & $firstLine $_.ErrorRecord } })
+        SkippedTests     = @($run.Skipped | ForEach-Object { [ordered]@{ Name = & $testName $_; File = & $relative $_.ScriptBlock.File } })
+    }
+    #Characters outside ASCII, such as the arrow between a test's blocks, are escaped, so the JSON reads the same whatever
+    #the console's code page
+    [regex]::Replace(($summary | ConvertTo-Json -Depth 5), '[^\x00-\x7F]', { param($match) '\u{0:x4}' -f [int][char]$match.Value })
 }
 finally
 {
