@@ -47,6 +47,8 @@ being swapped, such as the short pull request template for the detailed one.
 -Force replaces it anyway.
 
 On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
+Turning on DocsUpdate also pins Microsoft.PowerShell.PlatyPS, which only it needs, in BuildDependencies.psd1,
+unless the file already lists it.
 Get-MFProjectTemplate shows which are turned on.
 CONVENTIONS.md's Project facts, which list them, are
 brought up to date.
