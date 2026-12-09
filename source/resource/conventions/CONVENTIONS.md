@@ -236,7 +236,7 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 - **Lint:** PSScriptAnalyzer's built-in rules, over `source/`. Its findings are advice on common PowerShell mistakes and style.
 - **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, listed in the [Project facts](#project-facts):
   - **CLM**: code that won't run in Constrained Language Mode
-  - **HelpExamples**: public functions without a help example
+  - **HelpExamples**: public functions without a help example, and examples that use a parameter their function doesn't have
   - **ArrayAddition**: `+=` on an array, which copies it each time
   - **NestedFunctions**: a function defined inside another
   - **CrossPlatform**: code that only works on some platforms, such as `\` in paths or Windows-only commands
