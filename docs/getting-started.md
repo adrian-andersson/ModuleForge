@@ -22,6 +22,8 @@ ModuleForge scaffolds a production-ready PowerShell module structure - including
 | PSScriptAnalyzer | 1.25+ |
 | Microsoft.PowerShell.PSResourceGet | 1.1.1+ (included with PowerShell 7.6) |
 
+PowerShell 7.6 is only needed to build: the module you make can support Windows PowerShell 5.1. See [the FAQ](./faq.md#my-module-still-supports-windows-powershell-51).
+
 Your pipelines don't depend on what you have installed locally: they install the versions pinned in your project's `BuildDependencies.psd1`. See [Build Dependencies](./Concepts/BuildDependencies.md).
 
 A terminal and any text editor will do, but VSCode is assumed in the step-by-step tutorials.
@@ -70,7 +72,9 @@ The two optional switches:
 - **`-ProjectRules`** adds ready-made Project Rules, which check your code against your own standards as well as the default lint: Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform code and secrets. See [Project Rules](./Concepts/ProjectRules.md). `Add-MFProjectRules` adds them later.
 - **`-AddConventions`** adds `CONVENTIONS.md` and `AGENTS.md`: the project's rules, and facts ModuleForge keeps up to date, for contributors and AI assistants. See [Working with AI](./working-with-ai.md). `Add-MFConventions` adds them later.
 
-Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0`.
+Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0`. Moving a module you already have? See [Bringing an Existing Module to ModuleForge](./tutorials/migrating-existing-module.md).
+
+> **New to it?** `Get-Help New-MFProject -Full` explains every parameter, and on Windows, `Show-Command New-MFProject` shows them in a form, with the mandatory ones marked.
 
 Commit the scaffolding straight to `main`, and push it, before doing anything else - the CI workflows need to exist on the default branch before they can run. It's the only time you commit to `main` directly: from here on, changes go through pull requests.
 
@@ -87,7 +91,7 @@ git push
 ```
 MyModule/
 ├── source/
-│   ├── functions/          ← exported functions (.ps1 + .Tests.ps1), or public/
+│   ├── public/             ← exported functions (.ps1 + .Tests.ps1)
 │   ├── private/            ← internal helpers (not exported)
 │   ├── classes/            ← PowerShell classes
 │   ├── enums/              ← enum definitions
@@ -107,7 +111,7 @@ Optional workflows, such as [Build Test](./tutorials/build-test.md), publishing 
 
 Each function gets its own file, named after it, and its own `FunctionName.Tests.ps1` alongside it - Pester picks these up automatically.
 
-Exported functions can go in `source/functions` or `source/public`. The build, tests and checks read both, together if a project has both, so you can rename the folder in one go or move files across gradually. `public` becomes the default for new projects in 1.6. `Update-MFProject -PreferredPublicFolder Public` makes `New-MFFunction` put new functions there now.
+Exported functions go in `source/public`. Projects made before ModuleForge 1.5 use `source/functions`, which still works: the build, tests and checks read both, together if a project has both, so you can rename the folder in one go or move files across gradually. In an older project, `Update-MFProject -PreferredPublicFolder Public` makes `New-MFFunction` put new functions in `public`.
 
 ---
 
@@ -133,6 +137,8 @@ The CI pipelines run automatically on every PR. The **Build and Release** step i
 
 **PSScriptAnalyzer** runs on every PR as a soft gate - it reports findings but does not block a merge. The results are posted as a PR comment, grouped by severity: `Error`, `Warning`, and `Information`. Errors represent genuine problems (undefined variables, syntax issues); Warnings are style and best-practice concerns worth addressing; Information is advisory. The weighting is intentional - not everything flagged demands action, but the highest-severity items are surfaced first so you can prioritise. Treat the report as a code review prompt rather than a hard stop.
 
+The lint workflow also posts a **Commit Summary**: how many of the pull request's commits have each prefix, any that would be left out of the release notes by mistake, and a preview of the release notes they'll make. The **Pester** comment leads with any failed tests and their errors, and its badge is about code coverage.
+
 ---
 
 ## Writing Your First Function
@@ -149,14 +155,14 @@ The quickest start is `New-MFFunction`, which makes the function and its test fr
 New-MFFunction -Name Get-Greeting
 ```
 
-It puts the function in your exported functions folder, and its test beside it, or in a `tests` folder if you set `Update-MFProject -PreferredTestFileLocation TestsFolder`. `-Type` makes a private function, class, enum or validator instead, in its own folder, and `-Folder` puts it in a subfolder, such as `-Folder reports`. It refuses a name already in your project, and a verb PowerShell doesn't approve, suggesting the nearest approved ones, unless you add `-Force`.
+It puts the function in your exported functions folder, and its test beside it, or in a `tests` folder if you set `Update-MFProject -PreferredTestFileLocation TestsFolder`. `-Type` makes a private function, class, enum or validator instead, in its own folder, and `-Folder` puts it in a subfolder, such as `-Folder reports`. It refuses a name already in your project, and a verb PowerShell doesn't approve, suggesting the nearest approved ones, unless you add `-Force`. `-Only Function` makes just the function, and `-Only Test` just the test, for a file you already have, with the files it depends on filled in.
 
 The test it makes finds your project root from wherever it runs, loads the function and anything it depends on by file name, and checks the function came from your file, not an installed copy of the module.
 
-To write them by hand instead, add a `.ps1` file to `source/functions/` and a matching `.Tests.ps1` alongside it:
+To write them by hand instead, add a `.ps1` file to `source/public/` and a matching `.Tests.ps1` alongside it:
 
 ```powershell
-# source/functions/Get-Greeting.ps1
+# source/public/Get-Greeting.ps1
 function Get-Greeting {
     <#
         .SYNOPSIS
@@ -175,7 +181,7 @@ function Get-Greeting {
 ```
 
 ```powershell
-# source/functions/Get-Greeting.Tests.ps1
+# source/public/Get-Greeting.Tests.ps1
 BeforeAll {
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
 }
@@ -195,7 +201,7 @@ Describe 'Get-Greeting' {
 Run one test file directly with Pester:
 
 ```powershell
-Invoke-Pester ./source/functions/Get-Greeting.Tests.ps1
+Invoke-Pester ./source/public/Get-Greeting.Tests.ps1
 ```
 
 Or every test, with code coverage, exactly as the pull request pipeline does:
@@ -222,7 +228,7 @@ Get-Greeting -Name 'PowerShell'
 Commit the function and its test together, with a prefix, so your release notes write themselves:
 
 ```powershell
-git add source/functions
+git add source/public
 git commit -m "feat(Get-Greeting): greets someone by name, or the world"
 ```
 
@@ -269,6 +275,7 @@ Open a pull request on GitHub or Azure DevOps, and fill in its template. The Pes
 
 | Goal | Where to go |
 | --- | --- |
+| Moving a module you already have | [Bringing an Existing Module to ModuleForge](./tutorials/migrating-existing-module.md) |
 | Full walkthrough - GitHub setup | [GitHub Getting Started Tutorial](./tutorials/github/github-tutorial-01-getting-started.md) |
 | Advanced features - enums, classes, private functions | [AstroCmdlets: An Advanced Tutorial](./tutorials/github/github-tutorial-02-full-ModuleForge-Featureset.md) |
 | Azure DevOps setup | [Azure DevOps Tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) |

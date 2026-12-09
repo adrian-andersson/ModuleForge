@@ -142,7 +142,7 @@ With no files, Project Rules does nothing and posts no comment. With ready-made 
 
 Below the table, each rule set with findings gets its own short tables: the most common findings, and the files with the most.
 
-It scans `source/functions`, `public`, `private`, `classes`, `enums` and `validationClasses`. That is wider than the default lint, as a class anywhere in a module can matter as much as a function.
+It scans `source/public`, `functions`, `private`, `classes`, `enums` and `validationClasses`. That is wider than the default lint, as a class anywhere in a module can matter as much as a function.
 
 So it never repeats the default lint:
 

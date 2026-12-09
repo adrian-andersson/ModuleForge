@@ -126,6 +126,30 @@ For guidance on writing cross-platform PowerShell, see the [PowerShell cross-pla
 
 ---
 
+### My module still supports Windows PowerShell 5.1
+
+It can. **PowerShell 7.6 is only needed where ModuleForge runs**: your machine, and the runners that test, build and release. The module it builds runs wherever your code does.
+
+1. **Let 5.1 import it.** The manifest's `PowerShellVersion` is 7.6 by default. Lower it with `Update-MFProject -MinimumPsVersion 5.1`, or `New-MFProject -MinimumPsVersion 5.1` for a new project.
+2. **Tests still run in PowerShell 7**, with Pester 6, as before. They check what your code does, but not that it runs in 5.1. If it has Windows-only code, run the workflows on Windows, as [above](#my-module-is-windows-only-and-wont-build-on-ubuntu). A Windows runner's `shell: pwsh` is still PowerShell 7.
+3. **Catch what 5.1 doesn't have with PSScriptAnalyzer's compatibility rules**: syntax such as `??`, and commands and .NET types added since. Add them as a [Project Rules](./Concepts/ProjectRules.md) settings file of your own, such as `PSScriptAnalyzer/WindowsPowerShell.psd1`, and they run on every pull request:
+
+```powershell
+@{
+    IncludeRules = @('PSUseCompatibleSyntax','PSUseCompatibleCommands','PSUseCompatibleTypes')
+    Rules = @{
+        PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = @('5.1') }
+        #Windows PowerShell 5.1 on Windows Server 2019. PSScriptAnalyzer's compatibility_profiles folder lists the others
+        PSUseCompatibleCommands = @{ Enable = $true; TargetProfiles = @('win-8_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework') }
+        PSUseCompatibleTypes = @{ Enable = $true; TargetProfiles = @('win-8_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework') }
+    }
+}
+```
+
+ModuleForge doesn't include this rule set: which versions and platforms to check is your module's choice, and Project Rules is built for rule sets of your own.
+
+---
+
 ### The Build and Release workflow is blocked - no passing Pester run
 
 On GitHub, Build and Release first checks that Pester passed on the code it's about to release. It looks up Pester runs by commit: the commit being released, and, when that's a pull request's merge commit, the pull request's last commit, which is what the pull request's Pester run tested. The newest finished run on either must have passed. A Pester run on another branch or pull request doesn't count, for or against.

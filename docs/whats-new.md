@@ -12,7 +12,7 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ## 1.5.0 (in prerelease)
 
-1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev014`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev016`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
 
 **Keep your workflows, scripts and rules up to date**
 - **`Get-MFProjectTemplate`** checks every file ModuleForge gave your project, the workflows, pull request template, `scripts/`, Build Test and Project Rules, and says whether each is current, outdated, missing, or changed by you.
@@ -24,6 +24,10 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`Invoke-MFPreFlight -TestScope Changed`** runs only the tests for the files you've changed, for a quick check while you work: `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest`. See [the FAQ](./faq.md#invoke-mfpreflight-takes-too-long-while-im-working).
 - **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprev001`, then `zprev002` and on, and imports it into your session, so you can try your changes straight away, with a version no release can have.
 - **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates.
+
+**Pull request comments that say more**
+- **A Commit Summary on every pull request**, from the lint workflow: how many commits have each prefix, any that would be left out of the release notes by mistake, the Release choice they call for, and a preview of their release notes. It runs `scripts/Get-MFCommitSummary.ps1`, without installing ModuleForge. On GitHub, it's one comment, updated with each push.
+- **The Pester comment leads with what failed**: each failed test, its file and its error, then any test files that couldn't run, with skipped tests listed below. Its badge now says it's about coverage, so a run with failed tests no longer reads as good news.
 
 **Ready for AI assistants**
 - **`Add-MFConventions`**, or `New-MFProject -AddConventions`, adds `CONVENTIONS.md`: the project's rules, with samples, for contributors and AI assistants, plus a **Project facts** block that ModuleForge keeps up to date from your settings. It adds an `AGENTS.md` pointing to it, which many AI tools read first.
@@ -41,16 +45,22 @@ The headline features of each ModuleForge release. Every release, including prer
 **`New-MFFunction`**
 - Makes a function, private function, class, enum or validator, with its test, ready to fill in: `New-MFFunction -Name Get-Thing`. It refuses a name already in your project, and an unapproved verb, suggesting the nearest approved ones. See [Getting Started](./getting-started.md#writing-your-first-function).
 - **`Update-MFProject -PreferredTestFileLocation TestsFolder`** puts new tests in a `tests` folder rather than beside each function.
+- **`-Only Function`** makes just the function, and **`-Only Test`** just the test, for code you've already written, with the files it depends on loaded in its `BeforeAll`. Pipe files to it to make several, such as after moving a module across. `-SkipDependency` leaves the list for you to fill in.
 
 **`source/public` for exported functions**
-- Exported functions can be in `source/functions`, `source/public`, or both. The build, tests, linting and Project Rules read both, so you can move across gradually. **`Update-MFProject -PreferredPublicFolder Public`** makes `New-MFFunction` use it. `public` becomes the default for new projects in 1.6.
+- **New projects keep exported functions in `source/public`**, the usual layout in the PowerShell community.
+- Projects made before keep `source/functions`, which still works. The build, tests, linting and Project Rules read both, so you can move across gradually. **`Update-MFProject -PreferredPublicFolder Public`** makes `New-MFFunction` use `public`.
 
 **Promote to Stable releases what you tested**
 - **Promote to Stable rebuilds the last prerelease's commit**, so the stable version is the code you tested, and the run's summary says so. If anything was merged since the last prerelease, it stops and lists those commits, as no prerelease has tested them. **`allow_unreleased_changes`** promotes anyway, for a change such as docs. See [the Build and Release Guide](./build-and-release.md#promote-to-stable-releases-what-you-tested).
 - **The Pester gate checks the code being released.** On GitHub, Build and Release looks up the Pester runs for the commit it's releasing, or the merged pull request's last commit, so merging several pull requests before a build, or a Pester run on another branch, no longer stops it.
 
 **Choose where versions start**
-- **A new project's first release is `1.0.0-prev001`**, not `1.0.1-prev001`. **`New-MFProject -StartVersion 0`**, or `Update-MFProject -StartVersion` before the first release, starts at another major version, such as `0.0.0-prev001`.
+- **A new project's first release is `1.0.0-prev001`**, not `1.0.1-prev001`. **`New-MFProject -StartVersion 0`**, or `Update-MFProject -StartVersion` before the first release, starts at another major version, such as `0.0.0-prev001`. A full version, such as `-StartVersion 2.5.0`, starts there, for a module moving to ModuleForge.
+
+**Bringing modules you already have**
+- **[Bringing an Existing Module to ModuleForge](./tutorials/migrating-existing-module.md)** moves a module across, keeping the versions you've published: where each file goes, your manifest's settings, your tests, and starting at a new major version, from your tags or without them.
+- **Windows PowerShell 5.1:** PowerShell 7.6 is only needed to build. The module you make can support 5.1, and [the FAQ](./faq.md#my-module-still-supports-windows-powershell-51) shows a Project Rules settings file that checks your code works there.
 
 **Choose which commits your release notes list**
 - **`Update-MFProject -ChangeLogTypes @{ ci = $true }`** lists `ci:` commits, `@{ docs = $false }` leaves `docs:` out, and `@{ security = 'Security Fixes' }` adds a prefix of your own. It's kept in your config, so releases and the docs changelog both follow it, with no change to your workflows. See [Commit Prefixes](./commit-prefixes.md#choosing-the-prefixes-for-your-project).
@@ -97,6 +107,7 @@ The headline features of each ModuleForge release. Every release, including prer
 - **Your release notes may include more.** Commits with a scope or `!`, and Azure DevOps squash merges, were left out before.
 - **Build Test's release notes section needs the new workflow template.** [Update your workflows](./tutorials/updating-scaffold.md) to get it.
 - **Stable notes for the whole series, and the new titles, need the new Build and Release template**, and ModuleForge 1.5.0 or newer pinned in `BuildDependencies.psd1`. With an older pin, the run warns, and stable notes cover only the last prerelease.
+- **The Commit Summary and the new Pester comment need the new lint and Pester workflows**, and `scripts/Get-MFCommitSummary.ps1`. `Update-MFProjectTemplate` adds them.
 - **`source/public` needs ModuleForge 1.5.0 or newer to build, and the new Pester and lint workflows,** the new `scripts/Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, and, with Build Test, the new `buildTest/Module.Build.Tests.ps1`. Until then, functions in `public` aren't built, tested or linted.
 - **Tests that load other files by folder break if you move a function to `source/public`,** such as a test that loads `New-Thing.ps1` from `functions`. Load it by file name, as tests made by `New-MFFunction` do, with `scripts/Get-MFTestDependency.ps1`, so it's found wherever it is.
 - To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
