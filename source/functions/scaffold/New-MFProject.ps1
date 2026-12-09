@@ -61,12 +61,12 @@ function New-MFProject
         #Minimum PowerShell version. Defaults to 7.6 as this is the current LTS version
         [Parameter()]
         [version]$MinimumPsVersion = [version]::new('7.6.0'),
-        #The major version of the first release, used while the project has no version tag: 1 starts at 1.0.0-prev001,
-        #and 0 at 0.0.0-prev001. Higher suits a project moved from another code base. Change it before the first release
-        #with Update-MFProject -StartVersion
+        #Where the first release starts, used while the project has no version tag. A major version: 1 starts at
+        #1.0.0-prev001, and 0 at 0.0.0-prev001. Or a full version, such as 2.3.0, for a project moved from versions it
+        #has already published, though a new major is recommended. Change it before the first release with
+        #Update-MFProject -StartVersion
         [Parameter()]
-        [ValidateRange(0, [int]::MaxValue)]
-        [int]$StartVersion = 1,
+        [string]$StartVersion = '1',
         #What the Pester workflows install before running tests. None relies on the modules the runner already has.
         #PesterAndScriptAnalyzer installs the versions pinned in BuildDependencies.psd1. All installs everything in
         #BuildDependencies.psd1 except ModuleForge, which tests never need as they load from source
@@ -168,6 +168,9 @@ function New-MFProject
         $ProjectUri = ConvertTo-MFSafeUri -Uri $ProjectUri
         $LicenseUri = ConvertTo-MFSafeUri -Uri $LicenseUri
 
+        #Refuses anything but a major or a full version, before anything is made
+        $start = ConvertTo-MFStartVersion -StartVersion $StartVersion
+
     }
     
     process{
@@ -212,7 +215,7 @@ function New-MFProject
             moduleName = $ModuleName
             description = $description
             minimumPsVersion = $minimumPsVersion
-            startVersion = $StartVersion
+            startVersion = $start.Stored
             testDependencies = $TestDependencies
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
@@ -254,7 +257,7 @@ function New-MFProject
             Write-Host " v$mfVersion" -ForegroundColor DarkCyan
             Write-Host "  Project '$ModuleName' scaffolded." -ForegroundColor Green
             Write-Host "  Docs: $docsUri" -ForegroundColor Gray
-            Write-Host "  The first release will be $StartVersion.0.0-prev001. To start elsewhere, run Update-MFProject -StartVersion before it." -ForegroundColor Gray
+            Write-Host "  The first release will be $($start.Version)-prev001. To start elsewhere, run Update-MFProject -StartVersion before it." -ForegroundColor Gray
             Write-Host '  Start a function, with its test, with New-MFFunction -Name Get-Thing.' -ForegroundColor Gray
             Write-Host '  Run the Get-MFGitPrefixHelp function for git commit message guidance.' -ForegroundColor Gray
             Write-Host '  Keep your workflows current with Get-MFProjectTemplate and Update-MFProjectTemplate.' -ForegroundColor Gray

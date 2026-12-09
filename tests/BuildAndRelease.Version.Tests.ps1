@@ -81,6 +81,8 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
         @{ Release = 'New Prerelease Series: major (x.y.z -> X.0.0-prev001)'; StartVersion = 3; Expected = '3.0.0-prev001' }
         @{ Release = 'Stable Release: patch (x.y.z -> x.y.Z)'; StartVersion = 2; Expected = '2.0.0' }
         @{ Release = 'Next Prerelease (x.y.z-prevN -> prevN+1)'; StartVersion = $null; Expected = '1.0.0-prev001' }
+        @{ Release = 'Next Prerelease (x.y.z-prevN -> prevN+1)'; StartVersion = '2.3.0'; Expected = '2.3.0-prev001' }
+        @{ Release = 'Stable Release: patch (x.y.z -> x.y.Z)'; StartVersion = '2.3.0'; Expected = '2.3.0' }
     ) {
         & $invokeVersion -Release $Release -Tags @() -StartVersion $StartVersion | Should -Be $Expected
     }

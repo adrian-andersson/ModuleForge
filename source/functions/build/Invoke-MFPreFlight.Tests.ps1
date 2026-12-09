@@ -9,6 +9,7 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFStartVersion.ps1'
         'Get-MFProjectRoot.ps1'
         'Test-MFVersionInRange.ps1'
         'Get-MFDependencyPinStatus.ps1'

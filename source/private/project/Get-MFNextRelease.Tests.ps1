@@ -7,6 +7,7 @@ BeforeAll{
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $sourcePath = join-path -path $projectRoot -childPath 'source'
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
         'Get-MFGitCommit.ps1'
@@ -59,6 +60,7 @@ Describe 'Get-MFNextRelease, from a real history' {
     It 'Should name the first release from the project''s start version, <StartVersion>' -ForEach @(
         @{ StartVersion = 0; Expected = 'v0.0.0-prev001' }
         @{ StartVersion = 4; Expected = 'v4.0.0-prev001' }
+        @{ StartVersion = '2.3.0'; Expected = 'v2.3.0-prev001' }
     ) {
         [PSCustomObject]@{ moduleName = 'TestModule'; startVersion = $StartVersion } | Export-Clixml -Path (Join-Path $repo 'moduleForgeConfig.xml')
         try{

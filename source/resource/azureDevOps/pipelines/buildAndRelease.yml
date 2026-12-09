@@ -160,15 +160,17 @@ jobs:
       $versionType = if($choice -match '\b(major|minor|patch)\b'){ $Matches[1].ToLower() }else{ 'none' }
       write-verbose "Version Increment Type: $versionType"
       #A project's first release starts at the startVersion in moduleForgeConfig.xml, or 1 for a config without one:
-      #X.0.0-prev001, or X.0.0 for a Stable Release, whatever the increment
+      #such as 1.0.0-prev001, or 1.0.0 for a Stable Release, whatever the increment
       $firstRelease = !@(git tag --list | Where-Object { $_ -cmatch $semverTag }).Count
       if($firstRelease)
       {
         if($choice -match '^Promote to Stable'){ throw "❌ There's no release yet, so there's no prerelease to promote. Run Next Prerelease or New Prerelease Series first" }
         $projectConfig = Import-Clixml -Path ./moduleForgeConfig.xml
-        $startVersion = if($null -ne $projectConfig.startVersion){ [int]$projectConfig.startVersion }else{ 1 }
-        $nextVersion = if($releaseType -eq 'prerelease'){ [semver]"$startVersion.0.0-prev001" }else{ [semver]"$startVersion.0.0" }
-        write-verbose "No version tag yet, so this is the first release, starting at major version $startVersion"
+        #A major version, such as 2, or a full version, such as 2.3.0
+        $startVersion = "$($projectConfig.startVersion)"
+        $startVersion = if(!$startVersion){ '1.0.0' }elseif($startVersion -match '^[0-9]+$'){ "$startVersion.0.0" }else{ $startVersion }
+        $nextVersion = if($releaseType -eq 'prerelease'){ [semver]"$startVersion-prev001" }else{ [semver]$startVersion }
+        write-verbose "No version tag yet, so this is the first release, starting at $startVersion"
         $latest = $null
       }else{
         if($releaseType -eq 'stable' -and $versionType -eq 'none' -and !([semver]$latest).PreReleaseLabel)
