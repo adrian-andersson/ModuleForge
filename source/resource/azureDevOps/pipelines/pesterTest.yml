@@ -76,6 +76,20 @@ jobs:
           write-host "##vso[task.setvariable variable=pesterDuration;isOutput=true]$($pesterCapture.Duration.toString())"
           write-host "##vso[task.setvariable variable=pesterVersion;isOutput=true]$($pesterCapture.Version)"
           write-host "##vso[task.setvariable variable=toolSources;isOutput=true]$($env:MF_TEST_MODULE_SOURCES)"
+          #Failed and skipped tests, and test files that didn't run, for the comment. The first few of each, as the log has them all
+          $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath((Get-Location).Path, "$Path") -replace '\\','/' } }
+          $firstLine = { param($ErrorRecord) if($ErrorRecord){ @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() })[0] } }
+          #Describe › Context › It, and the error of the block whose setup failed when the test has none of its own
+          $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join ' › ' }
+          $testError = { param($Test) $message = & $firstLine $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $firstLine $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
+          $details = [ordered]@{
+            failed = @($pesterCapture.Failed | Select-Object -First 20 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File; error = & $testError $_ } })
+            containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $firstLine $_.ErrorRecord } })
+            containerCount = [int]$pesterCapture.FailedContainersCount
+            skipped = @($pesterCapture.Skipped | Select-Object -First 50 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File } })
+          }
+          $detailsEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($details | ConvertTo-Json -Depth 4 -Compress)))
+          write-host "##vso[task.setvariable variable=pesterDetails;isOutput=true]$detailsEncoded"
         }
         if($pesterFailed){throw 'Error with Pester invocation'}
         if($pesterCapture.Result -eq 'Failed'){throw "Pester failed: $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"}
@@ -113,6 +127,7 @@ jobs:
       pesterDuration: $[ dependencies.ExecutePester.outputs['RunPester.pesterDuration']]
       pesterVersion: $[ dependencies.ExecutePester.outputs['RunPester.pesterVersion']]
       toolSources: $[ dependencies.ExecutePester.outputs['RunPester.toolSources']]
+      pesterDetails: $[ dependencies.ExecutePester.outputs['RunPester.pesterDetails']]
     pool:
       name: 'Azure Pipelines'
       vmImage: 'ubuntu-latest'
@@ -152,12 +167,55 @@ jobs:
                 "**$($parts[0]):** $($parts[1]) · $($parts[2])"
               })
               if(!$moduleLines){ $moduleLines = @("**Pester Version:** $pesterVersion") }
-              $badge = $(if($cc -lt $ccp){"🔴 Failed"}elseIf($cc -lt $midpoint){"🟡 Caution"}elseIf($cc -lt 98){"🟢 Good"}else{"🟢 Perfect 🏅"})
+              #Failed and skipped tests, and test files that didn't run, first. PR code wrote them, so each value is escaped: no table breaks, code, HTML or @mentions
+              $details = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$env:PESTER_DETAILS")) | ConvertFrom-Json -ErrorAction Stop }catch{ $null }
+              $cell = {
+                param($Text, [int]$Max = 160)
+                $value = ("$Text" -replace '[\r\n\t]+',' ').Trim()
+                if($value.Length -gt $Max){ $value = $value.Substring(0, $Max) + '…' }
+                $value.Replace('\','\\').Replace('|','\|').Replace('`',"'").Replace('<','&lt;').Replace('>','&gt;').Replace('@',"@$([char]0x200B)")
+              }
+              $failedTests = @($details.failed | Where-Object { $_ -and $_.name })
+              $failedFiles = @($details.containers | Where-Object { $_ -and $_.file })
+              $skippedTests = @($details.skipped | Where-Object { $_ -and $_.name })
+              $failedFileCount = [int]("$($details.containerCount)" -replace '[^0-9]','')
+              $detailLines = @(
+                if($failedTests.Count)
+                {
+                  ''
+                  '#### ❌ Failed tests'
+                  '| Test | File | Error |'
+                  '| --- | --- | --- |'
+                  $failedTests.ForEach{ "| $(& $cell $_.name) | $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  if($failedCount -gt $failedTests.Count){ "_And $($failedCount - $failedTests.Count) more, in the run's log._" }
+                }
+                if($failedFiles.Count)
+                {
+                  ''
+                  '#### ⚠️ Test files that didn''t run'
+                  '| File | Error |'
+                  '| --- | --- |'
+                  $failedFiles.ForEach{ "| $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  if($failedFileCount -gt $failedFiles.Count){ "_And $($failedFileCount - $failedFiles.Count) more, in the run's log._" }
+                }
+                if($skippedTests.Count)
+                {
+                  ''
+                  "<details><summary>⚪ $skippedCount skipped</summary>"
+                  ''
+                  $skippedTests.ForEach{ "- $(& $cell $_.name) · $(& $cell $_.file 80)" }
+                  if($skippedCount -gt $skippedTests.Count){ "- _And $($skippedCount - $skippedTests.Count) more, in the run's log._" }
+                  ''
+                  '</details>'
+                }
+              )
+              $badge = $(if($cc -lt $ccp){"🔴 Below the target"}elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
               $comment = @(
                 "### 🧪 Pester Test Results"
                 "**Result:** $pesterResult $(if($pesterResult -eq 'Passed'){"✅"}else{"❌"})"
                 "**Tests:** 🟢 $passedCount passed | 🔴 $failedCount failed | ⚪ $skippedCount skipped"
                 "**Duration:** $duration"
+                $detailLines
                 "`n"
                 "### 📊 Code Coverage"
                 "**Coverage:**  $($cc)% $badge"
@@ -207,6 +265,7 @@ jobs:
           PESTER_DURATION: $(pesterDuration)
           PESTER_VERSION: $(pesterVersion)
           TOOL_SOURCES: $(toolSources)
+          PESTER_DETAILS: $(pesterDetails)
       - pwsh: |
           $verbosePreference = 'Continue'
           $actualCoverageString = $env:ACTUAL_COVERAGE
