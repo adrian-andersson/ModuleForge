@@ -98,7 +98,7 @@ function ConvertTo-MFConventionsBlock
         $lines.Add('| Add a function and its test | `New-MFFunction -Name Verb-Noun`, with `-Type Private`, `Classes`, `Enums` or `ValidationClasses` for other kinds |')
         $lines.Add('| Build it and try it | `Invoke-MFBuildPreRelease -Import` |')
         $lines.Add('| Run the tests | `./scripts/Invoke-MFPester.ps1` |')
-        $lines.Add('| Check what you''ve changed, quickly, while you work | `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` |')
+        $lines.Add('| Check what you''ve changed, quickly, while you work | `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` |')
         $lines.Add('| Check everything before a pull request | `Invoke-MFPreFlight` |')
         $lines.Add('| Look up commit prefixes | `Get-MFGitPrefixHelp` |')
         $lines.Add('| Check a commit message before committing | `Test-MFCommitMessage ''feat(Get-Thing): adds -Force''` |')

@@ -90,3 +90,70 @@ Describe 'Get-MFChangedTest' {
         $none.TestFiles.Count | Should -Be 0
     }
 }
+
+Describe 'Get-MFChangedTest -Affected' {
+    BeforeAll{
+        #Get-Report uses Get-Thing, which uses Get-Base. Get-Other uses nothing. Only Get-Base changes
+        $affectedRepo = Join-Path ([IO.Path]::GetTempPath()) "mfAffected-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $put = { param([string]$Path, [string]$Text) $full = Join-Path $affectedRepo $Path; $null = New-Item -ItemType Directory -Path (Split-Path $full -Parent) -Force; Set-Content -LiteralPath $full -Value $Text }
+        $null = New-Item -ItemType Directory -Path $affectedRepo
+        Push-Location $affectedRepo
+        try{
+            git -c init.defaultBranch=main init -q
+            git config user.email 'test@example.invalid'
+            git config user.name 'Test'
+            & $put 'source/private/Get-Base.ps1' 'function Get-Base { 1 }'
+            & $put 'source/public/Get-Thing.ps1' 'function Get-Thing { Get-Base }'
+            & $put 'source/public/Get-Thing.Tests.ps1' 'Describe Get-Thing {}'
+            & $put 'source/public/reports/Get-Report.ps1' 'function Get-Report { Get-Thing }'
+            & $put 'source/public/reports/Get-Report.Tests.ps1' 'Describe Get-Report {}'
+            & $put 'source/public/Get-Other.ps1' 'function Get-Other { 1 }'
+            & $put 'source/public/Get-Other.Tests.ps1' 'Describe Get-Other {}'
+            git add -A
+            git commit -q -m 'feat: first'
+            & $put 'source/private/Get-Base.ps1' 'function Get-Base { 2 }'
+        }finally{
+            Pop-Location
+        }
+
+        #What Get-MFFolderItemDetails reads from the source, in its own shape: paths from the project root, with either separator
+        function Get-MFFolderItemDetails { PARAM([string]$Path) }
+        Mock Get-MFFolderItemDetails {
+            @(
+                [PSCustomObject]@{ Name = 'Get-Base.ps1'; relativePath = '.\source\private\Get-Base.ps1'; Dependencies = @() }
+                [PSCustomObject]@{ Name = 'Get-Thing.ps1'; relativePath = '.\source\public\Get-Thing.ps1'; Dependencies = @([PSCustomObject]@{ Reference = 'Get-Base'; ReferenceFile = '.\source\private\Get-Base.ps1' }) }
+                [PSCustomObject]@{ Name = 'Get-Report.ps1'; relativePath = '.\source\public\reports\Get-Report.ps1'; Dependencies = @([PSCustomObject]@{ Reference = 'Get-Thing'; ReferenceFile = './source/public/Get-Thing.ps1' }) }
+                [PSCustomObject]@{ Name = 'Get-Other.ps1'; relativePath = '.\source\public\Get-Other.ps1'; Dependencies = @() }
+            )
+        }
+    }
+
+    AfterAll{
+        Remove-Item -LiteralPath $affectedRepo -Recurse -Force -ErrorAction Ignore
+    }
+
+    It 'Should find the tests of everything that uses a changed file, directly or through others' {
+        $affected = Get-MFChangedTest -ModulePath $affectedRepo -Since HEAD -Affected
+        $affected.ChangedFiles | Should -Be @('source/private/Get-Base.ps1')
+        $affected.AffectedFiles | Should -Be @('source/public/Get-Thing.ps1', 'source/public/reports/Get-Report.ps1')
+        $affected.TestFiles | Should -Be @('source/public/Get-Thing.Tests.ps1', 'source/public/reports/Get-Report.Tests.ps1')
+    }
+
+    It 'Should still report a changed file with no test, but not an affected one' {
+        (Get-MFChangedTest -ModulePath $affectedRepo -Since HEAD -Affected).Untested | Should -Be @('source/private/Get-Base.ps1')
+    }
+
+    It 'Should only read the dependencies with -Affected' {
+        $changed = Get-MFChangedTest -ModulePath $affectedRepo -Since HEAD
+        $changed.AffectedFiles.Count | Should -Be 0
+        $changed.TestFiles.Count | Should -Be 0
+        Should -Invoke Get-MFFolderItemDetails -Times 0 -Exactly
+    }
+
+    It 'Should warn, and find only the changed files'' own tests, when the dependencies can''t be read' {
+        Mock Get-MFFolderItemDetails { throw 'no parse' }
+        $affected = Get-MFChangedTest -ModulePath $affectedRepo -Since HEAD -Affected -WarningVariable warned -WarningAction SilentlyContinue
+        $affected.AffectedFiles.Count | Should -Be 0
+        "$warned" | Should -BeLike '*no parse*'
+    }
+}

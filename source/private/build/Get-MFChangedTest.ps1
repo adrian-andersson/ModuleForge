@@ -12,11 +12,13 @@ function Get-MFChangedTest
                                             Get-Thing.ps1
               any other changed file        any test that names it, such as buildandrelease.yml
 
-            A test that only uses a changed function through another, without naming it, isn't found. So a run of these
-            tests is a quick check while you work, not a replacement for the full run.
+            A test that only uses a changed function through another, without naming it, isn't found. -Affected finds those
+            too: from Get-MFFolderItemDetails, every source file that uses a changed one, directly or through others, has its
+            tests run as well. Either way, a run of these tests is a quick check while you work, not a replacement for the
+            full run.
 
-            Returns the changed files, the test files, and the changed files no test was found for, relative to the
-            project's root.
+            Returns the changed files, the files affected by them with -Affected, the test files, and the changed files no
+            test was found for, relative to the project's root.
 
         .EXAMPLE
             Get-MFChangedTest -ModulePath C:\Projects\MyModule -Since main
@@ -25,9 +27,22 @@ function Get-MFChangedTest
             The tests for what's changed since the branch left main.
 
             #### OUTPUT
-            ChangedFiles                                     TestFiles                                        Untested
-            ------------                                     ---------                                        --------
-            {source/functions/Get-Thing.ps1, README.md}      {source/functions/Get-Thing.Tests.ps1}           {README.md}
+            ChangedFiles      : {source/functions/Get-Thing.ps1, README.md}
+            AffectedFiles     : {}
+            TestFiles         : {source/functions/Get-Thing.Tests.ps1}
+            Untested          : {README.md}
+
+        .EXAMPLE
+            Get-MFChangedTest -ModulePath C:\Projects\MyModule -Since main -Affected
+
+            #### DESCRIPTION
+            The tests for what's changed, and for everything that uses it, such as Get-Report, which calls Get-Thing.
+
+            #### OUTPUT
+            ChangedFiles      : {source/functions/Get-Thing.ps1}
+            AffectedFiles     : {source/functions/Get-Report.ps1}
+            TestFiles         : {source/functions/Get-Report.Tests.ps1, source/functions/Get-Thing.Tests.ps1}
+            Untested          : {}
 
         .NOTES
             Author: Adrian Andersson
@@ -41,7 +56,10 @@ function Get-MFChangedTest
         [string]$ModulePath,
         #The commit, branch or tag the changes are since
         [Parameter(Mandatory)]
-        [string]$Since
+        [string]$Since,
+        #Also the tests for every source file that uses a changed one, directly or through others
+        [Parameter()]
+        [switch]$Affected
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -73,6 +91,45 @@ function Get-MFChangedTest
                 }
             })
 
+            #The source files that use a changed one, from what each file references. Followed through, as a file that uses
+            #one that uses a changed file is affected too
+            $affectedFiles = [Collections.Generic.List[string]]::new()
+            if($Affected)
+            {
+                $normalise = { param($path) ("$path" -replace '\\', '/') -replace '^\./', '' }
+                $details = try{
+                    @(Get-MFFolderItemDetails -Path (Join-Path -Path $ModulePath -ChildPath 'source') -WarningAction SilentlyContinue -ErrorAction Stop)
+                }catch{
+                    write-warning "Couldn't work out what uses the changed files, so only their own tests are found. $($_.Exception.Message)"
+                    @()
+                }
+                $usedBy = @{}
+                foreach($item in $details)
+                {
+                    foreach($dependency in @($item.Dependencies))
+                    {
+                        $reference = & $normalise $dependency.ReferenceFile
+                        if(!$reference){ continue }
+                        if(!$usedBy.ContainsKey($reference)){ $usedBy[$reference] = [Collections.Generic.List[string]]::new() }
+                        $usedBy[$reference].Add((& $normalise $item.relativePath))
+                    }
+                }
+                $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                $queue = [Collections.Generic.Queue[string]]::new()
+                foreach($file in $changed){ $file = & $normalise $file; if($seen.Add($file)){ $queue.Enqueue($file) } }
+                while($queue.Count)
+                {
+                    $file = $queue.Dequeue()
+                    #Hashtable keys ignore case, as paths on Windows and macOS do
+                    if(!$usedBy.ContainsKey($file)){ continue }
+                    foreach($user in $usedBy[$file])
+                    {
+                        if($seen.Add($user)){ $affectedFiles.Add($user); $queue.Enqueue($user) }
+                    }
+                }
+                write-verbose "$($affectedFiles.Count) files use the changed ones: $($affectedFiles -join ', ')"
+            }
+
             $found = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             $untested = [Collections.Generic.List[string]]::new()
             foreach($file in $changed)
@@ -98,9 +155,20 @@ function Get-MFChangedTest
                 }
                 if(!$hasTest){ $untested.Add($file) }
             }
+            #An affected file's tests: beside it, or naming it. One with none isn't reported, as it hasn't changed
+            foreach($file in $affectedFiles)
+            {
+                $name = (Split-Path -Path $file -Leaf) -replace '\.ps1$', ''
+                $beside = $file -replace '\.ps1$', '.Tests.ps1'
+                foreach($test in $tests)
+                {
+                    if($test.Path -eq $beside -or ($test.Text -and $test.Text.Contains($name, [StringComparison]::OrdinalIgnoreCase))){ $null = $found.Add($test.Path) }
+                }
+            }
 
             [PSCustomObject]@{
                 ChangedFiles = @($changed | ForEach-Object { $_ -replace '\\', '/' })
+                AffectedFiles = @($affectedFiles)
                 TestFiles = @($found | Sort-Object)
                 Untested = @($untested)
             }

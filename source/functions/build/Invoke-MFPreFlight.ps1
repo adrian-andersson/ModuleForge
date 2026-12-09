@@ -18,7 +18,9 @@ function Invoke-MFPreFlight
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                              -TestScope Changed runs only the tests for the files changed since the branch left the
                              default branch, without coverage: a quicker check while you work, but the full run is the one
-                             that counts, as a test that only uses a changed function through another isn't found
+                             that counts, as a test that only uses a changed function through another isn't found.
+                             -TestScope Affected finds those too: the tests for every source file that uses a changed one,
+                             directly or through others, from Get-MFDependencyTree's reading of the source
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. Findings are advisory, as there
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
@@ -70,6 +72,20 @@ function Invoke-MFPreFlight
             ...
 
         .EXAMPLE
+            Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
+
+            #### DESCRIPTION
+            As quick, but also the tests for everything that uses what's changed, such as Get-Report's when Get-Thing, which
+            it calls, has changed. Most of the full run's confidence, in a fraction of its time.
+
+            #### OUTPUT
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ...
+            Tests        Passed   00:00:09 31 passed, 0 failed, from 5 test files for the 3 files changed since it left main, and 4 files that use them. Only these, so no coverage
+            ...
+
+        .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
             #### DESCRIPTION
@@ -102,9 +118,10 @@ function Invoke-MFPreFlight
         [ValidateSet('Prerelease','Stable')]
         [string]$ReleaseNotes = 'Prerelease',
         #The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
-        #branch left the default branch, or on it, since the last release, for a quicker check while you work
+        #branch left the default branch, or on it, since the last release, for a quicker check while you work. Affected adds
+        #the tests for every file that uses a changed one
         [Parameter()]
-        [ValidateSet('All','Changed')]
+        [ValidateSet('All','Changed','Affected')]
         [string]$TestScope = 'All',
         #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
         [switch]$FailOnError,
@@ -313,7 +330,7 @@ function Invoke-MFPreFlight
                     $scopeArguments = ''
                     $scopeNote = ''
                     $untested = @()
-                    if($TestScope -eq 'Changed')
+                    if($TestScope -in 'Changed','Affected')
                     {
                         try{
                             Push-Location -LiteralPath $root
@@ -327,15 +344,17 @@ function Invoke-MFPreFlight
                         {
                             $scopeNote = ', every test, as there was nothing to compare the changes with'
                         }else{
-                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base
+                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -Affected:($TestScope -eq 'Affected')
+                            $affectedCount = @($changes.AffectedFiles | Where-Object { $_ }).Count
+                            $usedBy = if($affectedCount){ ", and $affectedCount files that use them" }
                             $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
                             if(!$changes.TestFiles.Count)
                             {
-                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)" $untested
+                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy" $untested
                                 continue
                             }
                             $scopeArguments = " -SkipCodeCoverage -TestPath $(($changes.TestFiles | ForEach-Object { & $quote (Join-Path -Path $root -ChildPath $_) }) -join ',')"
-                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From). Only these, so no coverage"
+                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy. Only these, so no coverage"
                         }
                     }
                     $progress.Total = 0
