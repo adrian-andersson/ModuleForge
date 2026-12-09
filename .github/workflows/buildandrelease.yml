@@ -87,21 +87,34 @@ jobs:
           $head = git rev-parse HEAD
           $parents = @((git rev-list --parents -n 1 HEAD) -split ' ' | Select-Object -Skip 1)
           $candidates = @($head) + @(if($parents.Count -gt 1){ $parents[1] })
-          foreach($sha in $candidates)
+          #Finished runs are picked out here, not with the API's status filter, so there's one filter fewer to go wrong.
+          #GitHub can take a moment to list a run just after a merge, so look again, twice, before giving up
+          $attempts = 3
+          for($attempt = 1; $attempt -le $attempts; $attempt++)
           {
-            $apiUri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$sha&status=completed&per_page=20"
-            write-verbose "apiUri: $apiUri"
-            $run = (Invoke-RestMethod -Uri $apiUri -Headers $headers).workflow_runs | Sort-Object -Property created_at -Descending | Select-Object -First 1
-            if(!$run){ continue }
-            write-verbose "Latest Pester run on $sha`: $($run.conclusion), $($run.html_url)"
-            if($run.conclusion -ne 'success')
+            foreach($sha in $candidates)
             {
-              throw "❌ The latest Pester run on $sha didn't pass: $($run.html_url). Fix the issues before releasing"
+              $apiUri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$sha&per_page=50"
+              write-verbose "apiUri: $apiUri"
+              $runs = @((Invoke-RestMethod -Uri $apiUri -Headers $headers).workflow_runs | Where-Object { $_ })
+              write-host "Pester runs on $sha`: $(if($runs){ ($runs | Group-Object -Property status | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ' }else{ 'none' })"
+              $run = $runs | Where-Object { $_.status -eq 'completed' } | Sort-Object -Property created_at -Descending | Select-Object -First 1
+              if(!$run){ continue }
+              write-verbose "Latest finished Pester run on $sha`: $($run.conclusion), $($run.html_url)"
+              if($run.conclusion -ne 'success')
+              {
+                throw "❌ The latest Pester run on $sha didn't pass: $($run.html_url). Fix the issues before releasing"
+              }
+              write-host "✅ Pester passed on $sha$(if($sha -ne $head){ ', the last commit of the pull request merged' }): $($run.html_url)"
+              return
             }
-            write-host "✅ Pester passed on $sha$(if($sha -ne $head){ ', the last commit of the pull request merged' }): $($run.html_url)"
-            return
+            if($attempt -lt $attempts)
+            {
+              write-host "No finished Pester run found yet. Looking again in 10 seconds ($attempt of $attempts)"
+              Start-Sleep -Seconds 10
+            }
           }
-          throw "❌ No finished Pester run for $head$(if($candidates.Count -gt 1){ ", or $($candidates[1]), the last commit of the pull request merged" }). Run Pester on it, from a pull request or by hand, before releasing"
+          throw "❌ No finished Pester run for $head$(if($candidates.Count -gt 1){ ", or $($candidates[1]), the last commit of the pull request merged" }). Run Pester on it, from a pull request or by hand, before releasing. If the pull request shows Pester passed, GitHub may not have listed the run yet: re-run this job"
 
       - name: Template history #Records every released version of each template from the tags, so the package has the full history whatever the committed copy has
         shell: pwsh
