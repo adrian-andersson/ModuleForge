@@ -176,7 +176,8 @@ function Invoke-MFPreFlight
 
         #Run in the Tests and BuildTest checks' new processes: a line for each failed test, as Lint gives each finding, with
         #where it is, its name, and why: the error's first line, and the Expected and But was lines Pester puts under it.
-        #A test with no error of its own gets the error of the setup that failed. Then each test file that failed outside a test
+        #A test with no error of its own gets the error of the setup that failed. Then each test file that failed outside a test,
+        #from Pester's FailedContainers, as the CI comment lists them: a file whose only failures are its tests is listed by them
         $failedTestLines = @'
 $failedTestLines = {
     param($Run)
@@ -191,10 +192,10 @@ $failedTestLines = {
         if($test.ScriptBlock.StartPosition.StartLine){ $at += ":$($test.ScriptBlock.StartPosition.StartLine)" }
         '{0} {1}: {2}' -f $at, $test.ExpandedPath, $(if($message){ $message }else{ 'Didn''t run, as its setup failed' })
     }
-    foreach($container in @($Run.Containers | Where-Object Result -eq 'Failed'))
+    foreach($container in @($Run.FailedContainers))
     {
         $file = if($container.Item.FullName){ $container.Item.FullName }else{ $container.Item }
-        'Container: {0}: {1}' -f (& $relative $file), (& $errorText $container.ErrorRecord)
+        'Test file that didn''t run: {0}: {1}' -f (& $relative $file), (& $errorText $container.ErrorRecord)
     }
 }
 '@

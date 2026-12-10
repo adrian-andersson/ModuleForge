@@ -78,8 +78,8 @@ Describe 'Get-MFChangedTest' {
         $changes.TestFiles.Count | Should -Be 3
     }
 
-    It 'Should list the changes no test names' {
-        $changes.Untested | Should -Be @('README.md', 'source/private/Get-C.ps1', 'source/private/Get-E.ps1')
+    It 'Should list the changed scripts under source no test names, not a README or a workflow' {
+        $changes.Untested | Should -Be @('source/private/Get-C.ps1', 'source/private/Get-E.ps1')
     }
 
     It 'Should find nothing when nothing changed' {
