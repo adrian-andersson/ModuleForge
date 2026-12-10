@@ -141,10 +141,13 @@ function New-MFReport
     $title = '### 🧭 Project Rules'
     #The same runtime details as the Pester and PSScriptAnalyzer comments
     $footer = @(
-        '### ℹ️ Runtime Info'
+        '<details><summary>ℹ️ Runtime info</summary>'
+        ''
         "**PSScriptAnalyzer:** $AnalyzerVersion$(if($AnalyzerSource){" · $AnalyzerSource"})"
         "**PSVersion:** $($PSVersionTable.PSVersion.ToString()) $($PSVersionTable.PSEdition)"
         "**OS:** $($PSVersionTable.OS) $($PSVersionTable.Platform)"
+        ''
+        '</details>'
         ''
         '_This comment was generated automatically by the CI pipeline._'
     ) -join "`n"

@@ -224,10 +224,13 @@ jobs:
                 "**Coverage:**  $($cc)% $badge"
                 "**Target:** $($ccp)%"
                 "`n"
-                "### ℹ️ Runtime Info"
+                '<details><summary>ℹ️ Runtime info</summary>'
+                ''
                 $moduleLines
                 "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                 "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                ''
+                '</details>'
                 "`n"
                 "_This comment was generated automatically by the CI pipeline._"
               ) -join "`n"
