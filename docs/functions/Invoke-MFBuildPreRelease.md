@@ -43,6 +43,9 @@ version you choose instead.
 
 -Import removes the module from the session, if it's loaded, and imports the new build, so the session runs
 what's in source/.
+Validators, which the build loads through ScriptsToProcess, are loaded into the session that
+ran this, as a top-level Import-Module would, so functions using them work straight away.
+
 PowerShell can't reload classes or enums in a session that has already loaded them, so
 importing again, into a session that had the module, warns when the project has classes, enums or validators:
 start a new session to use changes to them, or use Invoke-MFPreFlight, which builds in a new process.

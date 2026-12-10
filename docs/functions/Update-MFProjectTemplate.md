@@ -46,6 +46,10 @@ In CONVENTIONS.md, only the block of project facts between ModuleForge's markers
 project's settings again.
 The rest of the file is yours, and isn't touched.
 
+BuildDependencies.psd1 is never changed, the ModuleForge pin's lower bound included, so CI keeps building with
+the version the pin allows.
+Move the pin yourself, in a pull request of its own, to build with a newer one.
+
 So an update needs a review only where you've changed a file.
 A project that kept the detailed pull request
 template gets the detailed one's update.
