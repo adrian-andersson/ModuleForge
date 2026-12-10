@@ -237,27 +237,39 @@ jobs:
             }else{
               $comment = $pesterError
             }
-            write-host "Try and send Pester Results response to Pull Request Comments"
-            $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-            write-host "commentUri : $commentUri"
-            $accToken = $($env:SYSTEM_ACCESSTOKEN)
-            $headers = @{
-              Authorization = "Bearer $accToken"
-              Accept = 'application/json'
-            }
-            $postBody = @{
-              comments = @(
-                @{
-                  parentCommentId = 0
-                  content = $comment
-                  commentType = 1
+            #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
+            #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
+            $sendThread = {
+              param([string]$Content, [string]$Name, [string]$Status)
+              $marker = "<!-- moduleforge:$Name -->"
+              $property = "ModuleForge.$Name"
+              #When, and from which push, as an edited comment doesn't show it
+              $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
+              $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
+              $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
+              $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
+              $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
+              $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
+              $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
+              $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
+              if($thread)
+              {
+                Write-Host "Updating thread $($thread.id)"
+                $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
+                if("$($thread.status)" -ne $Status)
+                {
+                  Write-Host "Changing its status from $($thread.status) to $Status"
+                  $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
                 }
-              )
-              status = 1
-            }| convertTo-Json -depth 10
-
-            write-host 'Try and send comment with rest call'
-            invoke-restmethod -uri $commentUri -headers $headers -contenttype "application/json" -method Post -body $postBody
+              }else{
+                Write-Host 'Creating a thread'
+                $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+              }
+            }
+            write-host 'Sending the Pester results to the pull request'
+            & $sendThread $comment 'pester' 'active'
           }
         displayName: 'Post Pester Results Comment'
         env:
@@ -293,42 +305,44 @@ jobs:
           write-host "Actual Coverage: $actualCoverage`nTarget Coverage: $targetCoverage"
           if ($env:BUILD_REASON -eq 'PullRequest')
           {
-            write-host "Try and send code coverage response to Pull Request Comments"
-            $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-            write-host "commentUri : $commentUri"
-            $accToken = $($env:SYSTEM_ACCESSTOKEN)
-            $headers = @{
-              Authorization = "Bearer $accToken"
-              Accept = 'application/json'
+            #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
+            #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
+            $sendThread = {
+              param([string]$Content, [string]$Name, [string]$Status)
+              $marker = "<!-- moduleforge:$Name -->"
+              $property = "ModuleForge.$Name"
+              #When, and from which push, as an edited comment doesn't show it
+              $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
+              $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
+              $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
+              $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
+              $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
+              $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
+              $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
+              $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
+              if($thread)
+              {
+                Write-Host "Updating thread $($thread.id)"
+                $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
+                if("$($thread.status)" -ne $Status)
+                {
+                  Write-Host "Changing its status from $($thread.status) to $Status"
+                  $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
+                }
+              }else{
+                Write-Host 'Creating a thread'
+                $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+              }
             }
+            write-host 'Sending the code coverage to the pull request'
+            #Pending while coverage is below the target, and closed once it's above
             if($actualCoverage -lt $targetCoverage){
-              write-host 'Build CC Failed Comment'
-              $postBody = @{
-                comments = @(
-                  @{
-                    parentCommentId = 0
-                    content = "❌ Code coverage is below target. Please review the Code Coverage report attached to the Pester Test check"
-                    commentType = 1
-                  }
-                )
-                status = 6
-              }| convertTo-Json -depth 10
-              
+              & $sendThread '❌ Code coverage is below target. Please review the Code Coverage report attached to the Pester Test check' 'coverage' 'pending'
             }else{
-              write-host 'Build CC Success Comment'
-              $postBody = @{
-                comments = @(
-                  @{
-                    parentCommentId = 0
-                    content = "✅ Code coverage is above target. Please review the Code Coverage report attached to the Pester Test check"
-                    commentType = 1
-                  }
-                )
-                status = 4
-              }| convertTo-Json -depth 10
+              & $sendThread '✅ Code coverage is above target. Please review the Code Coverage report attached to the Pester Test check' 'coverage' 'closed'
             }
-            write-host 'Try and send comment with rest call'
-            invoke-restmethod -uri $commentUri -headers $headers -contenttype "application/json" -method Post -body $postBody
           }
           
           
