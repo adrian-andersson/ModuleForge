@@ -137,7 +137,7 @@ The CI pipelines run automatically on every PR. The **Build and Release** step i
 
 **PSScriptAnalyzer** runs on every PR as a soft gate - it reports findings but does not block a merge. The results are posted as a PR comment, grouped by severity: `Error`, `Warning`, and `Information`. Errors represent genuine problems (undefined variables, syntax issues); Warnings are style and best-practice concerns worth addressing; Information is advisory. The weighting is intentional - not everything flagged demands action, but the highest-severity items are surfaced first so you can prioritise. Treat the report as a code review prompt rather than a hard stop.
 
-The lint workflow also posts a **Commit Summary**: how many of the pull request's commits have each prefix, any that would be left out of the release notes by mistake, and a preview of the release notes they'll make. The **Pester** comment leads with any failed tests and their errors, and its badge is about code coverage.
+The lint workflow also posts a **Commit Summary**: how many of the pull request's commits have each prefix, any with no prefix the project knows, to check, and a preview of the release notes they'll make. The **Pester** comment leads with any failed tests and their errors, with the Expected and But was lines, and its badge is about code coverage.
 
 ---
 

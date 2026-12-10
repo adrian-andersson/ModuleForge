@@ -220,6 +220,22 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 
 > If you want to explore your Pester results in more detail before a merge, you can click on `Actions`, find the `pesterTest` workflow, and expand the `Run pester tests` step from our latest run to view things such as code coverage, or get more details on failures etc.
 
+### Protect the main branch
+
+Now that Pester has run once, GitHub knows its check, so you can require it. Build and Release only releases a commit that Pester passed on, or for a merge, the pull request's last commit. A change pushed straight to `main` has no Pester run, so Build and Release stops at that check. Protecting `main` makes every change take the pull request route instead.
+
+1. In the repository, open **Settings**, then **Rules**, then **Rulesets**, and choose **New ruleset**, then **New branch ruleset**
+2. Name it, such as `main`, and set **Enforcement status** to **Active**
+3. Under **Targets**, add the default branch
+4. Tick these rules:
+   - **Restrict deletions**
+   - **Require a pull request before merging**. Under its **Allowed merge methods**, keep only **Merge**, as a squash loses each commit's prefix and scope from the release notes
+   - **Require status checks to pass**, adding the `pesterTest` check
+   - **Block force pushes**
+5. Create the ruleset
+
+Build and Release pushes only a version tag, never a commit to `main`, so the ruleset doesn't get in its way. Working alone, you can still add yourself to the ruleset's **Bypass list**, for the rare fix that can't wait for a pull request.
+
 ### Build and Release
 
 1. With our Pull Request merged, navigate to `Actions` menu

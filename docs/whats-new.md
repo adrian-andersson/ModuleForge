@@ -28,7 +28,7 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates.
 
 **Pull request comments that say more**
-- **A Commit Summary on every pull request**, from the lint workflow: how many commits have each prefix, any that would be left out of the release notes by mistake, the Release choice they call for, and a preview of their release notes. It runs `scripts/Get-MFCommitSummary.ps1`, without installing ModuleForge. On GitHub, it's one comment, updated with each push.
+- **A Commit Summary on every pull request**, from the lint workflow: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. It runs `scripts/Get-MFCommitSummary.ps1`, without installing ModuleForge. On GitHub, it's one comment, updated with each push.
 - **The Pester comment leads with what failed**: each failed test, its file and its error, then any test files that couldn't run, with skipped tests listed below. Its badge now says it's about coverage, so a run with failed tests no longer reads as good news.
 
 **Ready for AI assistants**

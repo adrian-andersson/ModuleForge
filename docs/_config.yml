@@ -23,7 +23,6 @@ aux_links:
     - "https://www.powershellgallery.com/packages/ModuleForge"
 aux_links_new_tab: true
 
-footer_content: "Copyright &copy; 2024 Adrian Andersson. Distributed under the <a href=\"https://github.com/adrian-andersson/ModuleForge/blob/main/LICENSE\">MIT License</a>."
 
 back_to_top: true
 back_to_top_text: "Back to top"

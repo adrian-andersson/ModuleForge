@@ -69,9 +69,9 @@ The basic tutorial only uses `source/public/`. ModuleForge supports several fold
 
 | Folder | Purpose | Output |
 |---|---|---|
-| `enums/` | PowerShell enums | Inlined into psm1 (or `Enums.ps1` with `-ExportEnums`) |
-| `validationClasses/` | Custom `ValidateArgumentsAttribute` subclasses | Separate `Validators.ps1` via `ScriptsToProcess` |
-| `classes/` | PowerShell classes | Inlined into psm1 |
+| `enums/` | PowerShell enums | Inlined into psm1 (or `<Module>.Enums.ps1` with `-ExportEnums`, see [Exporting Classes and Enums](../../Concepts/Classes_Enums_And_Validators.md#exporting-classes-and-enums)) |
+| `validationClasses/` | Custom `ValidateArgumentsAttribute` subclasses | Separate `<Module>.Validators.ps1` via `ScriptsToProcess` |
+| `classes/` | PowerShell classes | Inlined into psm1 (or `<Module>.Classes.ps1` with `-ExportClasses`) |
 | `private/` | Internal helpers - not exported | Inlined into psm1 |
 | `public/` | Public exported functions. Projects from before ModuleForge 1.5 use `functions/`, which still works, and both can be used together | Inlined into psm1, names added to `FunctionsToExport` |
 | `resource/` | Data files, templates, bundled assets | Copied as-is to module output |
