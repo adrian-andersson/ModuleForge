@@ -10,9 +10,9 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ---
 
-## 1.5.0 (in prerelease)
+## 1.5.0
 
-1.5.0 is being built as a series of prereleases. Everything here is in `1.5.0-prev017`. Not every prerelease goes to PSGallery: `Install-PSResource ModuleForge -Prerelease` installs the newest one that has.
+Released on 10 December 2026, after twenty prereleases. It's about the day-to-day of working on a module, for people and AI assistants alike. Install it with `Install-PSResource ModuleForge`. [Upgrading from 1.4.1](#upgrading-from-141) lists what to change in a project.
 
 **Keep your workflows, scripts and rules up to date**
 - **`Get-MFProjectTemplate`** checks every file ModuleForge gave your project, the workflows, pull request template, `scripts/`, Build Test and Project Rules, and says whether each is current, outdated, missing, or changed by you.
@@ -22,14 +22,16 @@ The headline features of each ModuleForge release. Every release, including prer
 
 **Check everything before a pull request**
 - **`Invoke-MFPreFlight`** runs what the pull request and release pipelines will, locally, each in a new process: the tests, lint, Project Rules, a build, and Build Test against it. It also checks your commit subjects will be in the release notes, warns when templates are out of date, says which Release choice to make, and previews the release notes. `-FailOnError` makes it usable in a git hook. A progress bar shows which check it's on and how far through it is, and each result has a Duration.
+- **It says why tests failed**: each failed test's file, line and error, with the Expected and But was values, and any test file that didn't run, such as one that fails to load. It also warns when a newer ModuleForge is on PSGallery, with the command to update.
 - **`Invoke-MFPreFlight -TestScope Changed`** runs only the tests for the files you've changed, for a quick check while you work: `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest`. See [the FAQ](./faq.md#invoke-mfpreflight-takes-too-long-while-im-working).
-- **`Invoke-MFPreFlight -TestScope Affected`** also runs the tests for everything that uses a changed file, found from the dependency tree, so a change to a private function runs the tests of the functions that call it too.
-- **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprev001`, then `zprev002` and on, and imports it into your session, so you can try your changes straight away, with a version no release can have.
-- **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates.
+- **`Invoke-MFPreFlight -TestScope Affected`** also runs the tests for everything that uses a changed file, found from the dependency tree, so a change to a private function runs the tests of the functions that call it too. Both list any changed script under `source` that no test names.
+- **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprev001`, then `zprev002` and on, and imports it into your session, so you can try your changes straight away, with a version no release can have. Validation attributes load too, as they would for any import.
+- **`Get-MFProject`** shows where the project stands in about a second: its settings, the latest and last stable versions, the next Release choice, and its templates, listing only those that need a look.
 
 **Pull request comments that say more**
-- **A Commit Summary on every pull request**, from the lint workflow: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. It runs `scripts/Get-MFCommitSummary.ps1`, without installing ModuleForge. On GitHub, it's one comment, updated with each push.
-- **The Pester comment leads with what failed**: each failed test, its file and its error, then any test files that couldn't run, with skipped tests listed below. Its badge now says it's about coverage, so a run with failed tests no longer reads as good news.
+- **A Commit Summary on every pull request**, from the lint workflow: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. Its Release choice counts only the commits with a prefix it knows, and says how many it couldn't. It runs `scripts/Get-MFCommitSummary.ps1`, without installing ModuleForge.
+- **The Pester comment leads with what failed**: each failed test, its file and its error, with the Expected and But was values, then any test files that couldn't run, with skipped tests listed below. Its badge now says it's about coverage, so a run with failed tests no longer reads as good news.
+- **One comment each, updated with each push**, on GitHub and Azure DevOps: Pester, lint, Project Rules and the Commit Summary. Each one's Runtime Info is collapsed, so the results lead. On Azure DevOps, coverage is in the Pester comment, rather than a comment of its own.
 
 **Ready for AI assistants**
 - **`Add-MFConventions`**, or `New-MFProject -AddConventions`, adds `CONVENTIONS.md`: the project's rules, with samples, for contributors and AI assistants, plus a **Project facts** block that ModuleForge keeps up to date from your settings. It adds an `AGENTS.md` pointing to it, which many AI tools read first.
@@ -61,6 +63,8 @@ The headline features of each ModuleForge release. Every release, including prer
 **Promote to Stable releases what you tested**
 - **Promote to Stable rebuilds the last prerelease's commit**, so the stable version is the code you tested, and the run's summary says so. If anything was merged since the last prerelease, it stops and lists those commits, as no prerelease has tested them. **`allow_unreleased_changes`** promotes anyway, for a change such as docs. See [the Build and Release Guide](./build-and-release.md#promote-to-stable-releases-what-you-tested).
 - **The Pester gate checks the code being released.** On GitHub, Build and Release looks up the Pester runs for the commit it's releasing, or the merged pull request's last commit, so merging several pull requests before a build, or a Pester run on another branch, no longer stops it.
+- **Promote to Stable checks for untested commits before installing anything**, so it stops in seconds.
+- **Protect your main branch.** The GitHub welcome message and [tutorial](./tutorials/github/github-tutorial-01-getting-started.md#protect-the-main-branch) suggest a ruleset that requires Pester to pass and merge commits, so every change is tested and reaches the release notes.
 
 **Choose where versions start**
 - **A new project's first release is `1.0.0-prev001`**, not `1.0.1-prev001`. **`New-MFProject -StartVersion 0`**, or `Update-MFProject -StartVersion` before the first release, starts at another major version, such as `0.0.0-prev001`. A full version, such as `-StartVersion 2.5.0`, starts there, for a module moving to ModuleForge.
@@ -101,7 +105,8 @@ The headline features of each ModuleForge release. Every release, including prer
 - **`Get-MFGitChangeLog`** orders releases by version, not by date, so two releases from the same commit are no longer listed out of order, and lists sections in reading order.
 - The build reads class files as classes when the project is stored under a folder named `private` or `functions`, such as macOS's temporary folder.
 - **Only semantic versions count as releases.** Version tags are read exactly as [Semantic Versioning](https://semver.org) writes them, such as `v1.2.0` or `v1.2.0-prev002`. Tags such as `v1.2`, `01.2.0` or `v1.2.0.0` are ignored, where before `v1.2` could be taken as the newest release, and `v1.2.0.0` stopped `Get-MFGitLatestVersion`. `Get-MFNextSemver -Version` likewise refuses `1.2` and `1.2.0.0`.
-- New projects get a `.gitignore` with `build/` and `coverage.xml`, so a local build doesn't show up as changes.
+- New projects get a `.gitignore` with `/build/` and `coverage.xml`, so a local build doesn't show up as changes. It ignores only the build folder at the root, not a source folder named `build`.
+- **`scripts/Install-MFBuildDependencies.ps1` tries an install twice more** after a brief outage of the feed, such as a 502 from PSGallery, rather than failing the run.
 - The **CrossPlatform** rule no longer reads a web address in a string as a path with the wrong case.
 - **`scripts/Invoke-MFPester.ps1`** runs the tests `New-MFFunction` puts beside classes, enums and validation attributes, as the Pester workflows do.
 - **`Add-MFGithubScaffold`**, run again, warns only about files you've changed from ModuleForge's templates, as `Add-MFAzureDevOpsScaffold` does.
@@ -115,7 +120,7 @@ The headline features of each ModuleForge release. Every release, including prer
 - **Your release notes may include more.** Commits with a scope or `!`, and Azure DevOps squash merges, were left out before.
 - **Build Test's release notes section needs the new workflow template.** [Update your workflows](./tutorials/updating-scaffold.md) to get it.
 - **Stable notes for the whole series, and the new titles, need the new Build and Release template**, and ModuleForge 1.5.0 or newer pinned in `BuildDependencies.psd1`. With an older pin, the run warns, and stable notes cover only the last prerelease.
-- **The Commit Summary and the new Pester comment need the new lint and Pester workflows**, and `scripts/Get-MFCommitSummary.ps1`. `Update-MFProjectTemplate` adds them.
+- **The Commit Summary and the new Pester comment need the new lint and Pester workflows**, and `scripts/Get-MFCommitSummary.ps1`. `Update-MFProjectTemplate` adds them. So do comments that update in place on Azure DevOps, and the collapsed Runtime Info.
 - **`source/public` needs ModuleForge 1.5.0 or newer to build, and the new Pester and lint workflows,** the new `scripts/Invoke-MFPester.ps1` and `Invoke-MFProjectRules.ps1`, and, with Build Test, the new `buildTest/Module.Build.Tests.ps1`. Until then, functions in `public` aren't built, tested or linted.
 - **Tests that load other files by folder break if you move a function to `source/public`,** such as a test that loads `New-Thing.ps1` from `functions`. Load it by file name, as tests made by `New-MFFunction` do, with `scripts/Get-MFTestDependency.ps1`, so it's found wherever it is.
 - To add the new rule sets: `Add-MFProjectRules -RuleSet CrossPlatform,SecretsScan`.
