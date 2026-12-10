@@ -170,6 +170,7 @@ From reviewing 1.5.0-prev017, decided on 2026-12-10, to finish the 1.5.0 series:
 - [x] **`Invoke-MFPreFlight` runs fully on ModuleForge's own repository** (1.5.0-prev019). **Done:** a git-ignored `scripts/` junction to `source/resource/scripts`, so it runs the scripts that ship, with nothing to keep in sync: `New-Item -ItemType Junction -Path scripts -Target source/resource/scripts`
 - [x] **`Invoke-MFPreFlight` lists a test file only when it failed outside a test** (1.5.0-prev020), as the CI comment does. A file whose only failures were its tests was listed again as a Container line. **Done:** it reads Pester's FailedContainers, and labels each as a test file that didn't run
 - [x] **`-TestScope Changed` and `Affected` report only scripts under source with no test** (1.5.0-prev020), rather than every workflow, template and README changed. **Done:** in `Get-MFChangedTest`. A file a test names still has that test run
+- [x] **The Commit Summary's release line says what it couldn't count** (1.5.0-prev020), so commits with no prefix it knows don't make a patch look certain. **Done:** "no new features or breaking changes in the N commits with a prefix this project knows, so a patch is recommended", then how many weren't counted, for a minor or major too. With no known prefix at all, it doesn't recommend one
 
 ## v1.6.0
 

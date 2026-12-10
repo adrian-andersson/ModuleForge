@@ -205,11 +205,18 @@ $status = if(!$commits){
         else{ "$inNotes in the release notes, $onPurpose left out on purpose" }
     "✅ **$(& $plural $commits.Count 'commit')**, $where"
 }
+#Commits with no prefix it knows can't be counted, so the release line says so, rather than claim more than it can tell
+$known = $commits.Count - $mistakes.Count
+$uncounted = if($mistakes){ ". Not counted: $(& $plural $mistakes.Count 'commit') with no prefix this project knows, so check $(if($mistakes.Count -eq 1){ 'it' }else{ 'them' }) before choosing the release" }
 $releaseLine = switch($release)
 {
-    'major' { "**Release:** $(& $plural $breaking 'breaking change'), so the next release starts a new major version" }
-    'minor' { "**Release:** $(& $plural $features 'new feature'), so the next release is at least a new minor version" }
-    'patch' { '**Release:** no new features or breaking changes, so a patch is enough' }
+    'major' { "**Release:** $(& $plural $breaking 'breaking change'), so the next release starts a new major version$uncounted" }
+    'minor' { "**Release:** $(& $plural $features 'new feature'), so the next release is at least a new minor version$uncounted" }
+    'patch' {
+        if(!$mistakes){ '**Release:** no new features or breaking changes, so a patch is recommended' }
+        elseif($known){ "**Release:** no new features or breaking changes in the $(& $plural $known 'commit') with a prefix this project knows, so a patch is recommended$uncounted" }
+        else{ "**Release:** none of the commits has a prefix this project knows, so it can't recommend one$uncounted" }
+    }
     'none'  { if($commits){ '**Release:** nothing here for the release notes, so it needs no release of its own' } }
 }
 

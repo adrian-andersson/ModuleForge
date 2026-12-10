@@ -178,6 +178,21 @@ Describe 'Get-MFCommitSummary.ps1' {
     It 'still calls for a release when a commit has no prefix the project knows, as it may be a change' {
         $result = Get-Summary (New-SummaryRepo -Commit 'tidied things')
         $result.Release | Should -Be 'patch'
+        $result.Report.Contains('**Release:** none of the commits has a prefix this project knows, so it can''t recommend one. Not counted: 1 commit with no prefix this project knows, so check it before choosing the release') | Should -BeTrue
+    }
+
+    It 'recommends a patch only from the commits it can read, and says how many it couldn''t' {
+        $clean = (Get-Summary (New-SummaryRepo -Commit 'fix: one')).Report
+        $clean.Contains('**Release:** no new features or breaking changes, so a patch is recommended') | Should -BeTrue
+        $clean.Contains('Not counted') | Should -BeFalse
+        $mixed = (Get-Summary (New-SummaryRepo -Commit 'fix: one', 'tidied things', 'feature: other')).Report
+        $mixed.Contains('**Release:** no new features or breaking changes in the 1 commit with a prefix this project knows, so a patch is recommended. Not counted: 2 commits with no prefix this project knows, so check them before choosing the release') | Should -BeTrue
+    }
+
+    It 'says what it couldn''t count under a feature, too' {
+        $result = Get-Summary (New-SummaryRepo -Commit 'feat: one', 'tidied things')
+        $result.Release | Should -Be 'minor'
+        $result.Report.Contains('**Release:** 1 new feature, so the next release is at least a new minor version. Not counted: 1 commit with no prefix this project knows, so check it before choosing the release') | Should -BeTrue
     }
 
     It 'says there are no commits when the branch has none' {
