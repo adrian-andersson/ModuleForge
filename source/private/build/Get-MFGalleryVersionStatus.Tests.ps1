@@ -43,20 +43,20 @@ Describe 'Get-MFGalleryVersionStatus' {
     }
 
     It 'Should pass when level with the newest, prerelease or stable' {
-        (Get-MFGalleryVersionStatus -Version '1.5.0-prev017' -Stable '1.4.1' -Latest '1.5.0-prev017').Summary | Should -Be 'the newest on PSGallery'
+        (Get-MFGalleryVersionStatus -Version '1.5.0-prev017' -Stable '1.4.1' -Latest '1.5.0-prev017').Summary | Should -Be 'PSGallery has nothing newer'
         (Get-MFGalleryVersionStatus -Version '1.5.0' -Stable '1.5.0' -Latest '1.5.0').Status | Should -Be 'Passed'
     }
 
     It 'Should pass, mentioning a newer prerelease without warning, when on the newest stable' {
         $result = Get-MFGalleryVersionStatus -Version '1.4.1' -Stable '1.4.1' -Latest '1.5.0-prev017'
         $result.Status | Should -Be 'Passed'
-        $result.Summary | Should -BeLike '*newest stable*1.5.0-prev017*Install-PSResource ModuleForge -Prerelease*'
+        $result.Summary | Should -BeLike 'PSGallery has no newer stable version*1.5.0-prev017*Install-PSResource ModuleForge -Prerelease*'
     }
 
     It 'Should pass when ahead of the gallery, as a build from source or an unpromoted prerelease is' {
         $sourceBuild = Get-MFGalleryVersionStatus -Version '9.9.9' -Stable '1.4.1' -Latest '1.5.0-prev017'
         $sourceBuild.Status | Should -Be 'Passed'
-        $sourceBuild.Summary | Should -BeLike 'ahead of PSGallery, which has 1.5.0-prev017*'
+        $sourceBuild.Summary | Should -BeLike "PSGallery's newest is 1.5.0-prev017, older than this*"
         (Get-MFGalleryVersionStatus -Version '1.5.0-prev018' -Stable '1.4.1' -Latest '1.5.0-prev017').Status | Should -Be 'Passed'
     }
 

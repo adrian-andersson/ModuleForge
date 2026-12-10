@@ -164,6 +164,7 @@ From reviewing 1.5.0-prev017, decided on 2026-12-10, to finish the 1.5.0 series:
 - [x] **The pull request comments collapse their Runtime Info** (1.5.0-prev018), so the results lead. **Done:** Pester, lint, Project Rules and Commit Summary, on GitHub and Azure DevOps, with a test across the six pipeline files
 - [x] **`Install-MFBuildDependencies.ps1` retries a brief feed outage** (1.5.0-prev018), after a 502 from PSGallery failed a pull request. **Done:** twice more, after 10 then 20 seconds, only for errors that pass, such as a 5xx, a timeout or a dropped connection
 - [x] **Azure DevOps comments update in place** (1.5.0-prev018), one thread each, as the Project Rules comment does. **Done:** Pester, lint and Commit Summary find their thread by a property or a marker, edit its first comment, and change its status only when it differs. Coverage has no comment of its own any more, as the Pester comment shows it. The coverage check stays advisory, with a comment in each pipeline saying how to make it block a merge
+- [x] **The ModuleForge check's message reads as two sentences** (1.5.0-prev019), the pin then PSGallery, rather than fragments joined by a semicolon. **Done:** "BuildDependencies.psd1's [range] pin", and every PSGallery message starts with PSGallery
 
 ## v1.6.0
 

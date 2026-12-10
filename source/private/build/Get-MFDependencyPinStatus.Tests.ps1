@@ -19,9 +19,9 @@ Describe 'Get-MFDependencyPinStatus' {
     It 'Should give <Expected> for <Version> with <Case>' -ForEach @(
         @{ Case = 'no pin'; Version = '1.5.0-prev011'; Pin = $null; Expected = 'Passed'; Like = '*the latest stable version' }
         @{ Case = 'no version, prereleases allowed'; Version = '1.5.0'; Pin = @{ prerelease = 'true' }; Expected = 'Passed'; Like = '*prereleases included' }
-        @{ Case = 'a stable version in a stable range'; Version = '1.5.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Passed'; Like = '1.5.0, in the `[1.3.1, 2.0.0) BuildDependencies.psd1 pins for CI' }
-        @{ Case = 'a version outside the range'; Version = '2.1.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = '*outside the*' }
-        @{ Case = 'a prerelease in a range without prerelease'; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = "*has no prerelease = 'true', so CI builds with the newest stable version in it" }
+        @{ Case = 'a stable version in a stable range'; Version = '1.5.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Passed'; Like = '1.5.0, in BuildDependencies.psd1''s `[1.3.1, 2.0.0) pin for CI' }
+        @{ Case = 'a version outside the range'; Version = '2.1.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = '*outside BuildDependencies.psd1*' }
+        @{ Case = 'a prerelease in a range without prerelease'; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = '*pins `[1.3.1, 2.0.0) without prerelease = ''true'', so CI builds with the newest stable version in that range' }
         @{ Case = "prerelease = 'false'"; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)'; prerelease = 'false' }; Expected = 'Warning'; Like = '*newest stable version*' }
         @{ Case = "prerelease = 'true'"; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)'; prerelease = 'true' }; Expected = 'Passed'; Like = '*prereleases included*' }
         @{ Case = 'prerelease = $true'; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)'; prerelease = $true }; Expected = 'Passed'; Like = '*prereleases included*' }

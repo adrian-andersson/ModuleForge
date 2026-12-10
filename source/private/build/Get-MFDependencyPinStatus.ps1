@@ -25,7 +25,7 @@ function Get-MFDependencyPinStatus
             #### OUTPUT
             Status  Summary
             ------  -------
-            Warning 1.5.0-prev011 is a prerelease, but the [1.3.1, 2.0.0) BuildDependencies.psd1 pins has no prerelease = 'true', so CI builds with the newest stable version in it
+            Warning 1.5.0-prev011 is a prerelease, but BuildDependencies.psd1 pins [1.3.1, 2.0.0) without prerelease = 'true', so CI builds with the newest stable version in that range
 
         .NOTES
             Author: Adrian Andersson
@@ -87,16 +87,16 @@ function Get-MFDependencyPinStatus
         }
         if(!$inRange)
         {
-            return & $result 'Warning' "$Version, outside the $range BuildDependencies.psd1 pins, so CI builds with another version"
+            return & $result 'Warning' "$Version, outside BuildDependencies.psd1's $range pin, so CI builds with another version"
         }
         if($Version.PreReleaseLabel -and !$allowsPrerelease)
         {
-            return & $result 'Warning' "$Version is a prerelease, but the $range BuildDependencies.psd1 pins has no prerelease = 'true', so CI builds with the newest stable version in it"
+            return & $result 'Warning' "$Version is a prerelease, but BuildDependencies.psd1 pins $range without prerelease = 'true', so CI builds with the newest stable version in that range"
         }
         if($allowsPrerelease)
         {
-            return & $result 'Passed' "$Version, in the $range BuildDependencies.psd1 pins for CI, prereleases included, so CI builds with the newest in it"
+            return & $result 'Passed' "$Version, in BuildDependencies.psd1's $range pin for CI, prereleases included, so CI builds with the newest in that range"
         }
-        & $result 'Passed' "$Version, in the $range BuildDependencies.psd1 pins for CI"
+        & $result 'Passed' "$Version, in BuildDependencies.psd1's $range pin for CI"
     }
 }
