@@ -98,8 +98,23 @@ Describe 'Add-MFFilesAndFolders root .gitignore' {
         $root = & $newRoot
         Add-MFFilesAndFolders -moduleRoot $root
         $lines = Get-Content (Join-Path $root '.gitignore')
-        $lines | Should -Contain 'build/'
+        $lines | Should -Contain '/build/'
         $lines | Should -Contain 'coverage.xml'
+    }
+
+    It 'Ignores only the build folder at the root, not a source folder named build' {
+        $root = Join-Path ([IO.Path]::GetTempPath()) "mfIgnore-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType Directory -Path $root
+        try{
+            git -C $root init -q
+            Add-MFFilesAndFolders -moduleRoot $root
+            git -C $root check-ignore -q 'build/MyModule/MyModule.psm1'
+            $LASTEXITCODE | Should -Be 0 -Because 'the build output is ignored'
+            git -C $root check-ignore -q 'source/private/build/Get-Thing.ps1'
+            $LASTEXITCODE | Should -Be 1 -Because 'a function in a folder named build is not'
+        }finally{
+            Remove-Item -LiteralPath $root -Recurse -Force
+        }
     }
 
     It 'Adds only the lines an existing one is missing, keeping what it has' {
@@ -107,8 +122,16 @@ Describe 'Add-MFFilesAndFolders root .gitignore' {
         Add-MFFilesAndFolders -moduleRoot $root
         $lines = Get-Content (Join-Path $root '.gitignore')
         $lines[0..1] | Should -Be @('*.log','/build')
-        $lines | Should -Not -Contain 'build/'
+        $lines | Should -Not -Contain '/build/'
         $lines | Should -Contain 'coverage.xml'
+    }
+
+    It 'Leaves an existing build/ line as it is, as the file is the project''s own' {
+        $root = & $newRoot -Ignore 'build/'
+        Add-MFFilesAndFolders -moduleRoot $root
+        $lines = Get-Content (Join-Path $root '.gitignore')
+        $lines[0] | Should -Be 'build/'
+        $lines | Should -Not -Contain '/build/'
     }
 
     It 'Adds nothing when run again' {

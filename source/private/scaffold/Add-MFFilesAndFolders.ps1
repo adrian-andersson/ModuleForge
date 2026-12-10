@@ -8,7 +8,7 @@ function Add-MFFilesAndFolders
         .DESCRIPTION
             Creates the ModuleForge source folder structure (source\functions, enums, classes,
             validationClasses, private, bin, resource) and seeds .gitignore and .mfignore placeholder
-            files in each source subfolder, and source/about/en-US for about topics. Existing folders and files are left untouched. Adds build/ and coverage.xml
+            files in each source subfolder, and source/about/en-US for about topics. Existing folders and files are left untouched. Adds /build/ and coverage.xml
             to a .gitignore at the root, making it if there isn't one, and adding only the lines it doesn't have. Finally calls
             Add-MFProjectScripts to copy the script templates into the project.
 
@@ -123,13 +123,14 @@ function Add-MFFilesAndFolders
         $existing = @(if(Test-Path -LiteralPath $rootIgnore){ Get-Content -LiteralPath $rootIgnore })
         $existingPatterns = @($existing | ForEach-Object { "$_".Trim() })
         $ignores = [ordered]@{
-            'build/'       = '#Local builds, from Build-MFProject and Invoke-MFBuildPreRelease'
+            #Anchored to the root, as build/ alone would also ignore a source folder named build, such as source/private/build
+            '/build/'      = '#Local builds, from Build-MFProject and Invoke-MFBuildPreRelease'
             'coverage.xml' = '#Code coverage, from scripts/Invoke-MFPester.ps1'
         }
         $toAdd = @(foreach($pattern in $ignores.Keys)
         {
             #The same pattern written another way, such as build, /build or /build/, already covers it
-            $bare = $pattern.TrimEnd('/')
+            $bare = $pattern.Trim('/')
             $alreadyIgnored = $existingPatterns.Where({ $_ -in $bare, "$bare/", "/$bare", "/$bare/" }, 'First')
             if(!$alreadyIgnored)
             {
