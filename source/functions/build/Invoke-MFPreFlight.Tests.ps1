@@ -147,11 +147,13 @@ Describe 'Setup' {
         $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:2 Get-Thing.adds: Expected 3, but got 2.'
         $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:3 Get-Thing.names: Expected strings to be the same, but they were different. | Expected: ''abd'' | But was:  ''abc'''
         $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:7 Setup.never runs: setup broke'
-        @($tests.Detail | Where-Object { $_ -like 'Container: tests/Broken.Tests.ps1: cannot load*' }).Count | Should -Be 1
+        @($tests.Detail | Where-Object { $_ -like "Test file that didn't run: tests/Broken.Tests.ps1: cannot load*" }).Count | Should -Be 1
+        #Get-Thing.Tests.ps1 only has failing tests, already listed, so it isn't listed again as a file
+        @($tests.Detail | Where-Object { $_ -like '*didn''t run: tests/Get-Thing.Tests.ps1*' }).Count | Should -Be 0
     }
 
     It 'Should fail the tests when a test file fails outside a test, though every test passed' {
-        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 10; Failed = 0; Result = 'Failed'; FailedContainers = 1; FailedTests = @('Container: x') } } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 10; Failed = 0; Result = 'Failed'; FailedContainers = 1; FailedTests = @("Test file that didn't run: x") } } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'failingContainer') -Skip (& $skipAllBut 'Tests'))[0]
         $tests.Status | Should -Be 'Failed'
         $tests.Summary | Should -BeLike '*1 test files failed outside a test*'
@@ -247,11 +249,11 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
     }
 
     It 'Should run only the tests for what changed, without coverage, and list the changes no test names' {
-        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1', 'README.md'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @('README.md') } }
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1', 'source/functions/Get-B.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @('source/functions/Get-B.ps1') } }
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changed') -Skip (& $skipAllBut 'Tests') -TestScope Changed)[0]
         $tests.Status | Should -Be 'Passed'
         $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95%, from 1 test files for the 2 files changed since v1.2.0. Only these, so no coverage'
-        $tests.Detail | Should -Be @('No test names it: README.md')
+        $tests.Detail | Should -Be @('No test names it: source/functions/Get-B.ps1')
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-SkipCodeCoverage -TestPath*Get-A.Tests.ps1*' }
     }
