@@ -63,11 +63,11 @@ function Get-MFGalleryVersionStatus
             $status = 'Warning'
             "PSGallery has $Latest, newer than this $Version. Update-PSResource ModuleForge -Prerelease updates it"
         }elseif($Version -gt $Latest){
-            "ahead of PSGallery, which has $Latest, as a build from source or a prerelease it doesn't have would be"
+            "PSGallery's newest is $Latest, older than this, as it is for a build from source or an unpublished prerelease"
         }elseif($Latest -gt $Version){
-            "the newest stable version on PSGallery. A prerelease, $Latest, is also out: Install-PSResource ModuleForge -Prerelease"
+            "PSGallery has no newer stable version. A prerelease, $Latest, is also out: Install-PSResource ModuleForge -Prerelease"
         }else{
-            'the newest on PSGallery'
+            'PSGallery has nothing newer'
         }
         [PSCustomObject]@{ Status = $status; Summary = $summary }
     }

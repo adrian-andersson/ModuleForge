@@ -56,7 +56,7 @@ function Invoke-MFPreFlight
             #### OUTPUT
             Step         Status   Duration Summary
             ----         ------   -------- -------
-            ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+            ModuleForge  Passed   00:00:00 1.5.0, in BuildDependencies.psd1's [1.5.0, 2.0.0) pin for CI. PSGallery has nothing newer
             Templates    Passed   00:00:01 14 current, 1 changed by you
             Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
             Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
@@ -386,7 +386,7 @@ $failedTestLines = {
                             [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
                         }
                         $status = if('Warning' -in $pinStatus.Status, $galleryStatus.Status){ 'Warning' }else{ $pinStatus.Status }
-                        & $newResult $step $status "$($pinStatus.Summary); $($galleryStatus.Summary)"
+                        & $newResult $step $status "$($pinStatus.Summary). $($galleryStatus.Summary)"
                     }
                 }
                 'Tests' {

@@ -92,6 +92,28 @@ Describe 'Get-MFProject' {
         @($project.TemplateDetail).Count | Should -BeGreaterThan 0
     }
 
+    It 'Should list only the templates that need a look, by their path in the project, as Get-MFProjectTemplate lists them all' {
+        $mixed = & $newProject 'mixed'
+        #One missing file put in place, so the project has a current one
+        $missing = @(Get-MFProjectTemplate -ModulePath $mixed | Where-Object Status -eq 'Missing')[0]
+        $null = New-Item -ItemType Directory -Path (Split-Path -Path $missing.FullPath -Parent) -Force
+        Copy-Item -LiteralPath $missing.Source -Destination $missing.FullPath
+        $all = @(Get-MFProjectTemplate -ModulePath $mixed)
+        $all.Status | Should -Contain 'Current'
+        $all.Status | Should -Contain 'NotEnabled'
+        $needLook = @($all | Where-Object { $_.Status -notin 'Current', 'NotEnabled' })
+
+        $mixedProject = Get-MFProject -ModulePath $mixed
+        @($mixedProject.TemplateDetail).Count | Should -Be $needLook.Count
+        $mixedProject.TemplateDetail.Status | Should -Not -Contain 'Current'
+        $mixedProject.TemplateDetail.Status | Should -Not -Contain 'NotEnabled'
+        $mixedProject.Templates | Should -BeLike '1 current, *'
+        $mixedProject.TemplateDetail[0].PSObject.Properties.Name | Should -Be @('Path', 'Status', 'Version', 'Platform', 'Kind', 'Name', 'Note')
+        $json = Get-MFProject -ModulePath $mixed -AsJson
+        $json.Contains($missing.FullPath.Replace('\', '\\')) | Should -BeFalse -Because 'the JSON gives paths in the project, not where it is on this machine'
+        $json.Contains($missing.Path) | Should -BeFalse -Because 'a current file is only counted'
+    }
+
     It 'Should count .example files left from an earlier ModuleForge, pointing to Get-MFProjectTemplate' {
         $leftovers = & $newProject 'leftovers'
         Set-Content -LiteralPath (Join-Path $leftovers '.github/workflows/buildTest.yml.example') -Value 'name: old build test'

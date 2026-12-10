@@ -1,3 +1,6 @@
 coverage.xml
 temp.txt
-build/
+/build/
+
+#A junction to source/resource/scripts, so Invoke-MFPreFlight runs the scripts that ship, as in any project
+/scripts/
