@@ -13,7 +13,9 @@ function Get-MFProject
                                        read as a version, in VersionTags
               the next release         the Release choice the changes since the last stable release need, as
                                        Invoke-MFPreFlight works it out, with the commits that decided it
-              its templates            how many of the files ModuleForge manages are current, outdated, missing or changed
+              its templates            how many of the files ModuleForge manages are current, outdated, missing or changed,
+                                       in Templates, and in TemplateDetail each one that isn't current, with its path in
+                                       the project. Get-MFProjectTemplate lists every file, current ones too
 
             Run from anywhere inside the project. It reads files and git, and runs no tests or builds, so it takes about a
             second. Invoke-MFPreFlight runs the checks. -AsJson returns it all as JSON, for a script or an AI assistant.
@@ -144,7 +146,9 @@ function Get-MFProject
         $result.NextReleaseDetail = $next
         $result.VersionTags = $versionTags
         $result.Templates = $templateSummary
-        $result.TemplateDetail = $templates
+        #Only the files that need a look, with their paths in the project. The summary counts the rest, and Get-MFProjectTemplate
+        #lists every file, with its full path and source. Every project pays for this on each call, so it stays short
+        $result.TemplateDetail = @($templates | Where-Object { $_.Status -notin 'Current', 'NotEnabled' } | Select-Object -Property Path, Status, Version, Platform, Kind, Name, Note)
         if($AsJson){ [PSCustomObject]$result | ConvertTo-MFJson }else{ [PSCustomObject]$result }
     }
 }
