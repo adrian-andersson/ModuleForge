@@ -251,6 +251,8 @@ jobs:
       needs: pesterTest
       runs-on: ubuntu-latest
       permissions: {} #Only compares two numbers, so it needs no token access
+      #Advisory: a miss shows on this check, but doesn't fail the workflow, as the Pester comment's badge already reports coverage.
+      #To make coverage block a merge, delete the continue-on-error line below and require this check in branch protection
       continue-on-error: true
       steps:
         - name: Check Coverage Threshold

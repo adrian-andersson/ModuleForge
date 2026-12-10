@@ -117,6 +117,8 @@ jobs:
   - job: CheckCodeCoverage
     dependsOn: ExecutePester
     condition: succeededOrFailed()
+    #Advisory: the Check Code Coverage step below fails on a miss, which marks the run partially succeeded rather than failed, as the
+    #Pester comment's badge already reports coverage. To make coverage block a merge, delete the continueOnError line below
     continueOnError: true
     variables:
       actual: $[ dependencies.ExecutePester.outputs['RunPester.actualCoverage']]
