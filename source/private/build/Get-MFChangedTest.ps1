@@ -17,20 +17,21 @@ function Get-MFChangedTest
             tests run as well. Either way, a run of these tests is a quick check while you work, not a replacement for the
             full run.
 
-            Returns the changed files, the files affected by them with -Affected, the test files, and the changed files no
-            test was found for, relative to the project's root.
+            Returns the changed files, the files affected by them with -Affected, the test files, and the changed scripts under
+            source no test was found for, relative to the project's root. Only those, as a workflow, template or README with
+            no test is normal: their tests still run when a test names them, but one without isn't reported.
 
         .EXAMPLE
             Get-MFChangedTest -ModulePath C:\Projects\MyModule -Since main
 
             #### DESCRIPTION
-            The tests for what's changed since the branch left main.
+            The tests for what's changed since the branch left main. Get-Other has no test, and README.md needs none.
 
             #### OUTPUT
-            ChangedFiles      : {source/functions/Get-Thing.ps1, README.md}
+            ChangedFiles      : {source/functions/Get-Thing.ps1, source/functions/Get-Other.ps1, README.md}
             AffectedFiles     : {}
             TestFiles         : {source/functions/Get-Thing.Tests.ps1}
-            Untested          : {README.md}
+            Untested          : {source/functions/Get-Other.ps1}
 
         .EXAMPLE
             Get-MFChangedTest -ModulePath C:\Projects\MyModule -Since main -Affected
@@ -153,7 +154,8 @@ function Get-MFChangedTest
                         $hasTest = $true
                     }
                 }
-                if(!$hasTest){ $untested.Add($file) }
+                #Only a script under source is a gap. A workflow, template, data file or README without a test is normal
+                if(!$hasTest -and $file -like 'source/*' -and $file -match '\.ps1$'){ $untested.Add($file) }
             }
             #An affected file's tests: beside it, or naming it. One with none isn't reported, as it hasn't changed
             foreach($file in $affectedFiles)

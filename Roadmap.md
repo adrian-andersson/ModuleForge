@@ -169,6 +169,7 @@ From reviewing 1.5.0-prev017, decided on 2026-12-10, to finish the 1.5.0 series:
 - [x] **New projects ignore only the build folder at the root** (1.5.0-prev019). `build/` also ignored any source folder named build, so a new function in `source/private/build` was never committed. **Done:** `/build/`. An existing `build/` line still counts as covered and is left as it is, as a project's `.gitignore` is its own. ModuleForge's own had the same problem, fixed alongside the scripts junction
 - [x] **`Invoke-MFPreFlight` runs fully on ModuleForge's own repository** (1.5.0-prev019). **Done:** a git-ignored `scripts/` junction to `source/resource/scripts`, so it runs the scripts that ship, with nothing to keep in sync: `New-Item -ItemType Junction -Path scripts -Target source/resource/scripts`
 - [x] **`Invoke-MFPreFlight` lists a test file only when it failed outside a test** (1.5.0-prev020), as the CI comment does. A file whose only failures were its tests was listed again as a Container line. **Done:** it reads Pester's FailedContainers, and labels each as a test file that didn't run
+- [x] **`-TestScope Changed` and `Affected` report only scripts under source with no test** (1.5.0-prev020), rather than every workflow, template and README changed. **Done:** in `Get-MFChangedTest`. A file a test names still has that test run
 
 ## v1.6.0
 
