@@ -9,7 +9,7 @@ function Test-MFCommitMessage
             where it ends up:
               - In the release notes, under its heading, or under Breaking Changes for a ! or a BREAKING CHANGE: line
               - Left out on purpose, for a prefix the project leaves out, such as chore:, or a skip-changelog: true line
-              - Left out by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion
+              - Left out, perhaps by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion
 
             Valid is $false only for a mistake. A subject over 120 characters is valid, with a note, as it reads poorly
             as a line in the release notes.

@@ -122,6 +122,9 @@ Describe 'Add-MFGithubScaffold run again' {
         $null = New-Item -ItemType File -Path (Join-Path $again 'moduleForgeConfig.xml')
         Add-MFGithubScaffold -ModulePath $again
         $unchanged = Add-MFGithubScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
+        #The welcome points to protecting the main branch, and no longer to secrets, which the core workflows don't need
+        "$unchanged".Contains('#protect-the-main-branch') | Should -BeTrue
+        "$unchanged".Contains('secrets') | Should -BeFalse
         #The warning stream, as -WarningVariable misses warnings written inside a .foreach{} block. Not BuildDependencies.psd1, whose pin differs from the template on purpose, and whose warning users never see, as it's silenced
         $skipped = { param($Warnings) @($Warnings | Where-Object { "$_" -like 'Skipping*' -and "$_" -notlike '*BuildDependencies.psd1*' }) }
         (& $skipped $unchanged).Count | Should -Be 0

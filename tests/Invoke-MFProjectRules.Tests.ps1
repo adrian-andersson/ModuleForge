@@ -323,10 +323,11 @@ Describe 'Invoke-MFProjectRules report' {
         $report | Should -Match '\|PSAvoidUsingCmdletAliases\|1\|'
         $report | Should -Not -Match '\|Finding\|Occurrence\|'
     }
-    It 'Should end with the same Runtime Info as the Pester and PSScriptAnalyzer comments' {
+    It 'Should end with the same Runtime Info as the Pester and PSScriptAnalyzer comments, collapsed' {
         foreach($report in $mixed.Report,$clean.Report)
         {
-            $report | Should -Match '### ℹ️ Runtime Info'
+            $report.Contains("<details><summary>ℹ️ Runtime info</summary>`n`n") | Should -BeTrue
+            $report | Should -Match '\*\*OS:\*\* [^\n]*\n\n</details>'
             $report | Should -Match '\*\*PSScriptAnalyzer:\*\* \d+\.\d+\.\d+'
             $report | Should -Match '\*\*PSVersion:\*\* \d+\.\d+'
             $report | Should -Match '\*\*OS:\*\* '

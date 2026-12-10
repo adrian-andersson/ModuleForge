@@ -83,15 +83,15 @@ Describe 'Get-MFCommitSummary.ps1' {
         $result.Release | Should -Be 'minor'
     }
 
-    It 'names each commit left out by mistake, and warns' {
+    It 'names each commit with no prefix the project knows, to check, and warns' {
         $root = New-SummaryRepo -Commit 'feat: one', 'tidied things', 'wip: halfway'
         $result = Get-Summary $root
         $result.Counts.NoPrefix | Should -Be 1
         $result.Counts.UnknownPrefix | Should -Be 1
         $result.LeftOut.Count | Should -Be 2
-        $result.Report.Contains('⚠️ **2 commits of 3 would be left out of the release notes by mistake**') | Should -BeTrue
-        $result.Report.Contains('| ❌ No prefix | 1 | No, by mistake |') | Should -BeTrue
-        $result.Report.Contains("| ❌ A prefix this project doesn't know | 1 | No, by mistake |") | Should -BeTrue
+        $result.Report.Contains('⚠️ **2 commits of 3 would be left out of the release notes, with no prefix this project knows**') | Should -BeTrue
+        $result.Report.Contains('| ⚠️ No prefix | 1 | No, check it |') | Should -BeTrue
+        $result.Report.Contains("| ⚠️ A prefix this project doesn't know | 1 | No, check it |") | Should -BeTrue
         $result.Report.Contains('| tidied things |') | Should -BeTrue
         $result.Report.Contains('| wip: halfway |') | Should -BeTrue
     }
@@ -150,7 +150,7 @@ Describe 'Get-MFCommitSummary.ps1' {
         $report.Contains('@someone') | Should -BeFalse
     }
 
-    It 'names at most -Top commits left out by mistake, and says how many more' {
+    It 'names at most -Top commits to check, and says how many more' {
         $root = New-SummaryRepo -Commit 'one', 'two', 'three'
         $report = (Get-Summary $root -Top 2).Report
         $report.Contains('_And 1 more._') | Should -BeTrue
@@ -175,7 +175,7 @@ Describe 'Get-MFCommitSummary.ps1' {
         $mixed.Contains('✅ **3 commits**, 1 in the release notes, 2 left out on purpose') | Should -BeTrue
     }
 
-    It 'still calls for a release when a commit is left out by mistake, as it may be a change' {
+    It 'still calls for a release when a commit has no prefix the project knows, as it may be a change' {
         $result = Get-Summary (New-SummaryRepo -Commit 'tidied things')
         $result.Release | Should -Be 'patch'
     }

@@ -15,7 +15,10 @@ function Invoke-MFBuildPreRelease
             version you choose instead.
 
             -Import removes the module from the session, if it's loaded, and imports the new build, so the session runs
-            what's in source/. PowerShell can't reload classes or enums in a session that has already loaded them, so
+            what's in source/. Validators, which the build loads through ScriptsToProcess, are loaded into the session that
+            ran this, as a top-level Import-Module would, so functions using them work straight away.
+
+            PowerShell can't reload classes or enums in a session that has already loaded them, so
             importing again, into a session that had the module, warns when the project has classes, enums or validators:
             start a new session to use changes to them, or use Invoke-MFPreFlight, which builds in a new process.
 
@@ -106,6 +109,16 @@ function Invoke-MFBuildPreRelease
             #An old copy left loaded would hide the new build's changes. Classes from it can only be stale if there was one
             $wasLoaded = [bool](Get-Module -Name $moduleName)
             Remove-Module -Name $moduleName -ErrorAction SilentlyContinue
+            #ScriptsToProcess, which carry the validators, run in the scope that calls Import-Module. Here that's ModuleForge's
+            #own, where the session can't see them. So run them first in the caller's scope, as a top-level import would
+            $manifestFolder = Split-Path -Path $manifest -Parent
+            foreach($script in @((Import-PowerShellDataFile -LiteralPath $manifest).ScriptsToProcess | Where-Object { $_ }))
+            {
+                $scriptPath = Join-Path -Path $manifestFolder -ChildPath $script
+                write-verbose "Running $script in the caller's scope"
+                $dotSource = [scriptblock]::Create(". '$($scriptPath.Replace("'", "''"))'")
+                $null = $PSCmdlet.SessionState.InvokeCommand.InvokeScript($PSCmdlet.SessionState, $dotSource, @())
+            }
             #-Global, or the module is only imported into ModuleForge's own scope
             Import-Module -Name $manifest -Force -Global
             write-verbose "Imported $moduleName $nextVersion"

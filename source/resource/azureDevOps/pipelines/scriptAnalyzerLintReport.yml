@@ -168,10 +168,13 @@ jobs:
                     '- _Check the Pipeline output for more details_'
                     '- _See [the invoke-scriptAnalyzer documentation from microsoft](https://learn.microsoft.com/en-us/powershell/module/psscriptanalyzer/invoke-scriptanalyzer) for information on how to suppress false positives_'
                     ''
-                    "### ℹ️ Runtime Info"
+                    '<details><summary>ℹ️ Runtime info</summary>'
+                    ''
                     "**PSScriptAnalyzer:** $psScriptAnalyzerVer$(if($env:MF_PSSA_SOURCE){" · $($env:MF_PSSA_SOURCE)"})"
                     "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                     "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                    ''
+                    '</details>'
                     ''
                     '_This comment was generated automatically by the CI pipeline._'
                     ''
@@ -188,10 +191,13 @@ jobs:
                     ''
                     "$scanSummary"
                     ''
-                    "### ℹ️ Runtime Info"
+                    '<details><summary>ℹ️ Runtime info</summary>'
+                    ''
                     "**PSScriptAnalyzer:** $psScriptAnalyzerVer$(if($env:MF_PSSA_SOURCE){" · $($env:MF_PSSA_SOURCE)"})"
                     "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                     "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                    ''
+                    '</details>'
                     ''
                     '_This comment was generated automatically by the CI pipeline._'
                     ''
@@ -226,26 +232,38 @@ jobs:
     - pwsh: |
         $verbosePreference = 'continue'
         $lintResultMarkdown = get-content -path (join-path -path $env:PIPELINE_WORKSPACE -childPath 'lintResult' -AdditionalChildPath 'lintResult.md') -raw
-        write-verbose 'Prepping for Rest Call to post Markdown'
-        $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-        write-verbose "commentUri : $commentUri"
-        $accToken = $($env:SYSTEM_ACCESSTOKEN)
-        $headers = @{
-            Authorization = "Bearer $accToken"
-            Accept = 'application/json'
+        #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
+        #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
+        $sendThread = {
+          param([string]$Content, [string]$Name, [string]$Status)
+          $marker = "<!-- moduleforge:$Name -->"
+          $property = "ModuleForge.$Name"
+          #When, and from which push, as an edited comment doesn't show it
+          $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
+          $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
+          $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
+          $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
+          $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
+          $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
+          $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
+          $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
+          if($thread)
+          {
+            Write-Host "Updating thread $($thread.id)"
+            $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
+            $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
+            if("$($thread.status)" -ne $Status)
+            {
+              Write-Host "Changing its status from $($thread.status) to $Status"
+              $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
+            }
+          }else{
+            Write-Host 'Creating a thread'
+            $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
+            $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+          }
         }
-        write-verbose 'Try and send comment'
-        $postBody = @{
-            comments = @(
-                @{
-                    parentCommentId = 0
-                    content = $lintResultMarkdown
-                    commentType = 1
-                }
-            )
-            status = 1
-        }| convertTo-Json -depth 10
-        invoke-restmethod -uri $commentUri -headers $headers -contenttype "application/json" -method Post -body $postBody
+        & $sendThread $lintResultMarkdown 'lint' 'active'
       displayName: 'Post lint comment'
       env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
@@ -270,7 +288,7 @@ jobs:
         try{
           $base = "origin/$($env:SYSTEM_PULLREQUEST_TARGETBRANCH -replace '^refs/heads/','')"
           $summary = ./scripts/Get-MFCommitSummary.ps1 -Base $base -ReportPath $reportPath -ErrorAction Stop
-          #An open thread when a commit would be left out of the release notes by mistake, so it's noticed
+          #An open thread when a commit would be left out of the release notes, with no prefix the project knows, so it's checked
           if($summary.LeftOut){ $status = 'active' }
         }catch{
           "### 📝 Commit Summary`n`n⚠️ Couldn't summarise the commits: $($_.Exception.Message -replace '[<>@]','')`n"|Out-File -FilePath $reportPath -Encoding UTF8
@@ -301,24 +319,40 @@ jobs:
     - pwsh: |
         $folder = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'commitSummary'
         $summaryMarkdown = Get-Content -Path (Join-Path -Path $folder -ChildPath 'commitSummary.md') -Raw
-        #1 is active, 4 is closed. Only the two values the summary job writes are trusted
-        $threadStatus = if((Get-Content -Path (Join-Path -Path $folder -ChildPath 'threadStatus.txt') -Raw).Trim() -eq 'active'){ 1 }else{ 4 }
-        $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-        $headers = @{
-            Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"
-            Accept = 'application/json'
+        #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
+        #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
+        $sendThread = {
+          param([string]$Content, [string]$Name, [string]$Status)
+          $marker = "<!-- moduleforge:$Name -->"
+          $property = "ModuleForge.$Name"
+          #When, and from which push, as an edited comment doesn't show it
+          $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
+          $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
+          $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
+          $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
+          $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
+          $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
+          $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
+          $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
+          if($thread)
+          {
+            Write-Host "Updating thread $($thread.id)"
+            $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
+            $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
+            if("$($thread.status)" -ne $Status)
+            {
+              Write-Host "Changing its status from $($thread.status) to $Status"
+              $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
+            }
+          }else{
+            Write-Host 'Creating a thread'
+            $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
+            $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+          }
         }
-        $postBody = @{
-            comments = @(
-                @{
-                    parentCommentId = 0
-                    content = $summaryMarkdown
-                    commentType = 1
-                }
-            )
-            status = $threadStatus
-        }| ConvertTo-Json -Depth 10
-        Invoke-RestMethod -Uri $commentUri -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+        #Only the two values the summary job writes are trusted. Active while a commit needs checking, closed once none do
+        $threadStatus = if((Get-Content -Path (Join-Path -Path $folder -ChildPath 'threadStatus.txt') -Raw).Trim() -eq 'active'){ 'active' }else{ 'closed' }
+        & $sendThread $summaryMarkdown 'commit-summary' $threadStatus
       displayName: 'Post commit summary comment'
       env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)

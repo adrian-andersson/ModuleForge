@@ -78,13 +78,14 @@ jobs:
           write-host "##vso[task.setvariable variable=toolSources;isOutput=true]$($env:MF_TEST_MODULE_SOURCES)"
           #Failed and skipped tests, and test files that didn't run, for the comment. The first few of each, as the log has them all
           $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath((Get-Location).Path, "$Path") -replace '\\','/' } }
-          $firstLine = { param($ErrorRecord) if($ErrorRecord){ @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() })[0] } }
+          #The error's first line, and the Expected, But was and Actual lines Pester puts under it, as for two strings that differ
+          $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3)) -join "`n" } }
           #Describe › Context › It, and the error of the block whose setup failed when the test has none of its own
           $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join ' › ' }
-          $testError = { param($Test) $message = & $firstLine $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $firstLine $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
+          $testError = { param($Test) $message = & $errorText $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
           $details = [ordered]@{
             failed = @($pesterCapture.Failed | Select-Object -First 20 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File; error = & $testError $_ } })
-            containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $firstLine $_.ErrorRecord } })
+            containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $errorText $_.ErrorRecord } })
             containerCount = [int]$pesterCapture.FailedContainersCount
             skipped = @($pesterCapture.Skipped | Select-Object -First 50 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File } })
           }
@@ -116,6 +117,8 @@ jobs:
   - job: CheckCodeCoverage
     dependsOn: ExecutePester
     condition: succeededOrFailed()
+    #Advisory: the Check Code Coverage step below fails on a miss, which marks the run partially succeeded rather than failed, as the
+    #Pester comment's badge already reports coverage. To make coverage block a merge, delete the continueOnError line below
     continueOnError: true
     variables:
       actual: $[ dependencies.ExecutePester.outputs['RunPester.actualCoverage']]
@@ -175,6 +178,8 @@ jobs:
                 if($value.Length -gt $Max){ $value = $value.Substring(0, $Max) + '…' }
                 $value.Replace('\','\\').Replace('|','\|').Replace('`',"'").Replace('<','&lt;').Replace('>','&gt;').Replace('@',"@$([char]0x200B)")
               }
+              #An error over several lines, each line escaped, then kept apart with <br> in its cell
+              $cellLines = { param($Text) @("$Text" -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { & $cell $_ }) -join '<br>' }
               $failedTests = @($details.failed | Where-Object { $_ -and $_.name })
               $failedFiles = @($details.containers | Where-Object { $_ -and $_.file })
               $skippedTests = @($details.skipped | Where-Object { $_ -and $_.name })
@@ -186,7 +191,7 @@ jobs:
                   '#### ❌ Failed tests'
                   '| Test | File | Error |'
                   '| --- | --- | --- |'
-                  $failedTests.ForEach{ "| $(& $cell $_.name) | $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  $failedTests.ForEach{ "| $(& $cell $_.name) | $(& $cell $_.file 80) | $(& $cellLines $_.error) |" }
                   if($failedCount -gt $failedTests.Count){ "_And $($failedCount - $failedTests.Count) more, in the run's log._" }
                 }
                 if($failedFiles.Count)
@@ -195,7 +200,7 @@ jobs:
                   '#### ⚠️ Test files that didn''t run'
                   '| File | Error |'
                   '| --- | --- |'
-                  $failedFiles.ForEach{ "| $(& $cell $_.file 80) | $(& $cell $_.error) |" }
+                  $failedFiles.ForEach{ "| $(& $cell $_.file 80) | $(& $cellLines $_.error) |" }
                   if($failedFileCount -gt $failedFiles.Count){ "_And $($failedFileCount - $failedFiles.Count) more, in the run's log._" }
                 }
                 if($skippedTests.Count)
@@ -221,37 +226,52 @@ jobs:
                 "**Coverage:**  $($cc)% $badge"
                 "**Target:** $($ccp)%"
                 "`n"
-                "### ℹ️ Runtime Info"
+                '<details><summary>ℹ️ Runtime info</summary>'
+                ''
                 $moduleLines
                 "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                 "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                ''
+                '</details>'
                 "`n"
                 "_This comment was generated automatically by the CI pipeline._"
               ) -join "`n"
             }else{
               $comment = $pesterError
             }
-            write-host "Try and send Pester Results response to Pull Request Comments"
-            $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-            write-host "commentUri : $commentUri"
-            $accToken = $($env:SYSTEM_ACCESSTOKEN)
-            $headers = @{
-              Authorization = "Bearer $accToken"
-              Accept = 'application/json'
-            }
-            $postBody = @{
-              comments = @(
-                @{
-                  parentCommentId = 0
-                  content = $comment
-                  commentType = 1
+            #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
+            #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
+            $sendThread = {
+              param([string]$Content, [string]$Name, [string]$Status)
+              $marker = "<!-- moduleforge:$Name -->"
+              $property = "ModuleForge.$Name"
+              #When, and from which push, as an edited comment doesn't show it
+              $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
+              $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
+              $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
+              $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
+              $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
+              $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
+              $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
+              $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
+              if($thread)
+              {
+                Write-Host "Updating thread $($thread.id)"
+                $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
+                if("$($thread.status)" -ne $Status)
+                {
+                  Write-Host "Changing its status from $($thread.status) to $Status"
+                  $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
                 }
-              )
-              status = 1
-            }| convertTo-Json -depth 10
-
-            write-host 'Try and send comment with rest call'
-            invoke-restmethod -uri $commentUri -headers $headers -contenttype "application/json" -method Post -body $postBody
+              }else{
+                Write-Host 'Creating a thread'
+                $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
+                $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
+              }
+            }
+            write-host 'Sending the Pester results to the pull request'
+            & $sendThread $comment 'pester' 'active'
           }
         displayName: 'Post Pester Results Comment'
         env:
@@ -285,47 +305,6 @@ jobs:
             }
           }
           write-host "Actual Coverage: $actualCoverage`nTarget Coverage: $targetCoverage"
-          if ($env:BUILD_REASON -eq 'PullRequest')
-          {
-            write-host "Try and send code coverage response to Pull Request Comments"
-            $commentUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads?api-version=7.1"
-            write-host "commentUri : $commentUri"
-            $accToken = $($env:SYSTEM_ACCESSTOKEN)
-            $headers = @{
-              Authorization = "Bearer $accToken"
-              Accept = 'application/json'
-            }
-            if($actualCoverage -lt $targetCoverage){
-              write-host 'Build CC Failed Comment'
-              $postBody = @{
-                comments = @(
-                  @{
-                    parentCommentId = 0
-                    content = "❌ Code coverage is below target. Please review the Code Coverage report attached to the Pester Test check"
-                    commentType = 1
-                  }
-                )
-                status = 6
-              }| convertTo-Json -depth 10
-              
-            }else{
-              write-host 'Build CC Success Comment'
-              $postBody = @{
-                comments = @(
-                  @{
-                    parentCommentId = 0
-                    content = "✅ Code coverage is above target. Please review the Code Coverage report attached to the Pester Test check"
-                    commentType = 1
-                  }
-                )
-                status = 4
-              }| convertTo-Json -depth 10
-            }
-            write-host 'Try and send comment with rest call'
-            invoke-restmethod -uri $commentUri -headers $headers -contenttype "application/json" -method Post -body $postBody
-          }
-          
-          
           if($actualCoverage -lt $targetCoverage){
             throw "Code Coverage $($actualCoverage)% is below the required threshold of $($targetCoverage)%"
           }else{
@@ -334,6 +313,5 @@ jobs:
           
         displayName: 'Check Code Coverage'
         env:
-          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           ACTUAL_COVERAGE: $(actual)
           TARGET_COVERAGE: $(target)

@@ -45,11 +45,26 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
 
         #Pester runs by commit, as the GitHub API would list them for ?head_sha=
         $runsBySha = @{}
+        #Runs GitHub only lists from a given call on, standing in for a run it's slow to list
+        $lateRuns = @{}
+        $calls = @{ Count = 0; Sleeps = 0 }
         $invokeGate = {
-            param([hashtable]$Runs)
+            param([hashtable]$Runs, [hashtable]$Late = @{}, [int]$LateFromCall = 0)
             $runsBySha.Clear()
             foreach($key in $Runs.Keys){ $runsBySha[$key] = $Runs[$key] }
-            function Invoke-RestMethod { param($Uri, $Headers) $sha = [regex]::Match($Uri, 'head_sha=([0-9a-f]+)').Groups[1].Value; [PSCustomObject]@{ workflow_runs = @($runsBySha[$sha]) } }
+            $lateRuns.Clear()
+            foreach($key in $Late.Keys){ $lateRuns[$key] = $Late[$key] }
+            $calls.Count = 0
+            $calls.Sleeps = 0
+            function Invoke-RestMethod {
+                param($Uri, $Headers)
+                $calls.Count++
+                if($Uri.Contains('status=')){ throw 'The gate should pick out finished runs itself, not ask the API to' }
+                $sha = [regex]::Match($Uri, 'head_sha=([0-9a-f]+)').Groups[1].Value
+                $found = @($runsBySha[$sha]) + @(if($LateFromCall -and $calls.Count -ge $LateFromCall){ $lateRuns[$sha] })
+                [PSCustomObject]@{ workflow_runs = $found }
+            }
+            function Start-Sleep { param($Seconds) $calls.Sleeps++ }
             $env:GITHUB_REPOSITORY = 'owner/repo'
             $env:GITHUB_TOKEN = 'not-a-token'
             Push-Location $repo
@@ -60,7 +75,7 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
                 Remove-Item Env:GITHUB_REPOSITORY, Env:GITHUB_TOKEN -ErrorAction Ignore
             }
         }
-        $newRun = { param([string]$Conclusion, [string]$When = '2026-12-01T00:00:00Z') [PSCustomObject]@{ conclusion = $Conclusion; created_at = $When; html_url = "https://example.invalid/run/$Conclusion" } }
+        $newRun = { param([string]$Conclusion, [string]$When = '2026-12-01T00:00:00Z', [string]$Status = 'completed') [PSCustomObject]@{ status = $Status; conclusion = $Conclusion; created_at = $When; html_url = "https://example.invalid/run/$Conclusion" } }
     }
 
     AfterAll{
@@ -85,5 +100,29 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
 
     It 'Should fail when Pester never ran on it, whatever ran elsewhere' {
         { & $invokeGate @{ ('0' * 40) = & $newRun 'success' } } | Should -Throw '*No finished Pester run*'
+    }
+
+    It 'Should look twice more before failing, waiting between, and say a re-run may help' {
+        { & $invokeGate @{} } | Should -Throw '*re-run this job*'
+        $calls.Sleeps | Should -Be 2
+        #Two commits for a merge, three tries each
+        $calls.Count | Should -Be 6
+    }
+
+    It 'Should pass when GitHub only lists the run on a later look' {
+        "$(& $invokeGate -Runs @{} -Late @{ $prHead = & $newRun 'success' } -LateFromCall 3)" | Should -BeLike '*Pester passed on*'
+        $calls.Sleeps | Should -Be 1
+    }
+
+    It 'Should skip a newer run that hasn''t finished, and use the latest finished one' {
+        "$(& $invokeGate @{ $prHead = @((& $newRun 'success' '2026-12-01T00:00:00Z'), (& $newRun '' '2026-12-02T00:00:00Z' 'in_progress')) })" | Should -BeLike '*Pester passed on*'
+    }
+
+    It 'Should not count a run that hasn''t finished as a pass' {
+        { & $invokeGate @{ $prHead = & $newRun '' '2026-12-02T00:00:00Z' 'in_progress' } } | Should -Throw '*No finished Pester run*'
+    }
+
+    It 'Should log how many runs it found on each commit, by status' {
+        "$(& $invokeGate @{ $prHead = @((& $newRun 'success'), (& $newRun '' '2026-12-02T00:00:00Z' 'queued')) })" | Should -BeLike '*Pester runs on*1 completed, 1 queued*'
     }
 }

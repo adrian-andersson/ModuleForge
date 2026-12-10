@@ -8,7 +8,10 @@ function Invoke-MFPreFlight
             Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
               ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                              A Warning when CI would build with a different one, such as a prerelease the pin doesn't
-                             allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
+                             allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases.
+                             Also against the newest on the PowerShell Gallery: a Warning when it's behind, with the
+                             Update-PSResource command to catch up. Ahead, as a build from source is, is fine. An
+                             unreachable gallery is noted in the Summary, and gives up after 10 seconds
               Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                              reports. A Warning when any are outdated or missing
               Commits        the branch's commits, since it left the default branch, or since the last release on the
@@ -16,6 +19,8 @@ function Invoke-MFPreFlight
                              it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
                              it reads poorly as a line in the notes, without changing the status
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
+                             The Detail gives each failed test's file and line, its name, and its error, with the Expected
+                             and But was lines under it, then each test file that failed outside a test.
                              -TestScope Changed runs only the tests for the files changed since the branch left the
                              default branch, without coverage: a quicker check while you work, but the full run is the one
                              that counts, as a test that only uses a changed function through another isn't found.
@@ -53,7 +58,7 @@ function Invoke-MFPreFlight
             ----         ------   -------- -------
             ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
             Templates    Passed   00:00:01 14 current, 1 changed by you
-            Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes by mistake
+            Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
             Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
             Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
@@ -103,7 +108,7 @@ function Invoke-MFPreFlight
                 "Status": "Failed",
                 "Duration": "00:00:09",
                 "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
-                "Detail": [ "Get-Report.Should total each line" ]
+                "Detail": [ "source/public/Get-Report.Tests.ps1:12 Get-Report.Should total each line: Expected 3, but got 2." ]
               },
               ...
             ]
@@ -168,6 +173,31 @@ function Invoke-MFPreFlight
             $prerelease = $moduleForge.PrivateData.PSData.Prerelease
             "$($moduleForge.Version)$(if($prerelease){ "-$prerelease" })"
         }
+
+        #Run in the Tests and BuildTest checks' new processes: a line for each failed test, as Lint gives each finding, with
+        #where it is, its name, and why: the error's first line, and the Expected and But was lines Pester puts under it.
+        #A test with no error of its own gets the error of the setup that failed. Then each test file that failed outside a test
+        $failedTestLines = @'
+$failedTestLines = {
+    param($Run)
+    $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath($PWD.ProviderPath, "$Path").Replace('\', '/') } }
+    $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3) | ForEach-Object { $_.Trim() }) -join ' | ' } }
+    foreach($test in $Run.Failed)
+    {
+        $message = & $errorText $test.ErrorRecord
+        $block = $test.Block
+        while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }
+        $at = & $relative $test.ScriptBlock.File
+        if($test.ScriptBlock.StartPosition.StartLine){ $at += ":$($test.ScriptBlock.StartPosition.StartLine)" }
+        '{0} {1}: {2}' -f $at, $test.ExpandedPath, $(if($message){ $message }else{ 'Didn''t run, as its setup failed' })
+    }
+    foreach($container in @($Run.Containers | Where-Object Result -eq 'Failed'))
+    {
+        $file = if($container.Item.FullName){ $container.Item.FullName }else{ $container.Item }
+        'Container: {0}: {1}' -f (& $relative $file), (& $errorText $container.ErrorRecord)
+    }
+}
+'@
 
         $newResult = {
             param([string]$Step, [string]$Status, [string]$Summary, $Detail)
@@ -321,7 +351,7 @@ function Invoke-MFPreFlight
                         {
                             & $newResult $step 'Passed' "No commits $from"
                         }elseif($problems.Count){
-                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes by mistake$noteSummary" @($problems + $notes)
+                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes, with no prefix this project knows$noteSummary" @($problems + $notes)
                         }else{
                             #Not 'each in the release notes', as known prefixes such as chore: are left out on purpose
                             & $newResult $step 'Passed' "$($commits.Count) commits $from, each with a prefix this project knows$noteSummary" @($notes)
@@ -348,7 +378,15 @@ function Invoke-MFPreFlight
                         & $newResult $step 'Skipped' 'Not run from the ModuleForge module, so its version is unknown'
                     }else{
                         $pinStatus = Get-MFDependencyPinStatus -Version $moduleForgeVersion -Pin $pin
-                        & $newResult $step $pinStatus.Status $pinStatus.Summary
+                        #And against the newest on the gallery. Offline, or a slow gallery, is a note, never a failure
+                        $galleryStatus = try{
+                            $gallery = Find-MFGalleryModuleVersion -Name 'ModuleForge' -ErrorAction Stop
+                            Get-MFGalleryVersionStatus -Version $moduleForgeVersion -Stable $gallery.Stable -Latest $gallery.Latest
+                        }catch{
+                            [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
+                        }
+                        $status = if('Warning' -in $pinStatus.Status, $galleryStatus.Status){ 'Warning' }else{ $pinStatus.Status }
+                        & $newResult $step $status "$($pinStatus.Summary); $($galleryStatus.Summary)"
                     }
                 }
                 'Tests' {
@@ -395,10 +433,11 @@ function Invoke-MFPreFlight
                     $progress.Detail = 'finding the tests'
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
 `$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
+$failedTestLines
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
     Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
-    FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) + @(`$r.Containers | Where-Object Result -eq 'Failed' | ForEach-Object { "Container: `$(`$_.Item)" })
+    FailedTests = @(& `$failedTestLines `$r)
 }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
@@ -492,7 +531,8 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 `$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
 `$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
-`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(`$r.Failed | ForEach-Object { `$_.ExpandedPath }) }
+$failedTestLines
+`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(& `$failedTestLines `$r) }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }

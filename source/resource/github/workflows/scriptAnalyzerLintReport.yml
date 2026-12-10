@@ -178,10 +178,13 @@ jobs:
                     '- _Check the workflow output for more details_'
                     '- _See [the invoke-scriptAnalyzer documentation from microsoft](https://learn.microsoft.com/en-us/powershell/module/psscriptanalyzer/invoke-scriptanalyzer) for information on how to suppress false positives_'
                     ''
-                    "### ℹ️ Runtime Info"
+                    '<details><summary>ℹ️ Runtime info</summary>'
+                    ''
                     "**PSScriptAnalyzer:** $psScriptAnalyzerVer$(if($env:MF_PSSA_SOURCE){" · $($env:MF_PSSA_SOURCE)"})"
                     "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                     "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                    ''
+                    '</details>'
                     ''
                     '_This comment was generated automatically by the CI pipeline._'
                     ''
@@ -198,10 +201,13 @@ jobs:
                     ''
                     "$scanSummary"
                     ''
-                    "### ℹ️ Runtime Info"
+                    '<details><summary>ℹ️ Runtime info</summary>'
+                    ''
                     "**PSScriptAnalyzer:** $psScriptAnalyzerVer$(if($env:MF_PSSA_SOURCE){" · $($env:MF_PSSA_SOURCE)"})"
                     "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
                     "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+                    ''
+                    '</details>'
                     ''
                     '_This comment was generated automatically by the CI pipeline._'
                     ''

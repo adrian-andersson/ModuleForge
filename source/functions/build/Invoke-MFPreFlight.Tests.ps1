@@ -13,6 +13,8 @@ BeforeAll{
         'Get-MFProjectRoot.ps1'
         'Test-MFVersionInRange.ps1'
         'Get-MFDependencyPinStatus.ps1'
+        'Find-MFGalleryModuleVersion.ps1'
+        'Get-MFGalleryVersionStatus.ps1'
         'Invoke-MFChildPowerShell.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
@@ -24,6 +26,8 @@ BeforeAll{
         'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    #Never ask the real gallery from these tests
+    Mock Find-MFGalleryModuleVersion { [PSCustomObject]@{ Stable = [semver]'1.4.1'; Latest = [semver]'1.5.0-prev017' } }
     #Stand-ins, mocked in each test, for what the release notes check calls
     function Get-MFGitChangeLog { param([switch]$FromLastTag, [switch]$FromLastStable) }
     function Get-MFProjectTemplate { param([string]$ModulePath, [string]$ConfigFile) }
@@ -120,6 +124,30 @@ Describe 'Invoke-MFPreFlight when checks fail' {
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'failingTest') -Skip (& $skipAllBut 'Tests'))[0]
         $tests.Status | Should -Be 'Failed'
         $tests.Detail | Should -Be @('Get-Thing.Should work')
+    }
+
+    It 'Should list each failed test with its file, line and error, and the Expected and But was lines, from a real run' {
+        #A real Pester run in a new process, with a project script that runs the fixture's tests as Invoke-MFPester.ps1 would
+        $project = & $newProject 'realFailures'
+        Set-Content -Path (Join-Path $project 'scripts/Invoke-MFPester.ps1') -Value 'param($Verbosity, [switch]$SkipCodeCoverage, $TestPath) Invoke-Pester -Path (Join-Path $PSScriptRoot ''..'' ''tests'') -PassThru -Output None'
+        $null = New-Item -ItemType Directory -Path (Join-Path $project 'tests')
+        Set-Content -Path (Join-Path $project 'tests/Get-Thing.Tests.ps1') -Value @'
+Describe 'Get-Thing' {
+    It 'adds' { 1 + 1 | Should -Be 3 }
+    It 'names' { 'abc' | Should -Be 'abd' }
+}
+Describe 'Setup' {
+    BeforeAll { throw 'setup broke' }
+    It 'never runs' { }
+}
+'@
+        Set-Content -Path (Join-Path $project 'tests/Broken.Tests.ps1') -Value "throw 'cannot load'"
+        $tests = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Tests'))[0]
+        $tests.Status | Should -Be 'Failed'
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:2 Get-Thing.adds: Expected 3, but got 2.'
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:3 Get-Thing.names: Expected strings to be the same, but they were different. | Expected: ''abd'' | But was:  ''abc'''
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:7 Setup.never runs: setup broke'
+        @($tests.Detail | Where-Object { $_ -like 'Container: tests/Broken.Tests.ps1: cannot load*' }).Count | Should -Be 1
     }
 
     It 'Should fail the tests when a test file fails outside a test, though every test passed' {
@@ -380,7 +408,7 @@ Describe 'Invoke-MFPreFlight Commits' {
         ) }
         $commits = @(Invoke-MFPreFlight -ModulePath (& $newProject 'badCommits') -Skip (& $skipAllBut 'Commits'))[0]
         $commits.Status | Should -Be 'Warning'
-        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes by mistake, and 1 with a long subject'
+        $commits.Summary | Should -Be '2 of 5 commits since v1.2.0 would be left out of the release notes, with no prefix this project knows, and 1 with a long subject'
         ($commits.Detail -join "`n") | Should -BeLike "*bbb2222*no prefix*"
         ($commits.Detail -join "`n") | Should -BeLike "*ccc3333*feature: isn't a prefix this project knows*"
         ($commits.Detail -join "`n") | Should -BeLike "*ddd4444*125 characters. 120 or fewer reads better*"

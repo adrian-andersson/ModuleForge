@@ -36,6 +36,7 @@ BeforeAll{ . $PSCommandPath.Replace('.Tests.ps1','.ps1') }
 Describe 'Get-A' {
     It 'passes' { Get-A | Should -Be 1 }
     It 'fails with | a pipe and @someone' { Get-A | Should -Be 2 }
+    It 'compares strings' { 'a<b>c' | Should -Be 'a<b>d' }
     It 'is skipped' -Skip { }
 }
 '@
@@ -56,7 +57,7 @@ Describe 'Pester comment in the <Name>' -ForEach $workflows {
         #The test job's lines run after a real Pester run, in another process, so this one isn't disturbed
         $script = "Set-Location '$fixture'`n`$pesterCapture = Invoke-Pester -Path ./source -PassThru -Output None`n$collect`n`$detailsEncoded"
         $env:PESTER_DETAILS = pwsh -NoProfile -Command $script | Select-Object -Last 1
-        $failedCount = 2
+        $failedCount = 3
         $skippedCount = 1
         . ([scriptblock]::Create($render))
         $comment = $detailLines -join "`n"
@@ -68,6 +69,13 @@ Describe 'Pester comment in the <Name>' -ForEach $workflows {
     It 'Should list each failed test, by its blocks and name, with its file and error' {
         $comment.Contains('| Get-A › fails with \| a pipe and @') | Should -BeTrue
         $comment.Contains('| source/functions/Get-A.Tests.ps1 | Expected 2, but got 1. |') | Should -BeTrue
+    }
+    It 'Should add the Expected and But was lines under an error, a line each, escaped' {
+        $comment.Contains("| Get-A › compares strings | source/functions/Get-A.Tests.ps1 | Expected strings to be the same, but they were different.<br>Expected: 'a&lt;b&gt;d'<br>But was:  'a&lt;b&gt;c' |") | Should -BeTrue
+    }
+    It 'Should leave out the lines between, such as where the strings differ' {
+        $comment.Contains('Strings differ at index') | Should -BeFalse
+        $comment.Contains('--^') | Should -BeFalse
     }
     It 'Should give a test with no error of its own the error of the setup that failed' {
         $comment.Contains('| B › x | source/functions/Get-B.Tests.ps1 | cannot load &lt;b&gt;this&lt;/b&gt; |') | Should -BeTrue
