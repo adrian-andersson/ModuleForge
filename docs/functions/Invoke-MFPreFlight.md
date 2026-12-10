@@ -34,7 +34,12 @@ This cmdlet has the following aliases,
 Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
   ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                  A Warning when CI would build with a different one, such as a prerelease the pin doesn't
-                 allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases
+                 allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases.
+                 Also against the newest on the PowerShell Gallery: a Warning when it's behind, with the
+                 Update-PSResource command to catch up.
+Ahead, as a build from source is, is fine.
+An
+                 unreachable gallery is noted in the Summary, and gives up after 10 seconds
   Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                  reports.
 A Warning when any are outdated or missing
@@ -45,6 +50,8 @@ A Warning for a subject with no prefix, or one the project doesn't know, as
 A subject over 120 characters is noted in the Detail, as
                  it reads poorly as a line in the notes, without changing the status
   Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
+                 The Detail gives each failed test's file and line, its name, and its error, with the Expected
+                 and But was lines under it, then each test file that failed outside a test.
                  -TestScope Changed runs only the tests for the files changed since the branch left the
                  default branch, without coverage: a quicker check while you work, but the full run is the one
                  that counts, as a test that only uses a changed function through another isn't found.
@@ -91,7 +98,7 @@ Step         Status   Duration Summary
 ----         ------   -------- -------
 ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
 Templates    Passed   00:00:01 14 current, 1 changed by you
-Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes by mistake
+Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
 Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
 Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
 ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
@@ -148,7 +155,7 @@ names of the tests that failed, without a table cutting anything off.
     "Status": "Failed",
     "Duration": "00:00:09",
     "Summary": "30 passed, 1 failed, from 5 test files for the 3 files changed since it left main...",
-    "Detail": [ "Get-Report.Should total each line" ]
+    "Detail": [ "source/public/Get-Report.Tests.ps1:12 Get-Report.Should total each line: Expected 3, but got 2." ]
   },
   ...
 ]
