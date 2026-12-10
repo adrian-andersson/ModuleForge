@@ -30,6 +30,10 @@
         Microsoft.PowerShell.PSResourceGet does all the installing, so it can't come from the file. PowerShell
         7.4 and newer include it. If it is missing or older than 1.0.0, it is installed with Install-Module.
 
+        A brief outage of the feed, such as a 502 Bad Gateway from PSGallery, a timeout or a lost connection, is
+        tried twice more, 10 then 20 seconds apart, with a warning, before the install fails. Any other error fails
+        at once.
+
         Does not import or depend on ModuleForge. Safe to run in a clean CI environment.
 
     .EXAMPLE
@@ -80,6 +84,28 @@ PARAM(
 
 #Modules every ModuleForge project needs, used when the file is missing
 $essentialModules = 'ModuleForge','Pester','PSScriptAnalyzer'
+
+function Invoke-MFInstallWithRetry
+{
+    #A feed such as PSGallery can have a brief outage, such as a 502 Bad Gateway, so an install is tried twice more,
+    #10 then 20 seconds apart, before failing. Only for an error that looks temporary: a 5xx response, a timeout, or a
+    #lost connection. Anything else, such as a pin no version matches, fails at once
+    PARAM([scriptblock]$Install, [string]$What)
+    $delays = 10, 20
+    for($attempt = 1; ; $attempt++)
+    {
+        try{
+            return (& $Install)
+        }catch{
+            $message = "$($_.Exception.Message)"
+            $temporary = $message -match 'status code\D*5\d\d\b|\b(Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error)\b|timed out|\btimeout\b|connection (was )?(reset|closed|refused|aborted)|No such host|temporarily'
+            if(!$temporary -or $attempt -gt $delays.Count){ throw }
+            $wait = $delays[$attempt - 1]
+            Write-Warning "Installing $What failed, in a way that looks temporary: $(@($message -split '\r?\n')[0]) Trying again in $wait seconds, $attempt of $($delays.Count)"
+            Start-Sleep -Seconds $wait
+        }
+    }
+}
 
 if(!$ProjectPath)
 {
@@ -225,7 +251,7 @@ if($fromFile.Count)
 {
     Write-Verbose "Installing from $($DependencyFile): $($fromFile.Keys -join ', ')"
     try{
-        Install-PSResource -RequiredResource $fromFile -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop
+        Invoke-MFInstallWithRetry -What ($fromFile.Keys -join ', ') -Install { Install-PSResource -RequiredResource $fromFile -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop }
     }catch{
         #A range installs only stable versions without prerelease = 'true', so one with no stable version in it fails
         $hint = foreach($moduleName in $fromFile.Keys)
@@ -255,7 +281,7 @@ foreach($moduleName in $fromGallery)
     {
         $gallerySplat.Prerelease = $true
     }
-    Install-PSResource @gallerySplat
+    Invoke-MFInstallWithRetry -What $moduleName -Install { Install-PSResource @gallerySplat }
 }
 
 #Report the version each module resolved to. For a pinned module that is the newest installed copy the pin

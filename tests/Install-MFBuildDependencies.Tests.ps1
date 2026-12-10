@@ -129,6 +129,55 @@ Describe 'Install-MFBuildDependencies' {
     }
 }
 
+Describe 'Install-MFBuildDependencies when the feed has a brief outage' {
+    BeforeAll{
+        #What PSResourceGet said when PSGallery had a brief outage
+        $badGateway = "Response status code does not indicate success: 502 (Bad Gateway).`nRequest sent: 'https://www.powershellgallery.com/api/v2/FindPackagesById()'"
+    }
+    BeforeEach{
+        Mock Install-Module {}
+        Mock Get-InstalledPSResource { [PSCustomObject]@{ Name = $Name; Version = [version]'1.0.0'; Prerelease = $null } }
+        Mock Start-Sleep {}
+        $script:calls = 0
+    }
+
+    It 'Should try a pinned install again after a 502, waiting 10 seconds, and carry on when it works' {
+        Mock Install-PSResource { $script:calls++; if($script:calls -eq 1){ throw $badGateway } }
+        $result = & $scriptPath -ProjectPath (New-TestProject $pinned) -Name Pester -WarningVariable warned -WarningAction SilentlyContinue
+        $result.Version | Should -Be '1.0.0'
+        Should -Invoke Install-PSResource -Times 2 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 10 }
+        "$warned" | Should -BeLike '*Installing Pester failed, in a way that looks temporary: Response status code does not indicate success: 502 (Bad Gateway).*again in 10 seconds, 1 of 2*'
+    }
+
+    It 'Should try an install from PSGallery again too' {
+        Mock Install-PSResource { $script:calls++; if($script:calls -eq 1){ throw 'The operation has timed out.' } }
+        $null = & $scriptPath -ProjectPath (New-TestProject $pinned) -Name Pester -Source PSGallery -WarningAction SilentlyContinue
+        Should -Invoke Install-PSResource -Times 2 -Exactly -ParameterFilter { $Name -eq 'Pester' }
+    }
+
+    It 'Should give up after three tries, 10 then 20 seconds apart, with the feed''s error' {
+        Mock Install-PSResource { $script:calls++; throw $badGateway }
+        { & $scriptPath -ProjectPath (New-TestProject $pinned) -Name Pester -WarningAction SilentlyContinue } | Should -Throw '*502 (Bad Gateway)*'
+        Should -Invoke Install-PSResource -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 10 }
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 20 }
+    }
+
+    It 'Should not try again for an error that isn''t temporary, such as a pin no version matches' {
+        Mock Install-PSResource { throw 'Package(s) Pester could not be installed from repository PSGallery.' }
+        { & $scriptPath -ProjectPath (New-TestProject $pinned) -Name Pester } | Should -Throw '*could not be installed*'
+        Should -Invoke Install-PSResource -Times 1 -Exactly
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'Should still give the prerelease range hint when it gives up' {
+        Mock Install-PSResource { throw 'Package(s) ModuleForge could not be installed from repository PSGallery.' }
+        $project = New-TestProject "@{ 'ModuleForge' = @{ version = '[1.5.0-prev005, 2.0.0)'; repository = 'PSGallery' } }"
+        { & $scriptPath -ProjectPath $project -Name ModuleForge } | Should -Throw '*prerelease = ''true''*'
+    }
+}
+
 Describe 'Install-MFBuildDependencies -ForTests' {
     BeforeEach{
         Mock Install-PSResource {}
