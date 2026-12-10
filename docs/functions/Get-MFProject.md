@@ -38,7 +38,10 @@ Everything a person or an AI assistant needs at the start of a session, without 
                            read as a version, in VersionTags
   the next release         the Release choice the changes since the last stable release need, as
                            Invoke-MFPreFlight works it out, with the commits that decided it
-  its templates            how many of the files ModuleForge manages are current, outdated, missing or changed
+  its templates            how many of the files ModuleForge manages are current, outdated, missing or changed,
+                           in Templates, and in TemplateDetail each one that isn't current, with its path in
+                           the project.
+Get-MFProjectTemplate lists every file, current ones too
 
 Run from anywhere inside the project.
 It reads files and git, and runs no tests or builds, so it takes about a
