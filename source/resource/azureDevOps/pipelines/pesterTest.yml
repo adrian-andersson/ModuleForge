@@ -303,49 +303,6 @@ jobs:
             }
           }
           write-host "Actual Coverage: $actualCoverage`nTarget Coverage: $targetCoverage"
-          if ($env:BUILD_REASON -eq 'PullRequest')
-          {
-            #One thread per report, edited in place on each run, as the Project Rules comment is. Found by its property, or the marker
-            #its first comment starts with. Status by name, active, pending or closed, as the API gives it back that way
-            $sendThread = {
-              param([string]$Content, [string]$Name, [string]$Status)
-              $marker = "<!-- moduleforge:$Name -->"
-              $property = "ModuleForge.$Name"
-              #When, and from which push, as an edited comment doesn't show it
-              $runUrl = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$([uri]::EscapeDataString("$env:SYSTEM_TEAMPROJECT"))/_build/results?buildId=$($env:BUILD_BUILDID)"
-              $commit = if($env:SYSTEM_PULLREQUEST_SOURCECOMMITID -match '^[0-9a-f]{7,40}$'){ $env:SYSTEM_PULLREQUEST_SOURCECOMMITID.Substring(0,7) }else{ 'unknown' }
-              $attempt = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ ", attempt $($env:SYSTEM_JOBATTEMPT)" }
-              $body = "$marker`n$($Content.TrimEnd())`n`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [build $($env:BUILD_BUILDNUMBER)$attempt]($runUrl)_`n"
-              $threadsUri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_NAME)/pullRequests/$($env:SYSTEM_PULLREQUEST_PULLREQUESTID)/threads"
-              $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)"; Accept = 'application/json' }
-              $threads = @((Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -Method Get).value)
-              $thread = @($threads | Where-Object { $_ -and !$_.isDeleted -and ($_.properties.$property -or "$(@($_.comments)[0].content)".StartsWith($marker)) })[0]
-              if($thread)
-              {
-                Write-Host "Updating thread $($thread.id)"
-                $commentBody = @{ content = $body } | ConvertTo-Json -Depth 10
-                $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)/comments/$(@($thread.comments)[0].id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body $commentBody
-                if("$($thread.status)" -ne $Status)
-                {
-                  Write-Host "Changing its status from $($thread.status) to $Status"
-                  $null = Invoke-RestMethod -Uri "$threadsUri/$($thread.id)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Patch -Body (@{ status = $Status } | ConvertTo-Json -Depth 10)
-                }
-              }else{
-                Write-Host 'Creating a thread'
-                $postBody = @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = $Status; properties = @{ $property = 'true' } } | ConvertTo-Json -Depth 10
-                $null = Invoke-RestMethod -Uri "$($threadsUri)?api-version=7.1" -Headers $headers -ContentType 'application/json' -Method Post -Body $postBody
-              }
-            }
-            write-host 'Sending the code coverage to the pull request'
-            #Pending while coverage is below the target, and closed once it's above
-            if($actualCoverage -lt $targetCoverage){
-              & $sendThread '❌ Code coverage is below target. Please review the Code Coverage report attached to the Pester Test check' 'coverage' 'pending'
-            }else{
-              & $sendThread '✅ Code coverage is above target. Please review the Code Coverage report attached to the Pester Test check' 'coverage' 'closed'
-            }
-          }
-          
-          
           if($actualCoverage -lt $targetCoverage){
             throw "Code Coverage $($actualCoverage)% is below the required threshold of $($targetCoverage)%"
           }else{
@@ -354,6 +311,5 @@ jobs:
           
         displayName: 'Check Code Coverage'
         env:
-          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
           ACTUAL_COVERAGE: $(actual)
           TARGET_COVERAGE: $(target)

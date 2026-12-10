@@ -11,7 +11,6 @@ BeforeDiscovery{
     $pipelineFolder = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines'
     $comments = @(
         @{ Report = 'Pester results'; Path = Join-Path $pipelineFolder 'pesterTest.yml'; Copy = 0; Call = "& `$sendThread `$comment 'pester' 'active'" }
-        @{ Report = 'code coverage'; Path = Join-Path $pipelineFolder 'pesterTest.yml'; Copy = 1; Call = "'coverage' 'pending'" }
         @{ Report = 'lint'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 0; Call = "& `$sendThread `$lintResultMarkdown 'lint' 'active'" }
         @{ Report = 'Commit Summary'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 1; Call = "& `$sendThread `$summaryMarkdown 'commit-summary' `$threadStatus" }
     )
@@ -70,7 +69,7 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
     It 'has the same $sendThread as every other comment' {
         $folder = Split-Path -Path $Path -Parent
         $all = @('pesterTest.yml', 'scriptAnalyzerLintReport.yml' | ForEach-Object { Get-SendThreadBlock -Path (Join-Path $folder $_) })
-        $all.Count | Should -Be 4
+        $all.Count | Should -Be 3
         @($all | Select-Object -Unique).Count | Should -Be 1
     }
 
@@ -127,5 +126,47 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
         )
         & $sendThread 'The report' 'example' 'active'
         $script:calls[1].Method | Should -Be 'Post'
+    }
+}
+
+Describe 'Azure DevOps Check Code Coverage step' {
+    BeforeAll{
+        $projectRoot = $PSScriptRoot
+        while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent }
+        $lines = (Get-Content -Path (Join-Path $projectRoot 'source/resource/azureDevOps/pipelines/pesterTest.yml') -Raw) -split '\r?\n'
+        $display = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq "displayName: 'Check Code Coverage'" })
+        $first = [array]::FindLastIndex($lines, $display, [Predicate[string]]{ param($l) $l.Trim() -eq '- pwsh: |' }) + 1
+        $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
+        $code = ($lines[$first..($display - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
+        $check = [scriptblock]::Create($code)
+        $stepEnv = ($lines[$display..($display + 5)] -join "`n")
+    }
+
+    BeforeEach{
+        Mock Invoke-RestMethod {}
+        Mock Write-Host {}
+        $env:BUILD_REASON = 'PullRequest'
+    }
+
+    AfterAll{
+        'BUILD_REASON', 'ACTUAL_COVERAGE', 'TARGET_COVERAGE' | ForEach-Object { Remove-Item -Path "env:$_" -ErrorAction SilentlyContinue }
+    }
+
+    It 'fails below the target, without commenting, as the Pester comment shows coverage' {
+        $env:ACTUAL_COVERAGE = '40'
+        $env:TARGET_COVERAGE = '75'
+        { & $check } | Should -Throw '*40% is below the required threshold of 75%*'
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'passes at the target, without commenting' {
+        $env:ACTUAL_COVERAGE = '75'
+        $env:TARGET_COVERAGE = '75'
+        { & $check } | Should -Not -Throw
+        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    }
+
+    It 'is given no access token, as it posts nothing' {
+        $stepEnv.Contains('SYSTEM_ACCESSTOKEN') | Should -BeFalse
     }
 }
