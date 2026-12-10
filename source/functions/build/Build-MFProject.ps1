@@ -477,11 +477,13 @@ function Build-MFProject
 
         if($ReleaseNotes)
         {
-            #Add the release notes if they were included
-            $splatManifest.releaseNotes = $ReleaseNotes
+            #Add the release notes if they were included. Shortened, with a link to the full notes, as PSGallery refuses a
+            #manifest whose notes are over 10,600 characters, and a whole series' can be. The GitHub release keeps them in full
+            $manifestNotes = Limit-MFReleaseNote -ReleaseNotes $ReleaseNotes -Version $Version -ProjectUri $config.projectUri
+            $splatManifest.releaseNotes = $manifestNotes
             if($IncludeReleaseNotesInDescription)
             {
-                $splatManifest.Description = "$($config.Description)`n`n$($ReleaseNotes)"
+                $splatManifest.Description = "$($config.Description)`n`n$($manifestNotes)"
             }
         }
         #Add the extra bits if present

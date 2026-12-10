@@ -30,6 +30,7 @@ BeforeAll{
         'Add-MFRepositoryXmlData.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
+        'Limit-MFReleaseNote.ps1'
     )
     $dependencies.ForEach{ . $_ }
     
@@ -419,6 +420,25 @@ describe 'Build-MFProject with ReleaseNotes' {
     it 'Should have release notes appended to the description' {
         $manifest = Import-PowerShellDataFile (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
         $manifest.Description | Should -BeLike '*Test release notes*'
+    }
+}
+
+describe 'Build-MFProject with release notes too long for PSGallery' {
+    beforeAll {
+        Set-Location $testPath
+        #A whole series' notes, over the 10,600 characters PSGallery takes
+        $longNotes = (@('# Complete Series Change Log', '') + @(1..400 | ForEach-Object { "- feat number $_ does a thing worth reading about" })) -join "`n"
+        Build-MFProject -version '1.0.0' -ReleaseNotes $longNotes -IncludeReleaseNotesInDescription
+    }
+    it 'Should shorten the manifest''s notes, saying where the full notes are' {
+        $manifest = Import-PowerShellDataFile (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
+        $manifest.PrivateData.PSData.ReleaseNotes.Length | Should -BeLessOrEqual 2000
+        $manifest.PrivateData.PSData.ReleaseNotes | Should -BeLike '# Complete Series Change Log*_Shortened to fit the module manifest. The full release notes*'
+    }
+    it 'Should put the shortened notes in the description' {
+        $manifest = Import-PowerShellDataFile (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
+        $manifest.Description | Should -BeLike '*_Shortened to fit the module manifest.*'
+        $manifest.Description.Length | Should -BeLessThan 2500
     }
 }
 

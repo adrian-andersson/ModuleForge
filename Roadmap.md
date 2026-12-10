@@ -172,6 +172,10 @@ From reviewing 1.5.0-prev017, decided on 2026-12-10, to finish the 1.5.0 series:
 - [x] **`-TestScope Changed` and `Affected` report only scripts under source with no test** (1.5.0-prev020), rather than every workflow, template and README changed. **Done:** in `Get-MFChangedTest`. A file a test names still has that test run
 - [x] **The Commit Summary's release line says what it couldn't count** (1.5.0-prev020), so commits with no prefix it knows don't make a patch look certain. **Done:** "no new features or breaking changes in the N commits with a prefix this project knows, so a patch is recommended", then how many weren't counted, for a minor or major too. With no known prefix at all, it doesn't recommend one
 
+## v1.5.1
+
+- [x] **Release notes are shortened to fit the module manifest** (1.5.1-prev001), after PSGallery refused 1.5.0, whose 11,490 characters of notes were over its 10,600. **Done:** `Build-MFProject` cuts the manifest's notes, and the description's with `-IncludeReleaseNotesInDescription`, to 2,000 characters at the end of a line, ending with a link to the full notes: the GitHub release from a github.com project URI, or the project URI. The GitHub release keeps them in full. A private `Limit-MFReleaseNote` does the cutting
+
 ## v1.6.0
 
 - [ ] Optional code-signing support in the pipeline - keep it simple: the workflow checks for a code-signing cert and, if present, signs the module **before** the local publish step. Opt-in (no cert = no-op), so it never gets in the way. Design note: signing is intentionally not used by MF's own pipeline; the hard part is testing it (would require handling a real private+public key pair), so the test story needs thought. Pairs with the docs signing tutorial below. Moved from 1.4.0: it needs to be done well, not quickly Moved from 1.5.0 on 2026-12-06, as it needs a real key pair to test properly
