@@ -269,7 +269,7 @@ $others = @($seriesCounted.Where({ !$branchHashes.Contains($_.ShortHash) }))
 $otherBreaking = @($others.Where({ $_.Outcome -eq 'Breaking' })).Count
 $otherFeatures = @($others.Where({ $_.Outcome -ne 'Breaking' -and $_.Prefix -eq 'feat' })).Count
 $sinceStable = if($stableTag){ "since $(& $escape $stableTag.Tag)" }else{ 'so far' }
-$branchWhat = if($breaking){ "$(& $plural $breaking 'breaking change') in this branch" }elseif($features){ "$(& $plural $features 'new feature') in this branch" }else{ 'No new features or breaking changes in this branch' }
+$branchWhat = if($breaking){ "$(& $plural $breaking 'breaking change') in this branch" }elseif($features){ "$(& $plural $features 'new feature') in this branch" }elseif($release -eq 'none'){ 'Nothing in this branch reaches the release notes' }else{ 'No new features or breaking changes in this branch' }
 $branchWhat = $branchWhat.Substring(0,1).ToUpper() + $branchWhat.Substring(1)
 $alsoMerged = if($otherBreaking){ ", and $(& $plural $otherBreaking 'breaking change') already merged $sinceStable" }elseif($otherFeatures){ ", and $(& $plural $otherFeatures 'new feature') already merged $sinceStable" }
 #Three lines: why, the choice, and the version it makes from the latest. Two trailing spaces break the line in
@@ -279,7 +279,7 @@ $changeName = if($needs -eq 'major'){ 'a breaking change' }else{ 'a new feature'
 $why = if(!$latestTag){
     "$branchWhat. There's no version tag yet, so this is the first release. _If the project has released before, its tags weren't fetched_"
 }elseif($nextChoice -like 'New Prerelease Series*' -and $seriesStarted){
-    "$branchWhat$alsoMerged. The $seriesName series is a $seriesLevel series, so it can't take $changeName"
+    "$branchWhat$alsoMerged. The $seriesName series is a $seriesLevel series, so it shouldn't take $changeName"
 }elseif($nextChoice -like 'New Prerelease Series*'){
     "$branchWhat$alsoMerged"
 }elseif($seriesStarted -and !$stableTag){
@@ -316,9 +316,10 @@ $optionFor = { param([string]$Choice)
     if($option){ "``$($option[0].Replace('``', "'"))``" }else{ "**$Choice**" }
 }
 $how = "run Build and Release, and choose $(& $optionFor $nextChoice)$(if($promoteVersion){ ", or $(& $optionFor 'Promote to Stable') once it's tested" })"
-$releaseLine = if($release -eq 'none'){
-    if($commits){ '**Recommend:** no release of its own, as nothing here reaches the release notes' }
-}elseif($mistakes -and !$known){
+#A branch with nothing for the release notes still says what the next release needs, as a chore can be what's merged before it
+if($release -eq 'none'){ $recommend = "nothing for this branch. The next release needs $recommend" }
+$releaseLine = if(!$commits){ $null }
+elseif($mistakes -and !$known){
     "**Situation:** none of the commits has a prefix this project knows$uncounted  `n**Recommend:** nothing yet: check the commits listed below first"
 }else{
     "**Situation:** $why$uncounted  `n**Recommend:** $recommend  `n**Impact if followed:** $impact  `n**How:** $how"
@@ -355,7 +356,7 @@ if($commits)
     $report.Add('')
     $report.Add($releaseLine)
     #The same, for a workflow or an agent to read, without parsing the sentence
-    if($release -ne 'none' -and $nextVersion){ $report.Add("<!-- moduleforge:next-release choice=`"$nextChoice`" version=`"$nextVersion`" -->") }
+    if($releaseLine -like '*Impact if followed*'){ $report.Add("<!-- moduleforge:next-release choice=`"$nextChoice`" version=`"$nextVersion`" -->") }
 }
 if($mistakes)
 {
@@ -376,9 +377,6 @@ if($notes.Count)
     foreach($line in $notes){ $report.Add($line) }
     $report.Add('')
     $report.Add('</details>')
-}elseif($commits){
-    $report.Add('')
-    $report.Add('_Nothing from this branch will be in the release notes._')
 }
 $report.Add('')
 $report.Add('_Advisory only. Merge with a merge commit, not a squash, so each commit reaches the release notes as it reads here._')
