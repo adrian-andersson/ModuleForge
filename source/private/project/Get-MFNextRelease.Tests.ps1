@@ -86,11 +86,18 @@ Describe 'Get-MFNextRelease, from a real history' {
         $next.LastStable | Should -Be 'v1.0.0'
     }
 
-    It 'Should carry on a minor series already started' {
+    It 'Should suggest Promote to Stable for a series with nothing since its latest prerelease' {
         Push-Location $repo
         git tag v1.1.0-prev001
         Pop-Location
-        (Get-MFNextRelease -ModulePath $repo).Choice | Should -BeLike 'Next Prerelease, carrying on v1.1.0-prev001*'
+        (Get-MFNextRelease -ModulePath $repo).Choice | Should -Be 'Promote to Stable once v1.1.0-prev001 is tested and nothing else is coming for the series, as nothing has landed since it'
+    }
+
+    It 'Should carry on a minor series already started, then promote, once something has landed since the prerelease' {
+        Push-Location $repo
+        & $commit 'fix: a fix in the series'
+        Pop-Location
+        (Get-MFNextRelease -ModulePath $repo).Choice | Should -Be 'Next Prerelease, carrying on v1.1.0-prev001, then Promote to Stable once it''s tested and nothing else is coming for the series'
     }
 
     It 'Should suggest a major series for a breaking change in a minor series' {

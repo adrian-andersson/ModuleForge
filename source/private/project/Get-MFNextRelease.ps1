@@ -10,6 +10,9 @@ function Get-MFNextRelease
               New Prerelease Series: major   a breaking change, by ! or a BREAKING CHANGE: line in the body
               New Prerelease Series: minor   a feat: commit
               Next Prerelease                anything else, or when the series already started is at that level
+              Promote to Stable              a series already started, with nothing since its latest prerelease, once it's tested and nothing else is coming for the series
+            In a series with commits since its latest prerelease, Promote to Stable comes after a Next Prerelease, as
+            Build and Release's Promote to Stable stops if anything has landed since the prerelease it promotes.
             With no version tag yet, it's Next Prerelease, naming the first version: the startVersion in the project's
             config, as X.0.0-prev001, or 1.0.0-prev001 for a config without one.
             A commit with skip-changelog: true doesn't count, as it isn't a change to anything released, such as a fix to
@@ -60,6 +63,8 @@ function Get-MFNextRelease
             $latest = $tags[0]
             $stable = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0]
             $commits = @(Get-MFGitCommit -Range $(if($stable){ "$($stable.Tag)..HEAD" }))
+            #Promote to Stable rebuilds the latest prerelease's commit, and stops if anything has landed since it
+            $sinceLatest = if($latest -and $latest.Version.PreReleaseLabel){ @(Get-MFGitCommit -Range "$($latest.Tag)..HEAD").Count }
         }finally{
             Pop-Location
         }
@@ -88,8 +93,11 @@ function Get-MFNextRelease
             "Next Prerelease, for the first release, v$startVersion-prev001"
         }elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
             "New Prerelease Series: $needs"
+        }elseif($seriesStarted -and !$sinceLatest){
+            #Nothing since the prerelease, so a Next Prerelease would build the same code again
+            "Promote to Stable once $($latest.Tag) is tested and nothing else is coming for the series, as nothing has landed since it"
         }elseif($seriesStarted){
-            "Next Prerelease, carrying on $($latest.Tag), or Promote to Stable once it's tested"
+            "Next Prerelease, carrying on $($latest.Tag), then Promote to Stable once it's tested and nothing else is coming for the series"
         }else{
             'Next Prerelease'
         }
