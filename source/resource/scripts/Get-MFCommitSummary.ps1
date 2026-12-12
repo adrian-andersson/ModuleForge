@@ -10,8 +10,10 @@
           - a skip-changelog: true line in the body leaves the commit out on purpose
           - no prefix, or a prefix the project doesn't know, leaves the commit out, which may be a mistake, so it's named to check
 
-        The report has a table of how many commits went each way, names the commits to check, says
-        what kind of release the branch needs, and previews its release notes.
+        The report has a table of how many commits went each way, names the commits to check, names the Release
+        choice and the version a release made now would get, and previews its release notes. The Release choice counts
+        everything since the last stable, as Get-MFNextRelease does, not only the branch: a series already under way
+        carries on with Next Prerelease. It reads the version tags, so CI needs them fetched.
 
         Standalone, so CI can run it without installing ModuleForge. It reads the project's changeLogTypes from
         moduleForgeConfig.xml, and keeps its own copy of ModuleForge's default prefixes, from Get-MFChangeLogPrefix.
@@ -30,7 +32,8 @@
         Show the same markdown report CI posts to a pull request.
 
     .OUTPUTS
-        [PSCustomObject] - Commits, Counts, LeftOut, Release (major, minor, patch or none) and Report (markdown)
+        [PSCustomObject] - Commits, Counts, LeftOut, Release (major, minor, patch or none, for this branch alone),
+        NextRelease (Choice, Version, PromoteVersion, Latest and LastStable) and Report (markdown)
 
     .NOTES
         Author: Adrian Andersson
@@ -118,6 +121,15 @@ try
         throw "Couldn't find where this branch left $Base. Is it fetched, with the full history, such as fetch-depth: 0?"
     }
     $log = (@(git log "$mergeBase..HEAD" --no-merges --format=%h%x1f%s%x1f%b%x1e) -join "`n")
+
+    #The version tags, as Build and Release reads them: semantic versions exactly, from semver.org, with an optional leading v
+    $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+    $tags = @(@(git tag --list 2>$null) | Where-Object { "$_" -cmatch $semverTag } | ForEach-Object { [PSCustomObject]@{ Tag = "$_"; Version = [semver]("$_" -replace '^v','') } } | Sort-Object -Property Version -Descending)
+    $stableTag = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0]
+    #What a release made now would hold: this branch, and everything merged into the base since the last stable,
+    #prereleased or not, as Get-MFNextRelease counts it. The branch is checked out at its own head, not the merge
+    $seriesRange = @('HEAD', $Base) + @(if($stableTag){ "^$($stableTag.Tag)" })
+    $seriesLog = (@(git log @seriesRange --no-merges --format=%h%x1f%s%x1f%b%x1e) -join "`n")
 }
 finally
 {
@@ -126,7 +138,9 @@ finally
 }
 
 $subjectPattern = '^(?<type>[A-Za-z]+)(?:\((?<scope>[^()]*)\))?(?<breaking>!)?\s*:\s*(?<message>\S.*?)\s*$'
-$commits = foreach($record in ($log -split [char]0x1e))
+#Reads git log records the way the changelog does. Used for the branch's commits, and for everything a release now would hold
+$readCommits = { param([string]$Log)
+foreach($record in ($Log -split [char]0x1e))
 {
     $record = $record.Trim("`r","`n")
     if(!$record){ continue }
@@ -159,7 +173,9 @@ $commits = foreach($record in ($log -split [char]0x1e))
     }
     [PSCustomObject]$item
 }
-$commits = @($commits)
+}
+$commits = @(& $readCommits $log)
+$seriesCommits = @(& $readCommits $seriesLog)
 
 #Commit text was written in the pull request, so it can't add HTML, break a table or mention anyone
 $escape = {
@@ -208,16 +224,72 @@ $status = if(!$commits){
 #Commits with no prefix it knows can't be counted, so the release line says so, rather than claim more than it can tell
 $known = $commits.Count - $mistakes.Count
 $uncounted = if($mistakes){ ". Not counted: $(& $plural $mistakes.Count 'commit') with no prefix this project knows, so check $(if($mistakes.Count -eq 1){ 'it' }else{ 'them' }) before choosing the release" }
-$releaseLine = switch($release)
+#The Release choice and version a release made now would get, as Build and Release and Get-MFNextRelease work them out.
+#It counts everything since the last stable, not only this branch, so a series already under way carries on with
+#Next Prerelease, rather than a New Prerelease Series that would skip a version. A test keeps it in step with Get-MFNextRelease
+$latestTag = $tags[0]
+$seriesCounted = @($seriesCommits.Where({ $_.Outcome -ne 'Skipped' }))
+$needs = if($seriesCounted.Where({ $_.Outcome -eq 'Breaking' })){ 'major' }elseif($seriesCounted.Where({ $_.Prefix -eq 'feat' })){ 'minor' }else{ $null }
+$seriesStarted = $latestTag -and $latestTag.Version.PreReleaseLabel
+$seriesLevel = if(!$seriesStarted){ $null }
+    elseif(!$stableTag -or $latestTag.Version.Major -gt $stableTag.Version.Major){ 'major' }
+    elseif($latestTag.Version.Minor -gt $stableTag.Version.Minor){ 'minor' }
+    else{ 'patch' }
+$rank = @{ patch = 0; minor = 1; major = 2 }
+#Next Prerelease: the next number of a series under way, keeping its label, or a patch series from a stable, as Get-MFNextSemver does
+$nextPrerelease = { param([semver]$From)
+    $core = "$($From.Major).$($From.Minor).$($From.Patch)"
+    if($From.PreReleaseLabel -match '^(?<label>.+)v(?<counter>\d+)$'){ "$core-$($Matches.label)v$('{0:d3}' -f ([int]$Matches.counter + 1))" }
+    elseif($From.PreReleaseLabel){ "$core-prev001" }
+    else{ "$($From.Major).$($From.Minor).$($From.Patch + 1)-prev001" }
+}
+$nextChoice = $null
+$nextVersion = $null
+$promoteVersion = $null
+if(!$latestTag)
 {
-    'major' { "**Release:** $(& $plural $breaking 'breaking change'), so the next release starts a new major version$uncounted" }
-    'minor' { "**Release:** $(& $plural $features 'new feature'), so the next release is at least a new minor version$uncounted" }
-    'patch' {
-        if(!$mistakes){ '**Release:** no new features or breaking changes, so a patch is recommended' }
-        elseif($known){ "**Release:** no new features or breaking changes in the $(& $plural $known 'commit') with a prefix this project knows, so a patch is recommended$uncounted" }
-        else{ "**Release:** none of the commits has a prefix this project knows, so it can't recommend one$uncounted" }
-    }
-    'none'  { if($commits){ '**Release:** nothing here for the release notes, so it needs no release of its own' } }
+    #The first release starts at the startVersion in moduleForgeConfig.xml, as Build and Release does
+    $startVersion = if($configFile){ "$((Import-Clixml -LiteralPath $configFile.FullName).startVersion)" }
+    $startVersion = if(!$startVersion){ '1.0.0' }elseif($startVersion -match '^[0-9]+$'){ "$startVersion.0.0" }else{ $startVersion }
+    $nextChoice = 'Next Prerelease'
+    $nextVersion = "$startVersion-prev001"
+}elseif($needs -and (!$seriesStarted -or $rank[$seriesLevel] -lt $rank[$needs])){
+    $nextChoice = "New Prerelease Series: $needs"
+    $from = $latestTag.Version
+    $nextVersion = if($needs -eq 'major'){ "$($from.Major + 1).0.0-prev001" }else{ "$($from.Major).$($from.Minor + 1).0-prev001" }
+}else{
+    $nextChoice = 'Next Prerelease'
+    $nextVersion = & $nextPrerelease $latestTag.Version
+    if($seriesStarted){ $promoteVersion = "$($latestTag.Version.Major).$($latestTag.Version.Minor).$($latestTag.Version.Patch)" }
+}
+
+#Breaking changes and features merged into the base since the last stable that aren't in this branch, as they count too
+$branchHashes = [Collections.Generic.HashSet[string]]::new([string[]]@($commits.ShortHash))
+$others = @($seriesCounted.Where({ !$branchHashes.Contains($_.ShortHash) }))
+$otherBreaking = @($others.Where({ $_.Outcome -eq 'Breaking' })).Count
+$otherFeatures = @($others.Where({ $_.Outcome -ne 'Breaking' -and $_.Prefix -eq 'feat' })).Count
+$sinceStable = if($stableTag){ "since $(& $escape $stableTag.Tag)" }else{ 'so far' }
+$branchWhat = if($breaking){ "$(& $plural $breaking 'breaking change') in this branch" }elseif($features){ "$(& $plural $features 'new feature') in this branch" }else{ 'No new features or breaking changes in this branch' }
+$branchWhat = $branchWhat.Substring(0,1).ToUpper() + $branchWhat.Substring(1)
+$alsoMerged = if($otherBreaking){ ", and $(& $plural $otherBreaking 'breaking change') already merged $sinceStable" }elseif($otherFeatures){ ", and $(& $plural $otherFeatures 'new feature') already merged $sinceStable" }
+$ifNow = "**$nextChoice** makes **v$nextVersion**, if released now"
+$nextLine = if(!$latestTag){
+    "$branchWhat. There's no version tag yet, so this is the first release: $ifNow. _If the project has released before, its tags weren't fetched_"
+}elseif($nextChoice -like 'New Prerelease Series*'){
+    "$branchWhat$alsoMerged, so $ifNow"
+}elseif($seriesStarted){
+    $seriesName = "v$($latestTag.Version.Major).$($latestTag.Version.Minor).$($latestTag.Version.Patch)"
+    $already = if($needs){ "already a $seriesLevel series, which covers $(if($needs -eq 'major'){ 'it' }else{ 'them' })" }else{ 'under way' }
+    "$branchWhat$alsoMerged. The $seriesName series is $already, so $ifNow, or **Promote to Stable** makes **v$promoteVersion** once it's tested"
+}else{
+    "$branchWhat, so $ifNow, starting a patch series from $(& $escape $latestTag.Tag)"
+}
+$releaseLine = if($release -eq 'none'){
+    if($commits){ '**Release:** nothing here for the release notes, so it needs no release of its own' }
+}elseif($mistakes -and !$known){
+    "**Release:** none of the commits has a prefix this project knows, so it can't recommend one$uncounted"
+}else{
+    "**Release:** $nextLine$uncounted"
 }
 
 #The release notes as the changelog lays them out: breaking changes, then each heading, commits with no scope first, then each scope
@@ -250,6 +322,8 @@ if($commits)
     foreach($row in $rows){ $report.Add($row) }
     $report.Add('')
     $report.Add($releaseLine)
+    #The same, for a workflow or an agent to read, without parsing the sentence
+    if($release -ne 'none' -and $nextVersion){ $report.Add("<!-- moduleforge:next-release choice=`"$nextChoice`" version=`"$nextVersion`" -->") }
 }
 if($mistakes)
 {
@@ -295,5 +369,13 @@ if($ReportPath)
     }
     LeftOut = @($mistakes | ForEach-Object { "$($_.ShortHash) $($_.Subject)" })
     Release = $release
+    #The Release choice and version a release made now would get, counting everything since the last stable
+    NextRelease = [PSCustomObject]@{
+        Choice         = $nextChoice
+        Version        = $nextVersion
+        PromoteVersion = $promoteVersion
+        Latest         = $latestTag.Tag
+        LastStable     = $stableTag.Tag
+    }
     Report  = $reportText
 }
