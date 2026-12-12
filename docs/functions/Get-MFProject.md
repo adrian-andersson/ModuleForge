@@ -69,7 +69,7 @@ RuleSets                  : {CLM, CrossPlatform, HelpExamples}
 ModuleForgePin            : [1.5.0, 2.0.0)
 LatestRelease             : v1.2.0-prev003
 LastStableRelease         : v1.1.0
-NextRelease               : Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested.
+NextRelease               : Next Prerelease, carrying on v1.2.0-prev003, then Promote to Stable once it's tested and nothing else is coming for the series.
 2 new features since v1.1.0
 Templates                 : 14 current, 1 changed by you
 
