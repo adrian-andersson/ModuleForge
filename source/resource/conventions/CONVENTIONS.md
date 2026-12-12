@@ -155,7 +155,7 @@ Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcomm
 - **Breaking changes:** `feat(Get-Thing)!:`, or a `BREAKING CHANGE:` line in the body, only for something released as stable that callers rely on. A change to something new in the current prerelease series isn't breaking.
 - **Leave a commit out** of the release notes with a `skip-changelog: true` line in its body, such as a fix to something new in the series.
 - **Work on a branch from an up-to-date `main`**, one change per branch, and open a pull request into `main`. Don't commit straight to `main`.
-- **Fill in the pull request template:** notes for reviewers, the type of change, and the Release choice to make after it merges. `Invoke-MFPreFlight` says which.
+- **Fill in the pull request template:** notes for reviewers, and the type of change. The Commit Summary comment on the pull request gives the Release choice to make after it merges, as does `Invoke-MFPreFlight`.
 - **Merge pull requests with a merge commit**, not a squash, so every commit, and its scope, reaches the release notes.
 
 ### Scopes
