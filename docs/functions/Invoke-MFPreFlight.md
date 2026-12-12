@@ -105,7 +105,7 @@ Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
 ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
 Build        Passed   00:00:04 0.0.0-zprev004
 BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
-NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, or Promote to Stable once it's tested.
+NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, then Promote to Stable once it's tested and nothing else is coming for the series.
 2 new features since v1.1.0
 ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.2.0-prev003: 4 entries
 
