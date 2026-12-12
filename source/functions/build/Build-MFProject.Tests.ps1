@@ -17,6 +17,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
+        'Test-MFModuleName.ps1'
         'Get-MFCIProvenance.ps1'
         'Format-MFManifestBlock.ps1'
         'Get-MFFolderItems.ps1'
@@ -663,6 +664,26 @@ Describe 'Build-MFProject with exported functions in source/public' {
         $manifest.FunctionsToExport | Should -Not -Contain 'Get-PrivateHelper'
     }
 
+    It 'Should refuse to build when the config''s moduleName points outside the build folder, and delete nothing' {
+        $configPath = Join-Path $publicProject 'moduleForgeConfig.xml'
+        $original = Import-Clixml $configPath
+        $marker = Join-Path $publicProject 'keep.txt'
+        'keep' | Set-Content -LiteralPath $marker
+        try{
+            foreach($badName in '..', '*', 'Public/../..'){
+                $config = Import-Clixml $configPath
+                $config.moduleName = $badName
+                $config | Export-Clixml $configPath
+                { Build-MFProject -Version '1.0.1' -ModulePath $publicProject -NoBuildProvenance -WarningAction SilentlyContinue 6>$null } | Should -Throw "*can't be used to build*"
+                Test-Path -LiteralPath $marker | Should -BeTrue -Because "a moduleName of '$badName' must not delete the project"
+                Test-Path -LiteralPath $builtFolder | Should -BeTrue -Because "a moduleName of '$badName' must not delete the last build"
+            }
+        }finally{
+            $original | Export-Clixml $configPath
+            Remove-Item -LiteralPath $marker -Force -ErrorAction Ignore
+        }
+    }
+
     It 'Should build every function into the module' {
         foreach($name in 'Get-FromPublic','Get-FromFunctions','Get-PrivateHelper'){ $psm1 | Should -BeLike "*function $name*" }
     }
@@ -725,6 +746,36 @@ Describe 'Build-MFProject with about topics in source/about' {
         }finally{
             $env:PSModulePath = $previous
         }
+    }
+}
+
+Describe 'Build-MFProject in a folder whose name has brackets' {
+    BeforeAll {
+        #Brackets are a wildcard character class to -Path, so [et] would match e or t, not the folder's own name
+        $plainProject = Join-Path $testPath 'bracketSource'
+        $null = New-Item -ItemType Directory -Path $plainProject -Force
+        Set-Location $plainProject
+        New-MFProject -ModuleName 'BracketModule' -Description 'Brackets in the path' -ModulePath $plainProject -PreferredPublicFolder Functions 6>$null
+        'function Get-BracketThing { [CmdletBinding()] param() ''bracket'' }' | Set-Content -LiteralPath (Join-Path $plainProject 'source/functions/Get-BracketThing.ps1')
+        'data' | Set-Content -LiteralPath (Join-Path $plainProject 'source/resource/data[1].txt')
+        $bracketProject = Join-Path $testPath 'brack[et]Project'
+        $null = New-Item -ItemType Directory -Path $bracketProject -Force
+        Get-ChildItem -LiteralPath $plainProject -Force | Copy-Item -Destination $bracketProject -Recurse -Force
+        Set-Location -LiteralPath $bracketProject
+        Build-MFProject -Version '1.0.0' -ModulePath $bracketProject -NoBuildProvenance -WarningAction SilentlyContinue 6>$null
+        $builtFolder = Join-Path $bracketProject 'build/BracketModule'
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should build the module' {
+        Test-Path -LiteralPath (Join-Path $builtFolder 'BracketModule.psm1') | Should -BeTrue
+        Get-Content -LiteralPath (Join-Path $builtFolder 'BracketModule.psm1') -Raw | Should -BeLike '*function Get-BracketThing*'
+    }
+
+    It 'Should copy a resource file whose name has brackets' {
+        Test-Path -LiteralPath (Join-Path $builtFolder 'resource/data[1].txt') | Should -BeTrue
     }
 }
 

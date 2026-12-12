@@ -58,7 +58,7 @@ function Get-MFMissingBuildFunction
         }
     }
     process{
-        if(!(Test-Path $ModuleFile))
+        if(!(Test-Path -LiteralPath $ModuleFile))
         {
             throw "Unable to find the built module at: $ModuleFile"
         }
@@ -68,7 +68,7 @@ function Get-MFMissingBuildFunction
         foreach($folder in 'functions','public','private')
         {
             $folderPath = Join-Path -Path $SourcePath -ChildPath $folder
-            if(!(Test-Path $folderPath))
+            if(!(Test-Path -LiteralPath $folderPath))
             {
                 write-verbose "$folderPath not found. Skipping"
                 continue

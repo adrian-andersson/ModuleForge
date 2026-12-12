@@ -1,5 +1,10 @@
 # ModuleForge Roadmap
 
+## v1.5.2
+
+- [x] **A module name can't point the build outside its folder** (1.5.2-prev001). `Build-MFProject` deleted and recreated `build/<moduleName>`, so a moduleName of `..` deleted the project, `.git` included, and one with `*` deleted everything it matched in `build/`. **Done:** a private `Test-MFModuleName` allows letters, digits, dots, hyphens and underscores, starting with a letter or digit, with no `..`, no dot at the end and no Windows device name. `New-MFProject` and `Update-MFProject` check `-ModuleName` with it, and `Build-MFProject` checks the config before touching the disk, as the config can be edited by hand. The build then only deletes a folder directly inside `build/`, with `-LiteralPath`
+- [x] **Projects build from a folder whose name has brackets** (1.5.2-prev001). `-Path` reads `[` and `]` as a wildcard, so a project in `My[Team]Module` couldn't build. **Done:** the build, `Get-MFFolderItems`, `Get-MFFolderItemDetails` and `Get-MFMissingBuildFunction` use `-LiteralPath`. `Start-Job` can't start in such a folder, so the dependency scan starts in the temp folder and moves itself, and `New-ModuleManifest` can't write there either, so the manifest is written in the temp folder and moved into place. Every other `Remove-Item` uses `-LiteralPath` too
+
 ## v1.5.1
 
 - [x] **Release notes are shortened to fit the module manifest** (1.5.1-prev001), after PSGallery refused 1.5.0, whose 11,490 characters of notes were over its 10,600. **Done:** `Build-MFProject` cuts the manifest's notes, and the description's with `-IncludeReleaseNotesInDescription`, to 2,000 characters at the end of a line, ending with a link to the full notes: the GitHub release from a github.com project URI, or the project URI. The GitHub release keeps them in full. A private `Limit-MFReleaseNote` does the cutting

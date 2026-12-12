@@ -1,5 +1,8 @@
 param($Path,$folderItems)
 
+#Start-Job can't start in a folder whose name has brackets, so the job starts elsewhere and moves here itself
+Set-Location -LiteralPath $Path
+
 function Get-MFScriptDetails {
     param(
         [Parameter(Mandatory)]
@@ -21,7 +24,7 @@ function Get-MFScriptDetails {
             write-verbose "New Path $Path"
         }
         try{
-            $file = get-item $Path -ErrorAction Stop
+            $file = get-item -LiteralPath $Path -ErrorAction Stop
         }catch{
             throw "File not found at: $Path"
         }
@@ -192,7 +195,7 @@ $folderItems.ForEach{
     }
 }
 
-$thisPath   = (Get-Item $Path)
+$thisPath   = (Get-Item -LiteralPath $Path)
 $relPathBase = ".$([IO.Path]::DirectorySeparatorChar)$($thisPath.name)"
 
 $itemDetails = $folderItems.ForEach{

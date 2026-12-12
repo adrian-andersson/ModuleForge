@@ -115,7 +115,7 @@ function Get-MFFolderItems
         }
 
         try{
-            $folderItem = get-item $Path -erroraction stop
+            $folderItem = get-item -LiteralPath $Path -erroraction stop
             #Ensure we have the full path
 
             $folder = $folderItem.FullName
@@ -140,7 +140,7 @@ function Get-MFFolderItems
                 write-verbose "New destination $Destination"
             }
 
-            if(!(test-path $Destination))
+            if(!(test-path -LiteralPath $Destination))
             {
                 throw "Unable to resolve destination path: $Destination"
             }
@@ -149,10 +149,10 @@ function Get-MFFolderItems
         }
 
         $mfIgnorePath = join-path -path $folder -childpath '.mfignore'
-        if(test-path $mfIgnorePath)
+        if(test-path -LiteralPath $mfIgnorePath)
         {
             write-verbose 'Getting ignore list from .mfignore'
-            $content = (get-content $mfIgnorePath).where{$_.length -gt 1}
+            $content = (get-content -LiteralPath $mfIgnorePath).where{$_.length -gt 1}
             $content.foreach{
                 $excludeList.add($_.tolower())
             }
@@ -166,10 +166,10 @@ function Get-MFFolderItems
         if($PSScriptsOnly)
         {
             write-verbose 'Getting PS1 Files'
-            $fileList = get-childitem -path $folder -recurse -filter *.ps1|where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
+            $fileList = get-childitem -LiteralPath $folder -recurse -filter *.ps1|where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
         }else{
             write-verbose 'Getting Folder files'
-            $fileList = get-childitem -path $folder -recurse |where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
+            $fileList = get-childitem -LiteralPath $folder -recurse |where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
         }
 
         write-verbose 'Add custom member values'
@@ -188,7 +188,7 @@ function Get-MFFolderItems
             {
                 $fileList.foreach{
                     write-verbose "Copy file $($_.relativePath) to $($_.newFolder)"
-                    if(!(test-path $_.newFolder))
+                    if(!(test-path -LiteralPath $_.newFolder))
                     {
                         write-verbose 'Destination folder does not exist, attempt to create'
                         try{
@@ -200,7 +200,7 @@ function Get-MFFolderItems
                     }
                     try{
                         write-verbose "Copying $($_.relativePath) to $($_.newPath)"
-                        $null = copy-item -path ($_.fullname) -destination ($_.newPath) -force
+                        $null = copy-item -LiteralPath ($_.fullname) -destination ($_.newPath) -force
                         write-verbose "Copied $($_.relativePath) to $($_.newFolder)"
                     }catch{
                         throw "Error with Copy: $($_.relativePath) to $($_.newFolder)"
