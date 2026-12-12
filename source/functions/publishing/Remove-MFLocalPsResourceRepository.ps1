@@ -78,7 +78,7 @@ function Remove-MFLocalPsResourceRepository
             if($PSCmdlet.ShouldProcess($repositoryLocation, 'Remove local repository directory'))
             {
                 try{
-                    remove-item $repositoryLocation -force -ErrorAction Stop -Recurse
+                    remove-item -LiteralPath $repositoryLocation -force -ErrorAction Stop -Recurse
                     write-verbose 'Directory removed'
                 }Catch{
                     Throw 'Error Removing directory'
