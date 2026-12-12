@@ -4,6 +4,7 @@
 
 - [x] **A module name can't point the build outside its folder** (1.5.2-prev001). `Build-MFProject` deleted and recreated `build/<moduleName>`, so a moduleName of `..` deleted the project, `.git` included, and one with `*` deleted everything it matched in `build/`. **Done:** a private `Test-MFModuleName` allows letters, digits, dots, hyphens and underscores, starting with a letter or digit, with no `..`, no dot at the end and no Windows device name. `New-MFProject` and `Update-MFProject` check `-ModuleName` with it, and `Build-MFProject` checks the config before touching the disk, as the config can be edited by hand. The build then only deletes a folder directly inside `build/`, with `-LiteralPath`
 - [x] **Projects build from a folder whose name has brackets** (1.5.2-prev001). `-Path` reads `[` and `]` as a wildcard, so a project in `My[Team]Module` couldn't build. **Done:** the build, `Get-MFFolderItems`, `Get-MFFolderItemDetails` and `Get-MFMissingBuildFunction` use `-LiteralPath`. `Start-Job` can't start in such a folder, so the dependency scan starts in the temp folder and moves itself, and `New-ModuleManifest` can't write there either, so the manifest is written in the temp folder and moved into place. Every other `Remove-Item` uses `-LiteralPath` too
+- [x] **DocsUpdate has `contents: read`** (1.5.2-prev001). Its job lists its permissions, which sets the rest to none, and its checkout and `gh release list` use `GITHUB_TOKEN`, so it failed on a private repository. **Done:** in the template and ModuleForge's own copy
 
 ## v1.5.1
 
