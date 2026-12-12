@@ -301,7 +301,8 @@ Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would n
 
         It 'says the situation, what it recommends, the version it makes, and how, each on a line of its own' {
             #No Build and Release file here, so How names the choice
-            $how = if($Recommend -like '*Promote to Stable*'){ "run Build and Release, and choose **$Choice**, or **Promote to Stable** once it's tested" }else{ "run Build and Release, and choose **$Choice**" }
+            #Two options are a list, after a blank line
+            $how = if($Recommend -like '*Promote to Stable*'){ "run Build and Release, and choose one of these:`n`n- **$Choice**: another prerelease in the series`n- **Promote to Stable**: once the series is tested" }else{ "run Build and Release, and choose **$Choice**" }
             $result.Report.Contains("**Situation:** $Why  `n**Recommend:** $Recommend  `n**Impact if followed:** $Impact  `n**How:** $how`n") | Should -BeTrue -Because $result.Report
         }
 
@@ -341,7 +342,7 @@ Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would n
         $null = New-Item -ItemType Directory -Path (Join-Path $root $Folder) -Force
         Copy-Item -LiteralPath (Join-Path $projectRoot $Template) -Destination (Join-Path $root $Folder)
         $result = & $scriptPath -ProjectPath $root -Base main
-        $result.Report.Contains("**How:** run Build and Release, and choose ``Next Prerelease (x.y.z-prevN -> prevN+1, or starts a patch series from stable)``, or ``Promote to Stable (rebuilds the last prerelease's commit as x.y.z)`` once it's tested`n") | Should -BeTrue -Because $result.Report
+        $result.Report.Contains("**How:** run Build and Release, and choose one of these:`n`n- ``Next Prerelease (x.y.z-prevN -> prevN+1, or starts a patch series from stable)``: another prerelease in the series`n- ``Promote to Stable (rebuilds the last prerelease's commit as x.y.z)``: once the series is tested`n") | Should -BeTrue -Because $result.Report
         $minor = & $scriptPath -ProjectPath (New-SeriesRepo -Main 'feat: a|v1.5.1' -Branch 'feat: b') -Base main
         $minor.Report.Contains('**How:** run Build and Release, and choose **New Prerelease Series: minor**') | Should -BeTrue -Because 'that project has no Build and Release file'
     }

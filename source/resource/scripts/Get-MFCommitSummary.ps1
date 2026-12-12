@@ -315,7 +315,12 @@ $optionFor = { param([string]$Choice)
     #A code span shows <, > and @ as they are, so only a backtick needs changing
     if($option){ "``$($option[0].Replace('``', "'"))``" }else{ "**$Choice**" }
 }
-$how = "run Build and Release, and choose $(& $optionFor $nextChoice)$(if($promoteVersion){ ", or $(& $optionFor 'Promote to Stable') once it's tested" })"
+#Two options as a list, as a comma between them is easy to miss. The blank line starts the list in every renderer
+$how = if($promoteVersion){
+    "run Build and Release, and choose one of these:`n`n- $(& $optionFor $nextChoice): another prerelease in the series`n- $(& $optionFor 'Promote to Stable'): once the series is tested"
+}else{
+    "run Build and Release, and choose $(& $optionFor $nextChoice)"
+}
 #A branch with nothing for the release notes still says what the next release needs, as a chore can be what's merged before it
 if($release -eq 'none'){ $recommend = "nothing for this branch. The next release needs $recommend" }
 $releaseLine = if(!$commits){ $null }
