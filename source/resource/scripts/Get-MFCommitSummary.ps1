@@ -292,8 +292,10 @@ $why = if(!$latestTag){
     "$branchWhat. The latest release, $(& $escape $latestTag.Tag), is stable, so this starts a patch series"
 }
 $fromTag = if($latestTag){ & $escape $latestTag.Tag }else{ 'no release yet' }
-$recommend = if($promoteVersion){ "**$nextChoice**, or **Promote to Stable** once it's tested" }else{ "**$nextChoice**" }
-$impact = "$fromTag → v$nextVersion$(if($promoteVersion){ ", or → v$promoteVersion when promoted" })"
+#Promote to Stable stops if any commit has landed since the prerelease it promotes, and merging this branch adds one, so it
+#always comes after a Next Prerelease with this branch in it, never instead of one
+$recommend = if($promoteVersion){ "**$nextChoice**, then **Promote to Stable** once it's tested and nothing else is coming for the series" }else{ "**$nextChoice**" }
+$impact = "$fromTag → v$nextVersion$(if($promoteVersion){ ", then → v$promoteVersion when promoted" })"
 #How: the option to pick, word for word, from the project's own Build and Release file, as a project can change them.
 #The platform running this first, as a project can have both. Without one, the choice's name
 $releaseFiles = @(
@@ -315,9 +317,9 @@ $optionFor = { param([string]$Choice)
     #A code span shows <, > and @ as they are, so only a backtick needs changing
     if($option){ "``$($option[0].Replace('``', "'"))``" }else{ "**$Choice**" }
 }
-#Two options as a list, as a comma between them is easy to miss. The blank line starts the list in every renderer
+#Two runs, in order, as a numbered list. The blank line starts the list in every renderer
 $how = if($promoteVersion){
-    "run Build and Release, and choose one of these:`n`n- $(& $optionFor $nextChoice): another prerelease in the series`n- $(& $optionFor 'Promote to Stable'): once the series is tested"
+    "run Build and Release:`n`n1. $(& $optionFor $nextChoice): a prerelease with this branch in it`n2. $(& $optionFor 'Promote to Stable'): once that's tested and nothing else is coming for the series"
 }else{
     "run Build and Release, and choose $(& $optionFor $nextChoice)"
 }
