@@ -90,7 +90,7 @@ function Get-MFFolderItemDetails
         [array]$folders = @('enums','validationClasses','classes','dscClasses','functions','public','private')
         $folderItems = $folders.ForEach{
             $folderPath = Join-Path $Path -ChildPath $_
-            if(!(test-path $folderPath))
+            if(!(test-path -LiteralPath $folderPath))
             {
                 write-verbose "$folderPath not found. Skipping"
             }else{
@@ -100,7 +100,9 @@ function Get-MFFolderItemDetails
         }
 
         write-verbose "Starting Job; arguments `nPath:$($Path|out-string)`nFiles:`n$($folderItems.name|out-string))"
-        $job = Start-Job -ScriptBlock $sblock -ArgumentList @($Path, $folderItems) -WorkingDirectory $Path
+        #Start-Job can't start in a folder whose name has brackets: -WorkingDirectory reads wildcards, and an escaped
+        #path reaches the job still escaped. So it starts in the temp folder, and the scriptblock moves to $Path itself
+        $job = Start-Job -ScriptBlock $sblock -ArgumentList @($Path, $folderItems) -WorkingDirectory ([IO.Path]::GetTempPath())
         $job|Wait-Job|out-null
         write-verbose 'Retrieving output and returning result'
         $jobErrors = $null

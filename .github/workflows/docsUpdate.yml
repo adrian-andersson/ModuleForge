@@ -22,6 +22,7 @@ jobs:
     #A dry run of Build and Release succeeds without publishing, and says DRY RUN in its run name
     if: ${{ github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && !contains(github.event.workflow_run.display_title, 'DRY RUN')) }}
     permissions:
+      contents: read #Checkout, and gh release list with GITHUB_TOKEN. A private repository refuses both without it
       packages: read
       statuses: write #Report the docs update on the release's commit, for its Downstream testing table
       actions: write #Start the Downstream Status workflow, which a status posted with GITHUB_TOKEN doesn't

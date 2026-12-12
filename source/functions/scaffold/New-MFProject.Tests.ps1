@@ -15,6 +15,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
+        'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
         'Update-MFProject.ps1'
         'Add-MFProjectScripts.ps1'
@@ -82,6 +83,14 @@ Describe 'New-MFProject should throw if config already exists' {
     }
     It 'Should throw when a config file already exists in the target path' {
         { New-MFProject -ModuleName 'TestModule' -description 'Test description' } | Should -Throw
+    }
+    It 'Should refuse a module name that could point outside the build folder, before writing anything' {
+        $nameCheck = Join-Path $TestDrive 'nameCheck'
+        $null = New-Item -ItemType Directory -Path $nameCheck -Force
+        foreach($badName in '..', '../Escape', 'My*', 'My Module', 'CON'){
+            { New-MFProject -ModuleName $badName -Description 'Bad name' -ModulePath $nameCheck } | Should -Throw "*can't be a module name*"
+        }
+        Test-Path -LiteralPath (Join-Path $nameCheck 'moduleForgeConfig.xml') | Should -BeFalse
     }
     AfterAll{
         Set-Location $currentPath

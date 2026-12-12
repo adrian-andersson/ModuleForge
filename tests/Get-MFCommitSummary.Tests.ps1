@@ -181,18 +181,18 @@ Describe 'Get-MFCommitSummary.ps1' {
         $result.Report.Contains('**Release:** none of the commits has a prefix this project knows, so it can''t recommend one. Not counted: 1 commit with no prefix this project knows, so check it before choosing the release') | Should -BeTrue
     }
 
-    It 'recommends a patch only from the commits it can read, and says how many it couldn''t' {
+    It 'recommends from the commits it can read, and says how many it couldn''t' {
         $clean = (Get-Summary (New-SummaryRepo -Commit 'fix: one')).Report
-        $clean.Contains('**Release:** no new features or breaking changes, so a patch is recommended') | Should -BeTrue
+        $clean.Contains('**Release:** No new features or breaking changes in this branch. There''s no version tag yet, so this is the first release: **Next Prerelease** makes **v1.0.0-prev001**, if released now.') | Should -BeTrue
         $clean.Contains('Not counted') | Should -BeFalse
         $mixed = (Get-Summary (New-SummaryRepo -Commit 'fix: one', 'tidied things', 'feature: other')).Report
-        $mixed.Contains('**Release:** no new features or breaking changes in the 1 commit with a prefix this project knows, so a patch is recommended. Not counted: 2 commits with no prefix this project knows, so check them before choosing the release') | Should -BeTrue
+        $mixed.Contains('**Release:** No new features or breaking changes in this branch. There''s no version tag yet, so this is the first release: **Next Prerelease** makes **v1.0.0-prev001**, if released now. _If the project has released before, its tags weren''t fetched_. Not counted: 2 commits with no prefix this project knows, so check them before choosing the release') | Should -BeTrue
     }
 
     It 'says what it couldn''t count under a feature, too' {
         $result = Get-Summary (New-SummaryRepo -Commit 'feat: one', 'tidied things')
         $result.Release | Should -Be 'minor'
-        $result.Report.Contains('**Release:** 1 new feature, so the next release is at least a new minor version. Not counted: 1 commit with no prefix this project knows, so check it before choosing the release') | Should -BeTrue
+        $result.Report.Contains('**Release:** 1 new feature in this branch. There''s no version tag yet, so this is the first release: **Next Prerelease** makes **v1.0.0-prev001**, if released now. _If the project has released before, its tags weren''t fetched_. Not counted: 1 commit with no prefix this project knows, so check it before choosing the release') | Should -BeTrue
     }
 
     It 'says there are no commits when the branch has none' {
@@ -226,7 +226,109 @@ Describe 'The <Name> lint workflow' -ForEach $workflows {
         $text | Should -Match '(fetch-depth: 0|fetchDepth: 0)'
     }
 
+    It 'fetches the version tags, which name the Release choice' {
+        if($text -match 'fetchDepth: 0'){ $text | Should -Match 'fetchTags: true' }else{ $text | Should -Match 'fetch-depth: 0' }
+    }
+
     It 'posts it as its own comment' {
         $text | Should -Match 'commitSummary'
+    }
+}
+
+Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would need' {
+    BeforeDiscovery{
+        #Main is the base's history, each 'message|tag' tagged. Branch is this branch. After is merged into the base once the branch left it
+        $series = @(
+            @{ Name = 'a fix after a stable'; Main = @('feat: a|v1.5.1'); Branch = @('fix: b'); Choice = 'Next Prerelease'; Version = '1.5.2-prev001'; Text = 'No new features or breaking changes in this branch, so **Next Prerelease** makes **v1.5.2-prev001**, if released now, starting a patch series from v1.5.1' }
+            @{ Name = 'a feature after a stable'; Main = @('feat: a|v1.5.1'); Branch = @('feat: b'); Choice = 'New Prerelease Series: minor'; Version = '1.6.0-prev001'; Text = '1 new feature in this branch, so **New Prerelease Series: minor** makes **v1.6.0-prev001**, if released now' }
+            @{ Name = 'a feature in a minor series under way'; Main = @('feat: a|v1.5.1', 'feat: c|v1.6.0-prev002'); Branch = @('feat: b'); Choice = 'Next Prerelease'; Version = '1.6.0-prev003'; Text = '1 new feature in this branch, and 1 new feature already merged since v1.5.1. The v1.6.0 series is already a minor series, which covers them, so **Next Prerelease** makes **v1.6.0-prev003**, if released now, or **Promote to Stable** makes **v1.6.0** once it''s tested' }
+            @{ Name = 'a fix in a minor series under way'; Main = @('feat: a|v1.5.1', 'feat: c|v1.6.0-prev002'); Branch = @('fix: b'); Choice = 'Next Prerelease'; Version = '1.6.0-prev003'; Text = 'No new features or breaking changes in this branch, and 1 new feature already merged since v1.5.1. The v1.6.0 series is already a minor series' }
+            @{ Name = 'a fix in a patch series under way'; Main = @('feat: a|v1.5.1', 'fix: c|v1.5.2-prev001'); Branch = @('fix: b'); Choice = 'Next Prerelease'; Version = '1.5.2-prev002'; Text = 'The v1.5.2 series is under way, so **Next Prerelease** makes **v1.5.2-prev002**, if released now, or **Promote to Stable** makes **v1.5.2** once it''s tested' }
+            @{ Name = 'a feature in a patch series under way'; Main = @('feat: a|v1.5.1', 'fix: c|v1.5.2-prev001'); Branch = @('feat: b'); Choice = 'New Prerelease Series: minor'; Version = '1.6.0-prev001'; Text = '1 new feature in this branch, so **New Prerelease Series: minor** makes **v1.6.0-prev001**' }
+            @{ Name = 'a breaking change in a minor series under way'; Main = @('feat: a|v1.5.1', 'feat: c|v1.6.0-prev002'); Branch = @('feat!: b'); Choice = 'New Prerelease Series: major'; Version = '2.0.0-prev001'; Text = '1 breaking change in this branch, and 1 new feature already merged since v1.5.1, so **New Prerelease Series: major** makes **v2.0.0-prev001**' }
+            @{ Name = 'a prerelease label of its own'; Main = @('feat: a|v1.5.1', 'fix: c|v1.5.2-devv004'); Branch = @('fix: b'); Choice = 'Next Prerelease'; Version = '1.5.2-devv005'; Text = '**Next Prerelease** makes **v1.5.2-devv005**' }
+        )
+    }
+    BeforeAll{
+        foreach($file in 'ConvertTo-MFSemver','Get-MFGitVersionTag','Get-MFGitCommit','ConvertFrom-MFCommitMessage','ConvertTo-MFStartVersion')
+        {
+            . (Get-ChildItem -LiteralPath (Join-Path $projectRoot 'source/private') -Recurse -Filter "$file.ps1").FullName
+        }
+        . (Join-Path $projectRoot 'source/private/project/Get-MFNextRelease.ps1')
+        . (Join-Path $projectRoot 'source/functions/versioning/Get-MFNextSemver.ps1')
+
+        function New-SeriesRepo
+        {
+            PARAM([string[]]$Main, [string[]]$Branch, [string[]]$After = @())
+            $root = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfseries-$([guid]::NewGuid().Guid.Substring(0,8))"
+            $null = New-Item -ItemType Directory -Path $root
+            $repos.Add($root)
+            @{ moduleName = 'Series' } | Export-Clixml -LiteralPath (Join-Path $root 'moduleForgeConfig.xml')
+            Push-Location -LiteralPath $root
+            try{
+                git init --quiet --initial-branch=main 2>$null
+                git config user.email 'test@example.invalid'
+                git config user.name 'Test'
+                git add -A
+                git commit --quiet -m 'chore: start'
+                $n = 0
+                $commit = { param($Message) $script:n++; Set-Content -LiteralPath (Join-Path $root "file$($script:n).txt") -Value $script:n; git add -A; git commit --quiet -m $Message }
+                foreach($entry in $Main){ $message, $tag = $entry -split '\|', 2; & $commit $message; if($tag){ git tag $tag } }
+                git switch --quiet -c feature
+                foreach($message in $Branch){ & $commit $message }
+                if($After){ git switch --quiet main; foreach($message in $After){ & $commit $message }; git switch --quiet feature }
+            }finally{
+                Pop-Location
+            }
+            $root
+        }
+    }
+
+    Context '<Name>' -ForEach $series {
+        BeforeAll{
+            $root = New-SeriesRepo -Main $Main -Branch $Branch
+            $result = & $scriptPath -ProjectPath $root -Base main
+        }
+
+        It 'names the choice and the version' {
+            $result.NextRelease.Choice | Should -Be $Choice
+            $result.NextRelease.Version | Should -Be $Version
+        }
+
+        It 'says so in the release line' {
+            $result.Report | Should -BeLike "*$([WildcardPattern]::Escape($Text))*"
+        }
+
+        It 'agrees with Get-MFNextRelease, as Build and Release will see it once the branch is merged' {
+            Push-Location -LiteralPath $root
+            try{
+                git switch --quiet main
+                git merge --quiet --no-ff feature -m 'Merge feature' 2>$null
+                (Get-MFNextRelease -ModulePath $root).Choice | Should -BeLike "$Choice*"
+                $latest = (Get-MFGitVersionTag)[0].Version
+            }finally{
+                Pop-Location
+            }
+            $splat = @{ Version = "$latest"; PreRelease = $true; WarningAction = 'SilentlyContinue' }
+            if($Choice -match 'Series: (?<level>\w+)$'){ $splat.Increment = $Matches.level }
+            "$(Get-MFNextSemver @splat)" | Should -Be $Version
+        }
+
+        It 'leaves the choice and version in a hidden marker, for a workflow or an agent' {
+            $result.Report.Contains("<!-- moduleforge:next-release choice=`"$Choice`" version=`"$Version`" -->") | Should -BeTrue
+        }
+    }
+
+    It 'counts a feature merged into the base since the branch left it, as a release now would hold it' {
+        $root = New-SeriesRepo -Main 'feat: a|v1.5.1' -Branch 'fix: b' -After 'feat: merged meanwhile'
+        $result = & $scriptPath -ProjectPath $root -Base main
+        $result.NextRelease.Choice | Should -Be 'New Prerelease Series: minor'
+        $result.NextRelease.Version | Should -Be '1.6.0-prev001'
+        $result.Report.Contains('No new features or breaking changes in this branch, and 1 new feature already merged since v1.5.1, so **New Prerelease Series: minor**') | Should -BeTrue
+    }
+
+    It 'gives Promote to Stable''s version only while a series is under way' {
+        (& $scriptPath -ProjectPath (New-SeriesRepo -Main 'feat: a|v1.5.1' -Branch 'fix: b') -Base main).NextRelease.PromoteVersion | Should -BeNullOrEmpty
+        (& $scriptPath -ProjectPath (New-SeriesRepo -Main 'feat: a|v1.5.1','feat: c|v1.6.0-prev002' -Branch 'fix: b') -Base main).NextRelease.PromoteVersion | Should -Be '1.6.0'
     }
 }

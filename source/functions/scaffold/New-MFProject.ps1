@@ -54,6 +54,7 @@ function New-MFProject
     PARAM(
         #The name of your module
         [Parameter(Mandatory)]
+        [ValidateScript({ Test-MFModuleName -Name $_ }, ErrorMessage = "'{0}' can't be a module name. Start with a letter or digit, and use only letters, digits, dots, hyphens and underscores, with no two dots together and no dot at the end, and not a name Windows reserves, such as CON")]
         [string]$ModuleName,
         #A description of your module. Is used as the descriptor in the module repository
         [Parameter(Mandatory)]

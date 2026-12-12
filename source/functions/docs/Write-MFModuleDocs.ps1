@@ -163,7 +163,7 @@ function Write-MFModuleDocs
         }else{
             write-verbose 'Recreating Functions Folder'
             try{
-                remove-item $functionsFullPath -ErrorAction Stop -Force -Recurse
+                remove-item -LiteralPath $functionsFullPath -ErrorAction Stop -Force -Recurse
             }catch{
                 throw 'Error cleaning up existing functions folder'
             }
@@ -179,7 +179,7 @@ function Write-MFModuleDocs
         if(test-path $platyModuleFolder)
         {
             Get-ChildItem $platyModuleFolder -Filter '*.md' | Move-Item -Destination $functionsFullPath -Force
-            remove-item $platyModuleFolder -Recurse -Force
+            remove-item -LiteralPath $platyModuleFolder -Recurse -Force
         }
 
         #PlatyPS writes nothing, without an error, if a function of the same name is loaded outside the module.

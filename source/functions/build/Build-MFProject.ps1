@@ -74,7 +74,7 @@ function Build-MFProject
 
         write-verbose 'Testing module path'
         try{
-            $moduleTest = get-item $ModulePath -ErrorAction SilentlyContinue
+            $moduleTest = get-item -LiteralPath $ModulePath -ErrorAction SilentlyContinue
         }catch{
             $moduleTest = $null
         }
@@ -90,16 +90,23 @@ function Build-MFProject
         write-verbose 'Importing config file'
         $configPath = join-path -path $ModulePath -ChildPath $ConfigFile
 
-        if(!(test-path $configPath))
+        if(!(test-path -LiteralPath $configPath))
         {
             throw "Unable to find config file at: $configPath"
         }
 
-        $config = import-clixml $configPath -erroraction stop
+        $config = import-clixml -LiteralPath $configPath -erroraction stop
 
         if(!$config)
         {
             throw "Unable to import config file from: $configPath"
+        }
+
+        #The module name becomes a folder the build deletes and recreates, so check it before anything touches the disk.
+        #The config can be edited by hand, so New-MFProject and Update-MFProject checking it isn't enough
+        if(!(Test-MFModuleName -Name $config.moduleName))
+        {
+            throw "'$($config.moduleName)', the moduleName in $ConfigFile, can't be used to build: it could point outside the build folder, or isn't a valid file name on every platform. Start with a letter or digit, and use only letters, digits, dots, hyphens and underscores, with no two dots together and no dot at the end. Change it with Update-MFProject -ModuleName"
         }
 
         #Reference version as a string
@@ -107,7 +114,7 @@ function Build-MFProject
 
         write-verbose 'Checking for a build and module folder'
         $buildFolder = join-path -path $ModulePath -childPath 'build'
-        if(!(test-path $buildFolder))
+        if(!(test-path -LiteralPath $buildFolder))
         {
             write-verbose "Build folder not found at: $($buildFolder), creating"
             try{
@@ -120,7 +127,16 @@ function Build-MFProject
 
         $moduleOutputFolder = join-path -path $buildFolder -ChildPath $($config.moduleName)
 
-        if(!(test-path $moduleOutputFolder))
+        #A last guard before anything is deleted: the module folder must sit directly inside the build folder.
+        #GetFullPath resolves any . or .. the name check missed, without needing either folder to exist
+        $fullBuildFolder = [IO.Path]::GetFullPath($buildFolder).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        $fullModuleFolder = [IO.Path]::GetFullPath($moduleOutputFolder).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
+        if([IO.Path]::GetDirectoryName($fullModuleFolder) -ne $fullBuildFolder)
+        {
+            throw "The module folder, $fullModuleFolder, isn't directly inside the build folder, $fullBuildFolder, so the build won't create or delete it"
+        }
+
+        if(!(test-path -LiteralPath $moduleOutputFolder))
         {
             write-verbose "Module folder not found at: $($moduleOutputFolder), creating"
             try{
@@ -131,11 +147,12 @@ function Build-MFProject
         }else{
             write-verbose "Module folder found at: $($moduleOutputFolder), need to replace"
             try{
-                remove-item $moduleOutputFolder -force -Recurse
+                #-LiteralPath, so nothing in the path is read as a wildcard
+                remove-item -LiteralPath $moduleOutputFolder -force -Recurse
                 #Windows can hold a brief lock on the folder after remove-item returns. Poll until it
                 #clears (usually near-instant) rather than blindly sleeping a fixed couple of seconds.
                 $waitUntil = (get-date).AddSeconds(5)
-                while((test-path $moduleOutputFolder) -and (get-date) -lt $waitUntil)
+                while((test-path -LiteralPath $moduleOutputFolder) -and (get-date) -lt $waitUntil)
                 {
                     start-sleep -Milliseconds 100
                 }
@@ -233,7 +250,7 @@ function Build-MFProject
         if($moduleHeader)
         {
             write-verbose 'Adding Header Comment'
-            $moduleHeader|out-file $moduleFile -Force
+            $moduleHeader|out-file -LiteralPath $moduleFile -Force
         }else{
             #No provenance header (-NoBuildProvenance); still need to initialise/overwrite the module file
             write-verbose 'Skipping header comment; initialising empty module file'
@@ -250,7 +267,7 @@ function Build-MFProject
         # - DSC Resources are being reworked by MicroSoft so this is a moving target anyway 
         write-verbose 'Checking for DSC Resources. DSC Resources add nuance to module build'
         $dscResourcesFolder = join-path -path $sourceFolder -ChildPath 'dscClasses'
-        if(test-path $dscResourcesFolder)
+        if(test-path -LiteralPath $dscResourcesFolder)
         {
             $dscResourceFiles = get-mfFolderItems -path $dscResourcesFolder -psScriptsOnly
             if($dscResourceFiles.count -ge 1)
@@ -289,7 +306,7 @@ function Build-MFProject
                     Write-Information "Processing $($item.name) as a Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($item.name) as a Function"
 
-                    $item.content|out-file $moduleFile -Append
+                    $item.content|out-file -LiteralPath $moduleFile -Append
                     
                     $item.functionDetails.functionName.forEach{
                         write-verbose "Adding $_ as functionToExport"
@@ -320,7 +337,7 @@ function Build-MFProject
 
                     if($ExportEnums -and !$NoExternalFiles){
                         write-verbose 'Exporting enum content to external enum file'
-                        $item.content|Out-file $enumsFile -Append
+                        $item.content|Out-file -LiteralPath $enumsFile -Append
 
                         if($enumsFileShortname -notIn $scriptsToProcess)
                         {
@@ -328,7 +345,7 @@ function Build-MFProject
                         }
                     }else{
                         write-verbose 'Exporting enum content to module file'
-                        $item.content|out-file $moduleFile -Append
+                        $item.content|out-file -LiteralPath $moduleFile -Append
 
                     }
                 }
@@ -343,10 +360,10 @@ function Build-MFProject
                         write-warning 'By setting NoExternalFiles with files in the validationClasses folder, you run the risk of your validator class objects not loading correctly.'
                         write-warning 'If your module has DSC Classes, the NoExternalFiles switch will be forced. Avoid using custom validators with DSC Modules for predictable results'
                         write-verbose 'Exporting validator content to external module file'
-                        $item.content|out-file $moduleFile -append
+                        $item.content|out-file -LiteralPath $moduleFile -append
                     }else{
                         write-verbose 'Exporting validator content to external validators file'
-                        $item.content|Out-file $validatorsFile -Append
+                        $item.content|Out-file -LiteralPath $validatorsFile -Append
                         if($validatorsFileShortname -notIn $scriptsToProcess)
                         {
                             $scriptsToProcess.Add($validatorsFileShortname)
@@ -361,7 +378,7 @@ function Build-MFProject
 
                     if($ExportClasses -and !$NoExternalFiles){
                         write-verbose 'Exporting classes content to external classes file'
-                        $item.content|Out-file $classesFile -Append
+                        $item.content|Out-file -LiteralPath $classesFile -Append
 
                         if($classesFileShortname -notIn $scriptsToProcess)
                         {
@@ -370,7 +387,7 @@ function Build-MFProject
 
                     }else{
                         write-verbose 'Exporting classes content to external module file'
-                        $item.content|out-file $moduleFile -append
+                        $item.content|out-file -LiteralPath $moduleFile -append
                     }
 
                 }
@@ -379,7 +396,7 @@ function Build-MFProject
                     Write-Information "Processing $($item.name) as a Private (Non Exported) Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($item.name) as a Private (Non Exported) Function"
 
-                    $item.content|out-file $moduleFile -Append
+                    $item.content|out-file -LiteralPath $moduleFile -Append
                 }
 
                 Default {
@@ -406,7 +423,7 @@ function Build-MFProject
                 write-verbose "$($folderItems.Count) Files found, need to copy"
                 $destinationFolder = join-path -path $moduleOutputFolder -childPath $folder
                 write-verbose "Destination Path will be: $destinationFolder"
-                if(!(test-path $destinationFolder))
+                if(!(test-path -LiteralPath $destinationFolder))
                 {
                     try{
                         $null = new-item -ItemType Directory -Path $destinationFolder -ErrorAction Stop
@@ -448,7 +465,7 @@ function Build-MFProject
             $aboutItems = @(get-mfFolderItems -path $cultureFolder.FullName)
             if($aboutItems.Count -lt 1){ continue }
             $destinationFolder = join-path -path $moduleOutputFolder -childPath $cultureFolder.Name
-            if(!(test-path $destinationFolder))
+            if(!(test-path -LiteralPath $destinationFolder))
             {
                 $null = new-item -ItemType Directory -Path $destinationFolder -ErrorAction Stop
             }
@@ -599,12 +616,27 @@ function Build-MFProject
         }
 
         $splatManifest.ModuleVersion = $Version
-        New-ModuleManifest @splatManifest
+        #New-ModuleManifest can't write into a folder whose name has brackets, escaped or not, so write it in the temp
+        #folder and move it into place. Any other path is written where it belongs, as before
+        if([WildcardPattern]::ContainsWildcardCharacters($manifestFile))
+        {
+            $stagedManifest = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfManifest_$([guid]::NewGuid().Guid)" -AdditionalChildPath $manifestFileShortname
+            $null = New-Item -ItemType Directory -Path (Split-Path -Path $stagedManifest -Parent) -Force
+            $splatManifest.Path = $stagedManifest
+            try{
+                New-ModuleManifest @splatManifest
+                Move-Item -LiteralPath $stagedManifest -Destination $manifestFile -Force
+            }finally{
+                Remove-Item -LiteralPath (Split-Path -Path $stagedManifest -Parent) -Recurse -Force -ErrorAction Ignore
+            }
+        }else{
+            New-ModuleManifest @splatManifest
+        }
 
         if(!$NoBuildProvenance)
         {
             write-verbose 'Writing the ModuleForge build provenance section into the manifest'
-            $manifestText = Get-Content -Path $manifestFile -Raw
+            $manifestText = Get-Content -LiteralPath $manifestFile -Raw
             $placeholderPattern = "(?m)^(?<indent>[ \t]*)ModuleForge = '$provenancePlaceholder'[ \t]*\r?$"
             $placeholderMatch = [regex]::Match($manifestText, $placeholderPattern)
             if(!$placeholderMatch.Success)
@@ -614,9 +646,9 @@ function Build-MFProject
             $newline = if($manifestText.Contains("`r`n")){ "`r`n" }else{ "`n" }
             $section = (Format-MFManifestBlock -Name 'ModuleForge' -Data $provenance -Indent $placeholderMatch.Groups['indent'].Value) -replace "`n",$newline
             $manifestText = $manifestText.Remove($placeholderMatch.Index, $placeholderMatch.Length).Insert($placeholderMatch.Index, $section)
-            Set-Content -Path $manifestFile -Value $manifestText -NoNewline -Encoding utf8
+            Set-Content -LiteralPath $manifestFile -Value $manifestText -NoNewline -Encoding utf8
             #Stop rather than publish a manifest that doesn't load
-            $null = Import-PowerShellDataFile -Path $manifestFile -ErrorAction Stop
+            $null = Import-PowerShellDataFile -LiteralPath $manifestFile -ErrorAction Stop
         }
         Write-Information 'Created Module Manifest' -tags 'CreatedModuleManifest'
     }

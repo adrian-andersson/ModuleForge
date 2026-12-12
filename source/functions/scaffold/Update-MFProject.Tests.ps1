@@ -15,6 +15,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
+        'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
         'New-MFProject.ps1'
         'Add-MFProjectScripts.ps1'
@@ -72,6 +73,14 @@ Describe 'Update-MFProject' {
         Test-Path -Path $sourceFolder | Should -Be $true
     }
 
+
+    It 'Should refuse a module name that could point outside the build folder, and leave the config alone' {
+        $before = (Import-Clixml -LiteralPath $moduleConfig).moduleName
+        foreach($badName in '..', 'a/b', 'My..Module'){
+            { Update-MFProject -ModuleName $badName } | Should -Throw "*can't be a module name*"
+        }
+        (Import-Clixml -LiteralPath $moduleConfig).moduleName | Should -Be $before
+    }
 
     It 'Should update the config file' {
         $update = @{

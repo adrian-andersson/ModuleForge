@@ -101,7 +101,7 @@ function Add-MFRepositoryXmlData
             if($action -eq 'y' -or $Force -eq $true)
             {
                 #Probably dont need this IF statement, just a sanity check we have permission to destroy folder
-                get-item -Path $ExtractionPath |remove-item -recurse -force
+                get-item -LiteralPath $ExtractionPath |remove-item -recurse -force
                 $null = New-Item -Path $ExtractionPath -ItemType Directory
             }
             
@@ -165,7 +165,7 @@ function Add-MFRepositoryXmlData
         if($removeExtractionPath)
         {
             write-verbose "Removing extraction path: $ExtractionPath"
-            remove-item -Path $ExtractionPath -Recurse -Force -ErrorAction SilentlyContinue
+            remove-item -LiteralPath $ExtractionPath -Recurse -Force -ErrorAction SilentlyContinue
         }
 
         

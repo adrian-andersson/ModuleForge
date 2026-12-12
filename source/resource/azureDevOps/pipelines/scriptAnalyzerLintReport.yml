@@ -277,8 +277,10 @@ jobs:
     steps:
     - checkout: self
       displayName: 'Checkout repository'
-      #The full history, to find where the branch left the base
+      #The full history, to find where the branch left the base, and the version tags, which name the Release choice.
+      #Azure DevOps only fetches tags when told to, or when the pipeline's settings say so
       fetchDepth: 0
+      fetchTags: true
 
     - pwsh: |
         $staging = $env:BUILD_ARTIFACTSTAGINGDIRECTORY
