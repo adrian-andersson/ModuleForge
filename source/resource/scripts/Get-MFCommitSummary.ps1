@@ -272,24 +272,56 @@ $sinceStable = if($stableTag){ "since $(& $escape $stableTag.Tag)" }else{ 'so fa
 $branchWhat = if($breaking){ "$(& $plural $breaking 'breaking change') in this branch" }elseif($features){ "$(& $plural $features 'new feature') in this branch" }else{ 'No new features or breaking changes in this branch' }
 $branchWhat = $branchWhat.Substring(0,1).ToUpper() + $branchWhat.Substring(1)
 $alsoMerged = if($otherBreaking){ ", and $(& $plural $otherBreaking 'breaking change') already merged $sinceStable" }elseif($otherFeatures){ ", and $(& $plural $otherFeatures 'new feature') already merged $sinceStable" }
-$ifNow = "**$nextChoice** makes **v$nextVersion**, if released now"
-$nextLine = if(!$latestTag){
-    "$branchWhat. There's no version tag yet, so this is the first release: $ifNow. _If the project has released before, its tags weren't fetched_"
+#Three lines: why, the choice, and the version it makes from the latest. Two trailing spaces break the line in
+#GitHub's and Azure DevOps' markdown alike, where a bare newline doesn't in every renderer
+$seriesName = if($latestTag){ "v$($latestTag.Version.Major).$($latestTag.Version.Minor).$($latestTag.Version.Patch)" }
+$changeName = if($needs -eq 'major'){ 'a breaking change' }else{ 'a new feature' }
+$why = if(!$latestTag){
+    "$branchWhat. There's no version tag yet, so this is the first release. _If the project has released before, its tags weren't fetched_"
+}elseif($nextChoice -like 'New Prerelease Series*' -and $seriesStarted){
+    "$branchWhat$alsoMerged. The $seriesName series is a $seriesLevel series, so it can't take $changeName"
 }elseif($nextChoice -like 'New Prerelease Series*'){
-    "$branchWhat$alsoMerged, so $ifNow"
+    "$branchWhat$alsoMerged"
+}elseif($seriesStarted -and !$stableTag){
+    "$branchWhat$alsoMerged. The $seriesName series is the first, as there's no stable release yet"
+}elseif($seriesStarted -and $needs){
+    "$branchWhat$alsoMerged. The $seriesName series is already a $seriesLevel series, which covers that"
 }elseif($seriesStarted){
-    $seriesName = "v$($latestTag.Version.Major).$($latestTag.Version.Minor).$($latestTag.Version.Patch)"
-    $already = if($needs){ "already a $seriesLevel series, which covers $(if($needs -eq 'major'){ 'it' }else{ 'them' })" }else{ 'under way' }
-    "$branchWhat$alsoMerged. The $seriesName series is $already, so $ifNow, or **Promote to Stable** makes **v$promoteVersion** once it's tested"
+    "$branchWhat$alsoMerged. The $seriesName series is under way"
 }else{
-    "$branchWhat, so $ifNow, starting a patch series from $(& $escape $latestTag.Tag)"
+    "$branchWhat. The latest release, $(& $escape $latestTag.Tag), is stable, so this starts a patch series"
 }
+$fromTag = if($latestTag){ & $escape $latestTag.Tag }else{ 'no release yet' }
+$recommend = if($promoteVersion){ "**$nextChoice**, or **Promote to Stable** once it's tested" }else{ "**$nextChoice**" }
+$impact = "$fromTag → v$nextVersion$(if($promoteVersion){ ", or → v$promoteVersion when promoted" })"
+#How: the option to pick, word for word, from the project's own Build and Release file, as a project can change them.
+#The platform running this first, as a project can have both. Without one, the choice's name
+$releaseFiles = @(
+    @{ Folder = '.github/workflows'; Name = 'buildandrelease.yml' }
+    @{ Folder = '.azuredevops/pipelines'; Name = 'buildandrelease.yml' }
+)
+if($env:TF_BUILD){ [array]::Reverse($releaseFiles) }
+$releaseOptions = foreach($releaseFile in $releaseFiles)
+{
+    $folder = Join-Path $ProjectPath $releaseFile.Folder
+    $file = if(Test-Path -LiteralPath $folder){ Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -ieq $releaseFile.Name } | Select-Object -First 1 }
+    if(!$file){ continue }
+    #Options are '-' list items in single quotes, '' for a quote. Commented ones start with #, so don't match
+    $options = @(Get-Content -LiteralPath $file.FullName | ForEach-Object { if($_ -match "^\s*-\s*'(?<option>(?:[^']|'')+)'\s*$"){ $Matches.option.Replace("''", "'") } })
+    if($options.Where({ $_ -like 'Next Prerelease*' })){ $options; break }
+}
+$optionFor = { param([string]$Choice)
+    $option = @($releaseOptions).Where({ $_ -eq $Choice -or $_.StartsWith("$Choice (") }, 'First')
+    #A code span shows <, > and @ as they are, so only a backtick needs changing
+    if($option){ "``$($option[0].Replace('``', "'"))``" }else{ "**$Choice**" }
+}
+$how = "run Build and Release, and choose $(& $optionFor $nextChoice)$(if($promoteVersion){ ", or $(& $optionFor 'Promote to Stable') once it's tested" })"
 $releaseLine = if($release -eq 'none'){
-    if($commits){ '**Release:** nothing here for the release notes, so it needs no release of its own' }
+    if($commits){ '**Recommend:** no release of its own, as nothing here reaches the release notes' }
 }elseif($mistakes -and !$known){
-    "**Release:** none of the commits has a prefix this project knows, so it can't recommend one$uncounted"
+    "**Situation:** none of the commits has a prefix this project knows$uncounted  `n**Recommend:** nothing yet: check the commits listed below first"
 }else{
-    "**Release:** $nextLine$uncounted"
+    "**Situation:** $why$uncounted  `n**Recommend:** $recommend  `n**Impact if followed:** $impact  `n**How:** $how"
 }
 
 #The release notes as the changelog lays them out: breaking changes, then each heading, commits with no scope first, then each scope
