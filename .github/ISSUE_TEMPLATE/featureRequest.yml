@@ -17,8 +17,8 @@ body:
       description: Why does this feature matter? How would it improve workflows?
 
   - type: checkboxes
-    id: roadmap-check
+    id: duplicate-check
     attributes:
       label: Pre-submission checklist
       options:
-        - label: I have checked the [Roadmap](https://github.com/adrian-andersson/ModuleForge/blob/main/Roadmap.md) to confirm this isn't already planned
+        - label: I have searched the [existing issues](https://github.com/adrian-andersson/ModuleForge/issues?q=is%3Aissue) to confirm this hasn't already been requested

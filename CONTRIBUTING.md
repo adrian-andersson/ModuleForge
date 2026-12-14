@@ -79,6 +79,5 @@ Please be respectful and constructive in all interactions. Harassment or hostile
 
 - [Documentation](https://adrian-andersson.github.io/ModuleForge/)
 - [Issue Tracker](https://github.com/adrian-andersson/ModuleForge/issues)
-- [Roadmap](Roadmap.md)
 
 Thank you for your contributions!
