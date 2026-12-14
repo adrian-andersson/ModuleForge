@@ -19,7 +19,8 @@ function Resolve-MFModuleCase
             If the latest version folder (As identified above) has a manifest, get the manifest name
             Case-Compare the manifest name with the folder name.
             If the name does not match, try and rename the folder
-            On rename, sleep for 4 seconds, then proceed to other found locations and repeat if necessary
+            If the rename fails, try it again up to 3 more times, waiting 1, 2 and then 4 seconds, as something else can hold the folder for a moment
+            Then proceed to other found locations and repeat if necessary
             
         ------------
         .EXAMPLE
@@ -122,22 +123,40 @@ function Resolve-MFModuleCase
                 {
                     Write-Warning "Case mismatch between module folder $moduleFolderBasename and $($modManifest.basename)"
                     write-verbose "Attempt to rename folder to manifest basename to correct for casing"
-                    try{
-                        Rename-Item -path $_ -NewName $modManifest.BaseName -Force -Erroraction Stop
-                        #Small 4 second sleep for IOPS
-                        Start-Sleep -Seconds 4
-                        Write-Verbose 'Folder Rename attempted'
-                    }catch{
+                    #Something else, such as a virus scanner or a sync client, can hold a folder for a moment, so try
+                    #again a few times, waiting longer each time, before giving up with a warning
+                    $renamed = $false
+                    foreach($wait in 0,1,2,4)
+                    {
+                        if($wait){ Start-Sleep -Seconds $wait }
+                        try{
+                            Rename-Item -path $_ -NewName $modManifest.BaseName -Force -Erroraction Stop
+                            $renamed = $true
+                            Write-Verbose 'Folder Rename attempted'
+                            break
+                        }catch{
+                            Write-Verbose "Folder rename failed: $($_.Exception.Message)"
+                        }
+                    }
+                    if(!$renamed)
+                    {
                         write-warning 'Error renaming folder'
-                        
                     }
                     #We need to do it this way, because we just renamed our folder, and that matters on linux
                     $Parent = Split-Path $_ -Parent
                     $NewFullPath = Join-Path $Parent $modManifest.BaseName
-                    try{
+                    #The new name can take a moment to show after a rename, so wait for it the same way
+                    $waits = if($renamed){ 0,1,2 }else{ ,0 }
+                    $BaseFolderRefresh = $null
+                    foreach($wait in $waits)
+                    {
+                        if($wait){ Start-Sleep -Seconds $wait }
                         #Try and get the new item
-                        $BaseFolderRefresh = Get-Item $NewFullPath
-                    }catch{
+                        $BaseFolderRefresh = Get-Item $NewFullPath -ErrorAction Ignore
+                        if($BaseFolderRefresh){ break }
+                    }
+                    if(!$BaseFolderRefresh)
+                    {
                         #If that fails, go and get the old item
                         $BaseFolderRefresh = Get-Item $_
                     }
