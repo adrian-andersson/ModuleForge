@@ -195,7 +195,7 @@ Describe 'Add-MFProjectWorkflow and BuildDependencies.psd1' {
             '# The project''s pins'
             '@{'
             '    ''Pester'' = @{'
-            '        version = ''[6.0.0, 7.0.0)'''
+            '        version = ''[6.3.0, 7.0.0)'''
             '        repository = ''PSGallery'''
             '    }'
             '}'
@@ -209,7 +209,7 @@ Describe 'Add-MFProjectWorkflow and BuildDependencies.psd1' {
         $result.Path | Should -Contain 'BuildDependencies.psd1'
         $data = Import-PowerShellDataFile -LiteralPath (Join-Path $project 'BuildDependencies.psd1')
         $data['Microsoft.PowerShell.PlatyPS'].version | Should -Be '[1.0.3, 2.0.0)'
-        $data['Pester'].version | Should -Be '[6.0.0, 7.0.0)'
+        $data['Pester'].version | Should -Be '[6.3.0, 7.0.0)'
     }
 
     It 'Should not pin PlatyPS for another workflow' {
