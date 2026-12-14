@@ -20,35 +20,22 @@ BeforeAll{
     . (join-path -path $projectRoot -childPath 'source/private/versioning/Get-MFChangeLogPrefix.ps1')
 
     #A real repository, outside TestDrive, as git makes its object files read-only
+    . (join-path -path $projectRoot -childPath 'tests/fixtures/GitRepoFixture.ps1')
     $repos = [Collections.Generic.List[string]]::new()
+    #The project's config, committed on main, as Export-Clixml would write it
+    function Get-ConfigFile
+    {
+        PARAM([hashtable]$Config)
+        @{ 'moduleForgeConfig.xml' = [Management.Automation.PSSerializer]::Serialize($Config, 2) }
+    }
     function New-SummaryRepo
     {
         PARAM([hashtable]$ChangeLogTypes, [string[]]$Commit = @())
-        $root = join-path -path ([IO.Path]::GetTempPath()) -childPath "mfsummary-$([guid]::NewGuid().Guid.Substring(0,8))"
-        $null = New-Item -ItemType Directory -Path $root
-        $repos.Add($root)
         $config = @{ moduleName = 'Summary' }
         if($ChangeLogTypes){ $config.changeLogTypes = $ChangeLogTypes }
-        $config | Export-Clixml -LiteralPath (join-path $root 'moduleForgeConfig.xml')
-        Push-Location -LiteralPath $root
-        try{
-            git init --quiet --initial-branch=main 2>$null
-            git config user.email 'test@example.invalid'
-            git config user.name 'Test'
-            git add -A
-            git commit --quiet -m 'chore: start'
-            git switch --quiet -c feature
-            $n = 0
-            foreach($message in $Commit)
-            {
-                $n++
-                Set-Content -LiteralPath (join-path $root "file$n.txt") -Value $n
-                git add -A
-                git commit --quiet -m $message
-            }
-        }finally{
-            Pop-Location
-        }
+        $history = @(@{ Message = 'chore: start'; Files = Get-ConfigFile $config }) + @($Commit | ForEach-Object { @{ Message = $_; Branch = 'feature' } })
+        $root = New-MFTestGitRepo -History $history -Checkout feature
+        $repos.Add($root)
         $root
     }
     function Get-Summary
@@ -264,26 +251,12 @@ Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would n
         function New-SeriesRepo
         {
             PARAM([string[]]$Main, [string[]]$Branch, [string[]]$After = @())
-            $root = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfseries-$([guid]::NewGuid().Guid.Substring(0,8))"
-            $null = New-Item -ItemType Directory -Path $root
+            $history = @(@{ Message = 'chore: start'; Files = Get-ConfigFile @{ moduleName = 'Series' } })
+            $history += foreach($entry in $Main){ $message, $tag = $entry -split '\|', 2; @{ Message = $message; Tag = $tag } }
+            $history += foreach($message in $Branch){ @{ Message = $message; Branch = 'feature' } }
+            $history += foreach($message in $After){ @{ Message = $message; Branch = 'main' } }
+            $root = New-MFTestGitRepo -History $history -Checkout feature
             $repos.Add($root)
-            @{ moduleName = 'Series' } | Export-Clixml -LiteralPath (Join-Path $root 'moduleForgeConfig.xml')
-            Push-Location -LiteralPath $root
-            try{
-                git init --quiet --initial-branch=main 2>$null
-                git config user.email 'test@example.invalid'
-                git config user.name 'Test'
-                git add -A
-                git commit --quiet -m 'chore: start'
-                $n = 0
-                $commit = { param($Message) $script:n++; Set-Content -LiteralPath (Join-Path $root "file$($script:n).txt") -Value $script:n; git add -A; git commit --quiet -m $Message }
-                foreach($entry in $Main){ $message, $tag = $entry -split '\|', 2; & $commit $message; if($tag){ git tag $tag } }
-                git switch --quiet -c feature
-                foreach($message in $Branch){ & $commit $message }
-                if($After){ git switch --quiet main; foreach($message in $After){ & $commit $message }; git switch --quiet feature }
-            }finally{
-                Pop-Location
-            }
             $root
         }
     }
