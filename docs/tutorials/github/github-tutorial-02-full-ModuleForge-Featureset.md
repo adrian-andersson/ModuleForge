@@ -23,10 +23,10 @@ By the end you will have a module that uses enums, custom validation attributes,
 Required modules:
 
 ```powershell
-Install-PSResource -Name 'Pester'                             -Version '[6.0.0,)'
+Install-PSResource -Name 'Pester'                             -Version '[6.3.0,)'
 Install-PSResource -Name 'PSScriptAnalyzer'                   -Version '[1.25.0,)'
 Install-PSResource -Name 'Microsoft.PowerShell.PSResourceGet' -Version '[1.1.1,)'
-Install-PSResource -Name 'ModuleForge'                        -Version '[1.5.0,)'
+Install-PSResource -Name 'ModuleForge'                        -Version '[1.5.2,)'
 ```
 
 ---

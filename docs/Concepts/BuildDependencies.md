@@ -18,11 +18,11 @@ ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [R
 ```powershell
 @{
     'ModuleForge' = @{
-        version = '[1.5.0, 2.0.0)'
+        version = '[1.5.2, 2.0.0)'
         repository = 'PSGallery'
     }
     'Pester' = @{
-        version = '[6.0.0, 7.0.0)'
+        version = '[6.3.0, 7.0.0)'
         repository = 'PSGallery'
     }
     'PSScriptAnalyzer' = @{
