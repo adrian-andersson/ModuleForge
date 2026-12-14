@@ -16,7 +16,7 @@ BeforeAll{
 
 Describe 'Template history' {
     #Releases it doesn't have yet are fine, as Build and Release regenerates it before each build
-    It 'Should only have template versions a release had, each with the first release that had it' -Skip:(!$hasTags) {
+    It 'Should only have template versions a release had, each with the first release that had it' -Skip:(!$hasTags) -Because 'the clone has no release tags to check it against' {
         & (Join-Path $projectRoot 'ManualIntervention/Update-MFTemplateHistory.ps1') -Check -WarningAction SilentlyContinue | Should -BeTrue
     }
 

@@ -63,7 +63,7 @@ Describe 'Add-MFProjectScripts should Copy Files' {
     }
     It 'Should leave the ModuleForge pin as the template has it when not run from the module' {
         #Dot-sourced here, so there is no running module to pin to
-        (Import-PowerShellDataFile (Join-Path $testPath 'BuildDependencies.psd1')).ModuleForge.version | Should -Be '[1.4.0, 2.0.0)'
+        (Import-PowerShellDataFile (Join-Path $testPath 'BuildDependencies.psd1')).ModuleForge.version | Should -Be '[1.5.2, 2.0.0)'
     }
 }
 
