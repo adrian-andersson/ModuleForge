@@ -18,6 +18,8 @@ BeforeAll{
     #Its one source dependency, which cleans the repository URI. Throws if it is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name 'ConvertTo-MFSafeUri.ps1'
     $dependencies.ForEach{ . $_ }
+    #The real command, for a mock to call once it has failed, and for the tests to make packages with while it's mocked
+    $realCompressArchive = Get-Command -Name 'Microsoft.PowerShell.Archive\Compress-Archive'
 
     #Create a working folder under the project root (consistent with the other tests). Keeping all file IO
     #inside the repo workspace is also safer on locked-down CI runners than reaching into the system temp path.
@@ -115,6 +117,44 @@ Describe 'Add-MFRepositoryXmlData' {
         { Add-MFRepositoryXmlData -RepositoryUri 'https://github.com/test/repo' -NugetPackagePath $defaultPackage } | Should -Not -Throw
         Should -Invoke Read-Host -Times 0 -Exactly
         @(Get-ChildItem ([System.IO.Path]::GetTempPath()) -Directory -Filter 'mfRepack_*').Count | Should -Be $before
+    }
+
+    It 'Should repack without waiting when nothing holds the files' {
+        Mock Start-Sleep {}
+        $quickPackage = join-path $repoXmlTestPath 'QuickModule.1.0.0.nupkg'
+        Compress-Archive -Path (join-path $packSource '*') -DestinationPath $quickPackage -Force
+        Add-MFRepositoryXmlData -RepositoryUri 'https://github.com/test/repo' -NugetPackagePath $quickPackage -Force
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'Should try the repack again, waiting longer each time, when something holds a file for a moment' {
+        Mock Start-Sleep {}
+        $tries = @{ Count = 0 }
+        Mock Compress-Archive {
+            $tries.Count++
+            if($tries.Count -lt 3){ throw [IO.IOException]::new('The file is being used by another process') }
+            & $realCompressArchive -Path $Path -DestinationPath $DestinationPath -Force
+        }
+        $heldPackage = join-path $repoXmlTestPath 'HeldModule.1.0.0.nupkg'
+        & $realCompressArchive -Path (join-path $packSource '*') -DestinationPath $heldPackage -Force
+        Add-MFRepositoryXmlData -RepositoryUri 'https://github.com/test/repo' -NugetPackagePath $heldPackage -Force
+        Should -Invoke Compress-Archive -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 1 }
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 2 }
+        $heldVerify = join-path $repoXmlTestPath 'verifyHeld'
+        Expand-Archive -Path $heldPackage -DestinationPath $heldVerify -Force
+        [xml]$heldNuspec = Get-Content (Get-ChildItem $heldVerify -Filter '*.nuspec' -Recurse | Select-Object -First 1).FullName -Raw
+        $heldNuspec.package.metadata.repository.url | Should -Be 'https://github.com/test/repo'
+    }
+
+    It 'Should give up with the error after 4 tries' {
+        Mock Start-Sleep {}
+        Mock Compress-Archive { throw [IO.IOException]::new('The file is being used by another process') }
+        $stuckPackage = join-path $repoXmlTestPath 'StuckModule.1.0.0.nupkg'
+        & $realCompressArchive -Path (join-path $packSource '*') -DestinationPath $stuckPackage -Force
+        { Add-MFRepositoryXmlData -RepositoryUri 'https://github.com/test/repo' -NugetPackagePath $stuckPackage -Force } | Should -Throw '*being used by another process*'
+        Should -Invoke Compress-Archive -Times 4 -Exactly
+        Should -Invoke Start-Sleep -Times 3 -Exactly
     }
 
     It 'Should throw when the supplied file is not a .nupkg' {

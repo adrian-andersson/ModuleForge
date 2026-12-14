@@ -150,12 +150,23 @@ function Add-MFRepositoryXmlData
             write-verbose 'Saving the NUSPEC'
             $nuSpecXml.Save($nuspec.FullName)
             remove-variable nuSpecXml
-            start-sleep -seconds 2 #Mini pause to let the save complete
 
             write-verbose 'Repacking the nuPkg'
             $repackPath = join-path $ExtractionPath -ChildPath '*'
             write-verbose "Repack Path:$repackPath"
-            compress-archive -Path $repackPath -DestinationPath $nuPackage.FullName -Force
+            #Something else, such as a virus scanner, can hold a file just written for a moment, so try again a few
+            #times, waiting longer each time, before giving up with the error
+            foreach($wait in 0,1,2,4)
+            {
+                if($wait){ Start-Sleep -Seconds $wait }
+                try{
+                    compress-archive -Path $repackPath -DestinationPath $nuPackage.FullName -Force -ErrorAction Stop
+                    break
+                }catch{
+                    if($wait -eq 4){ throw }
+                    write-verbose "Repack failed, trying again: $($_.Exception.Message)"
+                }
+            }
             write-verbose 'Finished Repack'
 
         }else{

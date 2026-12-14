@@ -180,7 +180,6 @@ describe 'Build-MFProject' {
         }
         write-verbose 'Creating ModuleForge Test Project'
         new-mfProject @mfProjSplat
-        start-sleep -seconds 3
         write-verbose "Outputting Test files. Example: $testFunctionPat"
         $testFunction -join "`n"|Out-File $testFunctionPath -force
         $privateFunction -join "`n"|Out-file $privateFunctionPath -Force
@@ -784,5 +783,4 @@ afterAll {
     Set-Location $currentPath
     Remove-Item $testPath -Force -Recurse -ErrorAction Ignore -ProgressAction SilentlyContinue
     #Remove-Item $repoTestPath -Recurse -Force -ErrorAction Ignore
-    start-sleep -Seconds 2 #Give it 2 seconds to remove the folder
 }

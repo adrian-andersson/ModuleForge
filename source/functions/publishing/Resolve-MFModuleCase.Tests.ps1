@@ -22,8 +22,7 @@ BeforeAll{
     $ModuleFolder = Split-Path $ModuleBase -Parent
     If($ModuleFolder)
     {
-        Rename-Item -Path $ModuleFolder -NewName $TestModuleName.ToLower() 
-        Start-Sleep -Seconds 4
+        Rename-Item -Path $ModuleFolder -NewName $TestModuleName.ToLower()
     }
 }
 
@@ -76,6 +75,52 @@ Describe 'Resolve-MFModuleCase with an explicit ModuleFolder' {
     }
     It 'Should report case matching Manifest and FolderBase names' {
         $Result3.ManifestAndFolderMatch | Should -Be $true
+    }
+}
+
+Describe 'Resolve-MFModuleCase when something holds the folder for a moment' {
+    BeforeEach {
+        #A module folder in lower case, as a NuGet install leaves it, with its manifest in PascalCase. Named in lower case,
+        #so -Filter finds it on a case-sensitive filesystem too
+        $heldRoot = Join-Path $TestDrive "held$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType Directory -Path (Join-Path $heldRoot 'heldmodule/1.0.0') -Force
+        Set-Content -Path (Join-Path $heldRoot 'heldmodule/1.0.0/HeldModule.psd1') -Value '@{ ModuleVersion = ''1.0.0'' }'
+        Mock Start-Sleep {}
+        #The real command, for a mock to call once it has failed
+        $realRenameItem = Get-Command -Name 'Microsoft.PowerShell.Management\Rename-Item'
+    }
+
+    It 'Should rename without waiting when nothing holds the folder' {
+        $result = Resolve-MFModuleCase -ModuleName 'heldmodule' -ModuleFolder $heldRoot
+        $result.ManifestAndFolderMatch | Should -BeTrue
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'Should try the rename again, waiting longer each time' {
+        $tries = @{ Count = 0 }
+        Mock Rename-Item {
+            $tries.Count++
+            if($tries.Count -lt 3){ throw [IO.IOException]::new('The process cannot access the file because it is being used by another process') }
+            & $realRenameItem -Path $Path -NewName $NewName -Force
+        }
+        $result = Resolve-MFModuleCase -ModuleName 'heldmodule' -ModuleFolder $heldRoot
+        Should -Invoke Rename-Item -Times 3 -Exactly
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 1 }
+        Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 2 }
+        $result.RenameAttempt | Should -BeTrue
+        $result.ManifestAndFolderMatch | Should -BeTrue
+        (Get-ChildItem -LiteralPath $heldRoot -Directory).Name | Should -BeExactly 'HeldModule'
+    }
+
+    It 'Should warn, after 4 tries, when the rename keeps failing' {
+        Mock Rename-Item { throw [IO.IOException]::new('The process cannot access the file because it is being used by another process') }
+        #Its warnings are written inside .forEach{}, which -WarningVariable doesn't collect, so read the stream itself
+        $output = Resolve-MFModuleCase -ModuleName 'heldmodule' -ModuleFolder $heldRoot -WarningAction Continue 3>&1
+        Should -Invoke Rename-Item -Times 4 -Exactly
+        Should -Invoke Start-Sleep -Times 3 -Exactly
+        @($output | Where-Object { $_ -is [Management.Automation.WarningRecord] }).Message | Should -Contain 'Error renaming folder'
+        ($output | Where-Object { $_ -isnot [Management.Automation.WarningRecord] }).ManifestAndFolderMatch | Should -BeFalse
+        (Get-ChildItem -LiteralPath $heldRoot -Directory).Name | Should -BeExactly 'heldmodule'
     }
 }
 

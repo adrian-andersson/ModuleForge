@@ -274,7 +274,6 @@ Describe 'Update-MFProject' {
 
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2 #Give it 2 seconds to remove the folder
     }
 
 }

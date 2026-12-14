@@ -70,7 +70,6 @@ Describe 'New-MFProject' {
 
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2 #Give it 2 seconds to remove the folder
     }
 
 }
@@ -95,7 +94,6 @@ Describe 'New-MFProject should throw if config already exists' {
     AfterAll{
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        Start-Sleep -Seconds 2
     }
 }
 
@@ -138,7 +136,6 @@ Describe 'New-MFProject' {
 
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2 #Give it 2 seconds to remove the folder
     }
 
 }
@@ -182,7 +179,6 @@ Describe 'New-MFProject -Scaffold' {
     AfterAll{
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2
     }
 }
 
@@ -267,7 +263,6 @@ Describe 'New-MFProject -ProjectRules' {
     AfterAll{
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2
     }
 }
 
@@ -353,6 +348,5 @@ Describe 'New-MFProject trims a trailing path separator' {
     AfterAll{
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
-        start-sleep -Seconds 2
     }
 }
