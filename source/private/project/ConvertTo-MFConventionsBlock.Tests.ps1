@@ -22,7 +22,7 @@ BeforeAll{
             ModuleName = 'BlockModule'; Description = 'Does things'; ModulePath = $TestDrive; MinimumPsVersion = '5.1'
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
-            ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false
+            ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false; LimitReleasesToBranches = @()
             ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
         }
         foreach($key in $Change.Keys){ $facts[$key] = $Change[$key] }
@@ -90,6 +90,11 @@ Describe 'ConvertTo-MFConventionsBlock' {
     It 'Should mention attribution only when it''s on' {
         $block.Contains('names who wrote it') | Should -Be $false
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ChangelogAttribution = $true })).Contains('names who wrote it') | Should -Be $true
+    }
+
+    It 'Should name the branches that can release only when they''re limited, so other projects keep the block they have' {
+        $block.Contains('| Releases |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ LimitReleasesToBranches = @('main', 'release/*') })).Contains('| Releases | Build and Release releases only from `main`, `release/*`, and stops on any other branch.') | Should -BeTrue
     }
 
     It 'Should give the same block for the same facts, so it only goes out of date when they change' {

@@ -91,6 +91,14 @@ Describe 'New-MFProject should throw if config already exists' {
         }
         Test-Path -LiteralPath (Join-Path $nameCheck 'moduleForgeConfig.xml') | Should -BeFalse
     }
+    It 'Should keep one branch to release from as a list' {
+        $branchCheck = Join-Path $TestDrive 'branchCheck'
+        $null = New-Item -ItemType Directory -Path $branchCheck -Force
+        New-MFProject -ModuleName 'BranchModule' -Description 'Releases from main' -ModulePath $branchCheck -LimitReleasesToBranches main 6>$null
+        $saved = (Import-Clixml -Path (Join-Path $branchCheck 'moduleForgeConfig.xml')).limitReleasesToBranches
+        $saved -is [Collections.IList] | Should -BeTrue -Because "it was saved as $($saved.GetType().Name)"
+        @($saved) | Should -Be @('main')
+    }
     AfterAll{
         Set-Location $currentPath
         Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
@@ -335,6 +343,9 @@ Describe 'New-MFProject trims a trailing path separator' {
     }
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'
+    }
+    It 'Should let any branch release by default' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty
     }
     It 'Should default changelogAttribution to off' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).changelogAttribution | Should -BeFalse

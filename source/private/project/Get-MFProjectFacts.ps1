@@ -85,6 +85,8 @@ function Get-MFProjectFacts
             RuleSets                  = @($ruleSets)
             ChangeLogPrefixes         = $prefixes
             ChangelogAttribution      = [bool]($config.changelogAttribution -eq $true)
+            #The branches Build and Release can release from. Empty means any branch
+            LimitReleasesToBranches   = @($config.limitReleasesToBranches | Where-Object { $_ } | ForEach-Object { "$_" })
             ModuleForgePin            = $(if($pin.version){ "$($pin.version)" })
             ModuleForgePinPrerelease  = "$($pin.prerelease)" -eq 'true'
         }
