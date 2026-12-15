@@ -16,7 +16,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused.
 3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. See [Tests](#tests), and the [test sample](#a-test). Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
 4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
-5. **Integration and dependency tests go in `buildTest/`.** They run against the *published* module, installed as a user would install it, after Build and Release, so they can call it for real, with the modules it depends on. See [Testing the published module](#testing-the-published-module).
+5. **Integration and dependency tests go in `buildTest/`.** They run against the built package, installed as a user would install it, with the modules it depends on, so they can call it for real. See [Testing the published module](#testing-the-published-module).
 6. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
 7. **Never edit `build/`.** It's output, rebuilt every time.
 8. **Every git commit message follows [Conventional Commits](https://www.conventionalcommits.org/):** its subject starts with a prefix, from the [Project facts](#commit-prefixes), and reads as a line in the release notes.
@@ -57,7 +57,7 @@ It installs what `BuildDependencies.psd1` pins: ModuleForge, Pester, PSScriptAna
 | `source/bin/` | Binaries the module ships with |
 | `source/about/en-US/` | About topics, `about_*.help.txt`, which `Get-Help` finds |
 | `tests/` | Tests that don't belong beside one function |
-| `buildTest/` | Tests run against the *published* module, after Build and Release |
+| `buildTest/` | Tests run against the built package, installed as a user would |
 | `scripts/` | What the pipelines run, which you can run locally too |
 | `PSScriptAnalyzer/` | Project Rules: this project's own lint rules |
 | `build/` | Build output. **Don't edit it, don't commit it** |
@@ -128,7 +128,7 @@ The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. `peste
 Unit tests load functions straight from `source/`, so they can't see what the build changes, or how the module behaves once installed with the modules it depends on. Those tests go in `buildTest/`:
 
 - **What they're for:** integration tests that call the module as a user would, tests that need its real dependencies, such as another module in `RequiredModules`, and checks of what the build produced.
-- **How they run:** the Build Test workflow installs the version Build and Release just published, then runs every `*.Tests.ps1` in `buildTest/` against it. Turn it on with `Add-MFProjectWorkflow -Name BuildTest`. `buildTest/Module.Build.Tests.ps1` already checks the module exports what the source declares, and ships its about topics, and ModuleForge keeps it up to date.
+- **How they run:** on GitHub, Build and Release runs every `*.Tests.ps1` in `buildTest/` against the package it built, before it tags or releases anything, and releases nothing if one fails. The Build Test workflow or pipeline runs them again against the version just published, installed from the feed, and adds the result to its release notes. Turn it on with `Add-MFProjectWorkflow -Name BuildTest`. On Azure DevOps, the Build Test pipeline is the only place they run in CI. `buildTest/Module.Build.Tests.ps1` already checks the module exports what the source declares, and ships its about topics, and ModuleForge keeps it up to date.
 - **How to write them:** as a user would, with `Import-Module` and the module's commands, never by dot-sourcing files from `source/`. Add your own beside `Module.Build.Tests.ps1`, in files of your own, as ModuleForge only manages that one.
 - **Locally:** `Invoke-MFPreFlight` builds the module and runs `buildTest/` against the build.
 
