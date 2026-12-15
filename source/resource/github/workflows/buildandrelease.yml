@@ -85,6 +85,29 @@ jobs:
           fetch-depth: 0 #Ensure we are getting all the tag history
           persist-credentials: false #The build runs repository code, so keep the token off disk. Only the tag step gets it
 
+      - name: Check the branch can release #limitReleasesToBranches in moduleForgeConfig.xml, before anything installs. A dry run works from any branch
+        if: ${{ !inputs.dry_run }}
+        shell: pwsh
+        env:
+          BRANCH: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          #Set with Update-MFProject -LimitReleasesToBranches. It's read from the branch being released, so it stops a release
+          #from the wrong branch by mistake, not one from someone who can change that branch's files
+          $allowed = @((Import-Clixml ./moduleForgeConfig.xml).limitReleasesToBranches | Where-Object { $_ })
+          if(!$allowed)
+          {
+            write-host 'limitReleasesToBranches is not set, so any branch can release'
+            return
+          }
+          #Git branch names can't hold * or ?, so in the setting they're only ever wildcards. -clike, as branch names are case-sensitive
+          if($env:REF_TYPE -eq 'branch' -and @($allowed | Where-Object { $env:BRANCH -clike $_ }).Count)
+          {
+            write-host "✅ $($env:BRANCH) can release, as limitReleasesToBranches allows $($allowed -join ', ')"
+            return
+          }
+          throw "❌ Build and Release can't release from the $($env:REF_TYPE) $($env:BRANCH). limitReleasesToBranches in moduleForgeConfig.xml allows only $($allowed -join ', '). Run it from one of those, or tick dry_run to check this one without releasing"
+
       - name: Git Check
         shell: pwsh
         run: |
