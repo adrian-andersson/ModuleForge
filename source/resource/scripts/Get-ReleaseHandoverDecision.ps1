@@ -17,7 +17,7 @@
         person has write access or above. Any number of signals still means one release.
 
     .EXAMPLE
-        ./.github/scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pr -LabelEvents $events -Comments $comments -Permission { param($Login) 'write' }
+        ./scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pr -LabelEvents $events -Comments $comments -Permission { param($Login) 'write' }
 
         Decides for one pull request, treating everyone as having write access.
 
