@@ -47,30 +47,42 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
             [PSCustomObject]$config | Export-Clixml -Path (Join-Path $project 'moduleForgeConfig.xml')
             $workflowPath = Join-Path $project ".github/workflows/$Workflow"
             if($NoWorkflow){ Remove-Item -Path $workflowPath -ErrorAction SilentlyContinue }else{ Set-Content -Path $workflowPath -Value 'name: PSGallery Release' }
-            $env:GITHUB_OUTPUT = Join-Path $project 'output.txt'
-            $env:GITHUB_STEP_SUMMARY = Join-Path $project 'summary.md'
-            Remove-Item -Path $env:GITHUB_OUTPUT, $env:GITHUB_STEP_SUMMARY -ErrorAction SilentlyContinue
-            $env:RELEASE = $Release
-            $env:NEXT_VERSION = $Version
-            $env:VISIBILITY = $Visibility
-            $env:ALLOW_UNRELEASED_CHANGES = if($AllowUnreleased){ 'true' }else{ 'false' }
-            $env:DRY_RUN = if($DryRun){ 'true' }else{ 'false' }
-            $env:PSGALLERY_WORKFLOW = $Workflow
+            $outputPath = Join-Path $project 'output.txt'
+            $summaryPath = Join-Path $project 'summary.md'
+            Remove-Item -Path $outputPath, $summaryPath -ErrorAction SilentlyContinue
+            $stepEnv = [ordered]@{
+                GITHUB_OUTPUT = $outputPath
+                GITHUB_STEP_SUMMARY = $summaryPath
+                RELEASE = $Release
+                NEXT_VERSION = $Version
+                VISIBILITY = $Visibility
+                ALLOW_UNRELEASED_CHANGES = if($AllowUnreleased){ 'true' }else{ 'false' }
+                DRY_RUN = if($DryRun){ 'true' }else{ 'false' }
+                PSGALLERY_WORKFLOW = $Workflow
+            }
+            #Put back what was there after. In CI these tests run inside a workflow step, whose own GITHUB_OUTPUT and
+            #GITHUB_STEP_SUMMARY must survive them, or the step's outputs are written to nowhere
+            $saved = @{}
+            foreach($name in $stepEnv.Keys){ $saved[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $stepEnv[$name]) }
             Push-Location $project
-            try{ $log = & $decide *>&1 | Out-String }finally{ Pop-Location }
+            try{
+                $log = & $decide *>&1 | Out-String
+            }finally{
+                Pop-Location
+                foreach($name in $saved.Keys){ [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+            }
             $outputs = @{}
-            Get-Content -Path $env:GITHUB_OUTPUT | ForEach-Object { $k, $v = $_ -split '=', 2; $outputs[$k] = $v }
+            Get-Content -Path $outputPath | ForEach-Object { $k, $v = $_ -split '=', 2; $outputs[$k] = $v }
             [PSCustomObject]@{
                 Publish = $outputs.publish
                 Workflow = $outputs.workflow
                 Log = $log
-                Summary = if(Test-Path $env:GITHUB_STEP_SUMMARY){ Get-Content -Path $env:GITHUB_STEP_SUMMARY -Raw }else{ '' }
+                Summary = if(Test-Path $summaryPath){ Get-Content -Path $summaryPath -Raw }else{ '' }
             }
         }
     }
 
     AfterAll{
-        Remove-Item Env:GITHUB_OUTPUT, Env:GITHUB_STEP_SUMMARY, Env:RELEASE, Env:NEXT_VERSION, Env:VISIBILITY, Env:ALLOW_UNRELEASED_CHANGES, Env:DRY_RUN, Env:PSGALLERY_WORKFLOW -ErrorAction SilentlyContinue
         Remove-Item -Path $project -Recurse -Force -ErrorAction SilentlyContinue
     }
 
@@ -149,6 +161,13 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         $result.Publish | Should -Be 'false'
         $result.Summary | Should -Match 'dry run'
         $result.Summary | Should -Match 'A real run would start'
+    }
+
+    It 'Should leave GITHUB_OUTPUT and GITHUB_STEP_SUMMARY as they were, as CI runs these tests inside a step' {
+        $before = $env:GITHUB_OUTPUT, $env:GITHUB_STEP_SUMMARY
+        $null = & $run
+        $env:GITHUB_OUTPUT | Should -Be $before[0]
+        $env:GITHUB_STEP_SUMMARY | Should -Be $before[1]
     }
 
     It 'Should let the PSGallery workflow take the tag to publish, defaulting to the latest stable' {
