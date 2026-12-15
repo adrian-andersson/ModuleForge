@@ -2,7 +2,7 @@
 param()
 
 BeforeAll{
-    $scriptPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath '.github' -AdditionalChildPath 'scripts','Get-ReleaseHandoverDecision.ps1'
+    $scriptPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'source' -AdditionalChildPath 'resource','scripts','Get-ReleaseHandoverDecision.ps1'
     $rocket = [char]::ConvertFromUtf32(0x1F680)
     $headSha = 'a' * 40
     $oldSha = 'b' * 40
@@ -217,5 +217,73 @@ Describe 'Get-ReleaseHandoverDecision' {
             $result.Release | Should -BeFalse
             $result.Notes | Should -Contain "Not counted: a $rocket from alice, who doesn't have write access"
         }
+    }
+}
+
+Describe 'Release Handover workflow template' {
+    BeforeAll{
+        $root = Split-Path -Path $PSScriptRoot -Parent
+        $workflows = Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','github','workflows'
+        $template = (Get-Content -Path (Join-Path $workflows 'releaseHandover.yml.example') -Raw) -replace '\r\n', "`n"
+        $buildAndRelease = Join-Path $workflows 'buildandrelease.yml'
+        #Each run: block's script, to check nothing from the event is written into the code
+        $runBlocks = [regex]::Matches($template, '(?ms)^\s+run: \|\n(.*?)(?=^\s{0,6}- name:|^\s{2}[a-z]+:|\z)') | ForEach-Object { $_.Groups[1].Value }
+    }
+
+    It 'Should be marked as beta, and say how to turn it on' {
+        $template | Should -Match '# BETA'
+        $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover'
+        $template | Should -Match 'CODEOWNERS'
+        $template | Should -Match '_For commit ``\$short``\. Beta\._'
+    }
+
+    It 'Should run on pull_request, never pull_request_target' {
+        $template | Should -Match '(?m)^  pull_request:'
+        $template | Should -Not -Match 'pull_request_target:'
+    }
+
+    It 'Should pass event values through env:, never in a script' {
+        $runBlocks.Count | Should -Be 3
+        foreach($block in $runBlocks){ $block | Should -Not -Match '\$\{\{' }
+    }
+
+    It 'Should call scripts that ship in scripts/' {
+        foreach($name in 'Get-ReleaseHandoverDecision.ps1', 'Get-MFCommitSummary.ps1')
+        {
+            $template | Should -Match ([regex]::Escape("./scripts/$name"))
+            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts',$name | Should -Exist
+        }
+        $template | Should -Not -Match 'source/resource/scripts'
+        $template | Should -Not -Match '\.github/scripts'
+    }
+
+    It 'Should start Build and Release on the branch merged to, not a fixed one' {
+        $template | Should -Match ([regex]::Escape('gh workflow run buildandrelease.yml --ref $env:REF'))
+        $template | Should -Match ([regex]::Escape('REF: ${{ github.ref_name }}'))
+        $template | Should -Match ([regex]::Escape('$env:GITHUB_REF_NAME -clike $_'))
+    }
+
+    It 'Should not mention the downstream test repositories, which only ModuleForge has' {
+        $template | Should -Not -Match 'downstream'
+    }
+
+    It 'Should find the Release choices it can start in the Build and Release template' {
+        #The same pattern the decide step reads Build and Release with
+        $options = Select-String -Path $buildAndRelease -Pattern "^\s+-\s+'(.+)'\s*$" | ForEach-Object { $_.Matches[0].Groups[1].Value -replace "''", "'" }
+        foreach($choice in 'Next Prerelease', 'New Prerelease Series: minor', 'New Prerelease Series: major')
+        {
+            @($options | Where-Object { ($_ -split '\(')[0].Trim() -eq $choice }).Count | Should -Be 1 -Because "$choice should be a Release choice"
+        }
+    }
+
+    It 'Should find the handover input in the Build and Release template, as its check does' {
+        Select-String -Path $buildAndRelease -Pattern '^\s+handover:\s*$' -Quiet | Should -BeTrue
+        $template | Should -Match ([regex]::Escape("Select-String -Path .github/workflows/buildandrelease.yml -Pattern '^\s+handover:\s*$' -Quiet"))
+    }
+
+    It 'Should be an optional workflow Add-MFProjectWorkflow can turn on' {
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'source/functions/scaffold/Add-MFProjectWorkflow.ps1'), [ref]$null, [ref]$null)
+        $validateSet = $ast.Find({ param($node) $node -is [Management.Automation.Language.AttributeAst] -and $node.TypeName.Name -eq 'ValidateSet' }, $true)
+        $validateSet.PositionalArguments.Value | Should -Contain 'ReleaseHandover'
     }
 }

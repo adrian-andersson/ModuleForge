@@ -51,7 +51,7 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should name each optional workflow for Add-MFProjectWorkflow' {
         $optional = $catalog.Where({ $_.Optional })
-        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease')
+        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover')
         ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules')
     }
 

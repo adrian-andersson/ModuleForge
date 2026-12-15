@@ -1,5 +1,5 @@
 # =============================================================================
-# EXPERIMENTAL — ModuleForge's own, not yet a template. Proved in the sandbox first, see the Roadmap
+# ModuleForge's own copy of the beta ReleaseHandover template, with source/resource/scripts paths, as its scripts/ is a local junction, and a note on the downstream test repositories
 # Release Handover: decide on the pull request to release, and Build and Release runs when it merges
 # =============================================================================
 # On a pull request, this posts a release comment. To release when the pull request merges, someone with
@@ -137,7 +137,7 @@ jobs:
           $pr = gh api "repos/$repo/commits/$sha/pulls" --jq '.[] | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.merged_at -and $_.merge_commit_sha -eq $sha } | Select-Object -First 1
           if(!$pr){ Write-Decision "$sha didn't merge a pull request, so there's nothing to hand over"; return }
           "pr=$($pr.number)" >> $env:GITHUB_OUTPUT
-          #What the decision needs, from the API. .github/scripts/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
+          #What the decision needs, from the API. source/resource/scripts/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
           $pullRequest = [PSCustomObject]@{ Number = $pr.number; HeadSha = $pr.head.sha; MergedAt = [datetime]$pr.merged_at; Labels = @($pr.labels.name) }
           $labelEvents = @(gh api --paginate "repos/$repo/issues/$($pr.number)/timeline" --jq '.[] | select(.event == "labeled") | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object { [PSCustomObject]@{ Label = $_.label.name; Login = $_.actor.login; CreatedAt = $_.created_at } })
           #The workflow's own release comments, with their reactions. Usually one, as each push replaces it
@@ -147,7 +147,7 @@ jobs:
           })
           #Nothing when the lookup fails, such as for a bot that isn't a collaborator, as gh prints an error's body to the output too
           $permission = { param($Login) $level = gh api "repos/$repo/collaborators/$([uri]::EscapeDataString($Login))/permission" --jq '.permission' 2>$null; if($LASTEXITCODE -eq 0){ $level } }
-          $decision = ./.github/scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
+          $decision = ./source/resource/scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
           foreach($note in $decision.Notes){ Write-Decision $note }
           if(!$decision.Asked){ Write-Decision "Pull request #$($pr.number) has no release label and no 🚀, so nothing is released"; return }
           if(!$decision.Release)
