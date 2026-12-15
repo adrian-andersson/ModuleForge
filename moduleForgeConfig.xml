@@ -54,6 +54,16 @@
       <Nil N="DefaultCommandPrefix" />
       <Nil N="PrivateData" />
       <S N="testDependencies">All</S>
+      <Obj N="limitReleasesToBranches" RefId="4">
+        <TN RefId="3">
+          <T>System.String[]</T>
+          <T>System.Array</T>
+          <T>System.Object</T>
+        </TN>
+        <LST>
+          <S>main</S>
+        </LST>
+      </Obj>
     </MS>
   </Obj>
 </Objs>
