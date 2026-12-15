@@ -528,6 +528,21 @@ Import-Module $(& $quote $moduleForgeImport) -Force
                         & $newResult $step 'Skipped' 'Needs the Build check, to test what it built'
                         continue
                     }
+                    #The project's own script, as Build and Release runs it, when the project has it
+                    $buildTestScript = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFBuildTest.ps1'
+                    if(Test-Path -LiteralPath $buildTestScript)
+                    {
+                        $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
+`$r = & $(& $quote $buildTestScript) -ProjectPath $(& $quote $root) -ModuleFolder $(& $quote (Join-Path -Path $root -ChildPath 'build')) -Output None 3>`$null
+`$result = @{ Passed = `$r.Passed; Failed = `$r.Failed; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainers; FailedTests = @(`$r.FailedTests); Note = "`$(`$r.Note)" }
+"@
+                        if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                        if($run.Result -eq 'Skipped'){ & $newResult $step 'Skipped' $run.Note; continue }
+                        $status = if($run.Result -eq 'Passed'){ 'Passed' }else{ 'Failed' }
+                        $summary = if($run.Note){ $run.Note }else{ "$($run.Passed) passed, $($run.Failed) failed, against $built" }
+                        & $newResult $step $status $summary @($run.FailedTests)
+                        continue
+                    }
                     #The build folder first in PSModulePath, so the tests find the local build as Build Test finds the release
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 `$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
