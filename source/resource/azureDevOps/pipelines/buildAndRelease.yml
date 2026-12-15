@@ -47,8 +47,17 @@ parameters:
     default: false
 
 
+# Two jobs, so the machine that tags and publishes never runs the module's code.
+#   build_test  works out the version, builds, packages and runs buildTest/ against the package, with the tests'
+#               dependencies, which are third-party code. It hands the package over as a pipeline artifact, with its
+#               SHA-256 as an output.
+#   release     on a fresh agent. It checks the package against that hash, then tags and publishes it. It checks out
+#               nothing and installs nothing, so none of the repository's code runs there. A dry run skips it.
+# Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so build_test can't be made
+# read-only. What the split gives is the build test before anything is released, and a release agent that never ran it.
 jobs:
-- job: buildAndRelease
+- job: build_test
+  displayName: 'Build and test'
   pool:
     name: 'Azure Pipelines'
     vmImage: 'ubuntu-latest'
@@ -146,6 +155,11 @@ jobs:
       import-module ModuleForge -RequiredVersion $moduleForgeVersion
       $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
       get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
+      #The build test imports the built module, so it needs Pester and every module in BuildDependencies.psd1 but ModuleForge,
+      #whatever testDependencies says. Installing runs none of their code. Only the build test does
+      $forBuildTest = ./scripts/Install-MFBuildDependencies.ps1 -ForBuildTest
+      $forBuildTest|Format-Table
+      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($forBuildTest | Where-Object Name -eq 'Pester').ModuleVersion)"
     displayName: 'Install Dependencies'
 
   - pwsh: |
@@ -184,7 +198,9 @@ jobs:
       #The push task takes <project>/<feed> for a project-scoped feed, and just the feed for an organization-scoped one
       $publishFeed = if($scope -eq 'project'){ "$project/$feedName" }else{ $feedName }
       Write-Host "Feed '$feedName' is $scope-scoped. Publishing to: $publishFeed"
-      Write-Output "##vso[task.setvariable variable=publishFeed]$publishFeed"
+      #An output, as the release job pushes to it
+      Write-Output "##vso[task.setvariable variable=publishFeed;isOutput=true]$publishFeed"
+    name: feed
     displayName: 'Find the Azure Artifacts feed'
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
@@ -415,35 +431,123 @@ jobs:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
 
   - pwsh: |
-        $verbosePreference = 'Continue'
-        $nuRef = "$(nuget_Package_Path)"
-        write-verbose "NugetPath: $nuRef"
-        $versionTag = "$(next_version)"
-        write-verbose "VerTag: $versionTag"
-    displayName: 'Verifying Nuget Path Var and Version Tag Var'
+      #The tests run the module and its dependencies, third-party code. Each step is a new process, so nothing from the
+      #build is loaded here. The package comes from the local repository Publish to Local made, so the package tested is the one released
+      $VerbosePreference = 'Continue'
+      $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'buildTest.md'
+      if($result.Result -eq 'Skipped')
+      {
+        "### ⚠️ Build test skipped`n$($result.Note)`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+        Write-Output "##vso[task.uploadsummary]$summaryPath"
+        return
+      }
+      $passed = $result.Result -eq 'Passed'
+      @(
+        "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
+        ''
+        '|Passed|Failed|Skipped|Test files that failed|'
+        '|---|---|---|---|'
+        "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
+        ''
+        if($result.Note){ $result.Note; '' }
+        foreach($line in $result.FailedTests){ "- $line" }
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+      if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+    displayName: 'Build test'
+    env:
+      NEXT_VERSION: $(next_version)
 
-  # A dry run stops here, before anything is tagged or published
-  - ${{ if eq(parameters.dry_run, false) }}:
+  - pwsh: |
+      #The package, as a pipeline artifact, with the hash the release job checks it against
+      $VerbosePreference = 'Continue'
+      $nuRef = $env:NUGET_PACKAGE_PATH
+      if(!$nuRef -or !(Test-Path -LiteralPath $nuRef)){ throw "❌ No package at '$nuRef' to hand over" }
+      if(!$env:NEXT_VERSION){ throw '❌ No version from the build step' }
+      $handoverPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
+      New-Item -ItemType Directory -Path $handoverPath -Force | Out-Null
+      $package = Copy-Item -LiteralPath $nuRef -Destination $handoverPath -PassThru
+      $sha = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLower()
+      $commit = git rev-parse HEAD
+      Write-Output "##vso[task.setvariable variable=next_version;isOutput=true]$($env:NEXT_VERSION)"
+      Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
+      Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
+      Write-Output "##vso[task.setvariable variable=package_sha256;isOutput=true]$sha"
+      $next = if('${{ parameters.dry_run }}' -eq 'True'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The release job checks it against this hash before it tags and publishes.' }
+      Write-Host "Handed over $($package.Name), SHA-256 $sha, built from $commit. $next"
+    name: handover
+    displayName: 'Hand over the package'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+      NEXT_VERSION: $(next_version)
+
+  - publish: $(Agent.TempDirectory)/handover
+    artifact: release-package
+    displayName: 'Upload the package'
+
+# A dry run stops here, before anything is tagged or published
+- ${{ if eq(parameters.dry_run, false) }}:
+  - job: release
+    displayName: 'Release'
+    dependsOn: build_test
+    condition: succeeded()
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    variables:
+      NEXT_VERSION: $[ dependencies.build_test.outputs['handover.next_version'] ]
+      COMMIT: $[ dependencies.build_test.outputs['handover.commit'] ]
+      PACKAGE_NAME: $[ dependencies.build_test.outputs['handover.package_name'] ]
+      PACKAGE_SHA256: $[ dependencies.build_test.outputs['handover.package_sha256'] ]
+      publishFeed: $[ dependencies.build_test.outputs['feed.publishFeed'] ]
+    steps:
+    - checkout: none #Nothing from the repository runs here
+
+    - download: current
+      artifact: release-package
+      displayName: 'Download the package'
+
     - pwsh: |
-        $verbosePreference = 'Continue'
-        $nextVersionTag = "v$(next_version)"
-        write-verbose "NextVersionTag: $nextVersionTag"
-        if($nextVersionTag)
+        #Against the hash the build_test job gave, so what's released is what was tested
+        $VerbosePreference = 'Continue'
+        $handoverPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package'
+        $files = @(Get-ChildItem -LiteralPath $handoverPath -File -Recurse)
+        Write-Verbose "Handed over: $($files.Name -join ', ')"
+        $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
+        if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
+        $packageHash = (Get-FileHash -LiteralPath $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
+        if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but build_test handed over $($env:PACKAGE_SHA256). Nothing was released" }
+        Write-Host "✅ $($env:PACKAGE_NAME) matches what build_test tested and handed over"
+        Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$($nupkgs[0].FullName)"
+      displayName: 'Check the package'
+
+    - pwsh: |
+        #On the commit build_test built, through the REST API, as nothing is checked out here
+        $VerbosePreference = 'Continue'
+        $ver = "v$($env:NEXT_VERSION)"
+        if(!$env:NEXT_VERSION -or $ver.Length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from build_test: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
+        $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+        $refs = "$($env:COLLECTION_URI.TrimEnd('/'))/$([uri]::EscapeDataString($env:PROJECT))/_apis/git/repositories/$($env:REPOSITORY_ID)/refs"
+        #On a rerun the tag is already there, on this same commit, so it's left as it is
+        $existing = (Invoke-RestMethod -Uri "$($refs)?filter=tags/$ver&api-version=7.1" -Headers $headers -ErrorAction Stop).value | Where-Object { $_.name -ceq "refs/tags/$ver" }
+        if($existing)
         {
-          write-verbose "Tagging Version as: $nextVersionTag"
-          git tag "$nextVersionTag"
-          #Checkout did not keep the token, so hand it to this push only, through env rather than the command line
-          $env:GIT_CONFIG_COUNT = '1'
-          $env:GIT_CONFIG_KEY_0 = 'http.extraheader'
-          $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: bearer $($env:SYSTEM_ACCESSTOKEN)"
-          git push origin "refs/tags/$nextVersionTag"
-          if($LASTEXITCODE -ne 0){throw "Unable to push tag $nextVersionTag"}
-        }else{
-          throw 'Error, Next Version was not correctly passed through'
+          if($existing.objectId -ne $env:COMMIT){ throw "❌ Tag $ver already exists, on $($existing.objectId), not on $($env:COMMIT), the commit built" }
+          Write-Warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
+          return
         }
+        Write-Verbose "Tagging $($env:COMMIT) as $ver"
+        $body = ConvertTo-Json -Compress -InputObject @(@{ name = "refs/tags/$ver"; oldObjectId = '0000000000000000000000000000000000000000'; newObjectId = $env:COMMIT })
+        $created = Invoke-RestMethod -Method Post -Uri "$($refs)?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json' -ErrorAction Stop
+        if(!$created.value[0].success){ throw "❌ Unable to create tag $($ver): $($created.value[0].updateStatus). The project's Build Service needs Create tag on the repository" }
+        Write-Host "Tagged $($env:COMMIT) as $ver"
       displayName: 'Apply Version Tag'
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        COLLECTION_URI: $(System.CollectionUri)
+        PROJECT: $(System.TeamProject)
+        REPOSITORY_ID: $(Build.Repository.ID)
 
     - task: DotNetCoreCLI@2
       displayName: 'Push NuGet Package to Azure Artifacts'
@@ -451,4 +555,4 @@ jobs:
         command: 'push'
         packagesToPush: '$(nuget_Package_Path)'
         nuGetFeedType: 'internal'
-        publishVstsFeed: '$(publishFeed)' #Set by 'Find the Azure Artifacts feed'
+        publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in build_test

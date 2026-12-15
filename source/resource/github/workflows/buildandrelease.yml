@@ -215,9 +215,10 @@ jobs:
           import-module ModuleForge -RequiredVersion $moduleForgeVersion
           $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
           get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
-          #The build test needs what the tests need: Pester, and the module's dependencies, as the Pester workflow installs them.
+          #The build test imports the built module, so it needs Pester and every module in BuildDependencies.psd1 but ModuleForge,
+          #whatever testDependencies says.
           #Installing runs none of their code. Only the build test does
-          $forTests = ./scripts/Install-MFBuildDependencies.ps1 -ForTests
+          $forTests = ./scripts/Install-MFBuildDependencies.ps1 -ForBuildTest
           $forTests|Format-Table
           "PESTER_VERSION=$(($forTests | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
 
@@ -437,48 +438,28 @@ jobs:
           NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
         run: |
           #The tests run the module and its dependencies, third-party code, which is why this job can only read.
-          #Each step is a new process, so nothing from the build is loaded here
+          #Each step is a new process, so nothing from the build is loaded here. The package comes from the local
+          #repository Publish to Local made, so the package tested is the one released
           $VerbosePreference = 'Continue'
-          $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
-          if(!@(Get-ChildItem -Path ./buildTest -Filter '*.Tests.ps1' -File -ErrorAction SilentlyContinue).Count)
+          $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+          if($result.Result -eq 'Skipped')
           {
-            write-warning 'No *.Tests.ps1 in buildTest/, so there is no build test'
-            "### ⚠️ Build test skipped`nNo tests in buildTest/.`n" >> $env:GITHUB_STEP_SUMMARY
+            "### ⚠️ Build test skipped`n$($result.Note)`n" >> $env:GITHUB_STEP_SUMMARY
             return
           }
-
-          #Into a folder of its own, from the local repository Publish to Local made, so the package tested is the one released.
-          #Its dependencies are the ones BuildDependencies.psd1 installed earlier, so none are looked for here
-          $modulePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'buildTestModules'
-          New-Item -ItemType Directory -Path $modulePath -Force | Out-Null
-          Save-PSResource -Name $moduleName -Version $env:NEXT_VERSION -Prerelease -Repository LocalTestRepository -Path $modulePath -TrustRepository -SkipDependencyCheck -ErrorAction Stop
-          #Import-Module finds the folder by the module's name, and Linux is case-sensitive
-          $saved = Get-ChildItem -Path $modulePath -Directory | Where-Object { $_.Name -ieq $moduleName }
-          if(!$saved){ throw "❌ $moduleName $env:NEXT_VERSION wasn't saved from the local repository" }
-          if($saved.Name -cne $moduleName){ Rename-Item -Path $saved.FullName -NewName $moduleName }
-          $env:PSModulePath = "$modulePath$([IO.Path]::PathSeparator)$env:PSModulePath"
-          $moduleFound = Get-Module -Name $moduleName -ListAvailable | Select-Object -First 1
-          write-verbose "Testing $moduleName from $($moduleFound.ModuleBase)"
-          if($moduleFound.ModuleBase -notlike "$modulePath*"){ throw "❌ $moduleName was found at $($moduleFound.ModuleBase), not in the package just saved" }
-
-          Import-Module Pester -RequiredVersion $env:PESTER_VERSION
-          $config = New-PesterConfiguration
-          $config.Run.Path = './buildTest'
-          $config.Run.PassThru = $true
-          $config.Output.Verbosity = 'Detailed'
-          $result = Invoke-Pester -Configuration $config
-
-          #Result also catches a test file that failed to load, which FailedCount does not count
-          $passed = $result.FailedCount -eq 0 -and $result.Result -eq 'Passed'
+          $passed = $result.Result -eq 'Passed'
           @(
             "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
             ''
             '|Passed|Failed|Skipped|Test files that failed|'
             '|---|---|---|---|'
-            "|$($result.PassedCount)|$($result.FailedCount)|$($result.SkippedCount)|$($result.FailedContainersCount)|"
+            "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
+            ''
+            if($result.Note){ $result.Note; '' }
+            foreach($line in $result.FailedTests){ "- $line" }
             ''
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
-          if(!$passed){ throw "❌ Build test: $($result.FailedCount) test(s) and $($result.FailedContainersCount) test file(s) failed against $moduleName $env:NEXT_VERSION. Nothing was released" }
+          if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
 
       - name: Hand over the package #The package and change log, as an artifact of this run, with hashes the release job checks
         id: handover

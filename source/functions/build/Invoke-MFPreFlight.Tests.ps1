@@ -309,6 +309,26 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
         (& $statusOf $results 'BuildTest').Status | Should -Be 'Skipped'
     }
 
+    It 'Should run Build Test with the project''s Invoke-MFBuildTest.ps1, as Build and Release does, and give its reason for failing' {
+        $root = & $newProject 'buildTestScript'
+        $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFBuildTest.ps1')
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Version = '0.0.0-zprev003' } } -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*' }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 0; Failed = 0; Result = 'Failed'; FailedContainers = 0; FailedTests = @(); Note = 'TestModule''s RequiredModules lists Not.Listed, not in BuildDependencies.psd1' } } -ParameterFilter { $Script -like '*Invoke-MFBuildTest.ps1*-ModuleFolder*' }
+        $buildTest = & $statusOf @(Invoke-MFPreFlight -ModulePath $root -Skip (& $skipAllBut 'Build','BuildTest')) 'BuildTest'
+        $buildTest.Status | Should -Be 'Failed'
+        $buildTest.Summary | Should -BeLike '*Not.Listed, not in BuildDependencies.psd1*'
+    }
+
+    It 'Should skip Build Test when the project''s Invoke-MFBuildTest.ps1 finds no tests, saying so' {
+        $root = & $newProject 'buildTestScriptEmpty'
+        $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFBuildTest.ps1')
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Version = '0.0.0-zprev003' } } -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*' }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 0; Failed = 0; Result = 'Skipped'; FailedContainers = 0; FailedTests = @(); Note = 'No *.Tests.ps1 in buildTest/, so there is no build test' } } -ParameterFilter { $Script -like '*Invoke-MFBuildTest.ps1*' }
+        $buildTest = & $statusOf @(Invoke-MFPreFlight -ModulePath $root -Skip (& $skipAllBut 'Build','BuildTest')) 'BuildTest'
+        $buildTest.Status | Should -Be 'Skipped'
+        $buildTest.Summary | Should -BeLike 'No `*.Tests.ps1 in buildTest/*'
+    }
+
     It 'Should skip Project Rules when the project has none' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $false; RuleSets = @() } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
         $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'noRules') -Skip (& $skipAllBut 'ProjectRules'))[0]
