@@ -21,11 +21,12 @@ on:
           #- 'Stable Release: minor (x.y.z -> x.Y.0)'
           #- 'Stable Release: major (x.y.z -> X.0.0)'
       dependency_source:
-        description: 'Advanced: where to install ModuleForge and other build modules from. required-resource-file uses the versions pinned in BuildDependencies.psd1'
+        description: 'Advanced: which ModuleForge builds this. github-packages-latest is the newest release in this repository''s GitHub Packages feed. If that breaks the build, run with required-resource-file, the version pinned in BuildDependencies.psd1'
         required: false
-        default: 'required-resource-file'
+        default: 'github-packages-latest'
         type: choice
         options:
+          - github-packages-latest
           - required-resource-file
           - psgallery-latest
           - psgallery-prerelease
@@ -186,20 +187,66 @@ jobs:
           ./ManualIntervention/Update-MFTemplateHistory.ps1
           git diff --stat -- source/resource/templateHistory.psd1
 
-      - name: Install dependencies #Install the modules we need for the build, from BuildDependencies.psd1 unless asked otherwise
+      - name: Install dependencies #Install the modules we need for the build: ModuleForge from where dependency_source says, the rest from BuildDependencies.psd1
         shell: pwsh
         env:
-          DEPENDENCY_SOURCE: ${{ github.event.inputs.dependency_source }}
+          DEPENDENCY_SOURCE: ${{ inputs.dependency_source }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $VerbosePreference = 'Continue'
-          $source = switch($env:DEPENDENCY_SOURCE)
+          #A run started without the input, such as by the Release Handover, gets the default
+          $dependencySource = if($env:DEPENDENCY_SOURCE){ $env:DEPENDENCY_SOURCE }else{ 'github-packages-latest' }
+          if($dependencySource -eq 'github-packages-latest')
           {
-            'psgallery-latest' { 'PSGallery' }
-            'psgallery-prerelease' { write-verbose '********WARNING: Will use the latest ModuleForge, even if it is a prerelease ********'; 'PSGalleryPrerelease' }
-            default { 'RequiredResourceFile' }
+            #The newest ModuleForge this repository has released, prerelease or stable, so each release builds the next and
+            #a change to the build shows in the next release's own output. Only ModuleForge comes from the feed, and its pin
+            #in BuildDependencies.psd1 is skipped. The feed needs a token even for a public package: packages: read is enough
+            $feedName = 'ModuleForgeOwnPackages'
+            if(!(Get-PSResourceRepository -Name $feedName -ErrorAction SilentlyContinue))
+            {
+              Register-PSResourceRepository -Name $feedName -Uri "https://nuget.pkg.github.com/$($env:GITHUB_REPOSITORY_OWNER)/index.json" -Trusted
+            }
+            $credential = [pscredential]::new('githubActions', (ConvertTo-SecureString $env:GH_TOKEN -AsPlainText -Force))
+            #Newest, not newest prerelease: after a Promote to Stable the feed holds x.y.z above its x.y.z-prevNNN
+            $newest = Find-PSResource -Name ModuleForge -Repository $feedName -Prerelease -Credential $credential -ErrorAction SilentlyContinue | Sort-Object -Property { [semver]"$($_.Version)$(if($_.Prerelease){ "-$($_.Prerelease)" })" } -Descending | Select-Object -First 1
+            if(!$newest){ throw "❌ No ModuleForge found in this repository's GitHub Packages feed. Run Build and Release with dependency_source required-resource-file" }
+            #Its manifest's ExternalModuleDependencies aren't in the feed, and the build doesn't need them from there
+            $newest | Install-PSResource -Credential $credential -TrustRepository -SkipDependencyCheck -Quiet -ErrorAction Stop
+            #GitHub Packages names the folder in lower case, and Import-Module on Linux finds it by the module's name
+            foreach($modulesFolder in $env:PSModulePath -split [IO.Path]::PathSeparator)
+            {
+              $wrongCase = Get-ChildItem -LiteralPath $modulesFolder -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'ModuleForge' -and $_.Name -cne 'ModuleForge' }
+              foreach($folder in $wrongCase)
+              {
+                $rightCase = Join-Path -Path $modulesFolder -ChildPath 'ModuleForge'
+                if(Test-Path -LiteralPath $rightCase)
+                {
+                  Get-ChildItem -LiteralPath $folder.FullName -Directory | Move-Item -Destination $rightCase -Force
+                  Remove-Item -LiteralPath $folder.FullName -Recurse -Force
+                }else{
+                  Rename-Item -LiteralPath $folder.FullName -NewName 'ModuleForge'
+                }
+              }
+            }
+            $fullVersion = "$($newest.Version)$(if($newest.Prerelease){ "-$($newest.Prerelease)" })"
+            $installed = [PSCustomObject]@{
+              Name = 'ModuleForge'
+              ModuleVersion = "$($newest.Version)"
+              Version = $fullVersion
+              Source = 'GitHubPackages'
+              Description = "newest in this repository's GitHub Packages feed"
+            }
+          }else{
+            $source = switch($dependencySource)
+            {
+              'psgallery-latest' { 'PSGallery' }
+              'psgallery-prerelease' { write-verbose '********WARNING: Will use the latest ModuleForge, even if it is a prerelease ********'; 'PSGalleryPrerelease' }
+              default { 'RequiredResourceFile' }
+            }
+            $installed = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -Source $source -Name ModuleForge
           }
-          $installed = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -Source $source -Name ModuleForge
           $installed|Format-Table
+          "### 🔨 Built with ModuleForge $($installed.Version)`n$($installed.Description), from dependency_source $dependencySource.`n" >> $env:GITHUB_STEP_SUMMARY
           #Each step is a new session, so later steps import this exact version, in case a persistent runner has others
           $moduleForgeVersion = $installed.Version -replace '-.*$',''
           "MODULEFORGE_VERSION=$moduleForgeVersion" >> $env:GITHUB_ENV
