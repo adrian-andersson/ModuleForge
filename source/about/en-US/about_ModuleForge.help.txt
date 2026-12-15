@@ -35,7 +35,7 @@ LONG DESCRIPTION
         source/resource, source/bin         files shipped with the module
         source/about/en-US                  about topics, such as this one
         tests/                              tests that aren't beside a function
-        buildTest/                          tests of the published module
+        buildTest/                          tests of the built package
         scripts/                            what the pipelines run, locally too
         moduleForgeConfig.xml               the project's settings
         BuildDependencies.psd1              the versions CI installs

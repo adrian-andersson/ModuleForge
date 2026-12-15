@@ -12,6 +12,10 @@
 # published from this repository's GitHub Packages feed, and runs every
 # *.Tests.ps1 in the buildTest folder against it.
 #
+# Build and Release already runs these tests against the package before it
+# releases anything. This runs them again against the published package, as a
+# user installs it from the feed, and records the result in the release notes.
+#
 # buildTest/Module.Build.Tests.ps1 checks every public function and alias in
 # source/functions or source/public is exported, and nothing else. Add your own black-box tests
 # beside it.
