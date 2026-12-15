@@ -14,8 +14,14 @@ function Test-MFCommitMessage
             Valid is $false only for a mistake. A subject over 120 characters is valid, with a note, as it reads poorly
             as a line in the release notes.
 
+            A fix: whose scope is a function that didn't exist at the last version tag gets feat: as its suggestion, as
+            nobody has had the function yet: its fix is part of the feat that adds it. It's still valid.
+
             The subject is the first line. Anything after it is the body. Outside a ModuleForge project, it uses the
             default prefixes, as Get-MFGitPrefixHelp does.
+
+            -Range checks every commit in a git range at once, such as a branch's commits, leaving out merges, newest
+            first, each with its short hash as Commit.
 
         .EXAMPLE
             Test-MFCommitMessage 'feat(Get-Thing): adds -Force'
@@ -53,21 +59,31 @@ function Test-MFCommitMessage
             #### DESCRIPTION
             Checks the last commit's message, subject and body.
 
+        .EXAMPLE
+            Test-MFCommitMessage -Range main..HEAD | Where-Object { !$_.Valid -or $_.Suggestion }
+
+            #### DESCRIPTION
+            Checks every commit on the current branch, and shows the ones to fix or reconsider before pushing.
+
         .OUTPUTS
             [PSCustomObject] - Valid, Subject, Outcome (Listed, Breaking, LeftOut, Skipped, NoPrefix or UnknownPrefix),
-            Heading, Prefix, Scope, Breaking, Reason, Suggestion and Notes
+            Heading, Prefix, Scope, Breaking, Reason, Suggestion, Notes and Commit (the short hash, with -Range)
 
         .NOTES
             Author: Adrian Andersson
     #>
 
-    [CmdletBinding()]
+    [CmdletBinding(DefaultParameterSetName = 'Message')]
     [OutputType([PSCustomObject])]
     PARAM(
         #The commit message: its subject, and optionally a blank line and a body
-        [Parameter(Mandatory, Position = 0, ValueFromPipeline)]
+        [Parameter(Mandatory, Position = 0, ValueFromPipeline, ParameterSetName = 'Message')]
         [AllowEmptyString()]
         [string]$Message,
+        #A git range whose commits to check, such as main..HEAD for the current branch's. Merges are left out
+        [Parameter(Mandatory, ParameterSetName = 'Range')]
+        [ValidateNotNullOrEmpty()]
+        [string]$Range,
         #Where to look for the project, for its prefixes. The current folder by default
         [Parameter()]
         [string]$ModulePath = $(Get-Location).Path,
@@ -83,12 +99,20 @@ function Test-MFCommitMessage
 
         #The project's prefixes, or the defaults outside a project, as Get-MFGitPrefixHelp does
         $projectTypes = $null
+        $projectRoot = $null
         try{
-            $configPath = Join-Path -Path (Get-MFProjectRoot -ModulePath $ModulePath -ConfigFile $ConfigFile -ErrorAction Stop) -ChildPath $ConfigFile
+            $projectRoot = Get-MFProjectRoot -ModulePath $ModulePath -ConfigFile $ConfigFile -ErrorAction Stop
+            $configPath = Join-Path -Path $projectRoot -ChildPath $ConfigFile
             $projectTypes = (Import-Clixml -LiteralPath $configPath -ErrorAction Stop).changeLogTypes
         }catch{
             write-verbose "Not in a ModuleForge project, or its config can't be read, so using the default prefixes: $($_.Exception.Message)"
         }
+        #Git runs from the project, or from ModulePath outside one
+        $gitFolder = if($projectRoot){ $projectRoot }else{ $ModulePath }
+        #The function files at the last version tag, read once, the first time a fix: with a scope needs them
+        $releasedFunctions = $null
+        $releasedState = $null #Read, or Unavailable outside git
+        $lastTag = $null
         $changeSplat = if($projectTypes -is [hashtable] -and $projectTypes.Count){ @{ Change = $projectTypes } }else{ @{} }
         $prefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue)
 
@@ -103,56 +127,110 @@ function Test-MFCommitMessage
         }
     }
     process{
-        $lines = $Message.Trim() -split '\r?\n', 2
-        $subject = $lines[0].Trim()
-        $body = if($lines.Count -gt 1){ $lines[1] }
-        $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body
-        $known = if($read.HasPrefix){ $prefixes.Where({ $_.Prefix -eq $read.Prefix }, 'First')[0] }
-        $scopeText = if($read.Scope){ ", in a $($read.Scope) bullet" }
-
-        $outcome, $heading, $reason, $suggestion = $null, $null, $null, $null
-        if($read.Skipped)
+        #One message, or every commit in the range, read the same way
+        $items = if($PSCmdlet.ParameterSetName -eq 'Range')
         {
-            $outcome = 'Skipped'
-            $reason = 'skip-changelog: true, so it''s left out of the release notes on purpose'
-        }elseif(!$read.HasPrefix){
-            $outcome = 'NoPrefix'
-            $reason = 'No prefix, so it''s left out of the release notes. Start it with one, such as feat: or fix:. Get-MFGitPrefixHelp lists them'
-            if(!$subject){ $reason = 'The subject is empty' }
-        }elseif($read.Breaking){
-            $outcome = 'Breaking'
-            $heading = 'Breaking Changes'
-            $reason = "Listed under Breaking Changes, at the top$scopeText"
-        }elseif(!$known){
-            $outcome = 'UnknownPrefix'
-            $reason = "$($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes"
-            $guess = if($alias.ContainsKey($read.Prefix)){ $alias[$read.Prefix] }else{ $prefixes.Where({ $_.Prefix.StartsWith($read.Prefix) -or $read.Prefix.StartsWith($_.Prefix) }, 'First')[0].Prefix }
-            if($guess -and $prefixes.Where({ $_.Prefix -eq $guess })){
-                $suggestion = $subject -replace '^[A-Za-z]+', $guess
+            Push-Location -LiteralPath $gitFolder
+            try{
+                #A range git can't read would otherwise look like one with no commits
+                $null = git rev-list --max-count=1 $Range 2>&1
+                if($LASTEXITCODE -ne 0){ throw "Unable to read the git range '$Range' in $gitFolder" }
+                @(Get-MFGitCommit -Range $Range | ForEach-Object { [PSCustomObject]@{ Subject = $_.Subject; Body = $_.Body; Commit = $_.ShortHash } })
+            }finally{
+                Pop-Location
             }
-        }elseif($known.Included){
-            $outcome = 'Listed'
-            $heading = $known.Heading
-            $reason = "Listed under $heading$scopeText"
         }else{
-            $outcome = 'LeftOut'
-            $reason = "$($read.Prefix): is left out of the release notes on purpose"
+            $lines = $Message.Trim() -split '\r?\n', 2
+            [PSCustomObject]@{ Subject = $lines[0].Trim(); Body = $(if($lines.Count -gt 1){ $lines[1] }); Commit = $null }
         }
+        if($PSCmdlet.ParameterSetName -eq 'Range' -and !$items){ write-verbose "No commits in $Range, apart from any merges" }
 
-        $notes = [Collections.Generic.List[string]]::new()
-        if($subject.Length -gt 120){ $notes.Add("The subject is $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the body") }
+        foreach($item in $items)
+        {
+            $subject = "$($item.Subject)".Trim()
+            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $item.Body
+            $known = if($read.HasPrefix){ $prefixes.Where({ $_.Prefix -eq $read.Prefix }, 'First')[0] }
+            $scopeText = if($read.Scope){ ", in a $($read.Scope) bullet" }
 
-        [PSCustomObject]@{
-            Valid      = $outcome -notin 'NoPrefix','UnknownPrefix'
-            Subject    = $subject
-            Outcome    = $outcome
-            Heading    = $heading
-            Prefix     = $read.Prefix
-            Scope      = $read.Scope
-            Breaking   = $read.Breaking
-            Reason     = $reason
-            Suggestion = $suggestion
-            Notes      = $notes.ToArray()
+            $outcome, $heading, $reason, $suggestion = $null, $null, $null, $null
+            if($read.Skipped)
+            {
+                $outcome = 'Skipped'
+                $reason = 'skip-changelog: true, so it''s left out of the release notes on purpose'
+            }elseif(!$read.HasPrefix){
+                $outcome = 'NoPrefix'
+                $reason = 'No prefix, so it''s left out of the release notes. Start it with one, such as feat: or fix:. Get-MFGitPrefixHelp lists them'
+                if(!$subject){ $reason = 'The subject is empty' }
+            }elseif($read.Breaking){
+                $outcome = 'Breaking'
+                $heading = 'Breaking Changes'
+                $reason = "Listed under Breaking Changes, at the top$scopeText"
+            }elseif(!$known){
+                $outcome = 'UnknownPrefix'
+                $reason = "$($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes"
+                $guess = if($alias.ContainsKey($read.Prefix)){ $alias[$read.Prefix] }else{ $prefixes.Where({ $_.Prefix.StartsWith($read.Prefix) -or $read.Prefix.StartsWith($_.Prefix) }, 'First')[0].Prefix }
+                if($guess -and $prefixes.Where({ $_.Prefix -eq $guess })){
+                    $suggestion = $subject -replace '^[A-Za-z]+', $guess
+                }
+            }elseif($known.Included){
+                $outcome = 'Listed'
+                $heading = $known.Heading
+                $reason = "Listed under $heading$scopeText"
+            }else{
+                $outcome = 'LeftOut'
+                $reason = "$($read.Prefix): is left out of the release notes on purpose"
+            }
+
+            $notes = [Collections.Generic.List[string]]::new()
+            if($subject.Length -gt 120){ $notes.Add("The subject is $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the body") }
+
+            #A fix to a function nobody has had yet reads as repairing something no release had. It's part of the feat that adds it.
+            #Only for a scope that's a function in source/ now, so a scope such as a workflow's name is left alone
+            if($outcome -eq 'Listed' -and $read.Prefix -eq 'fix' -and $read.Scope -match '^[A-Za-z]+-[A-Za-z0-9]+$' -and $projectRoot -and $releasedState -ne 'Unavailable')
+            {
+                $sourceFile = Get-ChildItem -LiteralPath (Join-Path -Path $projectRoot -ChildPath 'source') -Recurse -File -Filter "$($read.Scope).ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
+                if($sourceFile -and !$releasedState)
+                {
+                    #The function files at the last version tag, read once, by file name, so a function moved since still counts
+                    $releasedFunctions = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                    Push-Location -LiteralPath $projectRoot
+                    try{
+                        $lastTag = (Get-MFGitVersionTag -ErrorAction Stop | Select-Object -First 1).Tag
+                        if($lastTag)
+                        {
+                            $files = @(git ls-tree -r --name-only $lastTag -- source 2>$null)
+                            if($LASTEXITCODE -ne 0){ throw "Unable to list source/ at $lastTag" }
+                            foreach($file in $files | Where-Object { $_ -like '*.ps1' }){ $null = $releasedFunctions.Add([IO.Path]::GetFileNameWithoutExtension($file)) }
+                        }
+                        $releasedState = 'Read'
+                    }catch{
+                        write-verbose "Unable to read what the last release had, so fix: isn't checked against it: $($_.Exception.Message)"
+                        $releasedState = 'Unavailable'
+                    }finally{
+                        Pop-Location
+                    }
+                }
+                if($sourceFile -and $releasedState -eq 'Read' -and !$releasedFunctions.Contains($read.Scope))
+                {
+                    $suggestion = $subject -replace '^fix', 'feat'
+                    $since = if($lastTag){ "didn't exist at $lastTag, the last release" }else{ 'has never been released, as there''s no version tag yet' }
+                    $notes.Add("$($read.Scope) $since, so nobody has had it to need a fix: this is part of the feat that adds it")
+                }
+            }
+
+            [PSCustomObject]@{
+                Valid      = $outcome -notin 'NoPrefix','UnknownPrefix'
+                Subject    = $subject
+                Outcome    = $outcome
+                Heading    = $heading
+                Prefix     = $read.Prefix
+                Scope      = $read.Scope
+                Breaking   = $read.Breaking
+                Reason     = $reason
+                Suggestion = $suggestion
+                Notes      = $notes.ToArray()
+                Commit     = $item.Commit
+            }
         }
     }
 }

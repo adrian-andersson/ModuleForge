@@ -14,8 +14,12 @@ BeforeAll{
         'Get-MFProjectRoot.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'ConvertFrom-MFCommitMessage.ps1'
+        'Get-MFGitCommit.ps1'
+        'ConvertTo-MFSemver.ps1'
+        'Get-MFGitVersionTag.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    . (join-path -path $projectRoot -childPath 'tests/fixtures/GitRepoFixture.ps1')
 
     #A project with its own prefixes, and a folder that isn't a project, for the defaults
     $project = Join-Path $TestDrive 'project'
@@ -97,5 +101,108 @@ Describe 'Test-MFCommitMessage' {
         $results.Count | Should -Be 2
         $results[0].Subject | Should -Be 'feat: one'
         $results.Valid | Should -Be @($true, $false)
+        $results.Commit | Should -Be @($null, $null)
+    }
+}
+
+Describe 'Test-MFCommitMessage in a git repository' {
+    BeforeAll{
+        #A project released as v1.0.0 with Get-Old, and a branch that adds Get-New
+        $configFile = Join-Path $TestDrive 'config.xml'
+        @{ moduleName = 'Thing' } | Export-Clixml -LiteralPath $configFile
+        $config = Get-Content -LiteralPath $configFile -Raw
+        $history = @(
+            @{ Message = 'feat(Get-Old): adds Get-Old'; Tag = 'v1.0.0'; Files = @{ 'moduleForgeConfig.xml' = $config; 'source/functions/Get-Old.ps1' = 'function Get-Old{}' } }
+            @{ Message = 'feat(Get-New): adds Get-New'; Branch = 'feature'; Files = @{ 'source/functions/reports/Get-New.ps1' = 'function Get-New{}' } }
+            @{ Message = 'fix(Get-New): handles an empty list' }
+            @{ Message = 'fix(Get-Old): handles an empty list' }
+            @{ Message = 'fix(buildandrelease): a workflow, not a function' }
+            @{ Message = 'no prefix here' }
+        )
+        $repo = New-MFTestGitRepo -History $history -Checkout feature
+        #A project with no release yet
+        $unreleased = New-MFTestGitRepo -History @(
+            @{ Message = 'feat(Get-First): adds Get-First'; Files = @{ 'moduleForgeConfig.xml' = $config; 'source/functions/Get-First.ps1' = 'function Get-First{}' } }
+        )
+    }
+
+    AfterAll{
+        Remove-Item -LiteralPath $repo, $unreleased -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Context '-Range' {
+        BeforeAll{
+            $results = @(Test-MFCommitMessage -Range main..HEAD -ModulePath $repo)
+        }
+
+        It 'checks every commit on the branch, newest first, with its short hash' {
+            $results.Subject | Should -Be @(
+                'no prefix here'
+                'fix(buildandrelease): a workflow, not a function'
+                'fix(Get-Old): handles an empty list'
+                'fix(Get-New): handles an empty list'
+                'feat(Get-New): adds Get-New'
+            )
+            $results.Commit | ForEach-Object { $_ | Should -Match '^[0-9a-f]{7,}$' }
+        }
+
+        It 'marks a commit with no prefix as not valid' {
+            $results[0].Valid | Should -BeFalse
+            $results[0].Outcome | Should -Be 'NoPrefix'
+        }
+
+        It 'suggests feat for a fix to a function the last release didn''t have, and is still valid' {
+            $result = $results | Where-Object Subject -eq 'fix(Get-New): handles an empty list'
+            $result.Valid | Should -BeTrue
+            $result.Outcome | Should -Be 'Listed'
+            $result.Suggestion | Should -Be 'feat(Get-New): handles an empty list'
+            $result.Notes | Should -Contain 'Get-New didn''t exist at v1.0.0, the last release, so nobody has had it to need a fix: this is part of the feat that adds it'
+        }
+
+        It 'leaves a fix to a released function as it is' {
+            $result = $results | Where-Object Subject -eq 'fix(Get-Old): handles an empty list'
+            $result.Suggestion | Should -BeNullOrEmpty
+            $result.Notes | Should -BeNullOrEmpty
+        }
+
+        It 'leaves a fix whose scope isn''t a function as it is' {
+            ($results | Where-Object Subject -eq 'fix(buildandrelease): a workflow, not a function').Suggestion | Should -BeNullOrEmpty
+        }
+
+        It 'returns nothing for a range with no commits' {
+            @(Test-MFCommitMessage -Range HEAD..HEAD -ModulePath $repo).Count | Should -Be 0
+        }
+
+        It 'throws for a range git can''t read' {
+            { Test-MFCommitMessage -Range nothere..HEAD -ModulePath $repo } | Should -Throw '*Unable to read the git range*'
+        }
+    }
+
+    Context 'One message' {
+        It 'suggests feat for a fix to an unreleased function, as -Range does' {
+            $result = Test-MFCommitMessage 'fix(Get-New): handles nothing' -ModulePath $repo
+            $result.Suggestion | Should -Be 'feat(Get-New): handles nothing'
+            $result.Commit | Should -BeNullOrEmpty
+        }
+
+        It 'suggests feat for a fix before the first release, saying there''s no version tag yet' {
+            $result = Test-MFCommitMessage 'fix(Get-First): handles nothing' -ModulePath $unreleased
+            $result.Suggestion | Should -Be 'feat(Get-First): handles nothing'
+            $result.Notes | Should -Contain 'Get-First has never been released, as there''s no version tag yet, so nobody has had it to need a fix: this is part of the feat that adds it'
+        }
+
+        It 'leaves a fix to a function that isn''t in source/ as it is' {
+            (Test-MFCommitMessage 'fix(Get-Nowhere): handles nothing' -ModulePath $repo).Suggestion | Should -BeNullOrEmpty
+        }
+
+        It 'leaves a fix alone outside a git repository' {
+            $notGit = Join-Path $TestDrive 'notgit'
+            $null = New-Item -ItemType Directory -Path (Join-Path $notGit 'source/functions') -Force
+            Copy-Item -LiteralPath $configFile -Destination (Join-Path $notGit 'moduleForgeConfig.xml')
+            Set-Content -LiteralPath (Join-Path $notGit 'source/functions/Get-Loose.ps1') -Value 'function Get-Loose{}'
+            $result = Test-MFCommitMessage 'fix(Get-Loose): handles nothing' -ModulePath $notGit
+            $result.Valid | Should -BeTrue
+            $result.Suggestion | Should -BeNullOrEmpty
+        }
     }
 }
