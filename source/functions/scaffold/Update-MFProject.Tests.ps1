@@ -170,6 +170,23 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).limitReleasesToBranches | Should -BeNullOrEmpty
     }
 
+    It 'Should turn <Setting> on and off again, including on a config made before the setting existed' -ForEach @(
+        @{ Setting = 'publishStableToPSGallery' }
+        @{ Setting = 'allowPSGalleryPublishForPrivateRepo' }
+    ) {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove($Setting)
+        $config | Export-Clixml -Path $moduleConfig
+        $splat = @{ $Setting = $true }
+        Update-MFProject @splat
+        (Import-Clixml -Path $moduleConfig).$Setting | Should -BeTrue
+        Update-MFProject -Description 'Something else'
+        (Import-Clixml -Path $moduleConfig).$Setting | Should -BeTrue
+        $splat[$Setting] = $false
+        Update-MFProject @splat
+        (Import-Clixml -Path $moduleConfig).$Setting | Should -BeFalse
+    }
+
     It 'Should keep one branch as a list, as the setting is always one' {
         Update-MFProject -LimitReleasesToBranches main
         $saved = (Import-Clixml -Path $moduleConfig).limitReleasesToBranches

@@ -23,6 +23,7 @@ BeforeAll{
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
             ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false; LimitReleasesToBranches = @()
+            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false
             ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
         }
         foreach($key in $Change.Keys){ $facts[$key] = $Change[$key] }
@@ -95,6 +96,12 @@ Describe 'ConvertTo-MFConventionsBlock' {
     It 'Should name the branches that can release only when they''re limited, so other projects keep the block they have' {
         $block.Contains('| Releases |') | Should -BeFalse
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ LimitReleasesToBranches = @('main', 'release/*') })).Contains('| Releases | Build and Release releases only from `main`, `release/*`, and stops on any other branch.') | Should -BeTrue
+    }
+
+    It 'Should say a stable release goes to PSGallery only when it does, and when only from a public repository' {
+        $block.Contains('| PSGallery |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ PublishStableToPSGallery = $true })).Contains('| PSGallery | Promote to Stable publishes the stable release to PSGallery, when the repository is public |') | Should -BeTrue
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ PublishStableToPSGallery = $true; AllowPSGalleryPublishForPrivateRepo = $true })).Contains('| PSGallery | Promote to Stable publishes the stable release to PSGallery |') | Should -BeTrue
     }
 
     It 'Should give the same block for the same facts, so it only goes out of date when they change' {

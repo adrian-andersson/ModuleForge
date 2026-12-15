@@ -344,6 +344,11 @@ Describe 'New-MFProject trims a trailing path separator' {
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'
     }
+    It 'Should leave PSGallery publishing to a person by default, from public and private repositories alike' {
+        $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
+        $saved.publishStableToPSGallery | Should -BeFalse
+        $saved.allowPSGalleryPublishForPrivateRepo | Should -BeFalse
+    }
     It 'Should let any branch release by default' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty
     }
