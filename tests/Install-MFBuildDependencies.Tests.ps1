@@ -247,6 +247,35 @@ Describe 'Install-MFBuildDependencies -ForTests' {
     }
 }
 
+Describe 'Install-MFBuildDependencies -ForBuildTest' {
+    BeforeEach{
+        Mock Install-PSResource {}
+        Mock Install-Module {}
+        Mock Get-InstalledPSResource { [PSCustomObject]@{ Name = $Name; Version = [version]'1.0.0'; Prerelease = $null } }
+    }
+
+    It 'Should install everything except ModuleForge when testDependencies is <Setting>, as the built module needs its dependencies' -ForEach @(
+        @{ Setting = 'None' }
+        @{ Setting = 'PesterAndScriptAnalyzer' }
+        @{ Setting = $null }
+    ) {
+        $project = New-TestProject $allFour
+        Set-TestDependencies -Path $project -Value $Setting
+        $null = & $scriptPath -ProjectPath $project -ForBuildTest
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter {
+            $RequiredResource -and $RequiredResource.Count -eq 3 -and !$RequiredResource.ContainsKey('ModuleForge') -and $RequiredResource.ContainsKey('Microsoft.PowerShell.PlatyPS')
+        }
+        Should -Invoke Install-PSResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'ModuleForge' }
+    }
+
+    It 'Should not take -<Other> with -ForBuildTest' -ForEach @(
+        @{ Other = 'Name'; Splat = @{ Name = 'Pester' } }
+        @{ Other = 'ForTests'; Splat = @{ ForTests = $true } }
+    ) {
+        { & $scriptPath -ProjectPath (New-TestProject $allFour) -ForBuildTest @Splat } | Should -Throw '*-ForBuildTest can not be used with*'
+    }
+}
+
 Describe 'BuildDependencies.psd1 template' {
     BeforeAll{
         $template = Import-PowerShellDataFile -LiteralPath $templatePath

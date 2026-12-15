@@ -21,6 +21,10 @@
                                      ModuleForge, which tests never need as they load from source. Mock anything
                                      else your code depends on where you can
 
+        Pass -ForBuildTest before Invoke-MFBuildTest.ps1, as Build and Release does. It installs what All
+        installs, whatever the setting, as the build test imports the built module, which needs every module
+        it depends on.
+
         Pester and PSScriptAnalyzer are always installed for -ForTests unless the setting is None. If the file
         does not pin them, the latest comes from PSGallery with a warning.
 
@@ -52,6 +56,12 @@
         Install what the project's testDependencies setting asks for, before a Pester run.
 
     .EXAMPLE
+        .\scripts\Install-MFBuildDependencies.ps1 -ForBuildTest
+
+        Install Pester, PSScriptAnalyzer and everything else in BuildDependencies.psd1 except ModuleForge, before
+        the build test.
+
+    .EXAMPLE
         .\scripts\Install-MFBuildDependencies.ps1 -Source PSGalleryPrerelease -Name ModuleForge
 
         Install the newest ModuleForge from PSGallery, prereleases included, ignoring the version pinned in the file.
@@ -74,6 +84,9 @@ PARAM(
     #Install what the testDependencies setting in moduleForgeConfig.xml asks for, before a Pester run
     [Parameter()]
     [switch]$ForTests,
+    #Install everything the build test needs, before Invoke-MFBuildTest.ps1: what testDependencies All installs, whatever the setting
+    [Parameter()]
+    [switch]$ForBuildTest,
     #Root path of the project. Walks up from this script's directory to moduleForgeConfig.xml by default
     [Parameter()]
     [string]$ProjectPath,
@@ -153,6 +166,14 @@ function Get-MFModuleReport
 }
 
 $testsAll = $false
+if($ForBuildTest)
+{
+    if($Name -or $ForTests)
+    {
+        throw '-ForBuildTest can not be used with -Name or -ForTests. It installs everything in the file except ModuleForge'
+    }
+    $testsAll = $true
+}
 if($ForTests)
 {
     if($Name)
