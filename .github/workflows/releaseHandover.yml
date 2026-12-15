@@ -13,8 +13,9 @@
 #
 # Jobs and what they can do:
 #   prepare  on the pull request: removes the label, and replaces the comment.
-#            pull_request_target, so it works for pull requests from forks too. It checks nothing out and runs
-#            none of the pull request's code: it only calls the GitHub API.
+#            Only for pull requests from this repository's own branches: on pull_request, a fork's token can't
+#            comment or label, so a fork's pull request is released by hand. Not pull_request_target, which GitHub
+#            blocks on public repositories by default. It checks nothing out: it only calls the GitHub API.
 #   decide   on the merge: reads the label and the reactions, checks who added them, and works out the Release
 #            choice with the merged code. It can only read.
 #   start    starts Build and Release, and says so on the pull request. It runs no repository code.
@@ -22,14 +23,15 @@
 name: Release Handover
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
 
 jobs:
   prepare:
-    if: github.event_name == 'pull_request_target' && !github.event.pull_request.draft
+    #A branch of this repository, as a fork's token is read-only, whatever the job asks for
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write #The release comment
