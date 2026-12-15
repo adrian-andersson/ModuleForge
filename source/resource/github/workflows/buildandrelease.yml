@@ -1,5 +1,5 @@
 name: Build and Release
-run-name: "Build and Release: ${{ inputs.release }}${{ inputs.dry_run && ' - DRY RUN' || '' }}"
+run-name: "Build and Release: ${{ inputs.release }}${{ inputs.dry_run && ' - DRY RUN' || '' }}${{ inputs.handover && format(' - for {0}', inputs.handover) || '' }}"
 
 on:
   workflow_dispatch:
@@ -44,6 +44,11 @@ on:
         required: false
         default: false
         type: boolean
+      handover:
+        description: 'Set by the Release Handover: the pull request and who asked for this release, for the run name. Leave empty when running by hand'
+        required: false
+        default: ''
+        type: string
 
 #One release at a time, so two runs can't work out the same version. A run started while one is going waits for it
 concurrency:
