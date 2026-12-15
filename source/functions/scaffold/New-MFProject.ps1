@@ -96,6 +96,15 @@ function New-MFProject
         [Parameter()]
         [ValidateScript({ $_ -match '^[^\s~^:\\\[]+$' -and $_ -notmatch '^-|\.\.|//|/$|\.lock$|^/' }, ErrorMessage = "'{0}' can't be a branch name. Use the branch's name as git shows it, such as main or release/1.6, with * or ? to match several, such as release/*")]
         [string[]]$LimitReleasesToBranches,
+        #Whether a Promote to Stable starts the PSGallery Release workflow itself, with the stable release it made. Off by
+        #default. Only with the workflow there, from Add-MFProjectWorkflow -Name PSGalleryRelease, and only from a public
+        #repository, unless AllowPSGalleryPublishForPrivateRepo is set too. A person still decides a version is stable
+        [Parameter()]
+        [bool]$PublishStableToPSGallery = $false,
+        #Whether PublishStableToPSGallery can publish from a private repository. Off by default, as a version published to
+        #PSGallery can only be unlisted, not deleted
+        [Parameter()]
+        [bool]$AllowPSGalleryPublishForPrivateRepo = $false,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
         #project's tests folder
         [Parameter()]
@@ -232,6 +241,8 @@ function New-MFProject
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution
             limitReleasesToBranches = $releaseBranches
+            publishStableToPSGallery = $PublishStableToPSGallery
+            allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
             moduleAuthors = [array]$moduleAuthors

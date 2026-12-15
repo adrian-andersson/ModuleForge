@@ -76,6 +76,8 @@ jobs:
       changelog_sha256: ${{ steps.handover.outputs.changelog_sha256 }}
       psd1_sha256: ${{ steps.handover.outputs.psd1_sha256 }}
       psm1_sha256: ${{ steps.handover.outputs.psm1_sha256 }}
+      psgallery: ${{ steps.psgallery.outputs.publish }}
+      psgallery_workflow: ${{ steps.psgallery.outputs.workflow }}
 
     steps:
 
@@ -461,6 +463,45 @@ jobs:
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
           if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
 
+      - name: Decide on PSGallery #Whether the release job starts the PSGallery workflow: publishStableToPSGallery in moduleForgeConfig.xml
+        id: psgallery
+        if: success()
+        shell: pwsh
+        env:
+          RELEASE: ${{ inputs.release }}
+          ALLOW_UNRELEASED_CHANGES: ${{ inputs.allow_unreleased_changes }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          VISIBILITY: ${{ github.event.repository.visibility }}
+          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
+          PSGALLERY_WORKFLOW: psgalleryRelease.yml
+        run: |
+          #Set with Update-MFProject -PublishStableToPSGallery. Only Promote to Stable publishes, as it rebuilds the commit a
+          #prerelease was built from, so what reaches PSGallery has been tested as that prerelease
+          $config = Import-Clixml ./moduleForgeConfig.xml
+          $ver = "v$($env:NEXT_VERSION)"
+          $publish = $false
+          $reason = if(!$config.publishStableToPSGallery){
+            $null
+          }elseif($env:RELEASE -notlike 'Promote to Stable*'){
+            if($env:NEXT_VERSION -notlike '*-*'){ "Only Promote to Stable publishes to PSGallery by itself, so $ver isn't published. Run $($env:PSGALLERY_WORKFLOW) with tag $ver to publish it" }
+          }elseif($env:ALLOW_UNRELEASED_CHANGES -eq 'true'){
+            "$ver isn't published to PSGallery, as allow_unreleased_changes released commits no prerelease has tested. Run $($env:PSGALLERY_WORKFLOW) with tag $ver once you're happy with it"
+          }elseif(!(Test-Path -Path (Join-Path -Path '.github/workflows' -ChildPath $env:PSGALLERY_WORKFLOW))){
+            "publishStableToPSGallery is set, but there's no .github/workflows/$($env:PSGALLERY_WORKFLOW), so $ver isn't published to PSGallery. Add it with Add-MFProjectWorkflow -Name PSGalleryRelease"
+          }elseif($env:VISIBILITY -ne 'public' -and !$config.allowPSGalleryPublishForPrivateRepo){
+            "$ver isn't published to PSGallery, as this repository is $(if($env:VISIBILITY){ $env:VISIBILITY }else{ 'not public' }). PSGallery is public, so to publish from it set allowPSGalleryPublishForPrivateRepo with Update-MFProject -AllowPSGalleryPublishForPrivateRepo `$true"
+          }elseif($env:DRY_RUN -eq 'true'){
+            "This is a dry run, so $ver isn't published to PSGallery. A real run would start $($env:PSGALLERY_WORKFLOW) once it's released"
+          }else{
+            $publish = $true
+            "The release job starts $($env:PSGALLERY_WORKFLOW) to publish $ver to PSGallery, once it's released"
+          }
+          if(!$config.publishStableToPSGallery){ write-host 'publishStableToPSGallery is not set, so the release is not published to PSGallery' }
+          elseif($reason){ write-host $reason; "$reason`n" >> $env:GITHUB_STEP_SUMMARY }
+          else{ write-host "$ver is a prerelease, so it isn't published to PSGallery" }
+          "publish=$($publish.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+          "workflow=$($env:PSGALLERY_WORKFLOW)" >> $env:GITHUB_OUTPUT
+
       - name: Hand over the package #The package and change log, as an artifact of this run, with hashes the release job checks
         id: handover
         if: success()
@@ -514,6 +555,7 @@ jobs:
     permissions:
       contents: write #Creating the tag and the GitHub release
       packages: write #Publishing to GitHub Packages
+      actions: write #Starting the PSGallery workflow, when build-test decided a stable release goes there
     env:
       NEXT_VERSION: ${{ needs.build-test.outputs.next_version }}
       COMMIT: ${{ needs.build-test.outputs.commit }}
@@ -620,3 +662,18 @@ jobs:
           dotnet nuget push $env:NUPKG_PATH -k $env:GITHUB_TOKEN -s $repoUri --skip-duplicate
           if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
           "### 🚀 Released v$($env:NEXT_VERSION)`nTagged on $($env:COMMIT), released on GitHub and published to GitHub Packages.`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Start the PSGallery publish #When build-test decided this release goes to PSGallery. Only a Promote to Stable does
+        if: needs.build-test.outputs.psgallery == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PSGALLERY_WORKFLOW: ${{ needs.build-test.outputs.psgallery_workflow }}
+          REF: ${{ github.ref_name }}
+        run: |
+          $ver = "v$($env:NEXT_VERSION)"
+          #With the tag, so it publishes this release, whatever is newest by the time it runs. A rerun of this job starts
+          #it again, and PSGallery refuses a version it already has, so nothing is published twice
+          gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"
+          if($LASTEXITCODE -ne 0){ throw "❌ $ver is released, but $($env:PSGALLERY_WORKFLOW) didn't start. Run it by hand, with tag $ver" }
+          "Started $($env:PSGALLERY_WORKFLOW) to publish $ver to PSGallery. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY

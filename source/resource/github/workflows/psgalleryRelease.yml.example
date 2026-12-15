@@ -11,6 +11,9 @@
 #   2. Add the key as a repository secret named PSGALLERY:
 #      Settings > Secrets and variables > Actions > New repository secret
 #   3. Run Add-MFProjectWorkflow -Name PSGalleryRelease, which adds this file as psgalleryRelease.yml
+#   4. Optionally, Update-MFProject -PublishStableToPSGallery $true, so each Promote to Stable starts this
+#      workflow itself, once it's released. It runs only from a public repository, unless
+#      -AllowPSGalleryPublishForPrivateRepo $true says otherwise
 #
 # IMPORTANT: PSGallery is a public registry. Once a version is published it
 #   cannot be deleted — only unlisted. Only enable this workflow if you intend
@@ -22,13 +25,17 @@ name: PSGallery Release
 on:
   workflow_dispatch:
     inputs:
+      tag:
+        description: 'The release to publish, such as v1.2.0. Build and Release gives it when a stable release publishes itself. Leave empty to use release_selector'
+        required: false
+        default: ''
+        type: string
       release_selector:
-        description: 'Which release to publish to PSGallery'
+        description: 'Which release to publish to PSGallery, when tag is empty'
         required: true
-        default: 'latest-release'
+        default: 'latest-stable'
         type: choice
         options:
-          - latest-release
           - latest-stable
           - latest-prerelease
       dependency_source:
@@ -60,18 +67,22 @@ jobs:
         id: get_release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          RELEASE_SELECTOR: ${{ inputs.release_selector }}
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
-          $releaseSelector = '${{ github.event.inputs.release_selector }}'
+          $releaseSelector = $env:RELEASE_SELECTOR
           write-verbose "Release selector: $releaseSelector"
 
           write-verbose 'Getting release list'
           $releases = gh release list --limit 100 --json tagName,name,isPrerelease,createdAt | ConvertFrom-Json -ErrorAction Stop
-          if($releaseSelector -eq 'latest-release')
+          if($env:TAG)
           {
-            write-verbose 'Selecting most recently created release'
-            $release = $releases | Select-Object -First 1
+            #The exact release, as Build and Release gives it, rather than whichever is newest when this runs
+            write-verbose "Tag given: $($env:TAG)"
+            $release = $releases | Where-Object { $_.tagName -ceq $env:TAG } | Select-Object -First 1
+            if(!$release){ throw "No release tagged $($env:TAG)" }
           }
           elseif($releaseSelector -eq 'latest-stable')
           {

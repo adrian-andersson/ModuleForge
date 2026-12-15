@@ -75,6 +75,8 @@ function ConvertTo-MFConventionsBlock
         $lines.Add("| CI | $ci |")
         #Only when set, so a project that hasn't set it keeps the block it has
         $releaseBranches = @($Facts.LimitReleasesToBranches).Where({ $_ })
+        #Only when on, so a project that hasn't set it keeps the block it has
+        if($Facts.PublishStableToPSGallery){ $lines.Add("| PSGallery | Promote to Stable publishes the stable release to PSGallery$(if(!$Facts.AllowPSGalleryPublishForPrivateRepo){ ', when the repository is public' }) |") }
         if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }
         $lines.Add("| Project Rules | $rules |")

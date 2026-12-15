@@ -31,6 +31,17 @@ function Update-MFProject
             The function will update changeLogTypes in the module project configuration file.
 
         .EXAMPLE
+            Update-MFProject -PublishStableToPSGallery $true
+
+            #### DESCRIPTION
+            A Promote to Stable then starts the PSGallery Release workflow itself, with the stable release it made, as long
+            as the workflow is there and the repository is public. Add -AllowPSGalleryPublishForPrivateRepo $true to let a
+            private repository publish too.
+
+            #### OUTPUT
+            The function will update publishStableToPSGallery in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -LimitReleasesToBranches main, 'release/*'
 
             #### DESCRIPTION
@@ -91,6 +102,12 @@ function Update-MFProject
         [AllowEmptyCollection()]
         [ValidateScript({ $_ -match '^[^\s~^:\\\[]+$' -and $_ -notmatch '^-|\.\.|//|/$|\.lock$|^/' }, ErrorMessage = "'{0}' can't be a branch name. Use the branch's name as git shows it, such as main or release/1.6, with * or ? to match several, such as release/*")]
         [string[]]$LimitReleasesToBranches,
+        #Whether a Promote to Stable starts the PSGallery release itself, with the release it made. See New-MFProject
+        [Parameter()]
+        [bool]$PublishStableToPSGallery,
+        #Whether that can happen from a private repository too. See New-MFProject
+        [Parameter()]
+        [bool]$AllowPSGalleryPublishForPrivateRepo,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
@@ -242,6 +259,22 @@ function Update-MFProject
             write-verbose "Updating Module changelogAttribution from: $($config.changelogAttribution) -> $($ChangelogAttribution)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'changelogAttribution' -NotePropertyValue $ChangelogAttribution -Force
+        }
+
+        #Checked by whether it was passed, as $false is a value to set, not a missing one
+        if($PSBoundParameters.ContainsKey('PublishStableToPSGallery'))
+        {
+            write-verbose "Updating Module publishStableToPSGallery from: $($config.publishStableToPSGallery) -> $($PublishStableToPSGallery)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'publishStableToPSGallery' -NotePropertyValue $PublishStableToPSGallery -Force
+        }
+
+        #Checked by whether it was passed, as $false is a value to set, not a missing one
+        if($PSBoundParameters.ContainsKey('AllowPSGalleryPublishForPrivateRepo'))
+        {
+            write-verbose "Updating Module allowPSGalleryPublishForPrivateRepo from: $($config.allowPSGalleryPublishForPrivateRepo) -> $($AllowPSGalleryPublishForPrivateRepo)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'allowPSGalleryPublishForPrivateRepo' -NotePropertyValue $AllowPSGalleryPublishForPrivateRepo -Force
         }
 
         #Checked by whether it was passed, as @() is a value to set, letting any branch release
