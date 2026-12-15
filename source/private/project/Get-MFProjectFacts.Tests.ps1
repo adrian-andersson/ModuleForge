@@ -47,16 +47,18 @@ Describe 'Get-MFProjectFacts' {
         $facts.PreferredPublicFolder | Should -Be 'Functions'
         $facts.PreferredTestFileLocation | Should -Be 'SideBySide'
         $facts.ChangelogAttribution | Should -BeFalse
+        $facts.LimitReleasesToBranches | Should -BeNullOrEmpty
         $facts.ExportFolders | Should -Be @('functions')
     }
 
     It 'Should read the settings the project has' {
-        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1' } -Folders 'source/functions','source/public'
+        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1'; limitReleasesToBranches = [string[]]@('main', 'release/*') } -Folders 'source/functions','source/public'
         $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog
         $facts.MinimumPsVersion | Should -Be '5.1'
         $facts.PreferredPublicFolder | Should -Be 'Public'
         $facts.PreferredTestFileLocation | Should -Be 'TestsFolder'
         $facts.ChangelogAttribution | Should -BeTrue
+        $facts.LimitReleasesToBranches | Should -Be @('main', 'release/*')
         $facts.ExportFolders | Should -Be @('functions','public')
     }
 

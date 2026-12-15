@@ -171,6 +171,14 @@ jobs:
             Write-Decision "No release: nothing since $latest goes in the release notes"
             return
           }
+          #Build and Release would stop at its branch check, so say why here rather than start a run that fails. The handover runs it on main
+          $allowed = @((Import-Clixml ./moduleForgeConfig.xml).limitReleasesToBranches | Where-Object { $_ })
+          if($allowed -and !@($allowed | Where-Object { 'main' -clike $_ }).Count)
+          {
+            "reason=limitReleasesToBranches in moduleForgeConfig.xml allows only $($allowed -join ', '), not main, so nothing was released, although $requested asked for it" >> $env:GITHUB_OUTPUT
+            Write-Decision "No release: limitReleasesToBranches allows only $($allowed -join ', '), not main"
+            return
+          }
           $choice = $summary.NextRelease.Choice
           #The option text exactly as Build and Release lists it, as its release input only takes one of its own
           $options = Select-String -Path .github/workflows/buildandrelease.yml -Pattern "^\s+-\s+'(.+)'\s*$" | ForEach-Object { $_.Matches[0].Groups[1].Value -replace "''", "'" }

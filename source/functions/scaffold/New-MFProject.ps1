@@ -90,6 +90,12 @@ function New-MFProject
         #linked to the repository in ProjectUri. Off by default
         [Parameter()]
         [bool]$ChangelogAttribution = $false,
+        #The branches Build and Release can release from, such as main. A name can use * and ?, such as release/*. Not
+        #set by default, so any branch can release. A run on another branch stops at its first step, unless it's a dry
+        #run, which works from any branch. Change it with Update-MFProject -LimitReleasesToBranches
+        [Parameter()]
+        [ValidateScript({ $_ -match '^[^\s~^:\\\[]+$' -and $_ -notmatch '^-|\.\.|//|/$|\.lock$|^/' }, ErrorMessage = "'{0}' can't be a branch name. Use the branch's name as git shows it, such as main or release/1.6, with * or ? to match several, such as release/*")]
+        [string[]]$LimitReleasesToBranches,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
         #project's tests folder
         [Parameter()]
@@ -210,6 +216,10 @@ function New-MFProject
             $moduleForgeReference = get-module -listavailable 'ModuleForge'|Sort-Object version -Descending|Select-Object -First 1
         }
 
+        #Assigned inside the if, as an if's output unrolls a list of one into a single string
+        $releaseBranches = $null
+        if($LimitReleasesToBranches){ $releaseBranches = [string[]]@($LimitReleasesToBranches | Select-Object -Unique) }
+
         write-verbose 'Create config file'
         $config = [psCustomObject]@{
             #The params set from this function
@@ -221,6 +231,7 @@ function New-MFProject
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution
+            limitReleasesToBranches = $releaseBranches
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
             moduleAuthors = [array]$moduleAuthors

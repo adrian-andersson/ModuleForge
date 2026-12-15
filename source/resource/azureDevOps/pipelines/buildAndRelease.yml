@@ -59,6 +59,31 @@ jobs:
     fetchDepth: 0
     fetchTags: true #Versioning reads the tags, so do not rely on the Sync tags pipeline setting
 
+  # A dry run works from any branch
+  - ${{ if eq(parameters.dry_run, false) }}:
+    - pwsh: |
+        #Set with Update-MFProject -LimitReleasesToBranches. It's read from the branch being released, so it stops a release
+        #from the wrong branch by mistake, not one from someone who can change that branch's files
+        $allowed = @((Import-Clixml ./moduleForgeConfig.xml).limitReleasesToBranches | Where-Object { $_ })
+        if(!$allowed)
+        {
+          write-host 'limitReleasesToBranches is not set, so any branch can release'
+          return
+        }
+        #Build.SourceBranchName keeps only the last part of a name such as release/1.6, so the full ref is read instead
+        $isBranch = $env:SOURCE_BRANCH.StartsWith('refs/heads/')
+        $branch = $env:SOURCE_BRANCH -replace '^refs/heads/', ''
+        #Git branch names can't hold * or ?, so in the setting they're only ever wildcards. -clike, as branch names are case-sensitive
+        if($isBranch -and @($allowed | Where-Object { $branch -clike $_ }).Count)
+        {
+          write-host "✅ $branch can release, as limitReleasesToBranches allows $($allowed -join ', ')"
+          return
+        }
+        throw "❌ Build and Release can't release from $branch. limitReleasesToBranches in moduleForgeConfig.xml allows only $($allowed -join ', '). Run it from one of those, or set dry_run to check this one without releasing"
+      displayName: 'Check the branch can release'
+      env:
+        SOURCE_BRANCH: $(Build.SourceBranch)
+
   - pwsh: |
       $VerbosePreference = 'Continue'
       $gitVer = git --version

@@ -31,6 +31,17 @@ function Update-MFProject
             The function will update changeLogTypes in the module project configuration file.
 
         .EXAMPLE
+            Update-MFProject -LimitReleasesToBranches main, 'release/*'
+
+            #### DESCRIPTION
+            Build and Release then releases only from main and branches under release/, and stops at its first step on any
+            other branch, naming the ones allowed. Dry runs still work from any branch. -LimitReleasesToBranches @() lets any
+            branch release again.
+
+            #### OUTPUT
+            The function will update limitReleasesToBranches in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
             #### DESCRIPTION
@@ -74,6 +85,12 @@ function Update-MFProject
         #Whether the changelog ends each entry with who wrote it and the pull request or commit it came in through. See New-MFProject
         [Parameter()]
         [bool]$ChangelogAttribution,
+        #The branches Build and Release can release from, such as main. A name can use * and ?, such as release/*.
+        #@() lets any branch release again. Dry runs work from any branch. See New-MFProject
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [ValidateScript({ $_ -match '^[^\s~^:\\\[]+$' -and $_ -notmatch '^-|\.\.|//|/$|\.lock$|^/' }, ErrorMessage = "'{0}' can't be a branch name. Use the branch's name as git shows it, such as main or release/1.6, with * or ? to match several, such as release/*")]
+        [string[]]$LimitReleasesToBranches,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
@@ -225,6 +242,17 @@ function Update-MFProject
             write-verbose "Updating Module changelogAttribution from: $($config.changelogAttribution) -> $($ChangelogAttribution)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'changelogAttribution' -NotePropertyValue $ChangelogAttribution -Force
+        }
+
+        #Checked by whether it was passed, as @() is a value to set, letting any branch release
+        if($PSBoundParameters.ContainsKey('LimitReleasesToBranches'))
+        {
+            #Assigned inside the if, as an if's output unrolls a list of one into a single string
+            $branches = $null
+            if(@($LimitReleasesToBranches).Count){ $branches = [string[]]@($LimitReleasesToBranches | Select-Object -Unique) }
+            write-verbose "Updating Module limitReleasesToBranches from: $($config.limitReleasesToBranches -join ', ') -> $($branches -join ', ')"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'limitReleasesToBranches' -NotePropertyValue $branches -Force
         }
 
         if($PreferredTestFileLocation)

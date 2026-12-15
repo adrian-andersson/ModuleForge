@@ -73,6 +73,9 @@ function ConvertTo-MFConventionsBlock
         $lines.Add('| Private functions | `source/private` |')
         $lines.Add("| Tests | $tests |")
         $lines.Add("| CI | $ci |")
+        #Only when set, so a project that hasn't set it keeps the block it has
+        $releaseBranches = @($Facts.LimitReleasesToBranches).Where({ $_ })
+        if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }
         $lines.Add("| Project Rules | $rules |")
         $lines.Add("| Built by CI with | $pin |")

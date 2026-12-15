@@ -158,6 +158,36 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeFalse
     }
 
+    It 'Should set limitReleasesToBranches, and clear it with @(), including on a config made before the setting existed' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('limitReleasesToBranches')
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -LimitReleasesToBranches main, 'release/*', main
+        (Import-Clixml -Path $moduleConfig).limitReleasesToBranches | Should -Be @('main', 'release/*')
+        Update-MFProject -Description 'Something else'
+        (Import-Clixml -Path $moduleConfig).limitReleasesToBranches | Should -Be @('main', 'release/*')
+        Update-MFProject -LimitReleasesToBranches @()
+        (Import-Clixml -Path $moduleConfig).limitReleasesToBranches | Should -BeNullOrEmpty
+    }
+
+    It 'Should keep one branch as a list, as the setting is always one' {
+        Update-MFProject -LimitReleasesToBranches main
+        $saved = (Import-Clixml -Path $moduleConfig).limitReleasesToBranches
+        $saved -is [Collections.IList] | Should -BeTrue -Because "it was saved as $($saved.GetType().Name)"
+        @($saved) | Should -Be @('main')
+        Update-MFProject -LimitReleasesToBranches @()
+    }
+
+    It 'Should refuse <Name> as a branch to release from' -ForEach @(
+        @{ Name = 'a name with a space'; Branch = 'release 1' }
+        @{ Name = 'a bracket'; Branch = 'release[1]' }
+        @{ Name = 'two dots'; Branch = 'release..1' }
+        @{ Name = 'an empty name'; Branch = '' }
+        @{ Name = 'a leading dash'; Branch = '-main' }
+    ) {
+        { Update-MFProject -LimitReleasesToBranches $Branch } | Should -Throw
+    }
+
     It 'Should set preferredTestFileLocation, including on a config made before the setting existed' {
         $config = Import-Clixml -Path $moduleConfig
         $config.PSObject.Properties.Remove('preferredTestFileLocation')
