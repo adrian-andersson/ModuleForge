@@ -45,14 +45,37 @@ on:
         default: false
         type: boolean
 
+#One release at a time, so two runs can't work out the same version. A run started while one is going waits for it
+concurrency:
+  group: build-and-release
+  cancel-in-progress: false
+
+# Two jobs, so the token that can tag, release and publish never shares a machine with the module's code.
+#   build-test  works out the version, builds, packages and runs buildTest/ against the package. The tests run the
+#               module and its dependencies, which are third-party code, and code that has run on a machine can change
+#               anything later steps there use. So this job can only read. It hands the package over as an artifact
+#               of this run, kept for a day, with its SHA-256 as a job output.
+#   release     on a fresh machine, with write access. It checks the package against that hash, then tags, releases and
+#               publishes it. It checks out nothing and installs nothing, so none of the repository's code runs there.
+#               A dry run skips it, and the artifact shows what would have been released.
 
 jobs:
-  buildAndRelease:
+  build-test:
+    name: Build and test
     runs-on: ubuntu-latest
     permissions:
-      contents: write #required for pushing tags and creating releases
-      packages: write #Needed for publishing to Github packages
-      actions: read #Grant read access to actions and logs
+      contents: read #Checkout, with the tags the version is worked out from
+      packages: read #Dependencies from GitHub Packages, if BuildDependencies.psd1 names any
+      actions: read #The Pester check reads this repository's workflow runs
+    outputs:
+      next_version: ${{ steps.generate_tag.outputs.next_version }}
+      module_name: ${{ steps.handover.outputs.module_name }}
+      commit: ${{ steps.handover.outputs.commit }}
+      package_name: ${{ steps.handover.outputs.package_name }}
+      package_sha256: ${{ steps.handover.outputs.package_sha256 }}
+      changelog_sha256: ${{ steps.handover.outputs.changelog_sha256 }}
+      psd1_sha256: ${{ steps.handover.outputs.psd1_sha256 }}
+      psm1_sha256: ${{ steps.handover.outputs.psm1_sha256 }}
 
     steps:
 
@@ -169,6 +192,11 @@ jobs:
           import-module ModuleForge -RequiredVersion $moduleForgeVersion
           $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
           get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
+          #The build test needs what the tests need: Pester, and the module's dependencies, as the Pester workflow installs them.
+          #Installing runs none of their code. Only the build test does
+          $forTests = ./scripts/Install-MFBuildDependencies.ps1 -ForTests
+          $forTests|Format-Table
+          "PESTER_VERSION=$(($forTests | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
 
       - name: Get next version and build #Execute the moduleForge command to create new module files
         shell: pwsh
@@ -378,42 +406,171 @@ jobs:
             write-warning 'This ModuleForge version has no Get-MFBuildSummary, so there is no build summary'
           }
 
-      - name: Create new tag #Create version tag
+      - name: Build test #Installs the finished package as a user would, then runs buildTest/ against it, before anything is tagged or released
+        id: build_test
+        if: success()
         shell: pwsh
-        if: success() && !inputs.dry_run #A dry run stops before anything is tagged, released or published
         env:
           NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          #The tests run the module and its dependencies, third-party code, which is why this job can only read.
+          #Each step is a new process, so nothing from the build is loaded here
+          $VerbosePreference = 'Continue'
+          $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
+          if(!@(Get-ChildItem -Path ./buildTest -Filter '*.Tests.ps1' -File -ErrorAction SilentlyContinue).Count)
+          {
+            write-warning 'No *.Tests.ps1 in buildTest/, so there is no build test'
+            "### ⚠️ Build test skipped`nNo tests in buildTest/.`n" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+
+          #Into a folder of its own, from the local repository Publish to Local made, so the package tested is the one released.
+          #Its dependencies are the ones BuildDependencies.psd1 installed earlier, so none are looked for here
+          $modulePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'buildTestModules'
+          New-Item -ItemType Directory -Path $modulePath -Force | Out-Null
+          Save-PSResource -Name $moduleName -Version $env:NEXT_VERSION -Prerelease -Repository LocalTestRepository -Path $modulePath -TrustRepository -SkipDependencyCheck -ErrorAction Stop
+          #Import-Module finds the folder by the module's name, and Linux is case-sensitive
+          $saved = Get-ChildItem -Path $modulePath -Directory | Where-Object { $_.Name -ieq $moduleName }
+          if(!$saved){ throw "❌ $moduleName $env:NEXT_VERSION wasn't saved from the local repository" }
+          if($saved.Name -cne $moduleName){ Rename-Item -Path $saved.FullName -NewName $moduleName }
+          $env:PSModulePath = "$modulePath$([IO.Path]::PathSeparator)$env:PSModulePath"
+          $moduleFound = Get-Module -Name $moduleName -ListAvailable | Select-Object -First 1
+          write-verbose "Testing $moduleName from $($moduleFound.ModuleBase)"
+          if($moduleFound.ModuleBase -notlike "$modulePath*"){ throw "❌ $moduleName was found at $($moduleFound.ModuleBase), not in the package just saved" }
+
+          Import-Module Pester -RequiredVersion $env:PESTER_VERSION
+          $config = New-PesterConfiguration
+          $config.Run.Path = './buildTest'
+          $config.Run.PassThru = $true
+          $config.Output.Verbosity = 'Detailed'
+          $result = Invoke-Pester -Configuration $config
+
+          #Result also catches a test file that failed to load, which FailedCount does not count
+          $passed = $result.FailedCount -eq 0 -and $result.Result -eq 'Passed'
+          @(
+            "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
+            ''
+            '|Passed|Failed|Skipped|Test files that failed|'
+            '|---|---|---|---|'
+            "|$($result.PassedCount)|$($result.FailedCount)|$($result.SkippedCount)|$($result.FailedContainersCount)|"
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          if(!$passed){ throw "❌ Build test: $($result.FailedCount) test(s) and $($result.FailedContainersCount) test file(s) failed against $moduleName $env:NEXT_VERSION. Nothing was released" }
+
+      - name: Hand over the package #The package and change log, as an artifact of this run, with hashes the release job checks
+        id: handover
+        if: success()
+        shell: pwsh
+        env:
+          CHANGE_LOG: ${{ steps.generate_tag.outputs.change_log }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           $VerbosePreference = 'Continue'
-          write-verbose 'Post VerbosePreference'
-          Write-Verbose "Creating tag v$($env:NEXT_VERSION)"
-          $ver = "v$($env:NEXT_VERSION)"
+          $nuRefs = @(Get-ChildItem -Path (Join-Path -Path (Get-Location) -ChildPath 'LocalRepository') -Recurse -Filter *.nupkg)
+          if($nuRefs.Count -ne 1){ throw "❌ Expected one package in the local repository, found $($nuRefs.Count)" }
+          $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          New-Item -ItemType Directory -Path $handoverPath -Force | Out-Null
+          $package = Copy-Item -Path $nuRefs[0].FullName -Destination $handoverPath -PassThru
+          $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
+          [IO.File]::WriteAllText($changeLogPath, $env:CHANGE_LOG)
 
-          if($ver -and $ver -ne 'v' -and $ver.length -ge 6)
-          {
-            write-verbose "Tagging Version as: $ver"
-            git tag "$ver"
-            #Checkout did not keep the token, so hand it to this push only, through env rather than the command line
-            $basicAuth = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("x-access-token:$($env:GITHUB_TOKEN)"))
-            write-output "::add-mask::$basicAuth"
-            $env:GIT_CONFIG_COUNT = '1'
-            $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
-            $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basicAuth"
-            #On a rerun the tag is already on the remote, on this same commit, so this push changes nothing
-            git push origin "refs/tags/$ver"
-            if($LASTEXITCODE -ne 0){throw "Unable to push tag $ver"}
-          }else{
-            throw 'No Version Tag found'
+          #The manifest and module script hashes for the release notes, from the build, as before the split
+          $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
+          $psd1Ref = Get-ChildItem -Path build -Filter "$moduleName.psd1" -Recurse | Select-Object -First 1
+          $psm1Ref = Get-ChildItem -Path build -Filter "$moduleName.psm1" -Recurse | Select-Object -First 1
+          $hashes = [ordered]@{
+            module_name = $moduleName
+            commit = git rev-parse HEAD
+            package_name = $package.Name
+            package_sha256 = (Get-FileHash -Path $package.FullName -Algorithm SHA256).Hash.ToLower()
+            changelog_sha256 = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
+            psd1_sha256 = (Get-FileHash -Path $psd1Ref.FullName -Algorithm SHA256).Hash.ToLower()
+            psm1_sha256 = (Get-FileHash -Path $psm1Ref.FullName -Algorithm SHA256).Hash.ToLower()
           }
+          $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
+          "HANDOVER_PATH=$handoverPath" >> $env:GITHUB_ENV
+          $next = if($env:DRY_RUN -eq 'true'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The release job checks it against this hash before it tags, releases and publishes.' }
+          "Handed over $($package.Name), SHA-256 ``$($hashes.package_sha256)``, built from $($hashes.commit). $next`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the package
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: ${{ env.HANDOVER_PATH }}
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true #A rerun of this job replaces the package an earlier attempt handed over
+
+  release:
+    name: Release
+    needs: build-test
+    if: ${{ !inputs.dry_run }} #A dry run stops before anything is tagged, released or published
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write #Creating the tag and the GitHub release
+      packages: write #Publishing to GitHub Packages
+    env:
+      NEXT_VERSION: ${{ needs.build-test.outputs.next_version }}
+      COMMIT: ${{ needs.build-test.outputs.commit }}
+      GH_REPO: ${{ github.repository }} #There's no checkout, so gh is told which repository this is
+    steps:
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+
+      - name: Check the package #Against the hashes the build-test job gave, so what's released is what was tested
+        shell: pwsh
+        env:
+          PACKAGE_NAME: ${{ needs.build-test.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.build-test.outputs.package_sha256 }}
+          CHANGELOG_SHA256: ${{ needs.build-test.outputs.changelog_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $files = @(Get-ChildItem -Path $handoverPath -File -Recurse)
+          write-verbose "Handed over: $($files.Name -join ', ')"
+          $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
+          if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
+          $packageHash = (Get-FileHash -Path $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
+          if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but build-test handed over $($env:PACKAGE_SHA256). Nothing was released" }
+          $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
+          $changeLogHash = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
+          if($changeLogHash -ne $env:CHANGELOG_SHA256){ throw "❌ The change log has SHA-256 $changeLogHash, but build-test handed over $($env:CHANGELOG_SHA256). Nothing was released" }
+          write-host "✅ $($env:PACKAGE_NAME) and the change log match what build-test tested and handed over"
+          "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
+          "CHANGELOG_PATH=$changeLogPath" >> $env:GITHUB_ENV
+
+      - name: Create new tag #On the commit build-test built, through the API, as nothing is checked out here
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $ver = "v$($env:NEXT_VERSION)"
+          if(!$env:NEXT_VERSION -or $ver.length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from build-test: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
+          #On a rerun the tag is already there, on this same commit, so it's left as it is
+          $existing = gh api "repos/$($env:GH_REPO)/git/ref/tags/$ver" --jq '.object.sha' 2>$null
+          if($LASTEXITCODE -eq 0 -and $existing)
+          {
+            if($existing -ne $env:COMMIT){ throw "❌ Tag $ver already exists, on $existing, not on $($env:COMMIT), the commit built" }
+            write-warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
+            return
+          }
+          write-verbose "Tagging $($env:COMMIT) as $ver"
+          gh api "repos/$($env:GH_REPO)/git/refs" -f "ref=refs/tags/$ver" -f "sha=$($env:COMMIT)" --silent
+          if($LASTEXITCODE -ne 0){ throw "Unable to create tag $ver" }
 
       - name: Create GitHub Release #Push the nupkg and tag as a release
         shell: pwsh
-        if: success() && !inputs.dry_run #A dry run stops before anything is tagged, released or published
         env:
-          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CHANGE_LOG: ${{ steps.generate_tag.outputs.change_log }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODULE_NAME: ${{ needs.build-test.outputs.module_name }}
+          PSD1_SHA256: ${{ needs.build-test.outputs.psd1_sha256 }}
+          PSM1_SHA256: ${{ needs.build-test.outputs.psm1_sha256 }}
         run: |
           $VerbosePreference = 'Continue'
           $ver = "v$($env:NEXT_VERSION)"
@@ -425,61 +582,37 @@ jobs:
             exit 0
           }
           $releaseName = if($ver -like '*-*'){ "Prerelease $ver" }else{ "Release $ver" }
-          #Reuse changelog from buildAndRelease step
-          $markdownText = $($env:CHANGE_LOG)
+          #The change log build-test worked out, handed over with the package
+          $markdownText = [IO.File]::ReadAllText($env:CHANGELOG_PATH)
           if(!$markdownText){
             $markdownText = "# Release $ver`n_no changelog provided_`n"
           }
-          #Get the NuPkg file to send with the release
-          $currentPath = get-location
-          $repositoryPath = join-path -path $currentPath -childPath 'LocalRepository'
-          $nuRef = (get-childItem -path $repositoryPath -recurse -filter *.nupkg).fullname
-          if($nuRef)
-          {
-            write-verbose "Found NUPKG: $nuRef"
-          }else{
-            throw 'No NUPKG found'
-          }
           write-verbose 'Adding Module and Manifest SHAs to Release Notes for verification'
-          # Load module name from ModuleForge config
-          $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
-          # Locate the manifest and module script
-          $psd1Ref = Get-ChildItem -Path build -Filter "$moduleName.psd1" -Recurse | Select-Object -First 1
-          $psm1Ref = Get-ChildItem -Path build -Filter "$moduleName.psm1" -Recurse | Select-Object -First 1
-          # Compute SHA256 hashes
-          $psd1Sha = (Get-FileHash -Path $psd1Ref.FullName -Algorithm SHA256).Hash.ToLower()
-          $psm1Sha = (Get-FileHash -Path $psm1Ref.FullName -Algorithm SHA256).Hash.ToLower()
-          # Append to markdown
-          $markDownText = "$($markDownText)`n### 🔐 SHA256 Checksums`n$("$moduleName").psd1: $psd1Sha `n$("$moduleName").psm1: $psm1Sha"
+          $moduleName = $env:MODULE_NAME
+          $markDownText = "$($markDownText)`n### 🔐 SHA256 Checksums`n$("$moduleName").psd1: $($env:PSD1_SHA256) `n$("$moduleName").psm1: $($env:PSM1_SHA256)"
           # Flag prerelease tags (SemVer prerelease label, e.g. v1.3.0-prev009) so GitHub does not
           # badge them as "Latest"; stable releases are marked latest explicitly.
+          #--verify-tag, as the tag step made it: a release never makes a tag of its own on another commit
           if($ver -like '*-*')
           {
-            gh release create $ver --title $releaseName --notes $markDownText --prerelease
+            gh release create $ver --verify-tag --title $releaseName --notes $markDownText --prerelease
           }else{
-            gh release create $ver --title $releaseName --notes $markDownText --latest
+            gh release create $ver --verify-tag --title $releaseName --notes $markDownText --latest
           }
-          gh release upload $ver $nuRef
+          if($LASTEXITCODE -ne 0){ throw "Unable to create release $ver" }
+          gh release upload $ver $env:NUPKG_PATH
+          if($LASTEXITCODE -ne 0){ throw "Unable to upload $($env:NUPKG_PATH) to release $ver" }
 
       - name: Publish to GitHub Packages #Publish module to GH Packages
         shell: pwsh
-        if: success() && !inputs.dry_run #A dry run stops before anything is tagged, released or published
         env:
-          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
           REPO_URI: ${{ github.repository_owner }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $VerbosePreference = 'Continue'
-          $ver = "v$($env:NEXT_VERSION)"
           $repoUri = "https://nuget.pkg.github.com/$($env:REPO_URI)/index.json"
-          $currentPath = get-location
-          $repositoryPath = join-path -path $currentPath -childPath 'LocalRepository'
-          $nuRef = (get-childItem -path $repositoryPath -recurse -filter *.nupkg).fullname
-          if($nuRef)
-          {
-            write-verbose "Found NUPKG: $nuRef"
-          }else{
-            throw 'No NUPKG found'
-          }
+          write-verbose "Found NUPKG: $($env:NUPKG_PATH)"
           #A rerun keeps the package an earlier attempt published
-          dotnet nuget push $nuRef -k $env:GITHUB_TOKEN -s $repoUri --skip-duplicate
+          dotnet nuget push $env:NUPKG_PATH -k $env:GITHUB_TOKEN -s $repoUri --skip-duplicate
+          if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
+          "### 🚀 Released v$($env:NEXT_VERSION)`nTagged on $($env:COMMIT), released on GitHub and published to GitHub Packages.`n" >> $env:GITHUB_STEP_SUMMARY
