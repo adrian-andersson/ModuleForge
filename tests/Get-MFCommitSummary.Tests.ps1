@@ -284,7 +284,8 @@ Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would n
             try{
                 git switch --quiet main
                 git merge --quiet --no-ff feature -m 'Merge feature' 2>$null
-                (Get-MFNextRelease -ModulePath $root).Choice | Should -BeLike "$Choice*"
+                #The same Build and Release choice, at the start or, when no prerelease is needed for the notes, as the run to make first
+                (Get-MFNextRelease -ModulePath $root).Choice | Should -Match "(^|run a )$([regex]::Escape($Choice))"
                 $latest = (Get-MFGitVersionTag)[0].Version
             }finally{
                 Pop-Location
