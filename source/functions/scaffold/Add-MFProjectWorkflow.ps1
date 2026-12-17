@@ -175,7 +175,7 @@ function Add-MFProjectWorkflow
                         if($workflow -eq 'ReleaseHandover')
                         {
                             Write-Warning "Then add that pipeline to the default branch's policies as a build validation, set to Optional, so it posts the release comment on each pull request"
-                            Write-Warning "And on Build and Release's security, set Queue builds to Allow for the project's build service, '<Project> Build Service (<organization>)', so it can start a release"
+                            Write-Warning "And on Build and Release's security, set Queue builds and Edit queue build configuration to Allow for the project's build service, '<Project> Build Service (<organization>)', so it can start a release"
                         }
                     }
                     [PSCustomObject]@{ Path = $template.ProjectPath; Action = $action }

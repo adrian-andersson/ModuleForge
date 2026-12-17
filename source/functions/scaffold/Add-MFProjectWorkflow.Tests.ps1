@@ -74,7 +74,7 @@ Describe 'Add-MFProjectWorkflow' {
         $null = Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps -ModulePath $project -WarningVariable warned
         Test-Path (Join-Path $project '.azuredevops/pipelines/releaseHandover.yml') | Should -BeTrue
         "$warned" | Should -BeLike '*build validation*'
-        "$warned" | Should -BeLike '*Queue builds*'
+        "$warned" | Should -BeLike '*Queue builds and Edit queue build configuration*'
     }
 
     It 'Should bring CONVENTIONS.md''s Project facts up to date, as they list the workflows turned on' {

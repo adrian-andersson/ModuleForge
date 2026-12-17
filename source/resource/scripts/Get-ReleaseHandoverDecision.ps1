@@ -16,7 +16,10 @@
         Every signal is checked, so one that doesn't count can't hide one that does. A signal counts when its
         person has write access or above. Any number of signals still means one release.
 
-        On Azure DevOps, a rocket is a reply under the release comment, passed in as a reaction, and a tag doesn't
+        On Azure DevOps, a rocket is a reply under the release comment, passed in as a rocket-reply reaction with its
+        Text. It counts as a rocket when it holds nothing else but more rockets, other emoji, spaces, and ! . or ,
+        Anything else, or an emoji that asks or says no, such as a question mark or a thumbs down, makes it unclear:
+        it never counts, but is noted, as it may not be asking. A tag doesn't
         record who added it or when. So -LabelSource Completer puts the tag down to whoever completed the pull
         request, given in -CompletedBy, and -LabelSource Off doesn't count it at all, saying so. Either way, the tag
         needs a release comment for the last commit, which shows the tag was cleared when that commit arrived.
@@ -48,8 +51,8 @@ PARAM(
     [Parameter()]
     [AllowEmptyCollection()]
     [PSCustomObject[]]$LabelEvents = @(),
-    #The pull request's comments: Id, Author, Body, CreatedAt, and Reactions, each with Content, Login and CreatedAt,
-    #and optionally Name
+    #The pull request's comments: Id, Author, Body, CreatedAt, and Reactions, each with Content, Login and CreatedAt, and
+    #optionally Name. Content rocket-reply, an Azure DevOps reply, also has Text, which decides whether it's a rocket
     [Parameter()]
     [AllowEmptyCollection()]
     [PSCustomObject[]]$Comments = @(),
@@ -84,6 +87,19 @@ $labelVia = "the $LabelName $LabelKind"
 $rocketVia = "a $([char]::ConvertFromUtf32(0x1F680))"
 #Who someone is, in messages: their Name when there is one, such as an Azure DevOps display name, otherwise their login
 function Get-Who($Person){ if($Person.Name){ $Person.Name }elseif($Person.Login){ $Person.Login }else{ 'an unknown account' } }
+#What a reaction is. An Azure DevOps reply is a rocket when, once its rockets, other emoji, spaces and ! . , are taken
+#out, nothing is left. Emoji that ask or say no, such as a question mark, a cross, a thumbs down or a stop sign, make
+#it unclear, as does any other text, as it may not be asking
+function Get-ReactionKind($Reaction)
+{
+    if($Reaction.Content -ne 'rocket-reply'){ return $Reaction.Content }
+    $text = "$($Reaction.Text)"
+    if(!$text.Contains([char]::ConvertFromUtf32(0x1F680)) -and !$text.Contains(':rocket:')){ return 'none' }
+    if($text -match '[\u2753\u2754\u2049\u274C]|\uD83D\uDC4E|\uD83D\uDED1|:(question|grey_question|x|thumbsdown|-1|stop_sign):'){ return 'rocket-unclear' }
+    #Emoji outside the first plane are surrogate pairs here; variation selectors, joiners and keycaps hold emoji together
+    $rest = $text -replace ':[a-z0-9_+-]+:', '' -replace '[\s!.,]', '' -replace '[\p{Cs}\p{So}\uFE0E\uFE0F\u200D\u20E3]', ''
+    if($rest){ 'rocket-unclear' }else{ 'rocket' }
+}
 
 #The release comment for the pull request's last commit. The workflow replaces it on each new commit, so any other
 #is for an earlier commit, and only this one shows a signal came after the last commit
@@ -107,7 +123,7 @@ if($comment)
 foreach($earlier in @($releaseComments | Where-Object { $_ -ne $current }))
 {
     $earlierSha = [regex]::Match($earlier.Body, $marker).Groups[1].Value
-    foreach($reaction in @($earlier.Reactions | Where-Object { $_.Content -eq 'rocket' }))
+    foreach($reaction in @($earlier.Reactions | Where-Object { (Get-ReactionKind $_) -eq 'rocket' }))
     {
         $askedOutOfTime = $true
         $notes.Add("Not counted: $rocketVia from $(Get-Who $reaction), on the release comment for an earlier commit, $($earlierSha.Substring(0,7))")
@@ -119,7 +135,7 @@ if(@($PullRequest.Labels) -contains $LabelName)
     if($LabelSource -eq 'Off')
     {
         $askedOutOfTime = $true
-        $notes.Add("Not counted: $labelVia, as allowAZDTagRelease is off, and a $LabelKind doesn't say who added it. Reply with $rocketVia under the release comment instead")
+        $notes.Add("Not counted: $labelVia, as allowAZDTagRelease is off, and a $LabelKind doesn't say who added it. Reply with $rocketVia under the release comment instead, or turn it on with ``Update-MFProject -AllowAZDTagRelease `$true``, which puts the tag down to whoever completes the pull request")
     }else{
         #Whoever added it last, as the timeline records: a label removed and added again counts as the later. Or, for a
         #tag that records nobody, whoever completed the pull request, who vouches for it
@@ -141,7 +157,7 @@ if(@($PullRequest.Labels) -contains $LabelName)
 
 if($current)
 {
-    foreach($reaction in @($current.Reactions | Where-Object { $_.Content -eq 'rocket' }))
+    foreach($reaction in @($current.Reactions | Where-Object { (Get-ReactionKind $_) -eq 'rocket' }))
     {
         if([datetime]$reaction.CreatedAt -gt [datetime]$PullRequest.MergedAt)
         {
@@ -150,6 +166,13 @@ if($current)
             continue
         }
         $signals.Add([PSCustomObject]@{ Via = $rocketVia; Login = $reaction.Login; Name = $reaction.Name; Service = [bool]$reaction.Service })
+    }
+    #An Azure DevOps reply with a rocket and other text, such as a question. It might not be asking, so it never counts,
+    #but the pull request hears why, rather than that nobody replied
+    foreach($reaction in @($current.Reactions | Where-Object { (Get-ReactionKind $_) -eq 'rocket-unclear' }))
+    {
+        $askedOutOfTime = $true
+        $notes.Add("Not counted: a reply from $(Get-Who $reaction) with $rocketVia and other text, so it may not be asking for a release. Reply with $rocketVia alone")
     }
 }
 

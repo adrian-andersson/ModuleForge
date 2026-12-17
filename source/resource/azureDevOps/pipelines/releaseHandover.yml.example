@@ -9,10 +9,11 @@
 #      Release's handover parameter, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1
 #   3. Create a pipeline for this file, and add it to the default branch's branch policies as a build validation,
 #      set to Optional, so it runs on every pull request and never blocks one
-#   4. On Build and Release's own security (Pipelines, Build and Release, Manage security), set Queue builds to Allow
-#      for the project's build service, "<Project> Build Service (<organization>)". Not set means it can't, and this
-#      says so on the pull request. If the project doesn't limit job authorization scope to the current project, it's
-#      "Project Collection Build Service (<organization>)" instead
+#   4. On Build and Release's own security (Pipelines, Build and Release, Manage security), set Queue builds and Edit
+#      queue build configuration to Allow for the project's build service, "<Project> Build Service (<organization>)".
+#      Queueing with parameters, as this does, needs both, and Azure DevOps leaves both unset for it. Not set means it
+#      can't, and this says so on the pull request. If the project doesn't limit job authorization scope to the current
+#      project, it's "Project Collection Build Service (<organization>)" instead
 #   5. If your default branch isn't main, change the trigger below to it
 #
 # Only someone with Contribute on this repository counts, so this gives nobody more than running Build and Release by
@@ -62,7 +63,9 @@ jobs:
       $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
       function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
       {
-        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        #connectionData answers only to a preview version, so a URI that names its own is left as it is
+        if($Uri -notmatch '[?&]api-version='){ $Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1" }
+        $request = @{ Uri = $Uri; Method = $Method; Headers = $headers }
         if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
         Invoke-RestMethod @request
       }
@@ -81,7 +84,7 @@ jobs:
 
       #The release comments this pipeline posted: its marker property, and the run's own identity as the author, as anyone
       #who can comment can set a property. The identity differs per project, so it's whoever this run's token is
-      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData?api-version=7.1-preview").authenticatedUser
       $marker = '<!-- moduleforge:release-handover sha='
       $threads = @((Invoke-AzdApi -Uri "$prApi/threads").value)
       $release = @($threads | Where-Object { $_ -and !$_.isDeleted -and $_.properties.'ModuleForge.release-handover' -and @($_.comments)[0].author.id -eq $me.id -and "$(@($_.comments)[0].content)".StartsWith($marker) })
@@ -161,7 +164,9 @@ jobs:
       $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
       function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
       {
-        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        #connectionData answers only to a preview version, so a URI that names its own is left as it is
+        if($Uri -notmatch '[?&]api-version='){ $Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1" }
+        $request = @{ Uri = $Uri; Method = $Method; Headers = $headers }
         if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
         Invoke-RestMethod @request
       }
@@ -182,19 +187,20 @@ jobs:
         $pr = Invoke-AzdApi -Uri $prApi
         Set-Output 'pr' $pr.pullRequestId
 
-        $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+        $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData?api-version=7.1-preview").authenticatedUser
         $threads = @((Invoke-AzdApi -Uri "$prApi/threads").value | Where-Object { $_ -and !$_.isDeleted })
         $labels = @((Invoke-AzdApi -Uri "$prApi/labels").value | Where-Object { $_.active } | ForEach-Object { $_.name })
         $rocket = [char]::ConvertFromUtf32(0x1F680)
         #The release comments, each with its 🚀 replies as reactions. A reply's time is when its text last changed, so an old
-        #reply edited into a 🚀 counts from then
+        #reply edited into a 🚀 counts from then. Each goes in with its text, as rocket-reply, and the decision script works out
+        #whether it's clearly asking
         $comments = @(foreach($thread in @($threads | Where-Object { $_.properties.'ModuleForge.release-handover' }))
         {
           $first = @($thread.comments)[0]
-          $rockets = @($thread.comments | Where-Object { $_.parentCommentId -and !$_.isDeleted -and "$($_.content)".Trim() -in $rocket, ':rocket:' })
+          $rockets = @($thread.comments | Where-Object { $_.parentCommentId -and !$_.isDeleted -and ("$($_.content)".Contains($rocket) -or "$($_.content)".Contains(':rocket:')) })
           [PSCustomObject]@{
             Id = $thread.id; Author = $first.author.id; Body = $first.content; CreatedAt = $first.publishedDate
-            Reactions = @($rockets | ForEach-Object { [PSCustomObject]@{ Content = 'rocket'; Login = $_.author.id; Name = $_.author.displayName; CreatedAt = $(if($_.lastContentUpdatedDate){ $_.lastContentUpdatedDate }else{ $_.publishedDate }); Service = (Test-ServiceIdentity $_.author) } })
+            Reactions = @($rockets | ForEach-Object { [PSCustomObject]@{ Content = 'rocket-reply'; Text = "$($_.content)"; Login = $_.author.id; Name = $_.author.displayName; CreatedAt = $(if($_.lastContentUpdatedDate){ $_.lastContentUpdatedDate }else{ $_.publishedDate }); Service = (Test-ServiceIdentity $_.author) } })
           }
         })
         $current = @($comments | Where-Object { $_.Author -eq $me.id -and "$($_.Body)".Contains("sha=$($pr.lastMergeSourceCommit.commitId) -->") }) | Select-Object -Last 1
@@ -290,6 +296,7 @@ jobs:
       SOURCE_BRANCH: $(Build.SourceBranch)
 
 - job: start
+  displayName: 'start, or say why not'
   dependsOn: decide
   condition: and(succeeded(), ne(dependencies.decide.outputs['decide.pr'], ''), or(eq(dependencies.decide.outputs['decide.run'], 'true'), ne(dependencies.decide.outputs['decide.reason'], '')))
   pool:
@@ -305,6 +312,7 @@ jobs:
   steps:
   - checkout: none
 
+  #Two steps, one of which runs, so a run that releases nothing never shows a Start Build and Release step that passed
   - pwsh: |
       $ErrorActionPreference = 'Stop'
       $org = $env:COLLECTION_URI.TrimEnd('/')
@@ -312,7 +320,9 @@ jobs:
       $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
       function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
       {
-        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        #connectionData answers only to a preview version, so a URI that names its own is left as it is
+        if($Uri -notmatch '[?&]api-version='){ $Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1" }
+        $request = @{ Uri = $Uri; Method = $Method; Headers = $headers }
         if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
         Invoke-RestMethod @request
       }
@@ -321,13 +331,6 @@ jobs:
       #The release comment shows how it ended: resolved once the release starts, won't fix when nothing counted
       function Set-ReleaseThread([string]$Status){ if($env:THREAD -match '^\d+$'){ $null = Invoke-AzdApi -Uri "$prApi/threads/$($env:THREAD)" -Method Patch -Body @{ status = $Status } } }
 
-      if($env:RUN -ne 'true')
-      {
-        Send-Note "$($env:REASON)."
-        Set-ReleaseThread 'wontFix'
-        write-host $env:REASON
-        return
-      }
 
       #The choice's name, the option's text before its bracket, for messages
       $choiceName = ($env:OPTION -split '\(')[0].Trim()
@@ -341,19 +344,23 @@ jobs:
         throw '❌ No pipeline runs .azuredevops/pipelines/buildAndRelease.yml'
       }
 
-      #Queue builds on Build and Release, which Azure DevOps leaves unset for the build service. View builds is allowed by default,
-      #so when it's allowed and Queue builds isn't, the answer is real, rather than a token in the wrong form
-      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+      #Queue builds, and Edit queue build configuration as the run passes parameters, on Build and Release. Azure DevOps leaves
+      #both unset for the build service. View builds is allowed by default, so when it's allowed and these aren't, the answer is
+      #real, rather than a token in the wrong form
+      #Bits from the Build security namespace: QueueBuilds 128, EditPipelineQueueConfigurationPermission 65536
+      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData?api-version=7.1-preview").authenticatedUser
       $folder = "$($definition.path)".Trim('\').Replace('\', '/')
       $tokens = @("$($env:PROJECT_ID)/$($definition.id)")
       if($folder){ $tokens = @("$($env:PROJECT_ID)/$folder/$($definition.id)") + $tokens }
       $has = { param($Token, $Bit) try{ "$(@((Invoke-AzdApi -Uri "$org/_apis/permissions/33344d9c-fc72-4d6f-aba5-fa317101a7e9/$($Bit)?tokens=$([uri]::EscapeDataString($Token))&alwaysAllowAdministrators=false").value)[0])" -eq 'True' }catch{ $false } }
       $token = $tokens | Where-Object { & $has $_ 1 } | Select-Object -First 1
-      if($token -and !(& $has $token 128))
+      $missing = @(if($token){ @{ 128 = 'Queue builds'; 65536 = 'Edit queue build configuration' }.GetEnumerator() | Sort-Object Key | Where-Object { !(& $has $token $_.Key) } | ForEach-Object { $_.Value } })
+      if($missing)
       {
-        Send-Note "The release $($env:REQUESTED) asked for wasn't started, as $($me.customDisplayName) can't queue $($definition.name). On $($definition.name)'s security, set **Queue builds** to Allow for it, then run it by hand: **$choiceName**."
+        $names = ($missing | ForEach-Object { "**$_**" }) -join ' and '
+        Send-Note "The release $($env:REQUESTED) asked for wasn't started, as $($me.customDisplayName) can't queue $($definition.name) with its parameters. On $($definition.name)'s security, set $names to Allow for it, then run it by hand: **$choiceName**."
         Set-ReleaseThread 'wontFix'
-        throw "❌ $($me.customDisplayName) can't queue $($definition.name). Set Queue builds to Allow for it on that pipeline's security"
+        throw "❌ $($me.customDisplayName) can't queue $($definition.name) with its parameters. Set $($missing -join ' and ') to Allow for it on that pipeline's security"
       }
 
       #Its own run, so its summary and everything after it work as usual. It's started by the build service, so the handover
@@ -371,9 +378,33 @@ jobs:
       Set-ReleaseThread 'fixed'
       write-host "Started $($definition.name): $runUrl"
     displayName: 'Start Build and Release'
+    condition: and(succeeded(), eq(variables['RUN'], 'true'))
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       COLLECTION_URI: $(System.CollectionUri)
       PROJECT_ID: $(System.TeamProjectId)
       REPO_ID: $(Build.Repository.ID)
       SOURCE_BRANCH: $(Build.SourceBranch) #The branch merged to, which the trigger names
+
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      $org = $env:COLLECTION_URI.TrimEnd('/')
+      $prApi = "$org/$($env:PROJECT_ID)/_apis/git/repositories/$($env:REPO_ID)/pullRequests/$($env:PR)"
+      $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
+      function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
+      {
+        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
+        Invoke-RestMethod @request
+      }
+      #A closed thread of its own, and the release comment set to won't fix, so the pull request shows how it ended
+      $null = Invoke-AzdApi -Uri "$prApi/threads" -Method Post -Body @{ comments = @(@{ parentCommentId = 0; content = "### 🚀 Release Handover`n`n$($env:REASON)."; commentType = 1 }); status = 'closed' }
+      if($env:THREAD -match '^\d+$'){ $null = Invoke-AzdApi -Uri "$prApi/threads/$($env:THREAD)" -Method Patch -Body @{ status = 'wontFix' } }
+      write-host $env:REASON
+    displayName: 'Say on the pull request why nothing was released'
+    condition: and(succeeded(), ne(variables['RUN'], 'true'))
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      COLLECTION_URI: $(System.CollectionUri)
+      PROJECT_ID: $(System.TeamProjectId)
+      REPO_ID: $(Build.Repository.ID)
