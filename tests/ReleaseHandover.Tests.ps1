@@ -16,7 +16,7 @@ BeforeAll{
     function Get-TestAccess([hashtable]$Table){ $calls = $lookups; { param($Login) $calls.Add($Login); $Table[$Login] }.GetNewClosure() }
     function Get-TestPullRequest([string[]]$Labels = @()){ [PSCustomObject]@{ Number = 12; HeadSha = $headSha; MergedAt = $mergedAt; Labels = $Labels } }
     function Get-TestLabelEvent([string]$Login, [string]$Label = 'release'){ [PSCustomObject]@{ Label = $Label; Login = $Login; CreatedAt = $before } }
-    function Get-TestReaction([string]$Login, [datetime]$At = $before, [string]$Content = 'rocket'){ [PSCustomObject]@{ Content = $Content; Login = $Login; CreatedAt = $At } }
+    function Get-TestReaction([string]$Login, [datetime]$At = $before, [string]$Content = 'rocket', [string]$Name, [switch]$Service){ [PSCustomObject]@{ Content = $Content; Login = $Login; CreatedAt = $At; Name = $Name; Service = [bool]$Service } }
     function Get-TestReleaseComment([object[]]$Reactions = @(), [string]$Sha = $headSha, [string]$Author = 'github-actions[bot]', [datetime]$At = $posted)
     {
         [PSCustomObject]@{ Id = 1; Author = $Author; CreatedAt = $At; Body = "<!-- moduleforge:release-handover sha=$Sha -->`n### Release when merged"; Reactions = $Reactions }
@@ -132,11 +132,22 @@ Describe 'Get-ReleaseHandoverDecision' {
     }
 
     Context 'Signals that came at the wrong time, or from the wrong place' {
-        It 'Ignores reactions on a release comment for an earlier commit' {
+        It 'Doesn''t count a rocket on a release comment for an earlier commit, but says so' {
             $comment = Get-TestReleaseComment -Sha $oldSha -Reactions @(Get-TestReaction -Login 'alice')
             $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ alice = 'write' }) }
-            $result.Asked | Should -BeFalse
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
             ($result.Notes -join "`n") | Should -BeLike "*is for $oldSha, not the pull request's last commit*"
+            $result.Notes | Should -Contain "Not counted: a $rocket from alice, on the release comment for an earlier commit, bbbbbbb"
+            $lookups | Should -BeNullOrEmpty
+        }
+
+        It 'Says why a rocket on an earlier release comment didn''t count, beside one that did on the latest' {
+            $old = Get-TestReleaseComment -Sha $oldSha -Reactions @(Get-TestReaction -Login 'bob')
+            $new = Get-TestReleaseComment -Reactions @(Get-TestReaction -Login 'alice')
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($old, $new); Permission = (Get-TestAccess @{ alice = 'write'; bob = 'write' }) }
+            $result.Requested | Should -BeExactly "alice (a $rocket)"
+            $result.Notes | Should -Contain "Not counted: a $rocket from bob, on the release comment for an earlier commit, bbbbbbb"
         }
 
         It 'Ignores a rocket added after the merge' {
@@ -185,6 +196,84 @@ Describe 'Get-ReleaseHandoverDecision' {
             $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelEvents = @(Get-TestLabelEvent -Login 'alice'); Comments = @(); Permission = (Get-TestAccess @{ alice = 'write' }) }
             $result.Release | Should -BeFalse
             $result.Asked | Should -BeTrue
+        }
+    }
+
+    Context 'Azure DevOps' {
+        BeforeAll{
+            $completer = [PSCustomObject]@{ Login = 'id-bob'; Name = 'Bob Jones' }
+        }
+
+        It 'Names someone by their display name, and looks up their access by their id' {
+            $comment = Get-TestReleaseComment -Author 'Build Service' -Reactions @(Get-TestReaction -Login 'id-alice' -Name 'Alice Smith')
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); CommentAuthor = 'Build Service'; Permission = (Get-TestAccess @{ 'id-alice' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Requested | Should -BeExactly "Alice Smith (a $rocket)"
+            $lookups | Should -Be @('id-alice')
+        }
+
+        It 'Names someone by their display name when they don''t count' {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReaction -Login 'id-mallory' -Name 'Mallory')
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-mallory' = 'read' }) }
+            $result.Notes | Should -Contain "Not counted: a $rocket from Mallory, who has read access, not write"
+        }
+
+        It 'Puts the release tag down to whoever completed the pull request, with -LabelSource Completer' {
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Completer'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Requested | Should -BeExactly 'Bob Jones (the release tag)'
+            $lookups | Should -Be @('id-bob')
+        }
+
+        It 'Doesn''t count the tag when whoever completed the pull request hasn''t got write access' {
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Completer'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'read' }) }
+            $result.Release | Should -BeFalse
+            $result.Notes | Should -Contain 'Not counted: the release tag from Bob Jones, who has read access, not write'
+        }
+
+        It 'Doesn''t count the tag without a release comment for the last commit, as nothing shows it was cleared since' {
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); Comments = @(Get-TestReleaseComment -Sha $oldSha); LabelSource = 'Completer'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
+            $result.Notes | Should -Contain 'Not counted: the release tag from Bob Jones, as there''s no release comment for the last commit to show it came after it'
+        }
+
+        It 'Doesn''t count the tag with -LabelSource Off, and says to reply with a rocket' {
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Off'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
+            $result.Notes | Should -Contain "Not counted: the release tag, as allowAZDTagRelease is off, and a tag doesn't say who added it. Reply with a $rocket under the release comment instead"
+            $lookups | Should -BeNullOrEmpty
+        }
+
+        It 'Never counts a rocket from a service identity, such as the build service, whatever its access' {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReaction -Login 'id-build' -Name 'ModuleForge Build Service (org)' -Service)
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-build' = 'write' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
+            $result.Notes | Should -Contain "Not counted: a $rocket from ModuleForge Build Service (org), a service identity, such as a build service, which never counts"
+            $lookups | Should -BeNullOrEmpty
+        }
+
+        It 'Never counts the tag when a service identity completed the pull request' {
+            $service = [PSCustomObject]@{ Login = 'id-build'; Name = 'Project Collection Build Service (org)'; Service = $true }
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Completer'; CompletedBy = $service; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-build' = 'admin' }) }
+            $result.Release | Should -BeFalse
+            $result.Notes | Should -Contain 'Not counted: the release tag from Project Collection Build Service (org), a service identity, such as a build service, which never counts'
+        }
+
+        It 'Still releases for a person beside a service identity that doesn''t count' {
+            $comment = Get-TestReleaseComment -Reactions @((Get-TestReaction -Login 'id-build' -Name 'Build Service' -Service), (Get-TestReaction -Login 'id-alice' -Name 'Alice Smith'))
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-build' = 'write'; 'id-alice' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Requested | Should -BeExactly "Alice Smith (a $rocket)"
+        }
+
+        It 'Still releases for a rocket with -LabelSource Off' {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReaction -Login 'id-alice' -Name 'Alice Smith')
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); Comments = @($comment); LabelSource = 'Off'; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-alice' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Requested | Should -BeExactly "Alice Smith (a $rocket)"
         }
     }
 
@@ -285,5 +374,99 @@ Describe 'Release Handover workflow template' {
         $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'source/functions/scaffold/Add-MFProjectWorkflow.ps1'), [ref]$null, [ref]$null)
         $validateSet = $ast.Find({ param($node) $node -is [Management.Automation.Language.AttributeAst] -and $node.TypeName.Name -eq 'ValidateSet' }, $true)
         $validateSet.PositionalArguments.Value | Should -Contain 'ReleaseHandover'
+    }
+}
+
+Describe 'Release Handover Azure DevOps pipeline template' {
+    BeforeAll{
+        $root = Split-Path -Path $PSScriptRoot -Parent
+        $pipelines = Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','azureDevOps','pipelines'
+        $template = (Get-Content -Path (Join-Path $pipelines 'releaseHandover.yml.example') -Raw) -replace '\r\n', "`n"
+        $buildAndRelease = Join-Path $pipelines 'buildAndRelease.yml'
+        #Each job's script, by the job it's in
+        $scripts = @{}
+        foreach($job in [regex]::Matches($template, '(?ms)^- job: (\w+)\n(.*?)(?=^- job:|\z)'))
+        {
+            $block = [regex]::Match($job.Groups[2].Value, '(?ms)^  - pwsh: \|\n(.*?)^    (?:displayName|name):').Groups[1].Value
+            $scripts[$job.Groups[1].Value] = $block -replace '(?m)^      ', ''
+        }
+    }
+
+    It 'Should be marked as beta, and say how to turn it on and set it up' {
+        $template | Should -Match '# BETA'
+        $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps'
+        $template | Should -Match 'build validation'
+        $template | Should -Match 'Queue builds to Allow'
+        $template | Should -Match '_For commit ``\$short``\. Beta\._'
+    }
+
+    It 'Should have prepare, decide and start, each with a script that parses' {
+        $scripts.Keys | Sort-Object | Should -Be @('decide','prepare','start')
+        foreach($name in $scripts.Keys)
+        {
+            $errors = $null
+            $null = [Management.Automation.Language.Parser]::ParseInput($scripts[$name], [ref]$null, [ref]$errors)
+            $errors | Should -BeNullOrEmpty -Because "$name's script should parse"
+        }
+    }
+
+    It 'Should pass pipeline values through env:, never as macros in a script' {
+        foreach($name in $scripts.Keys)
+        {
+            $scripts[$name] | Should -Not -Match '\$\((System|Build|Agent)\.' -Because "$name should read them from env:"
+            $scripts[$name] | Should -Not -Match '\$\{\{'
+        }
+    }
+
+    It 'Should post for the pull request''s last commit, not the merge commit the run checks out' {
+        $template | Should -Match ([regex]::Escape('SOURCE_COMMIT: $(System.PullRequest.SourceCommitId)'))
+        $scripts.prepare | Should -Not -Match 'SOURCE_VERSION'
+    }
+
+    It 'Should change nothing when the release comment is already there for the last commit, or a newer commit has come' {
+        $scripts.prepare | Should -Match ([regex]::Escape('if($current){'))
+        $scripts.prepare | Should -Match ([regex]::Escape('if($pr.lastMergeSourceCommit.commitId -ne $head)'))
+    }
+
+    It 'Should only take a release comment its own identity posted, as anyone can set a thread''s properties' {
+        foreach($name in 'prepare','decide'){ $scripts[$name] | Should -Match ([regex]::Escape('/_apis/connectionData')) }
+        $scripts.prepare | Should -Match ([regex]::Escape('@($_.comments)[0].author.id -eq $me.id'))
+        $scripts.decide | Should -Match ([regex]::Escape('CommentAuthor = $me.id'))
+    }
+
+    It 'Should reply on an earlier release comment with a link to the new one, then close it' {
+        $scripts.prepare | Should -Match 'discussionId='
+        $scripts.prepare | Should -Match ([regex]::Escape("status = 'closed'"))
+    }
+
+    It 'Should mark service identities, which never count, and read the tag setting' {
+        $scripts.decide | Should -Match ([regex]::Escape("-like 'svc.*'"))
+        $scripts.decide | Should -Match 'allowAZDTagRelease'
+        $scripts.decide | Should -Match ([regex]::Escape("LabelKind = 'tag'"))
+    }
+
+    It 'Should call scripts that ship in scripts/' {
+        foreach($name in 'Get-ReleaseHandoverDecision.ps1', 'Get-MFCommitSummary.ps1')
+        {
+            $scripts.decide | Should -Match ([regex]::Escape("./scripts/$name"))
+            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts',$name | Should -Exist
+        }
+    }
+
+    It 'Should not mention the downstream test repositories, which only ModuleForge has' {
+        $template | Should -Not -Match 'downstream'
+    }
+
+    It 'Should find the Release choices it can start in the Azure DevOps Build and Release template' {
+        $options = Select-String -Path $buildAndRelease -Pattern "^\s+-\s+'(.+)'\s*$" | ForEach-Object { $_.Matches[0].Groups[1].Value -replace "''", "'" }
+        foreach($choice in 'Next Prerelease', 'New Prerelease Series: minor', 'New Prerelease Series: major')
+        {
+            @($options | Where-Object { ($_ -split '\(')[0].Trim() -eq $choice }).Count | Should -Be 1 -Because "$choice should be a Release choice"
+        }
+    }
+
+    It 'Should find the handover parameter in the Azure DevOps Build and Release template, as its check does' {
+        Select-String -Path $buildAndRelease -Pattern '^\s+-\s+name:\s+handover\s*$' -Quiet | Should -BeTrue
+        $scripts.decide | Should -Match ([regex]::Escape("-Pattern '^\s+-\s+name:\s+handover\s*$' -Quiet"))
     }
 }

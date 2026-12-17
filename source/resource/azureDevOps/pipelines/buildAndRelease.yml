@@ -46,6 +46,13 @@ parameters:
     type: boolean
     default: false
 
+  # Set by the Release Handover, from Add-MFProjectWorkflow -Name ReleaseHandover, which starts this pipeline when a pull
+  # request asked for a release merges. Its runs are started by the build service, so this says who asked
+  - name: handover
+    displayName: 'Set by the Release Handover: the pull request and who asked for this release. Leave empty when running by hand'
+    type: string
+    default: ''
+
 
 # Two jobs, so the machine that tags and publishes never runs the module's code.
 #   build_test  works out the version, builds, packages and runs buildTest/ against the package, with the tests'
@@ -67,6 +74,18 @@ jobs:
     persistCredentials: false #The build runs repository code, so keep the token off disk. Only the tag step gets it
     fetchDepth: 0
     fetchTags: true #Versioning reads the tags, so do not rely on the Sync tags pipeline setting
+
+  # The run shows the build service as who started it, so the log, a tag and the summary say who asked
+  - ${{ if ne(parameters.handover, '') }}:
+    - pwsh: |
+        $planPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover.md'
+        "## 🚀 Started by the Release Handover`n`nFor $($env:HANDOVER).`n" | Out-File -FilePath $planPath -Encoding utf8
+        write-host "Started by the Release Handover, for $($env:HANDOVER)"
+        Write-Output '##vso[build.addbuildtag]Release Handover'
+        Write-Output "##vso[task.uploadsummary]$planPath"
+      displayName: 'Release Handover'
+      env:
+        HANDOVER: ${{ parameters.handover }}
 
   # A dry run works from any branch
   - ${{ if eq(parameters.dry_run, false) }}:
