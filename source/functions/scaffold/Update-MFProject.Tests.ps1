@@ -173,6 +173,7 @@ Describe 'Update-MFProject' {
     It 'Should turn <Setting> on and off again, including on a config made before the setting existed' -ForEach @(
         @{ Setting = 'publishStableToPSGallery' }
         @{ Setting = 'allowPSGalleryPublishForPrivateRepo' }
+        @{ Setting = 'allowAZDTagRelease' }
     ) {
         $config = Import-Clixml -Path $moduleConfig
         $config.PSObject.Properties.Remove($Setting)
