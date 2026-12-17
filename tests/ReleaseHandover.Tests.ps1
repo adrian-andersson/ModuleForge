@@ -454,12 +454,13 @@ Describe 'Release Handover Azure DevOps pipeline template' {
         }
     }
 
-    It 'Should be marked as beta, and say how to turn it on and set it up' {
-        $template | Should -Match '# BETA'
+    It 'Should be marked as testing, at your own risk, and say what isn''t tested, how to turn it on and set it up' {
+        $template | Should -Match '# TESTING: USE AT YOUR OWN RISK'
+        $template | Should -Match 'Not yet tested:'
         $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps'
         $template | Should -Match 'build validation'
         $template | Should -Match 'Queue builds and Edit\s+#?\s*queue build configuration to Allow'
-        $template | Should -Match '_For commit ``\$short``\. Beta\._'
+        $template | Should -Match '_For commit ``\$short``\. Testing: use at your own risk\._'
     }
 
     It 'Should have prepare, decide and start, each with a script that parses' {

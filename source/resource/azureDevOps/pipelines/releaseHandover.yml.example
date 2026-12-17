@@ -1,5 +1,7 @@
 # =============================================================================
-# BETA — OPTIONAL PIPELINE. Few projects have tried it on Azure DevOps yet
+# TESTING: USE AT YOUR OWN RISK — OPTIONAL PIPELINE. Tested by one person on one Azure DevOps project. Not yet tested:
+# a release asked for by someone without Contribute, and pull requests from forks, whose copy of this file runs as the
+# build service
 # Release Handover: decide on the pull request to release, and Build and Release runs when it merges
 # =============================================================================
 #
@@ -118,7 +120,7 @@ jobs:
         '- A new commit removes the tag and replaces this comment, so the decision is always made after the last commit.'
         '</details>'
         ''
-        "_For commit ``$short``. Beta._"
+        "_For commit ``$short``. Testing: use at your own risk._"
       ) -join "`n"
       $new = Invoke-AzdApi -Uri "$prApi/threads" -Method Post -Body @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = 'active'; properties = @{ 'ModuleForge.release-handover' = $head } }
       write-host "Posted the release comment for $short, in thread $($new.id)"

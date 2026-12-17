@@ -10,7 +10,7 @@ function Add-MFProjectWorkflow
               DocsUpdate                    updates the docs site from the module's help, on GitHub
               PSGalleryRelease              publishes a release to PSGallery, on GitHub
               ProjectRules                  runs the project's own PSScriptAnalyzer rules on pull requests. See Add-MFProjectRules
-              ReleaseHandover               beta: releases when a pull request merges, if someone with write access asked
+              ReleaseHandover               beta, and testing on Azure DevOps: releases when a pull request merges, if someone with write access asked
                                             for it on the pull request, on GitHub. See the workflow's header
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
               PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
