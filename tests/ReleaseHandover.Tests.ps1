@@ -16,7 +16,10 @@ BeforeAll{
     function Get-TestAccess([hashtable]$Table){ $calls = $lookups; { param($Login) $calls.Add($Login); $Table[$Login] }.GetNewClosure() }
     function Get-TestPullRequest([string[]]$Labels = @()){ [PSCustomObject]@{ Number = 12; HeadSha = $headSha; MergedAt = $mergedAt; Labels = $Labels } }
     function Get-TestLabelEvent([string]$Login, [string]$Label = 'release'){ [PSCustomObject]@{ Label = $Label; Login = $Login; CreatedAt = $before } }
-    function Get-TestReaction([string]$Login, [datetime]$At = $before, [string]$Content = 'rocket', [string]$Name, [switch]$Service){ [PSCustomObject]@{ Content = $Content; Login = $Login; CreatedAt = $At; Name = $Name; Service = [bool]$Service } }
+    function Get-TestReaction([string]$Login, [datetime]$At = $before, [string]$Content = 'rocket', [string]$Name, [switch]$Service, [string]$Text){ [PSCustomObject]@{ Content = $Content; Login = $Login; CreatedAt = $At; Name = $Name; Service = [bool]$Service; Text = $Text } }
+    #An Azure DevOps reply, built from code points so this file needs nothing but ASCII
+    function Get-TestReply([string]$Login, [string]$Text, [string]$Name){ Get-TestReaction -Login $Login -Name $Name -Content 'rocket-reply' -Text $Text }
+    function ConvertFrom-TestCodePoint([int[]]$CodePoints){ -join ($CodePoints | ForEach-Object { [char]::ConvertFromUtf32($_) }) }
     function Get-TestReleaseComment([object[]]$Reactions = @(), [string]$Sha = $headSha, [string]$Author = 'github-actions[bot]', [datetime]$At = $posted)
     {
         [PSCustomObject]@{ Id = 1; Author = $Author; CreatedAt = $At; Body = "<!-- moduleforge:release-handover sha=$Sha -->`n### Release when merged"; Reactions = $Reactions }
@@ -218,6 +221,61 @@ Describe 'Get-ReleaseHandoverDecision' {
             $result.Notes | Should -Contain "Not counted: a $rocket from Mallory, who has read access, not write"
         }
 
+        It 'Never counts a reply with a rocket and other text, as it may not be asking, but says so' {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReply -Login 'id-alice' -Name 'Alice Smith' -Text "$rocket sdfsdf")
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-alice' = 'admin' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
+            $result.Notes | Should -Contain "Not counted: a reply from Alice Smith with a $rocket and other text, so it may not be asking for a release. Reply with a $rocket alone"
+            $lookups | Should -BeNullOrEmpty
+        }
+
+        It 'Counts a reply holding only <Case>' -ForEach @(
+            @{ Case = 'a rocket'; Points = @(0x1F680) }
+            @{ Case = 'a rocket with spaces and new lines around it'; Points = @(0x20, 0x0A, 0x1F680, 0x20, 0x0D, 0x0A) }
+            @{ Case = 'a rocket and ! . ,'; Points = @(0x1F680, 0x21, 0x21, 0x2E, 0x2C) }
+            @{ Case = 'several rockets'; Points = @(0x1F680, 0x1F680, 0x20, 0x1F680) }
+            @{ Case = 'a rocket and other emoji, joined and with variation selectors and skin tones'; Points = @(0x1F389, 0x1F680, 0x2728, 0x2764, 0xFE0F, 0x1F44D, 0x1F3FD, 0x1F468, 0x200D, 0x1F4BB) }
+            @{ Case = 'the :rocket: shortcode, with another'; Points = @(0x3A, 0x72, 0x6F, 0x63, 0x6B, 0x65, 0x74, 0x3A, 0x20, 0x3A, 0x74, 0x61, 0x64, 0x61, 0x3A) }
+        ) {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReply -Login 'id-alice' -Text (ConvertFrom-TestCodePoint $Points))
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-alice' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Notes | Should -BeNullOrEmpty
+        }
+
+        It 'Doesn''t count, but notes, a reply with a rocket and <Case>' -ForEach @(
+            @{ Case = 'words'; Points = @(0x73, 0x64, 0x66, 0x73, 0x64, 0x66) }
+            @{ Case = 'a question mark'; Points = @(0x3F) }
+            @{ Case = 'a question mark emoji'; Points = @(0x2753) }
+            @{ Case = 'a cross'; Points = @(0x274C) }
+            @{ Case = 'a thumbs down'; Points = @(0x1F44E) }
+            @{ Case = 'a stop sign'; Points = @(0x1F6D1) }
+            @{ Case = 'a question shortcode'; Points = @(0x3A, 0x71, 0x75, 0x65, 0x73, 0x74, 0x69, 0x6F, 0x6E, 0x3A) }
+            @{ Case = 'a number'; Points = @(0x32) }
+        ) {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReply -Login 'id-alice' -Name 'Alice Smith' -Text "$rocket $(ConvertFrom-TestCodePoint $Points)")
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-alice' = 'write' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeTrue
+            $result.Notes | Should -Contain "Not counted: a reply from Alice Smith with a $rocket and other text, so it may not be asking for a release. Reply with a $rocket alone"
+        }
+
+        It 'Ignores a reply without a rocket' {
+            $comment = Get-TestReleaseComment -Reactions @(Get-TestReply -Login 'id-alice' -Text "looks good $(ConvertFrom-TestCodePoint 0x1F389)")
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-alice' = 'write' }) }
+            $result.Asked | Should -BeFalse
+            $result.Notes | Should -BeNullOrEmpty
+        }
+
+        It 'Releases for a clean rocket reply beside an unclear one, noting the unclear one' {
+            $comment = Get-TestReleaseComment -Reactions @((Get-TestReply -Login 'id-alice' -Name 'Alice Smith' -Text "$rocket now?"), (Get-TestReply -Login 'id-bob' -Name 'Bob Jones' -Text $rocket))
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
+            $result.Release | Should -BeTrue
+            $result.Requested | Should -BeExactly "Bob Jones (a $rocket)"
+            $result.Notes | Should -HaveCount 1
+        }
+
         It 'Puts the release tag down to whoever completed the pull request, with -LabelSource Completer' {
             $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Completer'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
             $result.Release | Should -BeTrue
@@ -242,7 +300,7 @@ Describe 'Get-ReleaseHandoverDecision' {
             $result = Get-Decision @{ PullRequest = (Get-TestPullRequest -Labels 'release'); LabelSource = 'Off'; CompletedBy = $completer; LabelKind = 'tag'; Permission = (Get-TestAccess @{ 'id-bob' = 'write' }) }
             $result.Release | Should -BeFalse
             $result.Asked | Should -BeTrue
-            $result.Notes | Should -Contain "Not counted: the release tag, as allowAZDTagRelease is off, and a tag doesn't say who added it. Reply with a $rocket under the release comment instead"
+            $result.Notes | Should -Contain "Not counted: the release tag, as allowAZDTagRelease is off, and a tag doesn't say who added it. Reply with a $rocket under the release comment instead, or turn it on with ``Update-MFProject -AllowAZDTagRelease `$true``, which puts the tag down to whoever completes the pull request"
             $lookups | Should -BeNullOrEmpty
         }
 
@@ -383,21 +441,26 @@ Describe 'Release Handover Azure DevOps pipeline template' {
         $pipelines = Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','azureDevOps','pipelines'
         $template = (Get-Content -Path (Join-Path $pipelines 'releaseHandover.yml.example') -Raw) -replace '\r\n', "`n"
         $buildAndRelease = Join-Path $pipelines 'buildAndRelease.yml'
-        #Each job's script, by the job it's in
+        #Each job's first script, by the job it's in, and every step's script and the YAML after it, for start's two steps
         $scripts = @{}
+        $steps = @{}
         foreach($job in [regex]::Matches($template, '(?ms)^- job: (\w+)\n(.*?)(?=^- job:|\z)'))
         {
-            $block = [regex]::Match($job.Groups[2].Value, '(?ms)^  - pwsh: \|\n(.*?)^    (?:displayName|name):').Groups[1].Value
-            $scripts[$job.Groups[1].Value] = $block -replace '(?m)^      ', ''
+            $steps[$job.Groups[1].Value] = @(foreach($step in [regex]::Matches($job.Groups[2].Value, '(?ms)^  - pwsh: \|\n(.*?)^(    (?:displayName|name):.*?)(?=^  - |\z)'))
+            {
+                [PSCustomObject]@{ Script = $step.Groups[1].Value -replace '(?m)^      ', ''; Yaml = $step.Groups[2].Value }
+            })
+            $scripts[$job.Groups[1].Value] = $steps[$job.Groups[1].Value][0].Script
         }
     }
 
-    It 'Should be marked as beta, and say how to turn it on and set it up' {
-        $template | Should -Match '# BETA'
+    It 'Should be marked as testing, at your own risk, and say what isn''t tested, how to turn it on and set it up' {
+        $template | Should -Match '# TESTING: USE AT YOUR OWN RISK'
+        $template | Should -Match 'Not yet tested:'
         $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps'
         $template | Should -Match 'build validation'
-        $template | Should -Match 'Queue builds to Allow'
-        $template | Should -Match '_For commit ``\$short``\. Beta\._'
+        $template | Should -Match 'Queue builds and Edit\s+#?\s*queue build configuration to Allow'
+        $template | Should -Match '_For commit ``\$short``\. Testing: use at your own risk\._'
     }
 
     It 'Should have prepare, decide and start, each with a script that parses' {
@@ -432,6 +495,38 @@ Describe 'Release Handover Azure DevOps pipeline template' {
         foreach($name in 'prepare','decide'){ $scripts[$name] | Should -Match ([regex]::Escape('/_apis/connectionData')) }
         $scripts.prepare | Should -Match ([regex]::Escape('@($_.comments)[0].author.id -eq $me.id'))
         $scripts.decide | Should -Match ([regex]::Escape('CommentAuthor = $me.id'))
+    }
+
+    It 'Should pass each rocket reply with its text, for the decision script to judge' {
+        $scripts.decide | Should -Match ([regex]::Escape("Content = 'rocket-reply'; Text = `"`$(`$_.content)`""))
+    }
+
+    It 'Should start Build and Release in one step, and say why not in another, so only one runs and shows' {
+        $steps.start | Should -HaveCount 2
+        $steps.start[0].Yaml | Should -Match "displayName: 'Start Build and Release'"
+        $steps.start[0].Yaml | Should -Match ([regex]::Escape("condition: and(succeeded(), eq(variables['RUN'], 'true'))"))
+        $steps.start[1].Yaml | Should -Match "displayName: 'Say on the pull request why nothing was released'"
+        $steps.start[1].Yaml | Should -Match ([regex]::Escape("condition: and(succeeded(), ne(variables['RUN'], 'true'))"))
+        $scripts.start | Should -Not -Match ([regex]::Escape("if(`$env:RUN -ne 'true')"))
+        $errors = $null
+        $null = [Management.Automation.Language.Parser]::ParseInput($steps.start[1].Script, [ref]$null, [ref]$errors)
+        $errors | Should -BeNullOrEmpty
+        $steps.start[1].Script | Should -Not -Match '\$\((System|Build|Agent)\.'
+        $steps.start[1].Script | Should -Match ([regex]::Escape("status = 'wontFix'"))
+    }
+
+    It 'Should check Queue builds and Edit queue build configuration before queueing, as a run with parameters needs both' {
+        $scripts.start | Should -Match ([regex]::Escape("128 = 'Queue builds'; 65536 = 'Edit queue build configuration'"))
+        $scripts.start.IndexOf('$missing') | Should -BeLessThan $scripts.start.IndexOf('/runs"')
+    }
+
+    It 'Should ask connectionData for a preview version, as it refuses 7.1, and give every other call 7.1' {
+        foreach($name in 'prepare','decide','start'){
+            $calls = [regex]::Matches($scripts[$name], '_apis/connectionData[^"]*') | ForEach-Object Value
+            $calls | Should -Not -BeNullOrEmpty
+            $calls | ForEach-Object { $_ | Should -Match 'api-version=7\.1-preview' }
+            $scripts[$name] | Should -Match ([regex]::Escape("if(`$Uri -notmatch '[?&]api-version='){"))
+        }
     }
 
     It 'Should reply on an earlier release comment with a link to the new one, then close it' {
