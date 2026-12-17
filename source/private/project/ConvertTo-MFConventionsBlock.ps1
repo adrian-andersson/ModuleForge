@@ -77,6 +77,8 @@ function ConvertTo-MFConventionsBlock
         $releaseBranches = @($Facts.LimitReleasesToBranches).Where({ $_ })
         #Only when on, so a project that hasn't set it keeps the block it has
         if($Facts.PublishStableToPSGallery){ $lines.Add("| PSGallery | Promote to Stable publishes the stable release to PSGallery$(if(!$Facts.AllowPSGalleryPublishForPrivateRepo){ ', when the repository is public' }) |") }
+        #Only when on, so a project that hasn't set it keeps the block it has
+        if($Facts.AllowAZDTagRelease){ $lines.Add('| Release Handover | On Azure DevOps, the `release` tag releases a pull request when it merges, put down to whoever completed it, as well as a ' + [char]::ConvertFromUtf32(0x1F680) + ' reply |') }
         if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }
         $lines.Add("| Project Rules | $rules |")

@@ -349,6 +349,9 @@ Describe 'New-MFProject trims a trailing path separator' {
         $saved.publishStableToPSGallery | Should -BeFalse
         $saved.allowPSGalleryPublishForPrivateRepo | Should -BeFalse
     }
+    It 'Should leave the release tag out of an Azure DevOps release handover by default, so every release names who asked' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
+    }
     It 'Should let any branch release by default' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty
     }

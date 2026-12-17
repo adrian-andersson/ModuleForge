@@ -16,6 +16,15 @@
         Every signal is checked, so one that doesn't count can't hide one that does. A signal counts when its
         person has write access or above. Any number of signals still means one release.
 
+        On Azure DevOps, a rocket is a reply under the release comment, passed in as a reaction, and a tag doesn't
+        record who added it or when. So -LabelSource Completer puts the tag down to whoever completed the pull
+        request, given in -CompletedBy, and -LabelSource Off doesn't count it at all, saying so. Either way, the tag
+        needs a release comment for the last commit, which shows the tag was cleared when that commit arrived.
+
+        Logins are what -Permission looks up. A signal can also carry a Name, such as an Azure DevOps display name
+        for an identity id, which messages use instead, and Service, true for a service identity such as a build
+        service, which never counts: a pull request can change the pipeline that runs as it.
+
     .EXAMPLE
         ./scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pr -LabelEvents $events -Comments $comments -Permission { param($Login) 'write' }
 
@@ -35,11 +44,12 @@ PARAM(
     #The merged pull request: Number, HeadSha, MergedAt and Labels, the label names it has now
     [Parameter(Mandatory)]
     [PSCustomObject]$PullRequest,
-    #The pull request's labeled events, oldest first: Label, Login and CreatedAt
+    #The pull request's labeled events, oldest first: Label, Login and CreatedAt, and optionally Name
     [Parameter()]
     [AllowEmptyCollection()]
     [PSCustomObject[]]$LabelEvents = @(),
-    #The pull request's comments: Id, Author, Body, CreatedAt, and Reactions, each with Content, Login and CreatedAt
+    #The pull request's comments: Id, Author, Body, CreatedAt, and Reactions, each with Content, Login and CreatedAt,
+    #and optionally Name
     [Parameter()]
     [AllowEmptyCollection()]
     [PSCustomObject[]]$Comments = @(),
@@ -51,47 +61,81 @@ PARAM(
     [string]$LabelName = 'release',
     #The account that posts the release comment. A comment from anyone else isn't the release comment, whatever it says
     [Parameter()]
-    [string]$CommentAuthor = 'github-actions[bot]'
+    [string]$CommentAuthor = 'github-actions[bot]',
+    #Who added the label: Timeline, from -LabelEvents, as GitHub records; Completer, put down to -CompletedBy, for an
+    #Azure DevOps tag with allowAZDTagRelease set; or Off, where a label doesn't count, for one without it
+    [Parameter()]
+    [ValidateSet('Timeline','Completer','Off')]
+    [string]$LabelSource = 'Timeline',
+    #Whoever completed the pull request, for -LabelSource Completer: Login, and optionally Name
+    [Parameter()]
+    [PSCustomObject]$CompletedBy,
+    #What the platform calls it, for messages: label on GitHub, tag on Azure DevOps
+    [Parameter()]
+    [ValidateSet('label','tag')]
+    [string]$LabelKind = 'label'
 )
 
 $signals = [Collections.Generic.List[object]]::new()
 $notes = [Collections.Generic.List[string]]::new()
 #Someone asked, but too early or too late to count. Still worth saying so on the pull request
 $askedOutOfTime = $false
-$labelVia = "the $LabelName label"
+$labelVia = "the $LabelName $LabelKind"
 $rocketVia = "a $([char]::ConvertFromUtf32(0x1F680))"
+#Who someone is, in messages: their Name when there is one, such as an Azure DevOps display name, otherwise their login
+function Get-Who($Person){ if($Person.Name){ $Person.Name }elseif($Person.Login){ $Person.Login }else{ 'an unknown account' } }
 
 #The release comment for the pull request's last commit. The workflow replaces it on each new commit, so any other
-#is left over from a replacement that failed, and only this one shows a signal came after the last commit
+#is for an earlier commit, and only this one shows a signal came after the last commit
 $marker = '<!-- moduleforge:release-handover sha=([0-9a-f]{40}) -->'
-$comment = @($Comments | Where-Object { $_.Author -eq $CommentAuthor -and $_.Body -match $marker }) | Select-Object -Last 1
+$releaseComments = @($Comments | Where-Object { $_.Author -eq $CommentAuthor -and $_.Body -match $marker })
+$comment = $releaseComments | Select-Object -Last 1
 $current = $null
 if($comment)
 {
     $commentSha = [regex]::Match($comment.Body, $marker).Groups[1].Value
     if($commentSha -ne $PullRequest.HeadSha)
     {
-        $notes.Add("The release comment is for $commentSha, not the pull request's last commit, $($PullRequest.HeadSha), so neither its reactions nor the label count")
+        $notes.Add("The release comment is for $commentSha, not the pull request's last commit, $($PullRequest.HeadSha), so neither its reactions nor the $LabelKind count")
     }else{
         $current = $comment
     }
 }
 
-if(@($PullRequest.Labels) -contains $LabelName)
+#A rocket on a release comment for an earlier commit, such as one Azure DevOps keeps, as it can't delete a thread.
+#It doesn't count, but whoever gave it asked, so the pull request hears why nothing happened
+foreach($earlier in @($releaseComments | Where-Object { $_ -ne $current }))
 {
-    #Whoever added it last. A label removed and added again counts as the later
-    $added = @($LabelEvents | Where-Object { $_.Label -ieq $LabelName }) | Select-Object -Last 1
-    $who = if($added.Login){ $added.Login }else{ 'an unknown account' }
-    if(!$current)
+    $earlierSha = [regex]::Match($earlier.Body, $marker).Groups[1].Value
+    foreach($reaction in @($earlier.Reactions | Where-Object { $_.Content -eq 'rocket' }))
     {
         $askedOutOfTime = $true
-        $notes.Add("Not counted: $labelVia from $who, as there's no release comment for the last commit to show it came after it")
-    }elseif($added -and [datetime]$added.CreatedAt -le [datetime]$current.CreatedAt){
-        #The workflow removes the label when it posts the comment, so this only happens if removing it failed
+        $notes.Add("Not counted: $rocketVia from $(Get-Who $reaction), on the release comment for an earlier commit, $($earlierSha.Substring(0,7))")
+    }
+}
+
+if(@($PullRequest.Labels) -contains $LabelName)
+{
+    if($LabelSource -eq 'Off')
+    {
         $askedOutOfTime = $true
-        $notes.Add("Not counted: $labelVia from $who, added before the release comment for the last commit")
+        $notes.Add("Not counted: $labelVia, as allowAZDTagRelease is off, and a $LabelKind doesn't say who added it. Reply with $rocketVia under the release comment instead")
     }else{
-        $signals.Add([PSCustomObject]@{ Via = $labelVia; Login = $added.Login })
+        #Whoever added it last, as the timeline records: a label removed and added again counts as the later. Or, for a
+        #tag that records nobody, whoever completed the pull request, who vouches for it
+        $added = if($LabelSource -eq 'Completer'){ $CompletedBy }else{ @($LabelEvents | Where-Object { $_.Label -ieq $LabelName }) | Select-Object -Last 1 }
+        $who = Get-Who $added
+        if(!$current)
+        {
+            $askedOutOfTime = $true
+            $notes.Add("Not counted: $labelVia from $who, as there's no release comment for the last commit to show it came after it")
+        }elseif($LabelSource -eq 'Timeline' -and $added -and [datetime]$added.CreatedAt -le [datetime]$current.CreatedAt){
+            #The workflow removes the label when it posts the comment, so this only happens if removing it failed
+            $askedOutOfTime = $true
+            $notes.Add("Not counted: $labelVia from $who, added before the release comment for the last commit")
+        }else{
+            $signals.Add([PSCustomObject]@{ Via = $labelVia; Login = $added.Login; Name = $added.Name; Service = [bool]$added.Service })
+        }
     }
 }
 
@@ -102,10 +146,10 @@ if($current)
         if([datetime]$reaction.CreatedAt -gt [datetime]$PullRequest.MergedAt)
         {
             $askedOutOfTime = $true
-            $notes.Add("Not counted: $rocketVia from $($reaction.Login), added after the merge")
+            $notes.Add("Not counted: $rocketVia from $(Get-Who $reaction), added after the merge")
             continue
         }
-        $signals.Add([PSCustomObject]@{ Via = $rocketVia; Login = $reaction.Login })
+        $signals.Add([PSCustomObject]@{ Via = $rocketVia; Login = $reaction.Login; Name = $reaction.Name; Service = [bool]$reaction.Service })
     }
 }
 
@@ -113,6 +157,9 @@ if($current)
 $access = @{}
 foreach($signal in $signals)
 {
+    #A service identity, such as a build service, never counts, whatever its access: a pull request can change the pipeline
+    #that runs as it, so counting it would let a pull request ask for its own release
+    if($signal.Service){ $signal | Add-Member -NotePropertyName Permission -NotePropertyValue 'service'; $signal | Add-Member -NotePropertyName Counted -NotePropertyValue $false; continue }
     if(!$signal.Login){ $signal | Add-Member -NotePropertyName Permission -NotePropertyValue 'none'; $signal | Add-Member -NotePropertyName Counted -NotePropertyValue $false; continue }
     if(!$access.ContainsKey($signal.Login)){ $access[$signal.Login] = "$(& $Permission $signal.Login)".Trim() }
     #Anything but a known level, such as nothing or an error, is none, so a failed lookup never counts
@@ -123,7 +170,8 @@ foreach($signal in $signals)
 }
 foreach($signal in @($signals | Where-Object { !$_.Counted }))
 {
-    $notes.Add("Not counted: $($signal.Via) from $(if($signal.Login){ $signal.Login }else{ 'an unknown account' }), who $(if($signal.Permission -eq 'none'){ 'doesn''t have write access' }else{ "has $($signal.Permission) access, not write" })")
+    if($signal.Permission -eq 'service'){ $notes.Add("Not counted: $($signal.Via) from $(Get-Who $signal), a service identity, such as a build service, which never counts"); continue }
+    $notes.Add("Not counted: $($signal.Via) from $(Get-Who $signal), who $(if($signal.Permission -eq 'none'){ 'doesn''t have write access' }else{ "has $($signal.Permission) access, not write" })")
 }
 
 #Grouped by person, in the order they first appear, such as: alice (the release label and a rocket emoji) and bob (a rocket emoji)
@@ -132,7 +180,7 @@ $people = foreach($group in ($counted | Group-Object -Property Login | Sort-Obje
 {
     $ways = @($group.Group.Via | Select-Object -Unique)
     $joined = if($ways.Count -gt 1){ "$(($ways | Select-Object -SkipLast 1) -join ', ') and $($ways[-1])" }else{ $ways[0] }
-    "$($group.Name) ($joined)"
+    "$(Get-Who $group.Group[0]) ($joined)"
 }
 $people = @($people)
 $requested = if($people.Count -gt 1){ "$(($people | Select-Object -SkipLast 1) -join ', ') and $($people[-1])" }elseif($people.Count){ $people[0] }else{ '' }

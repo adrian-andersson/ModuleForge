@@ -171,6 +171,12 @@ function Add-MFProjectWorkflow
                     if($platformName -eq 'AzureDevOps' -and $template.Kind -eq 'Workflow')
                     {
                         Write-Warning "Azure DevOps doesn't create pipelines by itself. Create a pipeline for $($template.ProjectPath)"
+                        #Two more steps only a person with the project's settings can take, as its header says
+                        if($workflow -eq 'ReleaseHandover')
+                        {
+                            Write-Warning "Then add that pipeline to the default branch's policies as a build validation, set to Optional, so it posts the release comment on each pull request"
+                            Write-Warning "And on Build and Release's security, set Queue builds to Allow for the project's build service, '<Project> Build Service (<organization>)', so it can start a release"
+                        }
                     }
                     [PSCustomObject]@{ Path = $template.ProjectPath; Action = $action }
                     #The docs update is the only workflow that needs PlatyPS, so BuildDependencies.psd1 only pins it now

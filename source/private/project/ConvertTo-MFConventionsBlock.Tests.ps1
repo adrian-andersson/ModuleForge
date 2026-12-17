@@ -23,7 +23,7 @@ BeforeAll{
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
             ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false; LimitReleasesToBranches = @()
-            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false
+            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false; AllowAZDTagRelease = $false
             ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
         }
         foreach($key in $Change.Keys){ $facts[$key] = $Change[$key] }
@@ -102,6 +102,11 @@ Describe 'ConvertTo-MFConventionsBlock' {
         $block.Contains('| PSGallery |') | Should -BeFalse
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ PublishStableToPSGallery = $true })).Contains('| PSGallery | Promote to Stable publishes the stable release to PSGallery, when the repository is public |') | Should -BeTrue
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ PublishStableToPSGallery = $true; AllowPSGalleryPublishForPrivateRepo = $true })).Contains('| PSGallery | Promote to Stable publishes the stable release to PSGallery |') | Should -BeTrue
+    }
+
+    It 'Should say the release tag releases on Azure DevOps only when it does' {
+        $block.Contains('| Release Handover |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AllowAZDTagRelease = $true })).Contains('| Release Handover | On Azure DevOps, the `release` tag releases a pull request when it merges, put down to whoever completed it, as well as a 🚀 reply |') | Should -BeTrue
     }
 
     It 'Should give the same block for the same facts, so it only goes out of date when they change' {

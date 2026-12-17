@@ -108,6 +108,9 @@ function Update-MFProject
         #Whether that can happen from a private repository too. See New-MFProject
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo,
+        #Azure DevOps only. Whether the release tag on a pull request releases it when it merges. See New-MFProject
+        [Parameter()]
+        [bool]$AllowAZDTagRelease,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
@@ -275,6 +278,14 @@ function Update-MFProject
             write-verbose "Updating Module allowPSGalleryPublishForPrivateRepo from: $($config.allowPSGalleryPublishForPrivateRepo) -> $($AllowPSGalleryPublishForPrivateRepo)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'allowPSGalleryPublishForPrivateRepo' -NotePropertyValue $AllowPSGalleryPublishForPrivateRepo -Force
+        }
+
+        #Checked by whether it was passed, as $false is a value to set, not a missing one
+        if($PSBoundParameters.ContainsKey('AllowAZDTagRelease'))
+        {
+            write-verbose "Updating Module allowAZDTagRelease from: $($config.allowAZDTagRelease) -> $($AllowAZDTagRelease)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'allowAZDTagRelease' -NotePropertyValue $AllowAZDTagRelease -Force
         }
 
         #Checked by whether it was passed, as @() is a value to set, letting any branch release

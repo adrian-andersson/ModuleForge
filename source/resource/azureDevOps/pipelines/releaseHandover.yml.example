@@ -1,0 +1,379 @@
+# =============================================================================
+# BETA — OPTIONAL PIPELINE. Few projects have tried it on Azure DevOps yet
+# Release Handover: decide on the pull request to release, and Build and Release runs when it merges
+# =============================================================================
+#
+# BEFORE ENABLING:
+#   1. Run Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps, which adds this file as releaseHandover.yml
+#   2. Bring Build and Release and scripts/ up to date with Update-MFProjectTemplate, as this needs Build and
+#      Release's handover parameter, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1
+#   3. Create a pipeline for this file, and add it to the default branch's branch policies as a build validation,
+#      set to Optional, so it runs on every pull request and never blocks one
+#   4. On Build and Release's own security (Pipelines, Build and Release, Manage security), set Queue builds to Allow
+#      for the project's build service, "<Project> Build Service (<organization>)". Not set means it can't, and this
+#      says so on the pull request. If the project doesn't limit job authorization scope to the current project, it's
+#      "Project Collection Build Service (<organization>)" instead
+#   5. If your default branch isn't main, change the trigger below to it
+#
+# Only someone with Contribute on this repository counts, so this gives nobody more than running Build and Release by
+# hand. A service identity, such as a build service, never counts: a pull request can change this file, and its copy
+# runs as the build service.
+# =============================================================================
+# On a pull request, this posts a release comment. To release when the pull request merges, someone with Contribute
+# replies to that comment with 🚀, after the comment appears. When it merges, Build and Release runs the Release
+# choice the Commit Summary recommends, worked out again on the merged commit, so everything after it runs as usual.
+# It only ever recommends a prerelease, so Promote to Stable, and PSGallery after it, stay manual.
+#
+# Azure DevOps doesn't record who adds a tag, or when, so the release tag doesn't count, unless the project sets
+# allowAZDTagRelease with Update-MFProject -AllowAZDTagRelease $true. Then the release tag counts too, put down to
+# whoever completed the pull request, who vouches for a tag someone else may have added. Off by default.
+#
+# A new commit removes the release tag and replaces the comment: the old one gets a reply linking the new one, and is
+# closed, as Azure DevOps can't delete a thread. A 🚀 there no longer counts, so the decision is always made after the
+# last commit. Dry runs and other Release choices stay manual, and so does publishing to PSGallery, which can't be undone.
+#
+# Jobs:
+#   prepare  on a pull request, through the build validation: removes the tag, and replaces the comment. It checks
+#            nothing out, and does nothing when the comment is already there for the last commit, so a run queued
+#            again, or when the default branch moves, changes nothing.
+#   decide   on the merge: reads the replies and the tag, checks who gave them, and works out the Release choice
+#            with the merged code.
+#   start    starts Build and Release, and says so on the pull request. It runs no repository code.
+# =============================================================================
+trigger:
+  batch: false #One run per merge, so each finds its own pull request
+  branches:
+    include: [main]
+
+pr: none #On Azure Repos, pull requests come through the build validation policy instead
+
+jobs:
+- job: prepare
+  condition: eq(variables['Build.Reason'], 'PullRequest')
+  pool:
+    vmImage: 'ubuntu-latest'
+  steps:
+  - checkout: none
+
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      $org = $env:COLLECTION_URI.TrimEnd('/')
+      $prApi = "$org/$($env:PROJECT_ID)/_apis/git/repositories/$($env:REPO_ID)/pullRequests/$($env:PR_ID)"
+      $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
+      function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
+      {
+        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
+        Invoke-RestMethod @request
+      }
+      $head = $env:SOURCE_COMMIT
+      if($head -notmatch '^[0-9a-f]{40}$'){ throw "❌ The pull request's last commit, '$head', isn't a commit id" }
+      $short = $head.Substring(0,7)
+
+      $pr = Invoke-AzdApi -Uri $prApi
+      if($pr.isDraft){ write-host 'A draft gets its release comment when it''s ready'; return }
+      #A newer push has its own run, which posts for that commit. Posting here too could leave this commit's comment last
+      if($pr.lastMergeSourceCommit.commitId -ne $head)
+      {
+        write-host "The pull request has moved on to $($pr.lastMergeSourceCommit.commitId), so that commit's run posts its release comment"
+        return
+      }
+
+      #The release comments this pipeline posted: its marker property, and the run's own identity as the author, as anyone
+      #who can comment can set a property. The identity differs per project, so it's whoever this run's token is
+      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+      $marker = '<!-- moduleforge:release-handover sha='
+      $threads = @((Invoke-AzdApi -Uri "$prApi/threads").value)
+      $release = @($threads | Where-Object { $_ -and !$_.isDeleted -and $_.properties.'ModuleForge.release-handover' -and @($_.comments)[0].author.id -eq $me.id -and "$(@($_.comments)[0].content)".StartsWith($marker) })
+      $current = @($release | Where-Object { "$(@($_.comments)[0].content)".StartsWith("$marker$head -->") })
+      #Run again for the same commit, such as when the default branch moves: the comment and its replies stay as they are
+      if($current){ write-host "The release comment for $short is already there, in thread $($current[0].id), so nothing changes"; return }
+
+      #A tag only ever counts after this comment, so one added before goes, whatever brought this run
+      $removedTag = $false
+      foreach($label in @((Invoke-AzdApi -Uri "$prApi/labels").value | Where-Object { $_.active -and $_.name -ieq 'release' }))
+      {
+        $null = Invoke-AzdApi -Uri "$prApi/labels/$($label.id)" -Method Delete
+        $removedTag = $true
+        write-host "Removed the $($label.name) tag, as it was added before this commit's release comment"
+      }
+
+      $body = @(
+        "$marker$head -->"
+        '### 🚀 Release when merged'
+        ''
+        'To release when this pull request merges, **reply to this comment with 🚀**, and nothing else, now this comment is here. Build and Release then runs the prerelease the Commit Summary recommends, worked out again on the merged commit. Only someone with Contribute on this repository counts.'
+        ''
+        'If this project has set `allowAZDTagRelease`, the `release` tag counts too, put down to whoever completes the pull request.'
+        ''
+        $(if($removedTag){ "> The ``release`` tag was removed, as it was added before this comment. Add it again if this should still be released.`n" })
+        '<details><summary>Checking first, or something else</summary>'
+        ''
+        '- **Dry run:** run Build and Release by hand from this branch, with `dry_run` ticked. Nothing is tagged or published, and the package is in the run''s artifacts.'
+        '- **Another Release choice**, such as Promote to Stable: run Build and Release by hand after merging, and don''t reply.'
+        '- **PSGallery:** always by hand, as a publish there can''t be undone.'
+        '- A new commit removes the tag and replaces this comment, so the decision is always made after the last commit.'
+        '</details>'
+        ''
+        "_For commit ``$short``. Beta._"
+      ) -join "`n"
+      $new = Invoke-AzdApi -Uri "$prApi/threads" -Method Post -Body @{ comments = @(@{ parentCommentId = 0; content = $body; commentType = 1 }); status = 'active'; properties = @{ 'ModuleForge.release-handover' = $head } }
+      write-host "Posted the release comment for $short, in thread $($new.id)"
+
+      #Azure DevOps can't delete a thread, so each earlier one says it's done with, links the new one, and is closed.
+      #Only those not closed yet, so each says it once
+      $link = "$org/$([uri]::EscapeDataString($env:PROJECT_NAME))/_git/$([uri]::EscapeDataString($env:REPO_NAME))/pullrequest/$($env:PR_ID)?discussionId=$($new.id)"
+      foreach($old in @($release | Where-Object { "$($_.status)" -ne 'closed' }))
+      {
+        $oldSha = [regex]::Match("$(@($old.comments)[0].content)", '[0-9a-f]{40}').Value
+        $reply = "This release comment is for an earlier commit, ``$(if($oldSha){ $oldSha.Substring(0,7) })``, so a 🚀 here no longer counts. The release comment for the latest commit, ``$short``, is [here]($link)."
+        $null = Invoke-AzdApi -Uri "$prApi/threads/$($old.id)/comments" -Method Post -Body @{ parentCommentId = @($old.comments)[0].id; content = $reply; commentType = 1 }
+        $null = Invoke-AzdApi -Uri "$prApi/threads/$($old.id)" -Method Patch -Body @{ status = 'closed' }
+        write-host "Closed the release comment for $oldSha, in thread $($old.id), linking the new one"
+      }
+    displayName: 'Replace the release comment'
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      COLLECTION_URI: $(System.CollectionUri)
+      PROJECT_ID: $(System.TeamProjectId)
+      PROJECT_NAME: $(System.TeamProject)
+      REPO_ID: $(Build.Repository.ID)
+      REPO_NAME: $(Build.Repository.Name)
+      PR_ID: $(System.PullRequest.PullRequestId)
+      SOURCE_COMMIT: $(System.PullRequest.SourceCommitId) #The branch's last commit, not the merge commit the run checks out
+
+- job: decide
+  condition: in(variables['Build.Reason'], 'IndividualCI', 'BatchedCI')
+  pool:
+    vmImage: 'ubuntu-latest'
+  steps:
+  - checkout: self
+    persistCredentials: false
+    fetchDepth: 0 #The tags and history the Release choice is worked out from
+    fetchTags: true
+
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      $VerbosePreference = 'Continue'
+      $org = $env:COLLECTION_URI.TrimEnd('/')
+      $vssps = $org -replace '^https://dev\.azure\.com', 'https://vssps.dev.azure.com'
+      $repoApi = "$org/$($env:PROJECT_ID)/_apis/git/repositories/$($env:REPO_ID)"
+      $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
+      function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
+      {
+        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
+        Invoke-RestMethod @request
+      }
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'releaseHandover.md'
+      '## 🚀 Release Handover' | Out-File -FilePath $summaryPath -Encoding utf8
+      function Write-Decision([string]$Line){ write-host $Line; "$Line`n" | Out-File -FilePath $summaryPath -Encoding utf8 -Append }
+      function Set-Output([string]$Name, [string]$Value){ Write-Output "##vso[task.setvariable variable=$Name;isOutput=true]$($Value -replace '[\r\n]+', ' ')" }
+      #A build service, or any other service identity. People's descriptors start msa., aad. and the like
+      function Test-ServiceIdentity($Identity){ "$($Identity.descriptor)" -like 'svc.*' -or "$($Identity.descriptor)" -like 'Microsoft.TeamFoundation.ServiceIdentity*' }
+
+      try{
+        #The pull request this commit completed. A push that isn't a merge has nothing to hand over
+        $sha = $env:SOURCE_VERSION
+        $query = Invoke-AzdApi -Uri "$repoApi/pullrequestquery" -Method Post -Body @{ queries = @(@{ type = 'lastMergeCommit'; items = @($sha) }) }
+        $found = @($query.results | ForEach-Object { $_.$sha } | Where-Object { $_ }) | Select-Object -First 1
+        if(!$found){ Write-Decision "$sha didn't complete a pull request, so there's nothing to hand over"; return }
+        $prApi = "$repoApi/pullRequests/$($found.pullRequestId)"
+        $pr = Invoke-AzdApi -Uri $prApi
+        Set-Output 'pr' $pr.pullRequestId
+
+        $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+        $threads = @((Invoke-AzdApi -Uri "$prApi/threads").value | Where-Object { $_ -and !$_.isDeleted })
+        $labels = @((Invoke-AzdApi -Uri "$prApi/labels").value | Where-Object { $_.active } | ForEach-Object { $_.name })
+        $rocket = [char]::ConvertFromUtf32(0x1F680)
+        #The release comments, each with its 🚀 replies as reactions. A reply's time is when its text last changed, so an old
+        #reply edited into a 🚀 counts from then
+        $comments = @(foreach($thread in @($threads | Where-Object { $_.properties.'ModuleForge.release-handover' }))
+        {
+          $first = @($thread.comments)[0]
+          $rockets = @($thread.comments | Where-Object { $_.parentCommentId -and !$_.isDeleted -and "$($_.content)".Trim() -in $rocket, ':rocket:' })
+          [PSCustomObject]@{
+            Id = $thread.id; Author = $first.author.id; Body = $first.content; CreatedAt = $first.publishedDate
+            Reactions = @($rockets | ForEach-Object { [PSCustomObject]@{ Content = 'rocket'; Login = $_.author.id; Name = $_.author.displayName; CreatedAt = $(if($_.lastContentUpdatedDate){ $_.lastContentUpdatedDate }else{ $_.publishedDate }); Service = (Test-ServiceIdentity $_.author) } })
+          }
+        })
+        $current = @($comments | Where-Object { $_.Author -eq $me.id -and "$($_.Body)".Contains("sha=$($pr.lastMergeSourceCommit.commitId) -->") }) | Select-Object -Last 1
+        if($current){ Set-Output 'thread' $current.Id }
+
+        #Whoever completed it: the status thread Azure DevOps adds names them, as the pull request itself may not
+        $completed = @($threads | Where-Object { $_.properties.CodeReviewThreadType.'$value' -eq 'StatusUpdate' -and $_.properties.CodeReviewStatus.'$value' -eq 'Completed' }) | Select-Object -Last 1
+        $key = "$($completed.properties.CodeReviewStatusUpdatedByIdentity.'$value')"
+        $completer = if($completed -and $key){ $completed.identities.$key }elseif($pr.closedBy){ $pr.closedBy }
+        $completedBy = if($completer){ [PSCustomObject]@{ Login = $completer.id; Name = $completer.displayName; Service = (Test-ServiceIdentity $completer) } }
+
+        #Contribute on this repository: bit 4 of the access Azure DevOps works out for them here, through groups and the
+        #project too. Nothing when the lookup fails, which counts as no access
+        $permission = {
+          param($Login)
+          if("$Login" -notmatch '^[0-9a-fA-F-]{36}$'){ return }
+          try{
+            $identity = @((Invoke-AzdApi -Uri "$vssps/_apis/identities?identityIds=$Login").value)[0]
+            if(!$identity.descriptor){ return }
+            $token = [uri]::EscapeDataString("repoV2/$($env:PROJECT_ID)/$($env:REPO_ID)")
+            $acl = Invoke-AzdApi -Uri "$org/_apis/accesscontrollists/2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87?token=$token&descriptors=$([uri]::EscapeDataString($identity.descriptor))&includeExtendedInfo=true&recurse=false"
+            $ace = @(@(@($acl.value)[0].acesDictionary.PSObject.Properties.Value))[0]
+            if(([int]$ace.extendedInfo.effectiveAllow) -band 4){ 'write' }else{ 'read' }
+          }catch{
+            write-host "Unable to look up the access of $($Login): $($_.Exception.Message)"
+          }
+        }
+
+        $allowTag = (Import-Clixml ./moduleForgeConfig.xml).allowAZDTagRelease -eq $true
+        $pullRequest = [PSCustomObject]@{ Number = $pr.pullRequestId; HeadSha = $pr.lastMergeSourceCommit.commitId; MergedAt = [datetime]$pr.closedDate; Labels = $labels }
+        $decisionArgs = @{ PullRequest = $pullRequest; Comments = $comments; Permission = $permission; CommentAuthor = $me.id; LabelKind = 'tag'; LabelSource = $(if($allowTag){ 'Completer' }else{ 'Off' }); CompletedBy = $completedBy }
+        $decision = ./scripts/Get-ReleaseHandoverDecision.ps1 @decisionArgs
+        foreach($note in $decision.Notes){ Write-Decision $note }
+        if(!$decision.Asked){ Write-Decision "Pull request $($pr.pullRequestId) has no $rocket reply, so nothing is released"; return }
+        if(!$decision.Release)
+        {
+          Set-Output 'reason' "Pull request $($pr.pullRequestId) asked for a release, but nothing counted, so nothing was released. $($decision.Notes -join ' ')"
+          Write-Decision 'No release: nothing counted, for the reasons above'
+          return
+        }
+        $requested = $decision.Requested
+        write-host "Asked for by $requested"
+
+        #The Release choice, worked out with the merged code, as the Commit Summary does: everything since the last stable counts
+        $summary = ./scripts/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
+        $latest = $summary.NextRelease.Latest
+        if($latest){ $sinceLatest = ./scripts/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
+        if(($sinceLatest.Counts.Listed + $sinceLatest.Counts.Breaking) -le 0)
+        {
+          Set-Output 'reason' "Nothing since $(if($latest){ $latest }else{ 'the start' }) goes in the release notes, so nothing was released, although $requested asked for it"
+          Write-Decision "No release: nothing since $latest goes in the release notes"
+          return
+        }
+        #Build and Release would stop at its branch check, so say why here rather than start a run that fails
+        $branch = $env:SOURCE_BRANCH -replace '^refs/heads/', ''
+        $allowed = @((Import-Clixml ./moduleForgeConfig.xml).limitReleasesToBranches | Where-Object { $_ })
+        if($allowed -and !@($allowed | Where-Object { $branch -clike $_ }).Count)
+        {
+          Set-Output 'reason' "limitReleasesToBranches in moduleForgeConfig.xml allows only $($allowed -join ', '), not $branch, so nothing was released, although $requested asked for it"
+          Write-Decision "No release: limitReleasesToBranches allows only $($allowed -join ', '), not $branch"
+          return
+        }
+        #A Build and Release from before ModuleForge 1.6 has no handover parameter, and Azure DevOps refuses a run given one it doesn't have
+        $buildAndRelease = './.azuredevops/pipelines/buildAndRelease.yml'
+        if(!(Select-String -Path $buildAndRelease -Pattern '^\s+-\s+name:\s+handover\s*$' -Quiet))
+        {
+          Set-Output 'reason' "Build and Release has no handover parameter, so it can't be started from here, although $requested asked for it. Update it with Update-MFProjectTemplate, or run it by hand"
+          Write-Decision 'No release: Build and Release has no handover parameter. Update it with Update-MFProjectTemplate'
+          return
+        }
+        $choice = $summary.NextRelease.Choice
+        #The option text exactly as Build and Release lists it, as its release parameter only takes one of its own
+        $options = Select-String -Path $buildAndRelease -Pattern "^\s+-\s+'(.+)'\s*$" | ForEach-Object { $_.Matches[0].Groups[1].Value -replace "''", "'" }
+        $option = $options | Where-Object { ($_ -split '\(')[0].Trim() -eq $choice } | Select-Object -First 1
+        if(!$option){ throw "❌ Build and Release has no Release choice matching '$choice'" }
+
+        Set-Output 'run' 'true'
+        Set-Output 'option' $option
+        Set-Output 'version' $summary.NextRelease.Version
+        Set-Output 'requested' $requested
+        Write-Decision "Release: **$choice**, to v$($summary.NextRelease.Version), for pull request $($pr.pullRequestId), asked for by $requested"
+      }finally{
+        Write-Output "##vso[task.uploadsummary]$summaryPath"
+      }
+    name: decide
+    displayName: 'Decide whether to release'
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      COLLECTION_URI: $(System.CollectionUri)
+      PROJECT_ID: $(System.TeamProjectId)
+      REPO_ID: $(Build.Repository.ID)
+      SOURCE_VERSION: $(Build.SourceVersion)
+      SOURCE_BRANCH: $(Build.SourceBranch)
+
+- job: start
+  dependsOn: decide
+  condition: and(succeeded(), ne(dependencies.decide.outputs['decide.pr'], ''), or(eq(dependencies.decide.outputs['decide.run'], 'true'), ne(dependencies.decide.outputs['decide.reason'], '')))
+  pool:
+    vmImage: 'ubuntu-latest'
+  variables:
+    PR: $[ dependencies.decide.outputs['decide.pr'] ]
+    THREAD: $[ dependencies.decide.outputs['decide.thread'] ]
+    RUN: $[ dependencies.decide.outputs['decide.run'] ]
+    OPTION: $[ dependencies.decide.outputs['decide.option'] ]
+    VERSION: $[ dependencies.decide.outputs['decide.version'] ]
+    REQUESTED: $[ dependencies.decide.outputs['decide.requested'] ]
+    REASON: $[ dependencies.decide.outputs['decide.reason'] ]
+  steps:
+  - checkout: none
+
+  - pwsh: |
+      $ErrorActionPreference = 'Stop'
+      $org = $env:COLLECTION_URI.TrimEnd('/')
+      $prApi = "$org/$($env:PROJECT_ID)/_apis/git/repositories/$($env:REPO_ID)/pullRequests/$($env:PR)"
+      $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
+      function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
+      {
+        $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers }
+        if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
+        Invoke-RestMethod @request
+      }
+      #A thread of its own, closed, so it never holds up a policy that wants comments resolved
+      function Send-Note([string]$Text){ $null = Invoke-AzdApi -Uri "$prApi/threads" -Method Post -Body @{ comments = @(@{ parentCommentId = 0; content = "### 🚀 Release Handover`n`n$Text"; commentType = 1 }); status = 'closed' } }
+      #The release comment shows how it ended: resolved once the release starts, won't fix when nothing counted
+      function Set-ReleaseThread([string]$Status){ if($env:THREAD -match '^\d+$'){ $null = Invoke-AzdApi -Uri "$prApi/threads/$($env:THREAD)" -Method Patch -Body @{ status = $Status } } }
+
+      if($env:RUN -ne 'true')
+      {
+        Send-Note "$($env:REASON)."
+        Set-ReleaseThread 'wontFix'
+        write-host $env:REASON
+        return
+      }
+
+      #The choice's name, the option's text before its bracket, for messages
+      $choiceName = ($env:OPTION -split '\(')[0].Trim()
+
+      #Build and Release is whichever pipeline in this project runs its file from this repository
+      $definitions = @((Invoke-AzdApi -Uri "$org/$($env:PROJECT_ID)/_apis/build/definitions?repositoryId=$($env:REPO_ID)&repositoryType=TfsGit&includeAllProperties=true").value)
+      $definition = @($definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq '.azuredevops/pipelines/buildAndRelease.yml' }) | Select-Object -First 1
+      if(!$definition)
+      {
+        Send-Note "No pipeline in this project runs ``.azuredevops/pipelines/buildAndRelease.yml``, so the release $($env:REQUESTED) asked for wasn't started. Create one, then run it by hand."
+        throw '❌ No pipeline runs .azuredevops/pipelines/buildAndRelease.yml'
+      }
+
+      #Queue builds on Build and Release, which Azure DevOps leaves unset for the build service. View builds is allowed by default,
+      #so when it's allowed and Queue builds isn't, the answer is real, rather than a token in the wrong form
+      $me = (Invoke-AzdApi -Uri "$org/_apis/connectionData").authenticatedUser
+      $folder = "$($definition.path)".Trim('\').Replace('\', '/')
+      $tokens = @("$($env:PROJECT_ID)/$($definition.id)")
+      if($folder){ $tokens = @("$($env:PROJECT_ID)/$folder/$($definition.id)") + $tokens }
+      $has = { param($Token, $Bit) try{ "$(@((Invoke-AzdApi -Uri "$org/_apis/permissions/33344d9c-fc72-4d6f-aba5-fa317101a7e9/$($Bit)?tokens=$([uri]::EscapeDataString($Token))&alwaysAllowAdministrators=false").value)[0])" -eq 'True' }catch{ $false } }
+      $token = $tokens | Where-Object { & $has $_ 1 } | Select-Object -First 1
+      if($token -and !(& $has $token 128))
+      {
+        Send-Note "The release $($env:REQUESTED) asked for wasn't started, as $($me.customDisplayName) can't queue $($definition.name). On $($definition.name)'s security, set **Queue builds** to Allow for it, then run it by hand: **$choiceName**."
+        Set-ReleaseThread 'wontFix'
+        throw "❌ $($me.customDisplayName) can't queue $($definition.name). Set Queue builds to Allow for it on that pipeline's security"
+      }
+
+      #Its own run, so its summary and everything after it work as usual. It's started by the build service, so the handover
+      #parameter says which pull request and who asked
+      $handover = "pull request $($env:PR), asked for by $($env:REQUESTED)"
+      try{
+        $run = Invoke-AzdApi -Uri "$org/$($env:PROJECT_ID)/_apis/pipelines/$($definition.id)/runs" -Method Post -Body @{ resources = @{ repositories = @{ self = @{ refName = $env:SOURCE_BRANCH } } }; templateParameters = @{ release = $env:OPTION; handover = $handover } }
+      }catch{
+        Send-Note "The release $($env:REQUESTED) asked for couldn't be started: $($_.Exception.Message) $($_.ErrorDetails.Message) Run $($definition.name) by hand: **$choiceName**."
+        Set-ReleaseThread 'wontFix'
+        throw
+      }
+      $runUrl = "$($run._links.web.href)"
+      Send-Note "Started **$choiceName**, to v$($env:VERSION), as asked for by $($env:REQUESTED): [$($definition.name) run]($runUrl)."
+      Set-ReleaseThread 'fixed'
+      write-host "Started $($definition.name): $runUrl"
+    displayName: 'Start Build and Release'
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      COLLECTION_URI: $(System.CollectionUri)
+      PROJECT_ID: $(System.TeamProjectId)
+      REPO_ID: $(Build.Repository.ID)
+      SOURCE_BRANCH: $(Build.SourceBranch) #The branch merged to, which the trigger names

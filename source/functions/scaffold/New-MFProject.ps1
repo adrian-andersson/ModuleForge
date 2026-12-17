@@ -105,6 +105,11 @@ function New-MFProject
         #PSGallery can only be unlisted, not deleted
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo = $false,
+        #Azure DevOps only. Whether the release tag on a pull request releases it when it merges, as a rocket reply under the
+        #Release Handover's comment does. Off by default: Azure DevOps doesn't record who added a tag, or when, so the
+        #release is put down to whoever completed the pull request, who vouches for a tag someone else may have added
+        [Parameter()]
+        [bool]$AllowAZDTagRelease = $false,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
         #project's tests folder
         [Parameter()]
@@ -243,6 +248,7 @@ function New-MFProject
             limitReleasesToBranches = $releaseBranches
             publishStableToPSGallery = $PublishStableToPSGallery
             allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
+            allowAZDTagRelease = $AllowAZDTagRelease
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
             moduleAuthors = [array]$moduleAuthors

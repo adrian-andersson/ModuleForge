@@ -67,6 +67,16 @@ Describe 'Add-MFProjectWorkflow' {
         Test-Path (Join-Path $project '.azuredevops/pipelines/buildTest.yml') | Should -BeTrue
     }
 
+    It 'Should add the Azure DevOps release handover, and say what to set up in Azure DevOps' {
+        $files = $gitHubProject.Clone()
+        $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'azdHandover' -Files $files
+        $null = Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps -ModulePath $project -WarningVariable warned
+        Test-Path (Join-Path $project '.azuredevops/pipelines/releaseHandover.yml') | Should -BeTrue
+        "$warned" | Should -BeLike '*build validation*'
+        "$warned" | Should -BeLike '*Queue builds*'
+    }
+
     It 'Should bring CONVENTIONS.md''s Project facts up to date, as they list the workflows turned on' {
         $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files $gitHubProject
         [PSCustomObject]@{ moduleName = 'WorkflowModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
