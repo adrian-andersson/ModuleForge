@@ -24,6 +24,9 @@ BeforeAll{
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
         'ConvertTo-MFJson.ps1'
+        'Get-MFLinkItem.ps1'
+        'New-MFPreFlightSnapshot.ps1'
+        'Remove-MFPreFlightSnapshot.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Never ask the real gallery from these tests
@@ -564,5 +567,118 @@ Describe 'Invoke-MFPreFlight Templates failing' {
         $results.Step | Should -Be @('Templates','Commits')
         $results[0].Status | Should -Be 'Failed'
         $results[0].Summary | Should -BeLike '*the config could not be read*'
+    }
+}
+
+Describe 'Invoke-MFPreFlight -Snapshot' {
+    BeforeAll{
+        $live = & $newProject 'snapshotLive'
+        $copy = & $newProject 'snapshotCopy'
+        #As New-MFPreFlightSnapshot returns one: the copy stands in for the worktree, so the checks can be seen to run there
+        $snapshotOf = {
+            param([string[]]$Refused = @())
+            [PSCustomObject]@{
+                Path = $copy; ProjectRoot = $live; WorktreePath = $copy; RepositoryRoot = $live
+                Commit = 'abc1234def'; ShortCommit = 'abc1234'; Branch = 'feature'
+                Copied = @('source/functions/Get-Thing.ps1', 'source/functions/Get-Thing.Tests.ps1'); Removed = @('source/functions/Get-Old.ps1'); Links = @('scripts'); Refused = $Refused
+            }
+        }
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0-prev003'; Version = [semver]'1.2.0-prev003' } }
+        Mock Get-MFGitCommit { }
+        Mock Remove-MFPreFlightSnapshot { }
+    }
+
+    Context 'When the snapshot is made' {
+        BeforeAll{
+            Mock New-MFPreFlightSnapshot { & $snapshotOf }
+            Mock Invoke-MFChildPowerShell $passingRun
+            Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 9; Failed = 1; Result = 'Failed'; FailedContainers = 0; Coverage = 90; FailedTests = @("$copy/source/functions/Get-Thing.Tests.ps1:4 Get-Thing.Should work: Expected 1") } } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+            $results = @(Invoke-MFPreFlight -ModulePath $live -Snapshot -Skip (& $skipAllBut 'Tests','Lint','Commits'))
+        }
+        It 'Should say first what it checked: the commit, the branch, and the uncommitted work' {
+            $results.Step | Should -Be @('Snapshot','Commits','Tests','Lint')
+            $results[0].Status | Should -Be 'Passed'
+            $results[0].Summary | Should -Be 'Checking a snapshot of abc1234 on feature, with 2 uncommitted files copied and 1 removed. The project can be changed while the checks run'
+            $results[0].Detail | Should -Be @('Copied: source/functions/Get-Thing.ps1', 'Copied: source/functions/Get-Thing.Tests.ps1', 'Removed: source/functions/Get-Old.ps1', 'Linked: scripts')
+        }
+        It 'Should run the checks in the snapshot, not the project' {
+            Should -Invoke Invoke-MFChildPowerShell -Times 2 -Exactly -Scope Context -ParameterFilter { $WorkingDirectory -eq $copy }
+            Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly -Scope Context -ParameterFilter { $WorkingDirectory -eq $live }
+        }
+        It 'Should give paths in the results as the project''s, so they can be opened' {
+            $tests = & $statusOf $results 'Tests'
+            $tests.Detail | Should -Be @("$live/source/functions/Get-Thing.Tests.ps1:4 Get-Thing.Should work: Expected 1")
+        }
+        It 'Should remove the snapshot when the checks end' {
+            Should -Invoke Remove-MFPreFlightSnapshot -Times 1 -Exactly -Scope Context -ParameterFilter { $Snapshot.WorktreePath -eq $copy }
+        }
+        It 'Should remove the snapshot even when -FailOnError stops it' {
+            { Invoke-MFPreFlight -ModulePath $live -Snapshot -Skip (& $skipAllBut 'Tests') -FailOnError } | Should -Throw '*Tests*'
+            Should -Invoke Remove-MFPreFlightSnapshot -Times 2 -Exactly -Scope Context
+        }
+    }
+
+    It 'Should warn when a link points outside the repository, as checks that need it may skip' {
+        Mock New-MFPreFlightSnapshot { & $snapshotOf -Refused @('scripts: points outside the repository, to C:\elsewhere, so it isn''t in the snapshot') }
+        $snapshot = @(Invoke-MFPreFlight -ModulePath $live -Snapshot -Skip $allSteps)[0]
+        $snapshot.Status | Should -Be 'Warning'
+        $snapshot.Summary | Should -BeLike '*1 links point outside the repository*'
+        $snapshot.Detail | Should -Contain 'Not linked: scripts: points outside the repository, to C:\elsewhere, so it isn''t in the snapshot'
+    }
+
+    Context 'When the snapshot can''t be made' {
+        BeforeAll{
+            Mock New-MFPreFlightSnapshot { throw "$ModulePath isn't in a git repository" }
+            Mock Invoke-MFChildPowerShell $passingRun
+        }
+        It 'Should fail, say why, and check nothing, never the project itself instead' {
+            $results = @(Invoke-MFPreFlight -ModulePath $live -Snapshot)
+            $results.Step | Should -Be @('Snapshot')
+            $results[0].Status | Should -Be 'Failed'
+            $results[0].Summary | Should -BeLike "Snapshots aren't available for this project: *isn't in a git repository. Nothing was checked*"
+            Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly -Scope It
+            Should -Invoke Remove-MFPreFlightSnapshot -Times 0 -Exactly -Scope It
+        }
+        It 'Should stop with -FailOnError' {
+            { Invoke-MFPreFlight -ModulePath $live -Snapshot -FailOnError } | Should -Throw '*Snapshot*'
+        }
+    }
+
+    It 'Should remove the snapshots of runs that ended with -RemoveSnapshots, and run no checks' {
+        Mock Invoke-MFChildPowerShell $passingRun
+        Mock Remove-MFPreFlightSnapshot { @(
+            [PSCustomObject]@{ Path = 'C:\temp\ModuleForge\snapshots\a-1-x'; Process = 1; Status = 'Removed' }
+            [PSCustomObject]@{ Path = 'C:\temp\ModuleForge\snapshots\a-2-y'; Process = 2; Status = 'Running' }
+        ) } -ParameterFilter { $Stale }
+        $results = @(Invoke-MFPreFlight -ModulePath $live -RemoveSnapshots)
+        $results.Step | Should -Be @('Snapshot')
+        $results[0].Status | Should -Be 'Passed'
+        $results[0].Summary | Should -Be 'Removed 1 snapshot left by a run that ended, and left 1 whose run is still going'
+        $results[0].Detail | Should -Be @('Removed: C:\temp\ModuleForge\snapshots\a-1-x', 'Running: C:\temp\ModuleForge\snapshots\a-2-y')
+        Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly -Scope It
+    }
+}
+
+Describe 'Invoke-MFPreFlight -Snapshot with a real repository' {
+    BeforeAll{
+        . (join-path -path $projectRoot -childPath 'tests/fixtures/GitRepoFixture.ps1')
+        #A branch with two commits since it left main, and a change not yet committed
+        $repo = New-MFTestGitRepo -History @(
+            @{ Message = 'feat: first'; Tag = 'v1.0.0' }
+            @{ Message = 'feat: on the branch'; Branch = 'feature' }
+            @{ Message = 'fix: also on the branch' }
+        )
+        @{ moduleName = 'TestModule' } | Export-Clixml (Join-Path $repo 'moduleForgeConfig.xml')
+        $results = @(Invoke-MFPreFlight -ModulePath $repo -Snapshot -Skip (& $skipAllBut 'Commits'))
+    }
+    AfterAll{
+        Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction Ignore
+    }
+    It 'Should compare with the branch the snapshot was made from, though the snapshot has none' {
+        $results[0].Summary | Should -BeLike '* on feature, with 1 uncommitted files copied and 0 removed*'
+        (& $statusOf $results 'Commits').Summary | Should -Be '2 commits since it left main, each with a prefix this project knows'
+    }
+    It 'Should leave no snapshot behind' {
+        @(git -C $repo worktree list --porcelain | Where-Object { $_ -like 'worktree *' }).Count | Should -Be 1
     }
 }

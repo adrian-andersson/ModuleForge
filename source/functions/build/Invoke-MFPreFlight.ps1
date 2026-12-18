@@ -41,6 +41,16 @@ function Invoke-MFPreFlight
             change the result, and your session is left as it was. -Skip leaves checks out. While a check runs, the
             progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
 
+            Without -Snapshot, the checks read the project as they go, so it mustn't be edited, stashed or switched to
+            another branch until they end. -Snapshot checks a copy instead: a git worktree at the project's commit, with
+            the work not yet committed copied in, under <temp>/ModuleForge/snapshots/. The project can then be changed while
+            the checks run. It isn't quicker, it only removes the wait. A Snapshot result comes first, saying what was
+            checked: the commit, the branch, and the files copied and removed. Paths in the results are the project's, not
+            the copy's. The copy is removed when the checks end, the build with it. When git can't make one, the Snapshot
+            result Fails and nothing is checked: -Snapshot never checks the project itself instead.
+            A run that's killed can't remove its copy. The next run with -Snapshot removes it, and -RemoveSnapshots does so
+            without running any checks.
+
             Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
             Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
             -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
@@ -114,6 +124,36 @@ function Invoke-MFPreFlight
             ]
 
         .EXAMPLE
+            Invoke-MFPreFlight -Snapshot -AsJson
+
+            #### DESCRIPTION
+            Every check, against a copy of the project as it stands now, so it can be edited while the checks run, such as
+            by an AI assistant that started them in the background.
+
+            #### OUTPUT
+            [
+              {
+                "Step": "Snapshot",
+                "Status": "Passed",
+                "Duration": "00:00:01",
+                "Summary": "Checking a snapshot of 8f4a4c4 on feat/thing, with 2 uncommitted files copied and 0 removed. The project can be changed while the checks run",
+                "Detail": [ "Copied: source/functions/Get-Thing.ps1", "Copied: source/functions/Get-Thing.Tests.ps1" ]
+              },
+              ...
+            ]
+
+        .EXAMPLE
+            Invoke-MFPreFlight -RemoveSnapshots
+
+            #### DESCRIPTION
+            Removes the snapshots of runs that ended without removing them, such as one that was killed, and runs no checks.
+
+            #### OUTPUT
+            Step     Status Duration Summary
+            ----     ------ -------- -------
+            Snapshot Passed 00:00:01 Removed 1 snapshot left by a run that ended, and left 0 whose run is still going
+
+        .EXAMPLE
             (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
             #### DESCRIPTION
@@ -155,6 +195,11 @@ function Invoke-MFPreFlight
         [switch]$FailOnError,
         #Return every result together as one JSON array, with the Detail in full, for a script or an AI assistant to read
         [switch]$AsJson,
+        #Check a copy of the project, a git worktree with the uncommitted work copied in, so the project can be changed
+        #while the checks run
+        [switch]$Snapshot,
+        #Remove the snapshots of runs that ended without removing them, and run no checks
+        [switch]$RemoveSnapshots,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -267,6 +312,77 @@ $failedTestLines = {
         $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
+        #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError. Paths in a
+        #snapshot's results are given as the project's, so they can be opened
+        $snapshotInfo = $null
+        $toProjectPath = {
+            param([string]$Text)
+            foreach($style in '\','/')
+            {
+                $Text = $Text.Replace($snapshotInfo.WorktreePath.Replace('\', $style), $snapshotInfo.RepositoryRoot.Replace('\', $style), [StringComparison]::OrdinalIgnoreCase)
+            }
+            $Text
+        }
+        $emit = {
+            param($Result, [TimeSpan]$Elapsed)
+            $Result.Duration = [TimeSpan]::FromSeconds([math]::Round($Elapsed.TotalSeconds))
+            if($snapshotInfo)
+            {
+                $Result.Summary = & $toProjectPath $Result.Summary
+                if($Result.Detail -is [string]){ $Result.Detail = & $toProjectPath $Result.Detail }
+                elseif($Result.Detail -is [array]){ $Result.Detail = @($Result.Detail | ForEach-Object { if($_ -is [string]){ & $toProjectPath $_ }else{ $_ } }) }
+            }
+            if($AsJson){ $jsonResults.Add($Result) }else{ $Result }
+            if($Result.Status -eq 'Failed'){ $failed.Add($Result.Step) }
+        }
+
+        if($RemoveSnapshots)
+        {
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            $found = @(Remove-MFPreFlightSnapshot -ProjectRoot $root -Stale -Confirm:$false)
+            $removed = $found.Where({ $_.Status -eq 'Removed' }).Count
+            $running = $found.Where({ $_.Status -eq 'Running' }).Count
+            $notRemoved = $found.Where({ $_.Status -eq 'Failed' }).Count
+            $summary = "Removed $removed snapshot$(if($removed -ne 1){ 's' }) left by a run that ended, and left $running whose run is still going$(if($notRemoved){ ". $notRemoved couldn't be removed" })"
+            & $emit (& $newResult 'Snapshot' $(if($notRemoved){ 'Warning' }else{ 'Passed' }) $summary @($found | ForEach-Object { "$($_.Status): $($_.Path)" })) $stopwatch.Elapsed
+            $steps = @()
+        }elseif($Snapshot){
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            $progress.Step = 'Snapshot'
+            & $showProgress -Force
+            $made = $null
+            try{
+                $made = New-MFPreFlightSnapshot -ProjectRoot $root -Confirm:$false -ErrorAction Stop
+            }catch{
+                $why = $_.Exception.Message
+            }
+            if(!$made)
+            {
+                & $emit (& $newResult 'Snapshot' 'Failed' "Snapshots aren't available for this project: $why. Nothing was checked, as -Snapshot never checks the project itself instead") $stopwatch.Elapsed
+                $steps = @()
+            }else{
+                #What was checked, so a result can be matched to the work it came from
+                $detail = @(
+                    $made.Copied | ForEach-Object { "Copied: $_" }
+                    $made.Removed | ForEach-Object { "Removed: $_" }
+                    $made.Links | ForEach-Object { "Linked: $_" }
+                    $made.Refused | ForEach-Object { "Not linked: $_" }
+                )
+                $onBranch = if($made.Branch){ " on $($made.Branch)" }
+                $summary = "Checking a snapshot of $($made.ShortCommit)$onBranch, with $(@($made.Copied).Count) uncommitted files copied and $(@($made.Removed).Count) removed. The project can be changed while the checks run"
+                $status = 'Passed'
+                if($made.Refused)
+                {
+                    $status = 'Warning'
+                    $summary += ". $(@($made.Refused).Count) links point outside the repository, so they aren't in the snapshot, and checks that need them may skip"
+                }
+                & $emit (& $newResult 'Snapshot' $status $summary $detail) $stopwatch.Elapsed
+                $snapshotInfo = $made
+                $root = $made.Path
+                write-verbose "Checking the snapshot at $root"
+            }
+        }
+
         #The project's own prefixes, from its changeLogTypes, for the Commits check
         $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
@@ -275,7 +391,8 @@ $failedTestLines = {
         #Where the work being checked starts, for the Commits check and -TestScope Changed: where the branch left the default
         #branch, or on the default branch, the last release. Run from the project's root
         $getSince = {
-            $current = "$(git branch --show-current 2>$null)".Trim()
+            #A snapshot is detached, so it has no branch of its own: the project's, from when the snapshot was made
+            $current = if($snapshotInfo){ "$($snapshotInfo.Branch)" }else{ "$(git branch --show-current 2>$null)".Trim() }
             $default = "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
             if(!$default){ $default = @('main','master').Where({ git rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
             $defaultName = $default -replace '^origin/', ''
@@ -581,10 +698,7 @@ $failedTestLines
                     }
                 }
             }
-            #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError
-            $stepResult.Duration = [TimeSpan]::FromSeconds([math]::Round($stopwatch.Elapsed.TotalSeconds))
-            if($AsJson){ $jsonResults.Add($stepResult) }else{ $stepResult }
-            if($stepResult.Status -eq 'Failed'){ $failed.Add($step) }
+            & $emit $stepResult $stopwatch.Elapsed
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
         if($AsJson){ ConvertTo-MFJson -InputObject $jsonResults.ToArray() }
@@ -592,5 +706,9 @@ $failedTestLines
         {
             throw "Invoke-MFPreFlight: $($failed.Count) check$(if($failed.Count -ne 1){ 's' }) failed: $($failed -join ', ')"
         }
+    }
+    clean{
+        #Runs however the checks end, Ctrl+C and -FailOnError included, so a snapshot is only left behind by a killed process
+        if($snapshotInfo){ Remove-MFPreFlightSnapshot -Snapshot $snapshotInfo -Confirm:$false }
     }
 }
