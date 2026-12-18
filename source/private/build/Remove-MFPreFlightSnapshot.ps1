@@ -96,9 +96,19 @@ function Remove-MFPreFlightSnapshot
             if($line -match '^worktree (.+)$'){ $entries.Add(@{ Path = [IO.Path]::GetFullPath($Matches[1]).TrimEnd([IO.Path]::DirectorySeparatorChar); Reason = $null }) }
             elseif($line -match '^locked ?(.*)$' -and $entries.Count){ $entries[$entries.Count - 1].Reason = $Matches[1] }
         }
-        #Ours by the lock's reason, or by where it is, for one that lost its lock. Not the path alone, as the temp folder
-        #can be given by its short name on Windows, which git doesn't use
-        foreach($entry in $entries.Where({ "$($_.Reason)".StartsWith('ModuleForge preflight snapshot,') -or $_.Path.StartsWith($folder, $comparison) }))
+        #Ours by the lock's reason, or by where it is, for one that lost its lock. Where it is can't rest on comparing paths
+        #alone, as git gives each worktree's real path: on macOS the temp folder is under /var, a link to /private/var, and on
+        #Windows it can be given by a short name. So a folder of the same name in the snapshot folder is the same worktree
+        #when its .git file is the same, as that names the worktree's own entry in the repository
+        $sameWorktree = {
+            param([string]$Path)
+            if($Path.StartsWith($folder, $comparison)){ return $true }
+            $here = Join-Path -Path $folder -ChildPath (Split-Path -Path $Path -Leaf) -AdditionalChildPath '.git'
+            $there = Join-Path -Path $Path -ChildPath '.git'
+            if(!(Test-Path -LiteralPath $here -PathType Leaf) -or !(Test-Path -LiteralPath $there -PathType Leaf)){ return $false }
+            [IO.File]::ReadAllText($here) -eq [IO.File]::ReadAllText($there)
+        }
+        foreach($entry in $entries.Where({ "$($_.Reason)".StartsWith('ModuleForge preflight snapshot,') -or (& $sameWorktree $_.Path) }))
         {
             $process = $null
             $running = $false

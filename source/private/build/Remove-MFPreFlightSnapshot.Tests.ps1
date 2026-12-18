@@ -112,6 +112,19 @@ Describe 'Remove-MFPreFlightSnapshot' {
         }
     }
 
+    It 'Should find one that lost its lock when the snapshot folder is given through a link, as macOS''s temp folder is, under /var' {
+        $lost = & $newWorktree 'lost-via-link'
+        $alias = Join-Path ([IO.Path]::GetTempPath()) "mfAlias-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType $linkType -Path $alias -Target $snapshots
+        try{
+            $found = @(Remove-MFPreFlightSnapshot -ProjectRoot $repo -Stale -SnapshotFolder $alias -Confirm:$false)
+            $found.Where({ (Split-Path -Path $_.Path -Leaf) -eq 'lost-via-link' }, 'First')[0].Status | Should -Be 'Removed'
+            $lost | Should -Not -Exist
+        }finally{
+            if($IsWindows){ (Get-Item -LiteralPath $alias).Delete() }else{ [IO.File]::Delete($alias) }
+        }
+    }
+
     It 'Should return nothing for a folder that isn''t in a git repository' {
         $plain = Join-Path $TestDrive 'plain'
         $null = New-Item -ItemType Directory -Path $plain
