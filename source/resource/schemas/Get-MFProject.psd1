@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 1
+    Version = 2
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -92,6 +92,19 @@
                     Status = @{ enum = 'Passed', 'Warning', 'Unknown' }
                     Summary = @{ type = 'string' }
                 }
+            }
+            Audit = @{
+                type = 'array', 'null'
+                description = 'With -Audit, each check of scripts/Invoke-MFModuleAudit.ps1, with its findings. Null without -Audit'
+                items = @{ type = 'object'; properties = @{
+                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls' }
+                    Status = @{ enum = 'Clean', 'Findings' }
+                    Findings = @{ type = 'array'; items = @{ type = 'object'; properties = @{
+                        Path = @{ type = 'string'; description = 'From the project root' }
+                        Name = @{ type = 'string'; description = 'The file or function' }
+                        Reason = @{ type = 'string' }
+                    } } }
+                } }
             }
             IgnoredOutputs = @{
                 type = 'object', 'null'

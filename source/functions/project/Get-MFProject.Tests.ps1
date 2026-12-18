@@ -250,6 +250,27 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
         $ignored.Build | Should -BeTrue
         $ignored.Coverage | Should -BeFalse
     }
+    It 'Should audit the source only with -Audit' {
+        $root = & $newProject 'audit'
+        Set-Content -LiteralPath (Join-Path $root 'source/functions/Get-ABCReport.ps1') -Value 'function Get-ABCReport {}'
+        Set-Content -LiteralPath (Join-Path $root 'source/functions/Get-ABCReport.txt') -Value 'notes'
+        (Get-MFProject -ModulePath $root).Audit | Should -BeNullOrEmpty
+        $audit = (Get-MFProject -ModulePath $root -Audit).Audit
+        $audit.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled')
+        ($audit | Where-Object Name -eq 'LeftOut').Findings.Path | Should -Be 'source/functions/Get-ABCReport.txt'
+        ($audit | Where-Object Name -eq 'Untested').Findings.Name | Should -Be 'Get-ABCReport'
+        ($audit | Where-Object Name -eq 'Uncalled').Status | Should -Be 'Clean'
+    }
+    It 'Should give the audit''s fields its schema gives, as JSON' {
+        Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $true; Coverage = $true } }
+        $root = & $newProject 'auditJson'
+        Set-Content -LiteralPath (Join-Path $root 'source/functions/Get-ABCReport.ps1') -Value 'function Get-ABCReport {}'
+        $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Get-MFProject.psd1')).Schema.properties.Audit
+        $read = Get-MFProject -ModulePath $root -Audit -AsJson | ConvertFrom-Json
+        @($read.Audit[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Keys | Sort-Object)
+        $untested = $read.Audit | Where-Object Name -eq 'Untested'
+        @($untested.Findings[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Findings.items.properties.Keys | Sort-Object)
+    }
     It 'Should give no ignored outputs, and still the rest, for a project that isn''t a repository' {
         Mock Get-MFIgnoredOutput { throw 'not in a git repository' }
         $project = Get-MFProject -ModulePath (& $newProject 'notIgnored')
