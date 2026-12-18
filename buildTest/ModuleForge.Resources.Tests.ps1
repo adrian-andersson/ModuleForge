@@ -53,6 +53,20 @@ Describe 'Published ModuleForge resources' {
     }
 }
 
+Describe 'Published ModuleForge version' {
+    It 'Get-MFVersion reports the version its manifest gives, prerelease label included' {
+        $prerelease = $module.PrivateData.PSData.Prerelease
+        (Get-MFVersion).Version | Should -Be "$($module.Version)$(if($prerelease){ "-$prerelease" })"
+    }
+
+    It 'Get-MFVersion reads its features and schemas from the package' {
+        $version = Get-MFVersion
+        $version.Features | Should -Contain 'TestScope.Affected'
+        $version.OutputSchemas.'Get-MFProject' | Should -BeGreaterThan 0
+        (Get-MFVersion -Schema Get-MFProject).title | Should -Be 'Get-MFProject -AsJson'
+    }
+}
+
 AfterAll{
     $imported | Remove-Module -Force -ErrorAction SilentlyContinue
 }
