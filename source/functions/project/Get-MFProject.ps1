@@ -24,6 +24,14 @@ function Get-MFProject
               its agent files          in AgentFiles: whether AGENTS.md is there, and CONVENTIONS.md's status: Current or
                                        Outdated when its Project facts block is ModuleForge's, Own when it has none, as the
                                        file is all the project's own, or Missing
+              its command prefix       in CommandPrefix: the DefaultCommandPrefix setting, which the manifest adds to every
+                                       exported name, the prefix the exported functions share in their names, and how
+                                       many exported functions there are
+              the ModuleForge CI uses  in ModuleForgePinStatus: whether CI builds with the ModuleForge running this, from
+                                       BuildDependencies.psd1's pin, as Invoke-MFPreFlight's ModuleForge step says, without
+                                       asking PSGallery for the newest. Unknown when not run from the ModuleForge module
+              its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
+                                       runs write at the project's root. Empty when the project isn't a repository
 
             Run from anywhere inside the project. It reads files and git, and runs no tests or builds, so it takes about a
             second. Invoke-MFPreFlight runs the checks. -AsJson returns it all as JSON, for a script or an AI assistant.
@@ -81,7 +89,10 @@ function Get-MFProject
               "VersionTagCount": 24,
               ...
               "Git": { "Branch": "feat/thing", "DefaultBranch": "main", "OnDefaultBranch": false, "Upstream": "origin/feat/thing", "Ahead": 1, "Behind": 0, "Staged": 0, "Unstaged": 1, "Untracked": 1 },
-              "AgentFiles": { "AgentsMd": true, "Conventions": "Current" }
+              "AgentFiles": { "AgentsMd": true, "Conventions": "Current" },
+              "CommandPrefix": { "Setting": null, "Shared": "ABC", "Functions": 12 },
+              "ModuleForgePinStatus": { "Loaded": "1.6.0", "Status": "Passed", "Summary": "1.6.0, in BuildDependencies.psd1's [1.6.0, 2.0.0) pin for CI" },
+              "IgnoredOutputs": { "Build": true, "Coverage": true }
             }
 
         .EXAMPLE
@@ -157,6 +168,21 @@ function Get-MFProject
             if($lastStable -ge 0){ $versionTags = @($versionTags[0..$lastStable]) }
         }
         $gitState = try{ Get-MFGitState -ModulePath $root -ErrorAction Stop }catch{ write-verbose "No git state: $($_.Exception.Message)" }
+        $ignoredOutputs = try{ Get-MFIgnoredOutput -ModulePath $root -ErrorAction Stop }catch{ write-verbose "Can't say what git ignores: $($_.Exception.Message)" }
+
+        #Whether CI builds with this ModuleForge, as preflight's ModuleForge step says, without its PSGallery check, which
+        #needs the network. The pin is rebuilt from the facts, as Get-MFDependencyPinStatus reads it from the file
+        $moduleForge = $MyInvocation.MyCommand.Module
+        $pinStatus = if($moduleForge)
+        {
+            $prerelease = $moduleForge.PrivateData.PSData.Prerelease
+            $loaded = "$($moduleForge.Version)$(if($prerelease){ "-$prerelease" })"
+            $pin = if($facts.ModuleForgePin -or $facts.ModuleForgePinPrerelease){ @{ version = $facts.ModuleForgePin; prerelease = "$($facts.ModuleForgePinPrerelease)".ToLower() } }
+            $status = Get-MFDependencyPinStatus -Version $loaded -Pin $pin
+            [PSCustomObject][ordered]@{ Loaded = $loaded; Status = $status.Status; Summary = $status.Summary }
+        }else{
+            [PSCustomObject][ordered]@{ Loaded = $null; Status = 'Unknown'; Summary = 'Not run from the ModuleForge module, so its version is unknown' }
+        }
 
         $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile)
         $count = @{}
@@ -192,6 +218,9 @@ function Get-MFProject
                           elseif(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath 'CONVENTIONS.md') -PathType Leaf){ 'Own' }
                           else{ 'Missing' }
         }
+        $result.CommandPrefix = Get-MFCommandPrefix -ModulePath $root -ConfigFile $ConfigFile
+        $result.ModuleForgePinStatus = $pinStatus
+        $result.IgnoredOutputs = $ignoredOutputs
         if($AsJson){ [PSCustomObject]$result | ConvertTo-MFJson }else{ [PSCustomObject]$result }
     }
 }

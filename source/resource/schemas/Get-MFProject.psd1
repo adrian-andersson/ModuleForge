@@ -5,7 +5,7 @@
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
-        description = 'Where a ModuleForge project stands: its settings, versions, next release, templates, git state and agent files'
+        description = 'Where a ModuleForge project stands: its settings, versions, next release, templates, git state, agent files, command prefix, the ModuleForge CI uses, and ignored outputs'
         type = 'object'
         properties = @{
             ModuleName = @{ type = 'string' }
@@ -74,6 +74,31 @@
                 properties = @{
                     AgentsMd = @{ type = 'boolean'; description = 'Whether AGENTS.md is at the project''s root' }
                     Conventions = @{ enum = 'Current', 'Outdated', 'Own', 'Missing'; description = 'CONVENTIONS.md: Current or Outdated with ModuleForge''s Project facts block, Own without one' }
+                }
+            }
+            CommandPrefix = @{
+                type = 'object'
+                properties = @{
+                    Setting = @{ type = 'string', 'null'; description = 'DefaultCommandPrefix from the settings, which the manifest adds to every exported name when the module is imported' }
+                    Shared = @{ type = 'string', 'null'; description = 'The capitals every exported function''s noun starts with, written into the names, such as MF in Get-MFProject. Null with fewer than two exported functions, or none shared' }
+                    Functions = @{ type = 'integer'; description = 'How many exported functions there are' }
+                }
+            }
+            ModuleForgePinStatus = @{
+                type = 'object'
+                description = 'Whether CI builds with the ModuleForge running this, from BuildDependencies.psd1''s pin. PSGallery isn''t asked'
+                properties = @{
+                    Loaded = @{ type = 'string', 'null'; description = 'The ModuleForge running this, with its prerelease label. Null when not run from the module' }
+                    Status = @{ enum = 'Passed', 'Warning', 'Unknown' }
+                    Summary = @{ type = 'string' }
+                }
+            }
+            IgnoredOutputs = @{
+                type = 'object', 'null'
+                description = 'Whether git ignores what builds and test runs write at the project''s root. Null when the project isn''t a repository'
+                properties = @{
+                    Build = @{ type = 'boolean'; description = 'build/' }
+                    Coverage = @{ type = 'boolean'; description = 'coverage.xml' }
                 }
             }
         }
