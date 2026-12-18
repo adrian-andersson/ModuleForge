@@ -116,6 +116,14 @@ Describe 'Invoke-MFPreFlight when everything passes' {
         Should -Invoke Invoke-MFChildPowerShell -Times 5 -Exactly -Scope Describe -ParameterFilter { $WorkingDirectory -eq $project }
     }
 
+    It 'Should give each result in the shape its schema gives, which Get-MFVersion -Schema reports' {
+        $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Invoke-MFPreFlight.psd1')).Schema
+        $read = @(Invoke-MFPreFlight -ModulePath $project -AsJson | ConvertFrom-Json)
+        @($read[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Keys | Sort-Object) -Because 'a change to the output''s fields needs its schema updated, and its Version raised'
+        $read.Step | ForEach-Object { $schema.items.properties.Step.enum | Should -Contain $_ }
+        $read.Status | ForEach-Object { $schema.items.properties.Status.enum | Should -Contain $_ }
+    }
+
     It 'Should show the step, status and summary, and keep the detail for when it''s asked for' {
         ($results[0] | Format-Table | Out-String) | Should -Not -BeLike '*Detail*'
     }

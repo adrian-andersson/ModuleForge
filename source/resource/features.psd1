@@ -1,0 +1,28 @@
+#The features Get-MFVersion reports, so a script or an AI assistant checks for a feature rather than a version.
+#Each names what provides it: a command, a parameter of it, a value that parameter takes, or a field of the command's
+#-AsJson output, which must be in its schema in schemas/. Get-MFVersion.Tests.ps1 checks each against the source.
+#Add one when a release adds something an agent would check for. Never rename or remove one while the thing is there.
+@{
+    'Build.PreRelease'                 = @{ Command = 'Invoke-MFBuildPreRelease' }
+    'Build.PreRelease.Import'          = @{ Command = 'Invoke-MFBuildPreRelease'; Parameter = 'Import' }
+    'CommitMessage.Check'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Message' }
+    'CommitMessage.Range'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Range' }
+    'Conventions'                      = @{ Command = 'Add-MFConventions' }
+    'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
+    'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
+    'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
+    'PreFlight.FailOnError'            = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'FailOnError' }
+    'PreFlight.RemoveSnapshots'        = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'RemoveSnapshots' }
+    'PreFlight.Snapshot'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Snapshot' }
+    'Project.AgentFiles'               = @{ Command = 'Get-MFProject'; Output = 'AgentFiles' }
+    'Project.AllTags'                  = @{ Command = 'Get-MFProject'; Parameter = 'AllTags' }
+    'Project.AsJson'                   = @{ Command = 'Get-MFProject'; Parameter = 'AsJson' }
+    'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
+    'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
+    'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
+    'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }
+    'TestScope.Affected'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Affected' }
+    'TestScope.Changed'                = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Changed' }
+    'Version.Schema'                   = @{ Command = 'Get-MFVersion'; Parameter = 'Schema' }
+    'Workflow.ReleaseHandover'         = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'ReleaseHandover' }
+}

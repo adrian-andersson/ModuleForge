@@ -25,7 +25,14 @@ LONG DESCRIPTION
     Get-MFProject
         Shows where the project stands, in about a second: its settings, the
         latest and last stable versions, the Release choice the changes need,
-        and whether its workflows are up to date. A good first command.
+        whether its workflows are up to date, the git branch and uncommitted
+        files, and whether AGENTS.md and CONVENTIONS.md are there. A good
+        first command.
+
+    Get-MFVersion
+        Which ModuleForge is loaded, with its prerelease label, the features
+        it has, such as TestScope.Affected, and the shape of each -AsJson
+        output. -Schema Get-MFProject gives one shape in full.
 
     The parts of a project:
         source/functions or source/public   exported functions, one per file
@@ -108,7 +115,11 @@ LONG DESCRIPTION
   FOR AI ASSISTANTS
     Read CONVENTIONS.md in the project root first, if there is one. Its
     Project facts block is kept up to date by Update-MFProjectTemplate.
-    Run Get-MFProject at the start of a session.
+    Run Get-MFProject -AsJson at the start of a session. Get-MFVersion says
+    what the loaded ModuleForge can do: check for a feature in its Features,
+    not for a version number.
+    - Run Invoke-MFPreFlight -Snapshot to keep working while the checks run:
+      they check a copy of the project, so it can be edited meanwhile.
     - Add functions with New-MFFunction, not by hand, so the file, its test
       and its folder follow the project's settings.
     - Run Invoke-MFPreFlight before saying work is done, and report what it

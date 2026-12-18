@@ -26,6 +26,7 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'ConvertTo-MFJson.ps1'
+        'Get-MFGitState.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -129,5 +130,89 @@ Describe 'Get-MFProject' {
         $noGit.NextRelease | Should -BeLike "Unknown, as git couldn't read the history*not a git repository*"
         $noGit.LatestRelease | Should -BeNullOrEmpty
         @($noGit.VersionTags).Count | Should -Be 0
+    }
+}
+
+Describe 'Get-MFProject version tags' {
+    BeforeAll{
+        Mock Get-MFNextRelease { [PSCustomObject]@{ Choice = 'Next Prerelease'; Summary = 'Next Prerelease'; LastStable = 'v1.0.0'; Latest = 'v1.1.0-prev002'; Breaking = @(); Features = @() } }
+        Mock Get-MFGitVersionTag { @(
+            [PSCustomObject]@{ Tag = 'v1.1.0-prev002'; Version = [semver]'1.1.0-prev002' }
+            [PSCustomObject]@{ Tag = 'v1.1.0-prev001'; Version = [semver]'1.1.0-prev001' }
+            [PSCustomObject]@{ Tag = 'v1.0.0'; Version = [semver]'1.0.0' }
+            [PSCustomObject]@{ Tag = 'v1.0.0-prev001'; Version = [semver]'1.0.0-prev001' }
+            [PSCustomObject]@{ Tag = 'v0.9.0'; Version = [semver]'0.9.0' }
+        ) }
+        $root = & $newProject 'tags'
+    }
+    It 'Should list only the tags since the last stable release, and that release, saying how many there are in all' {
+        $project = Get-MFProject -ModulePath $root
+        $project.VersionTags.Tag | Should -Be @('v1.1.0-prev002', 'v1.1.0-prev001', 'v1.0.0')
+        $project.VersionTagCount | Should -Be 5
+    }
+    It 'Should list every tag with -AllTags' {
+        (Get-MFProject -ModulePath $root -AllTags).VersionTags.Tag | Should -Be @('v1.1.0-prev002', 'v1.1.0-prev001', 'v1.0.0', 'v1.0.0-prev001', 'v0.9.0')
+    }
+    It 'Should list every tag when there has been no stable release' {
+        Mock Get-MFGitVersionTag { @(
+            [PSCustomObject]@{ Tag = 'v0.1.0-prev002'; Version = [semver]'0.1.0-prev002' }
+            [PSCustomObject]@{ Tag = 'v0.1.0-prev001'; Version = [semver]'0.1.0-prev001' }
+        ) }
+        (Get-MFProject -ModulePath $root).VersionTags.Tag | Should -Be @('v0.1.0-prev002', 'v0.1.0-prev001')
+    }
+}
+
+Describe 'Get-MFProject git state and agent files' {
+    BeforeAll{
+        Mock Get-MFNextRelease { [PSCustomObject]@{ Choice = 'Next Prerelease'; Summary = 'Next Prerelease'; LastStable = 'v1.0.0'; Latest = 'v1.0.0'; Breaking = @(); Features = @() } }
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.0.0'; Version = [semver]'1.0.0' } }
+    }
+    It 'Should give the git state' {
+        Mock Get-MFGitState { [PSCustomObject]@{ Branch = 'feat/thing'; DefaultBranch = 'main'; OnDefaultBranch = $false; Upstream = $null; Ahead = $null; Behind = $null; Staged = 1; Unstaged = 2; Untracked = 3 } }
+        $git = (Get-MFProject -ModulePath (& $newProject 'gitState')).Git
+        $git.Branch | Should -Be 'feat/thing'
+        $git.Untracked | Should -Be 3
+    }
+    It 'Should give no git state, and still the rest, for a project that isn''t a repository' {
+        Mock Get-MFGitState { throw 'not a git repository' }
+        $project = Get-MFProject -ModulePath (& $newProject 'noRepository')
+        $project.Git | Should -BeNullOrEmpty
+        $project.ModuleName | Should -Be 'ProjectModule'
+    }
+    It 'Should say when there''s no AGENTS.md or CONVENTIONS.md' {
+        $files = (Get-MFProject -ModulePath (& $newProject 'noAgentFiles')).AgentFiles
+        $files.AgentsMd | Should -BeFalse
+        $files.Conventions | Should -Be 'Missing'
+    }
+    It 'Should find AGENTS.md, and call a CONVENTIONS.md with no Project facts block the project''s own' {
+        $root = & $newProject 'ownFiles'
+        Set-Content -LiteralPath (Join-Path $root 'AGENTS.md') -Value '# Agents'
+        Set-Content -LiteralPath (Join-Path $root 'CONVENTIONS.md') -Value '# Our conventions'
+        $files = (Get-MFProject -ModulePath $root).AgentFiles
+        $files.AgentsMd | Should -BeTrue
+        $files.Conventions | Should -Be 'Own'
+    }
+    It 'Should give CONVENTIONS.md''s status as Current or Outdated when its Project facts block is ModuleForge''s' {
+        $root = & $newProject 'factsBlock'
+        Set-Content -LiteralPath (Join-Path $root 'CONVENTIONS.md') -Value '# Conventions'
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Status = 'Outdated'; Kind = 'Conventions' } }
+        (Get-MFProject -ModulePath $root).AgentFiles.Conventions | Should -Be 'Outdated'
+    }
+    It 'Should give both as JSON' {
+        Mock Get-MFGitState { [PSCustomObject]@{ Branch = 'main'; DefaultBranch = 'main'; OnDefaultBranch = $true; Upstream = 'origin/main'; Ahead = 0; Behind = 0; Staged = 0; Unstaged = 0; Untracked = 0 } }
+        $read = Get-MFProject -ModulePath (& $newProject 'json') -AsJson | ConvertFrom-Json
+        $read.Git.OnDefaultBranch | Should -BeTrue
+        $read.AgentFiles.Conventions | Should -Be 'Missing'
+        $read.VersionTagCount | Should -Be 1
+    }
+    It 'Should give the fields its schema gives, which Get-MFVersion -Schema reports' {
+        Mock Get-MFGitState { [PSCustomObject]@{ Branch = 'main'; DefaultBranch = 'main'; OnDefaultBranch = $true; Upstream = 'origin/main'; Ahead = 0; Behind = 0; Staged = 0; Unstaged = 0; Untracked = 0 } }
+        $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Get-MFProject.psd1')).Schema
+        $read = Get-MFProject -ModulePath (& $newProject 'schema') -AsJson | ConvertFrom-Json
+        $because = 'a change to the output''s fields needs its schema updated, and its Version raised'
+        @($read.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Keys | Sort-Object) -Because $because
+        @($read.Git.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Git.properties.Keys | Sort-Object) -Because $because
+        @($read.AgentFiles.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.AgentFiles.properties.Keys | Sort-Object) -Because $because
+        @($read.NextReleaseDetail.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.NextReleaseDetail.properties.Keys | Sort-Object) -Because $because
     }
 }

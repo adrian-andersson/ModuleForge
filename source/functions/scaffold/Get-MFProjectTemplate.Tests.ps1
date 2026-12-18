@@ -89,6 +89,12 @@ Describe 'Get-MFProjectTemplate statuses' {
         ($read | Where-Object Path -eq '.github/workflows/buildandrelease.yml').Version | Should -Be '1.4.1'
     }
 
+    It 'Should give each result in the shape its schema gives, which Get-MFVersion -Schema reports' {
+        $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Get-MFProjectTemplate.psd1')).Schema
+        $read = @(Get-MFProjectTemplate -ModulePath $project -AsJson | ConvertFrom-Json)
+        @($read[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Keys | Sort-Object) -Because 'a change to the output''s fields needs its schema updated, and its Version raised'
+    }
+
     It 'Should give the full path, and the template an update would write' {
         $release = & $statusOf $results '.github/workflows/buildandrelease.yml'
         $release.FullPath | Should -Be (Join-Path $project '.github/workflows/buildandrelease.yml')
