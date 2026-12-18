@@ -9,13 +9,21 @@ function Get-MFProject
               the project's facts      its name, where functions and tests go, the CI and optional workflows in use,
                                        its Project Rules, its commit prefixes, and the ModuleForge version CI builds with,
                                        with defaults filled in for settings an older config doesn't have
-              its versions             the latest release, and the last stable one, from the version tags, with every tag
-                                       read as a version, in VersionTags
+              its versions             the latest release, and the last stable one, from the version tags. VersionTags
+                                       lists the tags since the last stable release, and that release, each read as a
+                                       version, newest first: the ones that decide the next version. VersionTagCount says
+                                       how many there are in all, and -AllTags lists every one
               the next release         the Release choice the changes since the last stable release need, as
                                        Invoke-MFPreFlight works it out, with the commits that decided it
               its templates            how many of the files ModuleForge manages are current, outdated, missing or changed,
                                        in Templates, and in TemplateDetail each one that isn't current, with its path in
                                        the project. Get-MFProjectTemplate lists every file, current ones too
+              its git state            in Git: the branch, the default branch and whether it's on it, how far ahead of
+                                       and behind its upstream it is, as of the last fetch, and how many files are
+                                       staged, changed but not staged, and new. Empty when the project isn't a repository
+              its agent files          in AgentFiles: whether AGENTS.md is there, and CONVENTIONS.md's status: Current or
+                                       Outdated when its Project facts block is ModuleForge's, Own when it has none, as the
+                                       file is all the project's own, or Missing
 
             Run from anywhere inside the project. It reads files and git, and runs no tests or builds, so it takes about a
             second. Invoke-MFPreFlight runs the checks. -AsJson returns it all as JSON, for a script or an AI assistant.
@@ -56,8 +64,9 @@ function Get-MFProject
             Get-MFProject -AsJson
 
             #### DESCRIPTION
-            Every field as JSON, including the commits behind the next Release choice and the version tags, for a script
-            or an AI assistant to read without a table cutting anything off.
+            Every field as JSON, including the commits behind the next Release choice, the recent version tags, the git
+            state and the agent files, for a script or an AI assistant to read without a table cutting anything off. One
+            call starts a session.
 
             #### OUTPUT
             {
@@ -68,9 +77,21 @@ function Get-MFProject
                 "Features": [ "3f2a1b9 feat(Get-Thing): adds -Force", "8c1d2e4 feat: Get-Other" ],
                 ...
               },
-              "VersionTags": [ { "Tag": "v1.2.0-prev003", "Version": "1.2.0-prev003" }, ... ],
+              "VersionTags": [ { "Tag": "v1.2.0-prev003", "Version": "1.2.0-prev003" }, ..., { "Tag": "v1.1.0", "Version": "1.1.0" } ],
+              "VersionTagCount": 24,
               ...
+              "Git": { "Branch": "feat/thing", "DefaultBranch": "main", "OnDefaultBranch": false, "Upstream": "origin/feat/thing", "Ahead": 1, "Behind": 0, "Staged": 0, "Unstaged": 1, "Untracked": 1 },
+              "AgentFiles": { "AgentsMd": true, "Conventions": "Current" }
             }
+
+        .EXAMPLE
+            (Get-MFProject -AllTags).VersionTags.Count
+
+            #### DESCRIPTION
+            Every version tag, not only those since the last stable release.
+
+            #### OUTPUT
+            24
 
         .NOTES
             Author: Adrian Andersson
@@ -86,6 +107,9 @@ function Get-MFProject
         #Return JSON, with every field and versions as text, for a script or an AI assistant to read
         [Parameter()]
         [switch]$AsJson,
+        #List every version tag, not only those since the last stable release and that release
+        [Parameter()]
+        [switch]$AllTags,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -124,6 +148,15 @@ function Get-MFProject
             $gitNote = "git couldn't read the history: $($_.Exception.Message)"
             write-verbose $gitNote
         }
+        $versionTagCount = $versionTags.Count
+        #The tags that decide the next version: those since the last stable release, and that release. Older ones were
+        #most of a long-lived project's output, read at the start of every session for nothing
+        if(!$AllTags)
+        {
+            $lastStable = [Array]::FindIndex([object[]]$versionTags, [Predicate[object]]{ param($Tag) !$Tag.Version.PreReleaseLabel })
+            if($lastStable -ge 0){ $versionTags = @($versionTags[0..$lastStable]) }
+        }
+        $gitState = try{ Get-MFGitState -ModulePath $root -ErrorAction Stop }catch{ write-verbose "No git state: $($_.Exception.Message)" }
 
         $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile)
         $count = @{}
@@ -145,10 +178,20 @@ function Get-MFProject
         $result.NextRelease = $(if($next){ $next.Summary }else{ "Unknown, as $gitNote" })
         $result.NextReleaseDetail = $next
         $result.VersionTags = $versionTags
+        $result.VersionTagCount = $versionTagCount
         $result.Templates = $templateSummary
         #Only the files that need a look, with their paths in the project. The summary counts the rest, and Get-MFProjectTemplate
         #lists every file, with its full path and source. Every project pays for this on each call, so it stays short
         $result.TemplateDetail = @($templates | Where-Object { $_.Status -notin 'Current', 'NotEnabled' } | Select-Object -Property Path, Status, Version, Platform, Kind, Name, Note)
+        $result.Git = $gitState
+        #CONVENTIONS.md's status from its Project facts block, which only a file from Add-MFConventions has
+        $conventions = $templates.Where({ $_.Kind -eq 'Conventions' }, 'First')[0]
+        $result.AgentFiles = [PSCustomObject][ordered]@{
+            AgentsMd = Test-Path -LiteralPath (Join-Path -Path $root -ChildPath 'AGENTS.md') -PathType Leaf
+            Conventions = if($conventions -and $conventions.Status -in 'Current', 'Outdated'){ $conventions.Status }
+                          elseif(Test-Path -LiteralPath (Join-Path -Path $root -ChildPath 'CONVENTIONS.md') -PathType Leaf){ 'Own' }
+                          else{ 'Missing' }
+        }
         if($AsJson){ [PSCustomObject]$result | ConvertTo-MFJson }else{ [PSCustomObject]$result }
     }
 }
