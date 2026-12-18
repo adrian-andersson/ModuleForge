@@ -17,6 +17,7 @@ BeforeAll{
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
+        'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }
     . (join-path -path $projectRoot -childPath 'tests/fixtures/GitRepoFixture.ps1')
@@ -105,6 +106,33 @@ Describe 'Test-MFCommitMessage' {
     }
 }
 
+Describe 'Test-MFCommitMessage -AsJson' {
+    It 'gives one message as a JSON array of one' {
+        $json = Test-MFCommitMessage 'feat(Get-Thing): adds -Force' -ModulePath $elsewhere -AsJson
+        $json | Should -BeOfType [string]
+        $json.TrimStart() | Should -BeLike '`[*'
+        $read = @($json | ConvertFrom-Json)
+        $read.Count | Should -Be 1
+        $read[0].Outcome | Should -Be 'Listed'
+        $read[0].Heading | Should -Be 'New Features'
+        $read[0].Scope | Should -Be 'Get-Thing'
+    }
+
+    It 'gives every message from the pipeline in one array' {
+        $json = @("feat: one`n`nA body line", 'oops') | Test-MFCommitMessage -ModulePath $elsewhere -AsJson
+        @($json).Count | Should -Be 1 -Because 'it''s one JSON document, not one for each message'
+        $read = @($json | ConvertFrom-Json)
+        $read.Valid | Should -Be @($true, $false)
+    }
+
+    It 'gives the fields its schema gives, which Get-MFVersion -Schema reports' {
+        $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Test-MFCommitMessage.psd1')).Schema
+        $read = @(Test-MFCommitMessage 'feature: adds -Force' -ModulePath $elsewhere -AsJson | ConvertFrom-Json)
+        @($read[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Keys | Sort-Object) -Because 'a change to the output''s fields needs its schema updated, and its Version raised'
+        $read[0].Outcome | Should -BeIn $schema.items.properties.Outcome.enum
+    }
+}
+
 Describe 'Test-MFCommitMessage in a git repository' {
     BeforeAll{
         #A project released as v1.0.0 with Get-Old, and a branch that adds Get-New
@@ -171,6 +199,16 @@ Describe 'Test-MFCommitMessage in a git repository' {
 
         It 'returns nothing for a range with no commits' {
             @(Test-MFCommitMessage -Range HEAD..HEAD -ModulePath $repo).Count | Should -Be 0
+        }
+
+        It 'gives an empty JSON array for a range with no commits, with -AsJson' {
+            (Test-MFCommitMessage -Range HEAD..HEAD -ModulePath $repo -AsJson) -replace '\s' | Should -Be '[]'
+        }
+
+        It 'gives every commit in one JSON array, with -AsJson' {
+            $read = @(Test-MFCommitMessage -Range main..HEAD -ModulePath $repo -AsJson | ConvertFrom-Json)
+            $read.Subject | Should -Be $results.Subject
+            $read.Commit | Should -Be $results.Commit
         }
 
         It 'throws for a range git can''t read' {

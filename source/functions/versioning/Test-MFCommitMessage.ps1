@@ -23,6 +23,9 @@ function Test-MFCommitMessage
             -Range checks every commit in a git range at once, such as a branch's commits, leaving out merges, newest
             first, each with its short hash as Commit.
 
+            -AsJson returns every result as one JSON array, even for one message, for a script or an AI assistant.
+            Get-MFVersion -Schema Test-MFCommitMessage gives its shape.
+
         .EXAMPLE
             Test-MFCommitMessage 'feat(Get-Thing): adds -Force'
 
@@ -65,9 +68,27 @@ function Test-MFCommitMessage
             #### DESCRIPTION
             Checks every commit on the current branch, and shows the ones to fix or reconsider before pushing.
 
+        .EXAMPLE
+            Test-MFCommitMessage 'feat(Get-Thing): adds -Force' -AsJson
+
+            #### DESCRIPTION
+            The same check, as JSON: an array with one result for each message or commit.
+
+            #### OUTPUT
+            [
+              {
+                "Valid": true,
+                "Subject": "feat(Get-Thing): adds -Force",
+                "Outcome": "Listed",
+                "Heading": "New Features",
+                ...
+              }
+            ]
+
         .OUTPUTS
             [PSCustomObject] - Valid, Subject, Outcome (Listed, Breaking, LeftOut, Skipped, NoPrefix or UnknownPrefix),
             Heading, Prefix, Scope, Breaking, Reason, Suggestion, Notes and Commit (the short hash, with -Range)
+            [string] - with -AsJson, a JSON array of the same
 
         .NOTES
             Author: Adrian Andersson
@@ -87,6 +108,9 @@ function Test-MFCommitMessage
         #Where to look for the project, for its prefixes. The current folder by default
         [Parameter()]
         [string]$ModulePath = $(Get-Location).Path,
+        #Return every result as one JSON array, for a script or an AI assistant to read
+        [Parameter()]
+        [switch]$AsJson,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -125,6 +149,8 @@ function Test-MFCommitMessage
             performance = 'perf'; refactoring = 'refactor'
             build = 'ci'; pipeline = 'ci'; chores = 'chore'; tidy = 'chore'
         }
+        #With -AsJson, every message from the pipeline goes in one array, written at the end
+        $results = [Collections.Generic.List[psobject]]::new()
     }
     process{
         #One message, or every commit in the range, read the same way
@@ -218,7 +244,7 @@ function Test-MFCommitMessage
                 }
             }
 
-            [PSCustomObject]@{
+            $checked = [PSCustomObject]@{
                 Valid      = $outcome -notin 'NoPrefix','UnknownPrefix'
                 Subject    = $subject
                 Outcome    = $outcome
@@ -231,6 +257,14 @@ function Test-MFCommitMessage
                 Notes      = $notes.ToArray()
                 Commit     = $item.Commit
             }
+            if($AsJson){ $results.Add($checked) }else{ $checked }
+        }
+    }
+    end{
+        if($AsJson)
+        {
+            write-verbose "$($results.Count) results as JSON"
+            ConvertTo-MFJson -InputObject $results.ToArray()
         }
     }
 }
