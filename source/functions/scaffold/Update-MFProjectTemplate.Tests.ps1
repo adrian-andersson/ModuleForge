@@ -44,7 +44,7 @@ Describe 'Update-MFProjectTemplate' {
             '.github/workflows/buildandrelease.yml' = 'name: release v1'
             '.github/PULL_REQUEST_TEMPLATE.md'      = 'my own template'
         }
-        $results = @(Update-MFProjectTemplate -ModulePath $project -WarningVariable warnings)
+        $results = @(Update-MFProjectTemplate -ModulePath $project -WarningVariable warnings -InformationVariable information)
     }
 
     It 'Should replace an Outdated file with this ModuleForge''s template' {
@@ -59,11 +59,19 @@ Describe 'Update-MFProjectTemplate' {
         $results.Where({ $_.Path -eq 'scripts/Invoke-MFPester.ps1' }).Action | Should -Be 'Added'
     }
 
-    It 'Should leave a Customised file, and write the template beside it as .new, with a warning' {
+    It 'Should keep a Customised file as it is, with no .new file and no warning' {
         & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'my own template'
-        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md.new' | Should -Be 'short template v2'
-        $results.Where({ $_.Path -eq '.github/PULL_REQUEST_TEMPLATE.md' }).Action | Should -Be 'WroteNew'
-        "$warnings" | Should -BeLike '*PULL_REQUEST_TEMPLATE.md has your changes*PULL_REQUEST_TEMPLATE.md.new*'
+        Test-Path (Join-Path $project '.github/PULL_REQUEST_TEMPLATE.md.new') | Should -BeFalse
+        $kept = $results.Where({ $_.Path -eq '.github/PULL_REQUEST_TEMPLATE.md' })
+        $kept.Action | Should -Be 'Kept'
+        $kept.Was | Should -Be 'Customised'
+        $warnings | Should -BeNullOrEmpty
+    }
+
+    It 'Should say once how many files it kept, and how to compare them' {
+        $kept = @($information.Where({ $_.Tags -contains 'Kept' }))
+        $kept.Count | Should -Be 1
+        "$($kept[0].MessageData)" | Should -Be "1 file has your changes, so it's kept as it is. Add -WriteNew to write ModuleForge's template beside each as a .new file, to compare"
     }
 
     It 'Should leave a Current file alone, and not turn on optional workflows' {
@@ -77,7 +85,32 @@ Describe 'Update-MFProjectTemplate' {
     }
 
     It 'Should do nothing more when run again' {
-        @(Update-MFProjectTemplate -ModulePath $project).Where({ $_.Action -ne 'WroteNew' }) | Should -BeNullOrEmpty
+        @(Update-MFProjectTemplate -ModulePath $project).Where({ $_.Action -ne 'Kept' }) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Update-MFProjectTemplate -WriteNew' {
+    BeforeAll{
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'writeNew' -Files @{
+            '.github/workflows/buildandrelease.yml' = 'name: release v1'
+            '.github/PULL_REQUEST_TEMPLATE.md'      = 'my own template'
+        }
+        $results = @(Update-MFProjectTemplate -ModulePath $project -WriteNew -WarningVariable warnings -InformationVariable information)
+    }
+
+    It 'Should write the template beside a Customised file as .new, leaving the file as it is' {
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md' | Should -Be 'my own template'
+        & $textOf $project '.github/PULL_REQUEST_TEMPLATE.md.new' | Should -Be 'short template v2'
+        $results.Where({ $_.Path -eq '.github/PULL_REQUEST_TEMPLATE.md' }).Action | Should -Be 'WroteNewBeside'
+    }
+
+    It 'Should still update the other files' {
+        $results.Where({ $_.Path -eq '.github/workflows/buildandrelease.yml' }).Action | Should -Be 'Updated'
+    }
+
+    It 'Should warn and inform about nothing, as the .new files were asked for' {
+        $warnings | Should -BeNullOrEmpty
+        $information.Where({ $_.Tags -contains 'Kept' }) | Should -BeNullOrEmpty
     }
 }
 
@@ -95,7 +128,7 @@ Describe 'Update-MFProjectTemplate -WhatIf' {
             '.github/workflows/buildandrelease.yml' = 'name: release v1'
             '.github/PULL_REQUEST_TEMPLATE.md'      = 'my own template'
         }
-        $null = Update-MFProjectTemplate -ModulePath $project -WhatIf
+        $null = Update-MFProjectTemplate -ModulePath $project -WriteNew -WhatIf
         & $textOf $project '.github/workflows/buildandrelease.yml' | Should -Be 'name: release v1'
         Test-Path (Join-Path $project '.github/PULL_REQUEST_TEMPLATE.md.new') | Should -BeFalse
         Test-Path (Join-Path $project 'scripts') | Should -BeFalse

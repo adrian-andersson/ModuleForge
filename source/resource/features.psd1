@@ -27,6 +27,7 @@
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }
+    'Templates.WriteNew'               = @{ Command = 'Update-MFProjectTemplate'; Parameter = 'WriteNew' }
     'TestScope.Affected'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Affected' }
     'TestScope.Changed'                = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Changed' }
     'Version.Schema'                   = @{ Command = 'Get-MFVersion'; Parameter = 'Schema' }
