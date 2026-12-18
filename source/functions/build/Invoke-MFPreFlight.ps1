@@ -30,6 +30,9 @@ function Invoke-MFPreFlight
                              rules, then each finding's file and line, up to 50. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
                              the file and line of its first 20 findings. Findings are advisory, as there
+              Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
+                             files with no test, and private functions nothing calls. The Detail gives each check, with
+                             its first 20 findings. Findings, never Failed, as each is for a person to decide on
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
@@ -72,6 +75,7 @@ function Invoke-MFPreFlight
             Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
             Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
+            Audit        Findings 00:00:01 1 file with no test
             Build        Passed   00:00:04 0.0.0-zprev004
             BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
             NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, then Promote to Stable once it's tested and nothing else is coming for the series. 2 new features since v1.1.0
@@ -179,7 +183,7 @@ function Invoke-MFPreFlight
         [string]$ModulePath,
         #Checks to leave out
         [Parameter()]
-        [ValidateSet('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes')]
+        [ValidateSet('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes')]
         [string[]]$Skip,
         #The release notes to preview: a prerelease's, since the last release, or a stable release's, since the last stable one
         [Parameter()]
@@ -308,7 +312,7 @@ $failedTestLines = {
         #With -AsJson, the results are returned together at the end
         $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
-        $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
+        $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
         $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
@@ -623,6 +627,36 @@ if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvaila
                     $status = if($sets.Status -contains 'Failed'){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
                     $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
                     & $newResult $step $status $summary $sets
+                }
+                'Audit' {
+                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
+                    if(!(Test-Path -LiteralPath $script))
+                    {
+                        & $newResult $step 'Skipped' 'scripts/Invoke-MFModuleAudit.ps1 is missing. Update-MFProjectTemplate adds it'
+                        continue
+                    }
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
+`$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
+#Each check's first 20 findings, by their path from the project root
+`$result = @{ Checks = @(`$r.Checks | ForEach-Object {
+    `$all = @(`$_.Findings)
+    `$where = @(`$all | Select-Object -First 20 | ForEach-Object { '{0}: {1}' -f `$_.Path, `$_.Reason }) + @(if(`$all.Count -gt 20){ "and `$(`$all.Count - 20) more" })
+    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; Where = `$where }
+}) }
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    $checks = @($run.Checks)
+                    $count = @{}
+                    foreach($auditCheck in $checks){ $count[$auditCheck.Name] = [int]$auditCheck.Findings }
+                    $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
+                    $summary = @(
+                        if($count['LeftOut']){ "$(& $plural $count['LeftOut'] 'file' 'files') the build leaves out" }
+                        if($count['Untested']){ & $plural $count['Untested'] 'file with no test' 'files with no test' }
+                        if($count['Uncalled']){ "$(& $plural $count['Uncalled'] 'private function' 'private functions') nothing calls" }
+                    ) -join ', '
+                    if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, and every private function is called' }
+                    $status = if($checks.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
+                    & $newResult $step $status $summary $checks
                 }
                 'Build' {
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"

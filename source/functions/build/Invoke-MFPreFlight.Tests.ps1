@@ -49,7 +49,7 @@ BeforeAll{
         if(!$NoScripts)
         {
             $null = New-Item -ItemType Directory -Path (Join-Path $root 'scripts')
-            $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFPester.ps1'), (Join-Path $root 'scripts/Invoke-MFProjectRules.ps1')
+            $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFPester.ps1'), (Join-Path $root 'scripts/Invoke-MFProjectRules.ps1'), (Join-Path $root 'scripts/Invoke-MFModuleAudit.ps1')
         }
         if(!$NoBuildTest){ $null = New-Item -ItemType Directory -Path (Join-Path $root 'buildTest') }
         $root
@@ -61,13 +61,14 @@ BeforeAll{
             '*Invoke-MFPester.ps1*'       { [PSCustomObject]@{ Passed = 10; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 95; FailedTests = @() } }
             '*Invoke-ScriptAnalyzer*'     { [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 0; Informations = 0; Top = @() } }
             '*Invoke-MFProjectRules.ps1*' { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } }
+            '*Invoke-MFModuleAudit.ps1*'  { [PSCustomObject]@{ Checks = @('LeftOut', 'Untested', 'Uncalled' | ForEach-Object { [PSCustomObject]@{ Name = $_; Status = 'Clean'; Findings = 0; Where = @() } }) } }
             '*Invoke-MFBuildPreRelease*'  { [PSCustomObject]@{ Version = '0.0.0-zprev003' } }
             '*buildTest*'                 { [PSCustomObject]@{ Passed = 5; Failed = 0; Result = 'Passed'; FailedContainers = 0; FailedTests = @() } }
         }
     }
     $statusOf = { param($Results, $Step) $Results.Where({ $_.Step -eq $Step }, 'First')[0] }
     #-Skip (& $skipAllBut 'ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes') every check but those given, so each test runs only what it's about
-    $allSteps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes')
+    $allSteps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes')
     $skipAllBut = { param([string[]]$Keep) $allSteps.Where({ $_ -notin $Keep }) }
 }
 
@@ -92,7 +93,7 @@ Describe 'Invoke-MFPreFlight when everything passes' {
         $results.Step | Should -Be $allSteps
     }
 
-    It 'Should pass <_>' -ForEach @('Templates','Commits','Tests','Lint','ProjectRules','Build','BuildTest','NextRelease','ReleaseNotes') {
+    It 'Should pass <_>' -ForEach @('Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes') {
         (& $statusOf $results $_).Status | Should -Be 'Passed'
     }
 
@@ -113,7 +114,7 @@ Describe 'Invoke-MFPreFlight when everything passes' {
     }
 
     It 'Should run each check but the release notes in a new process, from the project root' {
-        Should -Invoke Invoke-MFChildPowerShell -Times 5 -Exactly -Scope Describe -ParameterFilter { $WorkingDirectory -eq $project }
+        Should -Invoke Invoke-MFChildPowerShell -Times 6 -Exactly -Scope Describe -ParameterFilter { $WorkingDirectory -eq $project }
     }
 
     It 'Should give each result in the shape its schema gives, which Get-MFVersion -Schema reports' {
@@ -306,9 +307,9 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
         Mock Invoke-MFChildPowerShell $passingRun
     }
 
-    It 'Should skip the tests and Project Rules, pointing to Update-MFProjectTemplate, when their scripts are missing' {
-        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'noScripts' -NoScripts) -Skip (& $skipAllBut 'Tests','ProjectRules'))
-        foreach($step in 'Tests','ProjectRules')
+    It 'Should skip the tests, Project Rules and the audit, pointing to Update-MFProjectTemplate, when their scripts are missing' {
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'noScripts' -NoScripts) -Skip (& $skipAllBut 'Tests','ProjectRules','Audit'))
+        foreach($step in 'Tests','ProjectRules','Audit')
         {
             (& $statusOf $results $step).Status | Should -Be 'Skipped'
             (& $statusOf $results $step).Summary | Should -BeLike '*Update-MFProjectTemplate*'
@@ -338,6 +339,30 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
         $buildTest = & $statusOf @(Invoke-MFPreFlight -ModulePath $root -Skip (& $skipAllBut 'Build','BuildTest')) 'BuildTest'
         $buildTest.Status | Should -Be 'Skipped'
         $buildTest.Summary | Should -BeLike 'No `*.Tests.ps1 in buildTest/*'
+    }
+
+    It 'Should report the audit''s findings as Findings, never Failed, with each check''s first findings in the Detail' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @(
+            [PSCustomObject]@{ Name = 'LeftOut'; Status = 'Findings'; Findings = 1; Where = @('source/private/Get-Thing.txt: Not a .ps1 file, so the build leaves it out') }
+            [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 2; Where = @('source/functions/Get-A.ps1: No Get-A.Tests.ps1 in source or tests', 'source/functions/Get-B.ps1: No Get-B.Tests.ps1 in source or tests') }
+            [PSCustomObject]@{ Name = 'Uncalled'; Status = 'Clean'; Findings = 0; Where = @() }
+        ) } } -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*' }
+        $audit = @(Invoke-MFPreFlight -ModulePath (& $newProject 'auditFindings') -Skip (& $skipAllBut 'Audit'))[0]
+        $audit.Status | Should -Be 'Findings'
+        $audit.Summary | Should -Be '1 file the build leaves out, 2 files with no test'
+        $audit.Detail[1].Where | Should -Contain 'source/functions/Get-B.ps1: No Get-B.Tests.ps1 in source or tests'
+        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*-ProjectPath*' }
+    }
+
+    It 'Should say the audit found nothing when every check is clean' {
+        $audit = @(Invoke-MFPreFlight -ModulePath (& $newProject 'auditClean') -Skip (& $skipAllBut 'Audit'))[0]
+        $audit.Status | Should -Be 'Passed'
+        $audit.Summary | Should -Be 'Nothing left out of the build, every file has a test, and every private function is called'
+    }
+
+    It 'Should name one private function nothing calls in the singular' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @([PSCustomObject]@{ Name = 'Uncalled'; Status = 'Findings'; Findings = 1; Where = @('x') }) } } -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*' }
+        (@(Invoke-MFPreFlight -ModulePath (& $newProject 'auditOne') -Skip (& $skipAllBut 'Audit'))[0]).Summary | Should -Be '1 private function nothing calls'
     }
 
     It 'Should skip Project Rules when the project has none' {
