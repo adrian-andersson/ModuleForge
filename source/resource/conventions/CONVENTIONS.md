@@ -119,7 +119,7 @@ Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, 
 
 ### Testing on more platforms
 
-The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. `pesterTest.yml` has an optional Windows and macOS job, commented out, and a module whose **Runs on** is lower than 7 needs a job on that version too: see the [FAQ](https://adrian-andersson.github.io/ModuleForge/faq.html#cicd-and-runners). A workflow changed like this is the project's own from then on, and `Update-MFProjectTemplate` writes ModuleForge's next version beside it, as a `.new` file.
+The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. `pesterTest.yml` has an optional Windows and macOS job, commented out, and a module whose **Runs on** is lower than 7 needs a job on that version too: see the [FAQ](https://adrian-andersson.github.io/ModuleForge/faq.html#cicd-and-runners). A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` keeps it as it is, and `-WriteNew` writes ModuleForge's next version beside it, as a `.new` file, to compare.
 
 **In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there.
 
@@ -247,7 +247,7 @@ If the Project facts list no Project Rules, and you don't plan to add any, delet
 
 ## Workflows, pipelines and support files
 
-ModuleForge gives the project its workflows, pipelines and `scripts/`, listed in the [Project facts](#project-facts). `Get-MFProjectTemplate` shows which are current, outdated or changed by you, and `Update-MFProjectTemplate` updates them. `Add-MFProjectWorkflow -Name <Name>` turns on an optional one. Change a ModuleForge file only when you mean to, as `Update-MFProjectTemplate` then writes its new version beside yours as a `.new` file, for you to compare, rather than updating it.
+ModuleForge gives the project its workflows, pipelines and `scripts/`, listed in the [Project facts](#project-facts). `Get-MFProjectTemplate` shows which are current, outdated or changed by you, and `Update-MFProjectTemplate` updates them. `Add-MFProjectWorkflow -Name <Name>` turns on an optional one. Change a ModuleForge file only when you mean to, as `Update-MFProjectTemplate` then keeps yours as it is, rather than updating it. `Update-MFProjectTemplate -WriteNew` writes its new version beside yours as a `.new` file, for you to compare.
 
 ---
 
@@ -275,7 +275,7 @@ and each new public function has help with an `.EXAMPLE`.
 
 - `build/`: build output
 - `docs/functions/`, if the project has a docs site: generated from the help in your functions, so change the help instead
-- the files ModuleForge manages, such as the workflows and `scripts/`, except deliberately. `Update-MFProjectTemplate` updates them, and writes a `.new` file beside any you've changed
+- the files ModuleForge manages, such as the workflows and `scripts/`, except deliberately. `Update-MFProjectTemplate` updates them, and keeps any you've changed as they are
 - the Project facts block in this file: change the settings instead, with `Update-MFProject`
 - the pins in `BuildDependencies.psd1`, unless that's the change
 - version tags

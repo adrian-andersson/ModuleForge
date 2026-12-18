@@ -106,9 +106,10 @@ LONG DESCRIPTION
         Shows which workflows, scripts and Project Rules files are current,
         outdated or changed by you.
     Update-MFProjectTemplate
-        Updates outdated ones, and writes a .new file beside each one you've
-        changed, to compare. Also brings the Project facts in CONVENTIONS.md
-        up to date, leaving the rest of that file alone.
+        Updates outdated ones, and keeps each one you've changed as it is.
+        -WriteNew writes ModuleForge's template beside each of those as a .new
+        file, to compare. Also brings the Project facts in CONVENTIONS.md up to
+        date, leaving the rest of that file alone.
     Add-MFProjectWorkflow -Name BuildTest
         Turns on an optional workflow. Others are DocsUpdate,
         PSGalleryRelease, ProjectRules and, in beta, ReleaseHandover, which
@@ -133,7 +134,8 @@ LONG DESCRIPTION
     - Change settings with Update-MFProject, never by editing
       moduleForgeConfig.xml.
     - Don't edit the files ModuleForge manages to update them. Use
-      Update-MFProjectTemplate, and bring changes across from the .new files.
+      Update-MFProjectTemplate, and for one you've changed, bring changes
+      across from the .new file Update-MFProjectTemplate -WriteNew writes.
     - Don't release or publish. Releases are run by hand.
 
 SEE ALSO

@@ -8,8 +8,9 @@ function Update-MFProjectTemplate
             Updates each file Get-MFProjectTemplate reports, by its Status:
               Outdated     replaced with this ModuleForge's template, as it's unchanged from an earlier one
               Missing      added
-              Customised   left as it is, with this ModuleForge's template written beside it as a .new file, such as
-                           buildandrelease.yml.new, to compare and bring across what you need. Then delete the .new file
+              Customised   kept as it is, as it's yours. With -WriteNew, this ModuleForge's template is written beside
+                           it as a .new file, such as buildandrelease.yml.new, to compare and bring across what you
+                           need. Then delete the .new file
               Leftover     a .example file from an earlier ModuleForge, left alone with a warning saying whether to
                            delete it, or turn its workflow on with Add-MFProjectWorkflow
               Current and NotEnabled files are left alone. Add-MFProjectWorkflow turns on an optional workflow.
@@ -33,22 +34,32 @@ function Update-MFProjectTemplate
 
             #### OUTPUT
             What if: Performing the operation "Update to ModuleForge's template" on target ".github/workflows/pesterTest.yml".
-            What if: Performing the operation "Write ModuleForge's template beside it, as a .new file" on target ".github/workflows/buildandrelease.yml".
+            What if: Performing the operation "Add ModuleForge's template" on target "scripts/Get-MFTestDependency.ps1".
 
         .EXAMPLE
             Update-MFProjectTemplate
 
             #### DESCRIPTION
-            Updates the project in the current folder.
+            Updates the project in the current folder, keeping the workflow that has your changes as it is.
 
             #### OUTPUT
-            WARNING: .github/workflows/buildandrelease.yml has your changes, so ModuleForge's template is beside it as buildandrelease.yml.new.
+            Path                                    Action  Was
+            ----                                    ------  ---
+            .github/workflows/buildandrelease.yml   Kept    Customised
+            .github/workflows/pesterTest.yml        Updated Outdated (1.5.2)
+            scripts/Get-MFTestDependency.ps1        Added   Missing
 
-            Path                                    Action
-            ----                                    ------
-            .github/workflows/buildandrelease.yml   WroteNew
-            .github/workflows/pesterTest.yml        Updated
-            scripts/Get-MFTestDependency.ps1        Added
+        .EXAMPLE
+            Update-MFProjectTemplate -WriteNew
+
+            #### DESCRIPTION
+            Also writes ModuleForge's template beside each file that has your changes, to compare with yours. Bring
+            across what you need, then delete the .new files.
+
+            #### OUTPUT
+            Path                                    Action         Was
+            ----                                    ------         ---
+            .github/workflows/buildandrelease.yml   WroteNewBeside Customised
 
         .NOTES
             Author: Adrian Andersson
@@ -61,6 +72,8 @@ function Update-MFProjectTemplate
         [Parameter(ValueFromPipelineByPropertyName)]
         [alias('Path')]
         [string]$ModulePath = $(Get-Location).Path,
+        #Write ModuleForge's template beside each file that has your changes, as a .new file, to compare
+        [switch]$WriteNew,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -72,6 +85,7 @@ function Update-MFProjectTemplate
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
+        $kept = 0
         foreach($template in Get-MFProjectTemplate -ModulePath $ModulePath -ConfigFile $ConfigFile)
         {
             $action = $null
@@ -110,11 +124,14 @@ function Update-MFProjectTemplate
                     }
                 }
                 'Customised' {
-                    if($PSCmdlet.ShouldProcess($template.Path, "Write ModuleForge's template beside it, as a .new file"))
+                    #A customised file is the project's own, so it's only compared when asked
+                    if(!$WriteNew)
                     {
+                        $kept++
+                        $action = 'Kept'
+                    }elseif($PSCmdlet.ShouldProcess($template.Path, "Write ModuleForge's template beside it, as a .new file")){
                         Copy-Item -LiteralPath $template.Source -Destination "$($template.FullPath).new" -Force
-                        Write-Warning "$($template.Path) has your changes, so ModuleForge's template is beside it as $(Split-Path -Path $template.Path -Leaf).new. Bring across what you need, then delete the .new file"
-                        $action = 'WroteNew'
+                        $action = 'WroteNewBeside'
                     }
                 }
                 'Leftover' {
@@ -133,6 +150,11 @@ function Update-MFProjectTemplate
                     Was    = $(if($template.Version){ "$($template.Status) ($($template.Version))" }else{ $template.Status })
                 }
             }
+        }
+        if($kept)
+        {
+            $files = if($kept -eq 1){ "1 file has your changes, so it's kept as it is" }else{ "$kept files have your changes, so they're kept as they are" }
+            Write-Information "$files. Add -WriteNew to write ModuleForge's template beside each as a .new file, to compare" -Tags 'Kept'
         }
     }
 }
