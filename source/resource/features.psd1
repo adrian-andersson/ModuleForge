@@ -18,6 +18,8 @@
     'Project.AgentFiles'               = @{ Command = 'Get-MFProject'; Output = 'AgentFiles' }
     'Project.AllTags'                  = @{ Command = 'Get-MFProject'; Parameter = 'AllTags' }
     'Project.AsJson'                   = @{ Command = 'Get-MFProject'; Parameter = 'AsJson' }
+    'Project.Audit'                    = @{ Command = 'Get-MFProject'; Parameter = 'Audit' }
+    'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }

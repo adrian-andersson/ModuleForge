@@ -32,6 +32,10 @@ function Get-MFProject
                                        asking PSGallery for the newest. Unknown when not run from the ModuleForge module
               its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                                        runs write at the project's root. Empty when the project isn't a repository
+              its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
+                                       and private functions nothing calls, from ModuleForge's own copy of
+                                       scripts/Invoke-MFModuleAudit.ps1. Empty without -Audit, so an ordinary call
+                                       stays fast
 
             Run from anywhere inside the project. It reads files and git, and runs no tests or builds, so it takes about a
             second. Invoke-MFPreFlight runs the checks. -AsJson returns it all as JSON, for a script or an AI assistant.
@@ -104,6 +108,18 @@ function Get-MFProject
             #### OUTPUT
             24
 
+        .EXAMPLE
+            (Get-MFProject -Audit).Audit.Findings
+
+            #### DESCRIPTION
+            What the audit finds: files the build leaves out, files with no test, and private functions nothing calls.
+
+            #### OUTPUT
+            Path                            Name          Reason
+            ----                            ----          ------
+            source/private/Get-Thing.txt    Get-Thing.txt Not a .ps1 file, so the build leaves it out
+            source/functions/Get-Report.ps1 Get-Report    No Get-Report.Tests.ps1 in source or tests
+
         .NOTES
             Author: Adrian Andersson
     #>
@@ -121,6 +137,9 @@ function Get-MFProject
         #List every version tag, not only those since the last stable release and that release
         [Parameter()]
         [switch]$AllTags,
+        #Audit the source: files the build leaves out, files with no test, and private functions nothing calls
+        [Parameter()]
+        [switch]$Audit,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -221,6 +240,12 @@ function Get-MFProject
         $result.CommandPrefix = Get-MFCommandPrefix -ModulePath $root -ConfigFile $ConfigFile
         $result.ModuleForgePinStatus = $pinStatus
         $result.IgnoredOutputs = $ignoredOutputs
+        #ModuleForge's own copy, so it works before the project's templates are updated. Behind a switch, as it parses the source
+        $result.Audit = if($Audit)
+        {
+            $auditScript = Join-Path -Path $resourceFolder -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
+            @((& $auditScript -ProjectPath $root).Checks)
+        }
         if($AsJson){ [PSCustomObject]$result | ConvertTo-MFJson }else{ [PSCustomObject]$result }
     }
 }
