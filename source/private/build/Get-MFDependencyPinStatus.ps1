@@ -13,6 +13,8 @@ function Get-MFDependencyPinStatus
                 module could not be installed, so a range naming a prerelease, such as '[1.5.0-prev005, 2.0.0)', needs
                 prerelease = 'true'
               - prerelease = 'true' and prerelease = $true both allow prereleases. 'false' is the same as leaving it out
+              - A stable version in use with prerelease = 'true' is a Warning: CI builds with the newest prerelease it
+                allows, which may be the next series's, rather than the stable version in use
 
             Gives a Status, Passed or Warning, and a Summary, for Invoke-MFPreFlight to report.
 
@@ -58,6 +60,11 @@ function Get-MFDependencyPinStatus
 
         if(!$range)
         {
+            #A stable version in use, but CI takes the newest prerelease, which may be the next series's
+            if($allowsPrerelease -and !$Version.PreReleaseLabel)
+            {
+                return & $result 'Warning' "$Version is stable, but BuildDependencies.psd1 has prerelease = 'true' for $ModuleName with no version, so CI builds with the latest prerelease. Pin a stable range, such as '[$Version, $($Version.Major + 1).0.0)', without prerelease = 'true', to keep CI on stable versions"
+            }
             $latest = if($allowsPrerelease){ 'the latest, prereleases included' }else{ 'the latest stable version' }
             return & $result 'Passed' "$Version. BuildDependencies.psd1 doesn't pin a version of $ModuleName, so CI installs $latest"
         }
@@ -88,6 +95,11 @@ function Get-MFDependencyPinStatus
         if(!$inRange)
         {
             return & $result 'Warning' "$Version, outside BuildDependencies.psd1's $range pin, so CI builds with another version"
+        }
+        if($allowsPrerelease -and !$Version.PreReleaseLabel)
+        {
+            #The range may hold the next series's prereleases, which CI would take over this stable version
+            return & $result 'Warning' "$Version is stable, but BuildDependencies.psd1 pins $range with prerelease = 'true', so CI builds with the newest in that range, which may be a prerelease, such as the next series's. Pin a stable range, such as '[$Version, $($Version.Major + 1).0.0)', without prerelease = 'true', to keep CI on stable versions"
         }
         if($Version.PreReleaseLabel -and !$allowsPrerelease)
         {

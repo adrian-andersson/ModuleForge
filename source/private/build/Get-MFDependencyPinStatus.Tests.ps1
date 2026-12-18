@@ -18,7 +18,11 @@ Describe 'Get-MFDependencyPinStatus' {
     #What PSResourceGet 1.2.1 installs for each, from Install-PSResource -RequiredResource against PSGallery
     It 'Should give <Expected> for <Version> with <Case>' -ForEach @(
         @{ Case = 'no pin'; Version = '1.5.0-prev011'; Pin = $null; Expected = 'Passed'; Like = '*the latest stable version' }
-        @{ Case = 'no version, prereleases allowed'; Version = '1.5.0'; Pin = @{ prerelease = 'true' }; Expected = 'Passed'; Like = '*prereleases included' }
+        @{ Case = 'no version, prereleases allowed'; Version = '1.5.0-prev011'; Pin = @{ prerelease = 'true' }; Expected = 'Passed'; Like = '*prereleases included' }
+        @{ Case = 'a stable version, with no version and prereleases allowed'; Version = '1.5.0'; Pin = @{ prerelease = 'true' }; Expected = 'Warning'; Like = '1.5.0 is stable*so CI builds with the latest prerelease. Pin a stable range, such as ''`[1.5.0, 2.0.0)'', without*' }
+        @{ Case = 'a stable version in a range with prerelease = ''true'''; Version = '1.5.2'; Pin = @{ version = '[1.5.0, 2.0.0)'; prerelease = 'true' }; Expected = 'Warning'; Like = '1.5.2 is stable, but BuildDependencies.psd1 pins `[1.5.0, 2.0.0) with prerelease = ''true''*the next series''s. Pin a stable range, such as ''`[1.5.2, 2.0.0)''*' }
+        @{ Case = 'a stable version in a range naming a prerelease, with the key'; Version = '1.5.0'; Pin = @{ version = '[1.5.0-prev005, 2.0.0)'; prerelease = 'true' }; Expected = 'Warning'; Like = '*may be a prerelease*' }
+        @{ Case = 'a stable exact version with the key, which installs only that version'; Version = '1.5.0'; Pin = @{ version = '1.5.0'; prerelease = 'true' }; Expected = 'Passed'; Like = '*the exact version*' }
         @{ Case = 'a stable version in a stable range'; Version = '1.5.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Passed'; Like = '1.5.0, in BuildDependencies.psd1''s `[1.3.1, 2.0.0) pin for CI' }
         @{ Case = 'a version outside the range'; Version = '2.1.0'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = '*outside BuildDependencies.psd1*' }
         @{ Case = 'a prerelease in a range without prerelease'; Version = '1.5.0-prev011'; Pin = @{ version = '[1.3.1, 2.0.0)' }; Expected = 'Warning'; Like = '*pins `[1.3.1, 2.0.0) without prerelease = ''true'', so CI builds with the newest stable version in that range' }
