@@ -65,6 +65,13 @@ Describe 'Published ModuleForge version' {
         $version.OutputSchemas.'Get-MFProject' | Should -BeGreaterThan 0
         (Get-MFVersion -Schema Get-MFProject).title | Should -Be 'Get-MFProject -AsJson'
     }
+
+    It 'Get-MFProject checks the CI pin against the version its manifest gives' {
+        $prerelease = $module.PrivateData.PSData.Prerelease
+        $pinStatus = (Get-MFProject -ModulePath (Split-Path -Path $PSScriptRoot -Parent)).ModuleForgePinStatus
+        $pinStatus.Loaded | Should -Be "$($module.Version)$(if($prerelease){ "-$prerelease" })"
+        $pinStatus.Status | Should -BeIn 'Passed', 'Warning'
+    }
 }
 
 AfterAll{

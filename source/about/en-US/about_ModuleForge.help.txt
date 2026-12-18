@@ -26,8 +26,9 @@ LONG DESCRIPTION
         Shows where the project stands, in about a second: its settings, the
         latest and last stable versions, the Release choice the changes need,
         whether its workflows are up to date, the git branch and uncommitted
-        files, and whether AGENTS.md and CONVENTIONS.md are there. A good
-        first command.
+        files, and whether AGENTS.md and CONVENTIONS.md are there. Also the
+        command prefix, whether CI builds with this ModuleForge, and whether
+        git ignores build/ and coverage.xml. A good first command.
 
     Get-MFVersion
         Which ModuleForge is loaded, with its prerelease label, the features
@@ -125,7 +126,7 @@ LONG DESCRIPTION
     - Run Invoke-MFPreFlight before saying work is done, and report what it
       says, including Findings and Warnings.
     - Write commit subjects as release notes, with a prefix. Check each with
-      Test-MFCommitMessage before committing.
+      Test-MFCommitMessage -AsJson before committing.
     - Change settings with Update-MFProject, never by editing
       moduleForgeConfig.xml.
     - Don't edit the files ModuleForge manages to update them. Use

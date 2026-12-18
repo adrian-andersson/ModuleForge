@@ -5,6 +5,7 @@
 @{
     'Build.PreRelease'                 = @{ Command = 'Invoke-MFBuildPreRelease' }
     'Build.PreRelease.Import'          = @{ Command = 'Invoke-MFBuildPreRelease'; Parameter = 'Import' }
+    'CommitMessage.AsJson'             = @{ Command = 'Test-MFCommitMessage'; Parameter = 'AsJson' }
     'CommitMessage.Check'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Message' }
     'CommitMessage.Range'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Range' }
     'Conventions'                      = @{ Command = 'Add-MFConventions' }
@@ -17,7 +18,10 @@
     'Project.AgentFiles'               = @{ Command = 'Get-MFProject'; Output = 'AgentFiles' }
     'Project.AllTags'                  = @{ Command = 'Get-MFProject'; Parameter = 'AllTags' }
     'Project.AsJson'                   = @{ Command = 'Get-MFProject'; Parameter = 'AsJson' }
+    'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
+    'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
+    'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }

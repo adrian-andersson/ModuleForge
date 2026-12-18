@@ -27,6 +27,10 @@ BeforeAll{
         'Get-MFNextRelease.ps1'
         'ConvertTo-MFJson.ps1'
         'Get-MFGitState.ps1'
+        'Get-MFIgnoredOutput.ps1'
+        'Get-MFCommandPrefix.ps1'
+        'Test-MFVersionInRange.ps1'
+        'Get-MFDependencyPinStatus.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -207,6 +211,7 @@ Describe 'Get-MFProject git state and agent files' {
     }
     It 'Should give the fields its schema gives, which Get-MFVersion -Schema reports' {
         Mock Get-MFGitState { [PSCustomObject]@{ Branch = 'main'; DefaultBranch = 'main'; OnDefaultBranch = $true; Upstream = 'origin/main'; Ahead = 0; Behind = 0; Staged = 0; Unstaged = 0; Untracked = 0 } }
+        Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $true; Coverage = $true } }
         $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Get-MFProject.psd1')).Schema
         $read = Get-MFProject -ModulePath (& $newProject 'schema') -AsJson | ConvertFrom-Json
         $because = 'a change to the output''s fields needs its schema updated, and its Version raised'
@@ -214,5 +219,41 @@ Describe 'Get-MFProject git state and agent files' {
         @($read.Git.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Git.properties.Keys | Sort-Object) -Because $because
         @($read.AgentFiles.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.AgentFiles.properties.Keys | Sort-Object) -Because $because
         @($read.NextReleaseDetail.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.NextReleaseDetail.properties.Keys | Sort-Object) -Because $because
+        foreach($field in 'CommandPrefix', 'ModuleForgePinStatus', 'IgnoredOutputs')
+        {
+            @($read.$field.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.$field.properties.Keys | Sort-Object) -Because $because
+        }
+    }
+}
+
+Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored outputs' {
+    BeforeAll{
+        Mock Get-MFNextRelease { [PSCustomObject]@{ Choice = 'Next Prerelease'; Summary = 'Next Prerelease'; LastStable = 'v1.0.0'; Latest = 'v1.0.0'; Breaking = @(); Features = @() } }
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.0.0'; Version = [semver]'1.0.0' } }
+    }
+    It 'Should give the command prefix' {
+        $root = & $newProject 'prefix'
+        foreach($function in 'Get-ABCReport', 'Set-ABCOwner'){ Set-Content -LiteralPath (Join-Path $root "source/functions/$function.ps1") -Value "function $function {}" }
+        $prefix = (Get-MFProject -ModulePath $root).CommandPrefix
+        $prefix.Shared | Should -Be 'ABC'
+        $prefix.Setting | Should -BeNullOrEmpty
+        $prefix.Functions | Should -Be 2
+    }
+    It 'Should say the ModuleForge CI uses is unknown when not run from the module' {
+        $status = (Get-MFProject -ModulePath (& $newProject 'pinStatus')).ModuleForgePinStatus
+        $status.Status | Should -Be 'Unknown'
+        $status.Loaded | Should -BeNullOrEmpty
+    }
+    It 'Should give whether git ignores the build outputs' {
+        Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $true; Coverage = $false } }
+        $ignored = (Get-MFProject -ModulePath (& $newProject 'ignored')).IgnoredOutputs
+        $ignored.Build | Should -BeTrue
+        $ignored.Coverage | Should -BeFalse
+    }
+    It 'Should give no ignored outputs, and still the rest, for a project that isn''t a repository' {
+        Mock Get-MFIgnoredOutput { throw 'not in a git repository' }
+        $project = Get-MFProject -ModulePath (& $newProject 'notIgnored')
+        $project.IgnoredOutputs | Should -BeNullOrEmpty
+        $project.ModuleName | Should -Be 'ProjectModule'
     }
 }
