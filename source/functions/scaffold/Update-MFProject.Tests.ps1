@@ -158,6 +158,50 @@ Describe 'Update-MFProject' {
         (Import-Clixml -Path $moduleConfig).changelogAttribution | Should -BeFalse
     }
 
+    It 'Should set the test runners, coverage targets and findings that fail, including false, 0 and none, on a config made before them' {
+        $config = Import-Clixml -Path $moduleConfig
+        foreach($name in 'pesterCoverageRunner','pesterAdditionalRunners','pesterCoverageTestsMustPass','pesterAdditionalMustPass','coverageTarget','coverageMustPass','fileCoverageTarget','fileCoverageMustPass','noFilesWithZeroCoverage','lintMustPass','projectRulesMustPass'){ $config.PSObject.Properties.Remove($name) }
+        $config | Export-Clixml -Path $moduleConfig
+        Update-MFProject -PesterCoverageRunner Windows -PesterAdditionalRunners macOS, Linux, macOS -PesterCoverageTestsMustPass $false -PesterAdditionalMustPass $false -CoverageTarget 85 -CoverageMustPass $false -FileCoverageTarget 0 -FileCoverageMustPass $true -NoFilesWithZeroCoverage $true -LintMustPass $true -ProjectRulesMustPass SecretsScan, CrossPlatform, SecretsScan
+        $saved = Import-Clixml -Path $moduleConfig
+        $saved.lintMustPass | Should -BeTrue
+        $saved.projectRulesMustPass | Should -Be @('SecretsScan', 'CrossPlatform')
+        $saved.pesterCoverageRunner | Should -Be 'Windows'
+        $saved.pesterAdditionalRunners | Should -Be @('macOS', 'Linux')
+        $saved.pesterCoverageTestsMustPass | Should -BeFalse
+        $saved.pesterAdditionalMustPass | Should -BeFalse
+        $saved.coverageTarget | Should -Be 85
+        $saved.coverageMustPass | Should -BeFalse
+        $saved.fileCoverageTarget | Should -Be 0
+        $saved.fileCoverageMustPass | Should -BeTrue
+        $saved.noFilesWithZeroCoverage | Should -BeTrue
+    }
+
+    It 'Should leave the test settings alone when they''re not passed, and clear the additional runners with @()' {
+        Update-MFProject -PesterAdditionalRunners Windows -CoverageTarget 90
+        Update-MFProject -Description 'Something else'
+        $saved = Import-Clixml -Path $moduleConfig
+        $saved.pesterAdditionalRunners | Should -Be 'Windows'
+        $saved.coverageTarget | Should -Be 90
+        Update-MFProject -PesterAdditionalRunners @()
+        $saved = Import-Clixml -Path $moduleConfig
+        $saved.pesterAdditionalRunners | Should -BeNullOrEmpty
+        $saved.PSObject.Properties.Name | Should -Contain 'pesterAdditionalRunners'
+    }
+
+    It 'Should store the runners as the template spells them, and drop names that differ only in case' {
+        Update-MFProject -PesterCoverageRunner linux -PesterAdditionalRunners MACOS, windows, macOS -ProjectRulesMustPass secretsscan, CrossPlatform, SecretsScan
+        $saved = Import-Clixml -Path $moduleConfig
+        $saved.pesterCoverageRunner | Should -BeExactly 'Linux'
+        $saved.pesterAdditionalRunners | Should -BeExactly @('macOS', 'Windows')
+        $saved.projectRulesMustPass | Should -BeExactly @('secretsscan', 'CrossPlatform')
+    }
+
+    It 'Should refuse a coverage target over 100, and a runner it doesn''t know' {
+        { Update-MFProject -CoverageTarget 101 } | Should -Throw
+        { Update-MFProject -PesterAdditionalRunners FreeBSD } | Should -Throw
+    }
+
     It 'Should set limitReleasesToBranches, and clear it with @(), including on a config made before the setting existed' {
         $config = Import-Clixml -Path $moduleConfig
         $config.PSObject.Properties.Remove('limitReleasesToBranches')

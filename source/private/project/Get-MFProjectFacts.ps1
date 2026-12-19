@@ -71,6 +71,9 @@ function Get-MFProjectFacts
         $pinFile = Join-Path -Path $ModulePath -ChildPath 'BuildDependencies.psd1'
         $pin = if(Test-Path -LiteralPath $pinFile){ (Import-PowerShellDataFile -LiteralPath $pinFile).ModuleForge }
 
+        #The test runners and coverage targets, with what a missing setting means
+        $tests = Get-MFCheckSetting -ModulePath $ModulePath -ConfigFile $ConfigFile
+
         [PSCustomObject]@{
             ModuleName                = "$($config.moduleName)"
             Description               = "$($config.description)"
@@ -94,6 +97,21 @@ function Get-MFProjectFacts
             AllowAZDTagRelease        = [bool]($config.allowAZDTagRelease -eq $true)
             ModuleForgePin            = $(if($pin.version){ "$($pin.version)" })
             ModuleForgePinPrerelease  = "$($pin.prerelease)" -eq 'true'
+            #The runner that measures coverage and posts the Pester comment, and the others, from Get-MFCheckSetting
+            PesterCoverageRunner      = $tests.PesterCoverageRunner
+            PesterAdditionalRunners   = $tests.PesterAdditionalRunners
+            PesterCoverageTestsMustPass = $tests.PesterCoverageTestsMustPass
+            PesterAdditionalMustPass  = $tests.PesterAdditionalMustPass
+            CoverageTarget            = $tests.CoverageTarget
+            CoverageMustPass          = $tests.CoverageMustPass
+            FileCoverageTarget        = $tests.FileCoverageTarget
+            FileCoverageMustPass      = $tests.FileCoverageMustPass
+            NoFilesWithZeroCoverage   = $tests.NoFilesWithZeroCoverage
+            LintMustPass              = $tests.LintMustPass
+            ProjectRulesMustPass      = $tests.ProjectRulesMustPass
+            #Whether any of those is set, the test runners, coverage and findings. CONVENTIONS.md's facts show them only then, so a project that hasn't set them
+            #keeps the block it has
+            CheckSettingsSet           = $tests.Set
         }
     }
 }

@@ -24,8 +24,11 @@
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
+    'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
+    'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
+    'Settings.CoverageTargets'         = @{ Command = 'Update-MFProject'; Parameter = 'FileCoverageTarget' }
     'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }
     'Templates.WriteNew'               = @{ Command = 'Update-MFProjectTemplate'; Parameter = 'WriteNew' }
     'TestScope.Affected'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Affected' }

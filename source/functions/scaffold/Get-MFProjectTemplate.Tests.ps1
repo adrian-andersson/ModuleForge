@@ -14,6 +14,7 @@ BeforeAll{
         'Get-MFProjectPlatform.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFProjectFacts.ps1'
+        'Get-MFCheckSetting.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'ConvertTo-MFJson.ps1'
     )

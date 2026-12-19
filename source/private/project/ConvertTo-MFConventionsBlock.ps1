@@ -81,6 +81,23 @@ function ConvertTo-MFConventionsBlock
         if($Facts.AllowAZDTagRelease){ $lines.Add('| Release Handover | On Azure DevOps, the `release` tag releases a pull request when it merges, put down to whoever completed it, as well as a ' + [char]::ConvertFromUtf32(0x1F680) + ' reply |') }
         if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }
+        #Only when set, so a project that hasn't set them keeps the block it has
+        if($Facts.CheckSettingsSet)
+        {
+            $outcome = { param($MustPass) if($MustPass){ 'fails the check' }else{ 'is a warning' } }
+            $coverageRun = if($Facts.PesterCoverageRunner -eq 'None'){ 'No runner measures coverage' }else{ "$($Facts.PesterCoverageRunner), with coverage, where a failing test $(& $outcome $Facts.PesterCoverageTestsMustPass)" }
+            $others = @($Facts.PesterAdditionalRunners)
+            $alsoRun = if($others){ ". Also $($others -join ' and '), where a failing test $(& $outcome $Facts.PesterAdditionalMustPass)" }
+            $lines.Add("| Pester runs on | $coverageRun$alsoRun |")
+            if($Facts.PesterCoverageRunner -ne 'None')
+            {
+                $zero = if($Facts.NoFilesWithZeroCoverage){ '. A file no test reaches fails the check' }
+                $lines.Add("| Coverage | At least $($Facts.CoverageTarget)% in total, which $(& $outcome $Facts.CoverageMustPass) when missed, and $($Facts.FileCoverageTarget)% in each file, which $(& $outcome $Facts.FileCoverageMustPass)$zero |")
+            }
+            $blocking = @($Facts.ProjectRulesMustPass).Where({ $_ })
+            $ruleFindings = if($blocking){ "Project Rules findings in $(& $code $blocking) fail the check, and the other sets' are advisory" }else{ 'Project Rules findings are advisory' }
+            $lines.Add("| Findings | Lint findings $(if($Facts.LintMustPass){ 'fail the check' }else{ 'are advisory' }). $ruleFindings |")
+        }
         $lines.Add("| Project Rules | $rules |")
         $lines.Add("| Built by CI with | $pin |")
         $lines.Add('')

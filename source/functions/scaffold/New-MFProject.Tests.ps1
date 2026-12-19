@@ -32,6 +32,7 @@ BeforeAll{
         'Add-MFProjectRules.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFProjectFacts.ps1'
+        'Get-MFCheckSetting.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'Add-MFConventions.ps1'
         'Update-MFConventionsBlock.ps1'
@@ -98,6 +99,15 @@ Describe 'New-MFProject should throw if config already exists' {
         $saved = (Import-Clixml -Path (Join-Path $branchCheck 'moduleForgeConfig.xml')).limitReleasesToBranches
         $saved -is [Collections.IList] | Should -BeTrue -Because "it was saved as $($saved.GetType().Name)"
         @($saved) | Should -Be @('main')
+    }
+    It 'Should store the runners as the template spells them, and drop names that differ only in case' {
+        $caseCheck = Join-Path $TestDrive 'caseCheck'
+        $null = New-Item -ItemType Directory -Path $caseCheck -Force
+        New-MFProject -ModuleName 'CaseModule' -Description 'Mixed case' -ModulePath $caseCheck -PesterCoverageRunner windows -PesterAdditionalRunners MACOS, linux, macOS -ProjectRulesMustPass secretsscan, CrossPlatform, SecretsScan 6>$null
+        $saved = Import-Clixml -Path (Join-Path $caseCheck 'moduleForgeConfig.xml')
+        $saved.pesterCoverageRunner | Should -BeExactly 'Windows'
+        $saved.pesterAdditionalRunners | Should -BeExactly @('macOS', 'Linux')
+        $saved.projectRulesMustPass | Should -BeExactly @('secretsscan', 'CrossPlatform')
     }
     AfterAll{
         Set-Location $currentPath
@@ -351,6 +361,21 @@ Describe 'New-MFProject trims a trailing path separator' {
     }
     It 'Should leave the release tag out of an Azure DevOps release handover by default, so every release names who asked' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
+    }
+    It 'Should start with the coverage runner on Linux, no other runners, and every check able to fail' {
+        $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
+        $saved.pesterCoverageRunner | Should -Be 'Linux'
+        $saved.pesterAdditionalRunners | Should -BeNullOrEmpty
+        $saved.PSObject.Properties.Name | Should -Contain 'pesterAdditionalRunners'
+        $saved.pesterCoverageTestsMustPass | Should -BeTrue
+        $saved.pesterAdditionalMustPass | Should -BeTrue
+        $saved.coverageTarget | Should -Be 75
+        $saved.coverageMustPass | Should -BeTrue
+        $saved.fileCoverageTarget | Should -Be 75
+        $saved.fileCoverageMustPass | Should -BeTrue
+        $saved.noFilesWithZeroCoverage | Should -BeFalse
+        $saved.lintMustPass | Should -BeFalse
+        $saved.projectRulesMustPass | Should -BeNullOrEmpty
     }
     It 'Should let any branch release by default' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty
