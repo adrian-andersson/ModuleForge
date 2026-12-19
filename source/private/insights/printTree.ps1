@@ -1,6 +1,7 @@
 #Support function for get-mfDependencyTree
 
 function printTree {
+    [CmdletBinding()]
     param(
         [string]$node,
         [int]$level = 0,
