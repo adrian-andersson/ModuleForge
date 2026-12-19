@@ -21,8 +21,14 @@ Update the parameters of a moduleForge project
 
 ```
 Update-MFProject [[-ModuleName] <string>] [[-Description] <string>] [[-MinimumPsVersion] <version>]
- [[-TestDependencies] <string>] [[-StartVersion] <string>] [[-SourceProvenance] <string>]
- [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
+ [[-TestDependencies] <string>] [[-PesterCoverageRunner] <string>]
+ [[-PesterAdditionalRunners] <string[]>] [[-PesterCoverageTestsMustPass] <bool>]
+ [[-PesterAdditionalMustPass] <bool>] [[-CoverageTarget] <int>] [[-CoverageMustPass] <bool>]
+ [[-FileCoverageTarget] <int>] [[-FileCoverageMustPass] <bool>] [[-NoFilesWithZeroCoverage] <bool>]
+ [[-LintMustPass] <bool>] [[-ProjectRulesMustPass] <string[]>] [[-StartVersion] <string>]
+ [[-SourceProvenance] <string>] [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
+ [[-LimitReleasesToBranches] <string[]>] [[-PublishStableToPSGallery] <bool>]
+ [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AllowAZDTagRelease] <bool>]
  [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
  [[-ChangeLogTypes] <hashtable>] [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>]
  [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
@@ -72,6 +78,33 @@ The function will update changeLogTypes in the module project configuration file
 
 ### EXAMPLE 3
 
+Update-MFProject -PublishStableToPSGallery $true
+
+#### DESCRIPTION
+A Promote to Stable then starts the PSGallery Release workflow itself, with the stable release it made, as long
+as the workflow is there and the repository is public.
+Add -AllowPSGalleryPublishForPrivateRepo $true to let a
+private repository publish too.
+
+#### OUTPUT
+The function will update publishStableToPSGallery in the module project configuration file.
+
+### EXAMPLE 4
+
+Update-MFProject -LimitReleasesToBranches main, 'release/*'
+
+#### DESCRIPTION
+Build and Release then releases only from main and branches under release/, and stops at its first step on any
+other branch, naming the ones allowed.
+Dry runs still work from any branch.
+-LimitReleasesToBranches @() lets any
+branch release again.
+
+#### OUTPUT
+The function will update limitReleasesToBranches in the module project configuration file.
+
+### EXAMPLE 5
+
 Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
 #### DESCRIPTION
@@ -83,6 +116,51 @@ It leaves all other parameters unchanged.
 The function will update the module name and description in the module project configuration file.
 
 ## PARAMETERS
+
+### -AllowAZDTagRelease
+
+Azure DevOps only.
+Whether the release tag on a pull request releases it when it merges.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 22
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -AllowPSGalleryPublishForPrivateRepo
+
+Whether that can happen from a private repository too.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 21
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -BuildTestReleaseNotes
 
@@ -96,7 +174,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 6
+  Position: 17
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -118,7 +196,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 7
+  Position: 18
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -143,7 +221,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 10
+  Position: 25
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -165,7 +243,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 12
+  Position: 27
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -186,7 +264,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 22
+  Position: 37
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -218,6 +296,50 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -CoverageMustPass
+
+Whether coverage below CoverageTarget fails the check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 9
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -CoverageTarget
+
+The total code coverage to aim for, as a percent.
+See New-MFProject
+
+```yaml
+Type: System.Int32
+DefaultValue: 0
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 8
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -DefaultCommandPrefix
 
 If you are specifying a Default Command Prefix via your manifest, this will update that prefix
@@ -229,7 +351,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 19
+  Position: 34
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -272,7 +394,51 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 18
+  Position: 33
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -FileCoverageMustPass
+
+Whether a file below FileCoverageTarget fails the check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 11
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -FileCoverageTarget
+
+The code coverage to aim for in each file, as a percent.
+See New-MFProject
+
+```yaml
+Type: System.Int32
+DefaultValue: 0
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 10
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -293,7 +459,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 15
+  Position: 30
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -315,7 +481,54 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 16
+  Position: 31
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -LimitReleasesToBranches
+
+The branches Build and Release can release from, such as main.
+A name can use * and ?, such as release/*.
+@() lets any branch release again.
+Dry runs work from any branch.
+See New-MFProject
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 19
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -LintMustPass
+
+Whether lint findings fail the lint check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 13
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -358,7 +571,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 11
+  Position: 26
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -402,7 +615,7 @@ Aliases:
 - path
 ParameterSets:
 - Name: (All)
-  Position: 21
+  Position: 36
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -424,7 +637,118 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 13
+  Position: 28
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -NoFilesWithZeroCoverage
+
+Whether a file no test reaches, at 0%, fails the check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 12
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PesterAdditionalMustPass
+
+Whether a failing test on an additional runner fails the check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 7
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PesterAdditionalRunners
+
+Other runners the tests run on, without coverage: any of Windows, macOS and Linux.
+@() for none.
+See New-MFProject
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 5
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PesterCoverageRunner
+
+The runner that measures coverage and posts the Pester comment: Linux, Windows or None.
+See New-MFProject
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 4
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PesterCoverageTestsMustPass
+
+Whether a failing test on the coverage runner fails the check.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 6
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -447,7 +771,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 9
+  Position: 24
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -469,7 +793,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 8
+  Position: 23
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -491,7 +815,30 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 20
+  Position: 35
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -ProjectRulesMustPass
+
+The Project Rules sets whose findings fail the check, such as SecretsScan.
+@() for none.
+See New-MFProject
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 14
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -513,7 +860,29 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 14
+  Position: 29
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -PublishStableToPSGallery
+
+Whether a Promote to Stable starts the PSGallery release itself, with the release it made.
+See New-MFProject
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 20
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -534,7 +903,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 17
+  Position: 32
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -556,7 +925,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 5
+  Position: 16
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -579,7 +948,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 4
+  Position: 15
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false

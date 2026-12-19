@@ -17,10 +17,17 @@ Checks a commit message before you commit: will the release notes list it, and u
 
 ## SYNTAX
 
-### All parameter sets
+### Message (Default)
 
 ```
-Test-MFCommitMessage [-Message] <string> [-ModulePath <string>] [-ConfigFile <string>]
+Test-MFCommitMessage [-Message] <string> [-ModulePath <string>] [-AsJson] [-ConfigFile <string>]
+ [<CommonParameters>]
+```
+
+### Range
+
+```
+Test-MFCommitMessage -Range <string> [-ModulePath <string>] [-AsJson] [-ConfigFile <string>]
  [<CommonParameters>]
 ```
 
@@ -41,10 +48,20 @@ Valid is $false only for a mistake.
 A subject over 120 characters is valid, with a note, as it reads poorly
 as a line in the release notes.
 
+A fix: whose scope is a function that didn't exist at the last version tag gets feat: as its suggestion, as
+nobody has had the function yet: its fix is part of the feat that adds it.
+It's still valid.
+
 The subject is the first line.
 Anything after it is the body.
 Outside a ModuleForge project, it uses the
 default prefixes, as Get-MFGitPrefixHelp does.
+
+-Range checks every commit in a git range at once, such as a branch's commits, leaving out merges, newest
+first, each with its short hash as Commit.
+
+-AsJson returns every result as one JSON array, even for one message, for a script or an AI assistant.
+Get-MFVersion -Schema Test-MFCommitMessage gives its shape.
 
 ## EXAMPLES
 
@@ -87,7 +104,53 @@ git log -1 --format=%B | Out-String | Test-MFCommitMessage
 #### DESCRIPTION
 Checks the last commit's message, subject and body.
 
+### EXAMPLE 4
+
+Test-MFCommitMessage -Range main..HEAD | Where-Object { !$_.Valid -or $_.Suggestion }
+
+#### DESCRIPTION
+Checks every commit on the current branch, and shows the ones to fix or reconsider before pushing.
+
+### EXAMPLE 5
+
+Test-MFCommitMessage 'feat(Get-Thing): adds -Force' -AsJson
+
+#### DESCRIPTION
+The same check, as JSON: an array with one result for each message or commit.
+
+#### OUTPUT
+[
+  {
+    "Valid": true,
+    "Subject": "feat(Get-Thing): adds -Force",
+    "Outcome": "Listed",
+    "Heading": "New Features",
+    ...
+  }
+]
+
 ## PARAMETERS
+
+### -AsJson
+
+Return every result as one JSON array, for a script or an AI assistant to read
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -ConfigFile
 
@@ -120,7 +183,7 @@ DefaultValue: ''
 SupportsWildcards: false
 Aliases: []
 ParameterSets:
-- Name: (All)
+- Name: Message
   Position: 0
   IsRequired: true
   ValueFromPipeline: true
@@ -145,6 +208,28 @@ ParameterSets:
 - Name: (All)
   Position: Named
   IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Range
+
+A git range whose commits to check, such as main..HEAD for the current branch's.
+Merges are left out
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: Range
+  Position: Named
+  IsRequired: true
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
