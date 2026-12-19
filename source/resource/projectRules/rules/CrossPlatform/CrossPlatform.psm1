@@ -76,10 +76,31 @@ $script:MFUnixTool = @{
 $script:MFWindowsTool ='cmd','powershell','reg','sc','net','netsh','ipconfig','icacls','takeown','robocopy','xcopy','tasklist','taskkill','wmic','schtasks','certutil','msiexec','setx','findstr','clip','explorer','notepad','regedit','bcdedit','diskpart','gpupdate','gpresult','systeminfo','wevtutil','where.exe'
 #A platform check in a condition, so code near it might only run on some platforms
 $script:MFPlatformCheck = '\$IsWindows|\$IsLinux|\$IsMacOS|\$PSVersionTable\.(Platform|OS)|IsOSPlatform|OSVersion\.Platform|\$env:OS\b'
-#Project files by lower-case name, per project root, so each file analysed doesn't list them again
-$script:MFProjectNames = [System.Collections.Concurrent.ConcurrentDictionary[string,hashtable]]::new()
-#Each file's findings, for the rules after the first. Weak, so a file's entry goes when PSScriptAnalyzer is done with it
-$script:MFAnalysisCache = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object[]]]::new()
+#PSScriptAnalyzer loads a copy of this module for each of its rules, in a runspace of its own, and runs them at the same
+#time, so a cache in script scope is never shared. These are kept once per process, where every copy finds them, keyed by
+#this file's path, so two copies of the rule set, such as a project's and ModuleForge's, never share one
+$script:MFSharedCacheName = "ModuleForge.ProjectRules.CrossPlatform|$PSCommandPath"
+[System.Threading.Monitor]::Enter([AppDomain]::CurrentDomain)
+try
+{
+    if($null -eq [AppDomain]::CurrentDomain.GetData($script:MFSharedCacheName))
+    {
+        [AppDomain]::CurrentDomain.SetData($script:MFSharedCacheName, @{
+            #Project files by lower-case name, per project root, each with when it was listed
+            ProjectNames = [System.Collections.Concurrent.ConcurrentDictionary[string,object]]::new()
+            #Each file's findings, for the rules after the first. Weak, so a file's entry goes when PSScriptAnalyzer is done with it
+            Analysis = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object[]]]::new()
+        })
+    }
+}
+finally
+{
+    [System.Threading.Monitor]::Exit([AppDomain]::CurrentDomain)
+}
+$script:MFProjectNames = [AppDomain]::CurrentDomain.GetData($script:MFSharedCacheName).ProjectNames
+$script:MFAnalysisCache = [AppDomain]::CurrentDomain.GetData($script:MFSharedCacheName).Analysis
+#How long a project's file list is kept. A run takes seconds, and a session left open may rename a file between runs
+$script:MFProjectNamesLifetime = [TimeSpan]::FromMinutes(1)
 
 function Test-MFCrossPlatformGuard
 {
@@ -155,7 +176,8 @@ function Get-MFCrossPlatformProjectName
     $folder = Split-Path -Path $File -Parent
     while($folder -and !(Test-Path -LiteralPath (Join-Path $folder 'moduleForgeConfig.xml'))){ $folder = Split-Path -Path $folder -Parent }
     if(!$folder){ return }
-    if(!$script:MFProjectNames.ContainsKey($folder))
+    $listed = $null
+    if(!$script:MFProjectNames.TryGetValue($folder, [ref]$listed) -or ([DateTime]::UtcNow - $listed.At) -gt $script:MFProjectNamesLifetime)
     {
         $names = @{}
         $skip = '.git','build','node_modules'
@@ -172,9 +194,10 @@ function Get-MFCrossPlatformProjectName
                 if($child.PSIsContainer){ $pending.Enqueue($child.FullName) }
             }
         }
-        $null = $script:MFProjectNames.TryAdd($folder, $names)
+        $listed = @{ Names = $names; At = [DateTime]::UtcNow }
+        $script:MFProjectNames[$folder] = $listed
     }
-    $script:MFProjectNames[$folder]
+    $listed.Names
 }
 
 function Get-MFCrossPlatformFinding
@@ -182,7 +205,8 @@ function Get-MFCrossPlatformFinding
     <#
         Every CrossPlatform finding in a file, for the Measure-MFCrossPlatform* rules to return their own from.
         Each check is its own rule, so a project can suppress one by name and keep the others. PSScriptAnalyzer
-        passes each rule the same file, so the file is only analysed once.
+        passes each rule the same syntax tree, so the first rule to reach a file analyses it, and the others wait
+        for its result.
 
         Code that might only run on one platform, inside an if that checks $IsWindows, $IsLinux or $IsMacOS, or after
         such a check earlier in the function, is reported as Information. Everything else is a Warning.
@@ -198,12 +222,21 @@ function Get-MFCrossPlatformFinding
     process{
         #Rules are called for every script block in a file. Only the file's top level is checked, so nothing is reported twice
         if($null -ne $ScriptBlockAst.Parent){ return }
-        #Keyed by the file's syntax tree, which every rule is given, so rules run at the same time can't mix up files
+        #Keyed by the file's syntax tree, which every rule is given, so rules run at the same time can't mix up files.
+        #Locked on it too, as the rules run at the same time, and would otherwise each analyse the file
         $analysis = $null
-        if(!$script:MFAnalysisCache.TryGetValue($ScriptBlockAst, [ref]$analysis))
+        [System.Threading.Monitor]::Enter($ScriptBlockAst)
+        try
         {
-            $analysis = [object[]]@(Get-MFCrossPlatformAnalysis -ScriptBlockAst $ScriptBlockAst)
-            try{ $script:MFAnalysisCache.Add($ScriptBlockAst, $analysis) }catch [System.ArgumentException]{ Write-Verbose 'Another rule analysed this file at the same time' }
+            if(!$script:MFAnalysisCache.TryGetValue($ScriptBlockAst, [ref]$analysis))
+            {
+                $analysis = [object[]]@(Get-MFCrossPlatformAnalysis -ScriptBlockAst $ScriptBlockAst)
+                $script:MFAnalysisCache.Add($ScriptBlockAst, $analysis)
+            }
+        }
+        finally
+        {
+            [System.Threading.Monitor]::Exit($ScriptBlockAst)
         }
         $ruleName = "Measure-MFCrossPlatform$Check"
         $analysis.Where{ $_.RuleName -eq $ruleName }
