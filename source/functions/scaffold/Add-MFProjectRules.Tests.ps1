@@ -57,6 +57,7 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
         $path = New-TestProject -Name 'nestedContent'
@@ -894,5 +895,145 @@ function Get-Suppressed {
     }
     It 'Should report only what the fixture expects' {
         $findings | Should -HaveCount 10
+    }
+}
+
+Describe 'Pitfalls rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'pitfalls' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet Pitfalls
+        $fixture = @'
+function Get-Leaks {
+    $list = [System.Collections.ArrayList]::new()
+    $list.Add('leaks an index')
+    $null = $list.Add('assigned to null')
+    [void]$list.Add('cast to void')
+    $set = New-Object System.Collections.Generic.HashSet[string]
+    $set.Add('leaks a boolean')
+    if($set.Add('used in an if')){ 'added' }
+    $generic = [System.Collections.Generic.List[string]]::new()
+    $generic.Add('returns nothing')
+    $generic.Remove('leaks whether it removed')
+    $builder = [System.Text.StringBuilder]::new()
+    $builder.Append('chained').Append('leaks the builder')
+    $builder.Append('piped') | Out-Null
+    $table = @{}
+    $table.Add('a hashtable', 1)
+    $builder.ToString()
+}
+function Get-TypedParameter {
+    param([System.Text.StringBuilder]$Builder)
+    $Builder.AppendLine('leaks from a typed parameter')
+}
+class Collector {
+    [void] Collect() {
+        $local = [System.Collections.ArrayList]::new()
+        $local.Add('in a class method')
+    }
+}
+function Get-Breaks {
+    1..3 | ForEach-Object { if($_ -eq 2){ continue }; $_ }
+    1..3 | % { break }
+    @(1,2).Where({ if($_){ break } })
+    1..3 | ForEach-Object { foreach($i in 1..2){ if($i){ break } } }
+    1..3 | ForEach-Object { switch($_){ 1 { continue } } }
+    foreach($i in 1..3){ if($i -eq 2){ continue } }
+    :outer foreach($i in 1..2){ 1..2 | ForEach-Object { break outer } }
+    1..3 | ForEach-Object { if(!$_){ return }; $_ }
+    1..3 | ForEach-Object { return $_ }
+    1..3 | Where-Object { return $_ -gt 1 }
+}
+function Get-Brackets {
+    'a[#12]b' -like '*[#12]*'
+    'ERROR here' -like '*[ERROR]*'
+    'x' -like '[abc'
+    'log' -match '[skip ci]'
+    'INFO' -notlike '*[WARNING]*'
+    'a1' -like '*[0-9]*'
+    'a' -like '[abc]'
+    'a' -match '^[❓❔]$'
+    'a' -match '[^"''\s]'
+    'x[1]' -like '*`[1`]*'
+}
+function Get-Counts {
+    $files = Get-ChildItem
+    $files.Count
+    (Get-ChildItem).Count
+    @(Get-ChildItem).Count
+    $wrapped = @(Get-ChildItem)
+    $wrapped.Count
+    $made = New-Object System.Collections.Generic.List[string]
+    $made.Count
+    $mixed = Get-ChildItem
+    $mixed = @()
+    $mixed.Count
+    foreach($item in $files){ $item.Count }
+}
+function Get-Parameter {
+    param($Things)
+    $Things.Count
+}
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls') -IncludeRule 'Measure-MFPitfall*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $lines = ($fixture -split "`r?`n")
+        #A literal match, as fixture lines hold [ ] and other wildcard characters
+        $reportFor = { param($text) ($findings | Where-Object { $lines[$_.Line - 1].Contains($text) }).ForEach{ "$($_.RuleName -replace '^Measure-MFPitfall',''):$($_.Severity)" } }
+        $rule = { param($name) @($findings | Where-Object RuleName -eq "Measure-MFPitfall$name") }
+    }
+    It 'Should add a Pitfalls rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('OutputLeak','PipelineBreak','PipelineReturn','WildcardBracket','CountOnOutput').ForEach{ "Measure-MFPitfall$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about a collection method whose value leaks into output' {
+        foreach($text in 'leaks an index','leaks a boolean','leaks whether it removed','leaks the builder','leaks from a typed parameter')
+        {
+            & $reportFor $text | Should -Be 'OutputLeak:Warning' -Because $text
+        }
+        (& $rule 'OutputLeak' | Where-Object { $_.Message -match 'ArrayList\.Add' }).Message | Should -Match '\$null = before it'
+    }
+    It 'Should leave alone a value that is captured, used, or never returned' {
+        foreach($text in 'assigned to null','cast to void','used in an if','returns nothing','piped','a hashtable','in a class method')
+        {
+            & $reportFor $text | Should -BeNullOrEmpty -Because $text
+        }
+        & $rule 'OutputLeak' | Should -HaveCount 5
+    }
+    It 'Should warn about break and continue in a ForEach-Object or .Where() script block' {
+        & $reportFor '{ continue }; $_ }' | Should -Be 'PipelineBreak:Warning'
+        & $reportFor '% { break }' | Should -Be 'PipelineBreak:Warning'
+        & $reportFor '.Where({' | Should -Be 'PipelineBreak:Warning'
+        (& $rule 'PipelineBreak')[0].Message | Should -Match 'use return'
+    }
+    It 'Should leave alone break and continue in a loop or switch, or with a label' {
+        & $rule 'PipelineBreak' | Should -HaveCount 3
+    }
+    It 'Should note a return with a value in ForEach-Object, but not a bare return, or one in Where-Object' {
+        & $reportFor '{ return $_ }' | Should -Be 'PipelineReturn:Information'
+        & $rule 'PipelineReturn' | Should -HaveCount 1
+    }
+    It 'Should warn about brackets that look meant as text, and an unclosed one' {
+        & $reportFor "'*[#12]*'" | Should -Be 'WildcardBracket:Warning'
+        & $reportFor "'*[ERROR]*'" | Should -Be 'WildcardBracket:Warning'
+        & $reportFor "'[skip ci]'" | Should -Be 'WildcardBracket:Warning'
+        & $reportFor "'*[WARNING]*'" | Should -Be 'WildcardBracket:Warning'
+        (& $rule 'WildcardBracket' | Where-Object { $_.Message.Contains("'[abc'") }).Message | Should -Match 'with no \]'
+        (& $rule 'WildcardBracket' | Where-Object { $_.Message.Contains('[skip ci]') }).Message | Should -Match 'regex\]::Escape'
+    }
+    It 'Should leave alone sets of characters, escapes and escaped brackets' {
+        & $rule 'WildcardBracket' | Should -HaveCount 5
+    }
+    It 'Should warn about .Count on command output not wrapped in @()' {
+        & $reportFor '$files.Count' | Should -Be 'CountOnOutput:Warning'
+        & $reportFor '(Get-ChildItem).Count' | Should -Be 'CountOnOutput:Warning'
+        & $rule 'CountOnOutput' | Should -HaveCount 2
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 16
     }
 }

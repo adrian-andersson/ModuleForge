@@ -313,7 +313,7 @@ function Write-MFModuleDocs
             foreach($sectionDir in $otherDirs)
             {
                 # Skip directories that contain no markdown content at any depth
-                $allMd = Get-ChildItem $sectionDir.FullName -Filter '*.md' -Recurse -ErrorAction SilentlyContinue
+                $allMd = @(Get-ChildItem $sectionDir.FullName -Filter '*.md' -Recurse -ErrorAction SilentlyContinue)
                 if(-not $allMd -or $allMd.Count -eq 0)
                 {
                     write-verbose "StampAllDocs: skipping '$($sectionDir.Name)'  - no markdown files"
@@ -325,7 +325,7 @@ function Write-MFModuleDocs
 
                 $directMdFiles = Get-ChildItem $sectionDir.FullName -Filter '*.md' | Where-Object {$_.Name -ne 'index.md'}
                 $childSubDirs  = Get-ChildItem $sectionDir.FullName -Directory -ErrorAction SilentlyContinue |
-                                    Where-Object {(Get-ChildItem $_.FullName -Filter '*.md' -ErrorAction SilentlyContinue).Count -gt 0}
+                                    Where-Object {@(Get-ChildItem $_.FullName -Filter '*.md' -ErrorAction SilentlyContinue).Count -gt 0}
 
                 # Non-destructively stamp direct child pages
                 foreach($mdFile in $directMdFiles)

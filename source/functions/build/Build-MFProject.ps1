@@ -269,7 +269,7 @@ function Build-MFProject
         $dscResourcesFolder = join-path -path $sourceFolder -ChildPath 'dscClasses'
         if(test-path -LiteralPath $dscResourcesFolder)
         {
-            $dscResourceFiles = get-mfFolderItems -path $dscResourcesFolder -psScriptsOnly
+            $dscResourceFiles = @(get-mfFolderItems -path $dscResourcesFolder -psScriptsOnly)
             if($dscResourceFiles.count -ge 1)
             {
                 #write-warning 'DSC Resources Found - Ignoring Export Switches and Compiling to single module file'
@@ -417,7 +417,7 @@ function Build-MFProject
             write-verbose "Processing folder for content copy: $folder"
 
             $fullFolderPath = join-path -path $sourceFolder -ChildPath $folder
-            $folderItems = get-mfFolderItems -path $fullFolderPath
+            $folderItems = @(get-mfFolderItems -path $fullFolderPath)
             if($folderItems.count -ge 1) #Now we are on PS7 we don't need to worry about measure-object
             {
                 write-verbose "$($folderItems.Count) Files found, need to copy"

@@ -110,7 +110,7 @@ function Add-MFRepositoryXmlData
         write-verbose 'Extracting NuSpec Archive'
         expand-archive -path $nuPackage.FullName -DestinationPath $ExtractionPath
         write-verbose 'Searching for NuSpec file'
-        $nuSpec = Get-ChildItem -Path $ExtractionPath -Filter *.nuspec
+        $nuSpec = @(Get-ChildItem -Path $ExtractionPath -Filter *.nuspec)
         if($nuSpec.count -eq 1)
         {
             write-verbose 'Loading XML'
