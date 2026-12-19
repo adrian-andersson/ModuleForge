@@ -14,8 +14,9 @@ function Add-MFProjectRules
               - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
                                 with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer
               - HelpExamples    Custom rules that warn when a public function has no .EXAMPLE in its help, as the
-                                docs are generated from it, and when an example uses a parameter its function
-                                doesn't have
+                                docs are generated from it, when an example uses a parameter its function
+                                doesn't have, when a .PARAMETER entry names a parameter the function doesn't have,
+                                and when a public function's parameter has no help
               - ArrayAddition   A custom rule that flags += on an array, which copies the whole array each time,
                                 and recommends a generic list instead. A Warning in a loop, Information elsewhere
               - NestedFunctions A custom rule that warns when a function is defined inside another function,
@@ -30,6 +31,11 @@ function Add-MFProjectRules
                                 Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
                                 strings, as Errors, and literal values given to something named like a password,
                                 secret or token, as Warnings. Findings describe a secret without showing it
+              - Suppressions    A custom rule that warns when a suppressed rule doesn't say why: a SuppressMessage
+                                attribute with no Justification, an empty one, or one such as 'TODO' or 'n/a'
+              - Placeholders    Custom rules that flag unfinished work: a throw saying it isn't implemented, a
+                                function that does nothing yet, help still holding New-MFFunction's template text,
+                                as Warnings, and TODO, FIXME and HACK comments, as Information
 
             It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
             project uses, with Add-MFProjectWorkflow -Name ProjectRules. A projectRules.yml.example from an earlier
@@ -50,7 +56,9 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
             PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
             PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
-            PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1,
+            PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1,
+            PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -75,8 +83,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -121,6 +129,8 @@ function Add-MFProjectRules
             NestedFunctions = @('rules/NestedFunctions/NestedFunctions.psm1')
             CrossPlatform = @('rules/CrossPlatform/CrossPlatform.psm1')
             SecretsScan = @('rules/SecretsScan/SecretsScan.psm1')
+            Suppressions = @('rules/Suppressions/Suppressions.psm1')
+            Placeholders = @('rules/Placeholders/Placeholders.psm1')
         }
     }
 

@@ -225,11 +225,13 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 - **Lint:** PSScriptAnalyzer's built-in rules, over `source/`. Its findings are advice on common PowerShell mistakes and style.
 - **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, listed in the [Project facts](#project-facts):
   - **CLM**: code that won't run in Constrained Language Mode
-  - **HelpExamples**: public functions without a help example, and examples that use a parameter their function doesn't have
+  - **HelpExamples**: public functions without a help example, examples that use a parameter their function doesn't have, help for a parameter that isn't there, and public parameters with no help
   - **ArrayAddition**: `+=` on an array, which copies it each time
   - **NestedFunctions**: a function defined inside another
   - **CrossPlatform**: code that only works on some platforms, such as `\` in paths or Windows-only commands
   - **SecretsScan**: tokens, keys and passwords written into the code
+  - **Suppressions**: a suppressed rule with no `Justification` saying why
+  - **Placeholders**: unfinished work, such as a throw saying it isn't implemented, a function that does nothing yet, template help text, and `TODO` comments
 
   `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`. To drop a rule set, delete its folder.
 
