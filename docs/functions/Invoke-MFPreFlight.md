@@ -21,7 +21,8 @@ Runs the checks a pull request and a release will, locally, before you open the 
 
 ```
 Invoke-MFPreFlight [[-ModulePath] <string>] [[-Skip] <string[]>] [[-ReleaseNotes] <string>]
- [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError] [-AsJson] [<CommonParameters>]
+ [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError] [-AsJson] [-Snapshot]
+ [-RemoveSnapshots] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -52,6 +53,13 @@ A subject over 120 characters is noted in the Detail, as
   Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                  The Detail gives each failed test's file and line, its name, and its error, with the Expected
                  and But was lines under it, then each test file that failed outside a test.
+                 The Summary gives coverage against the coverageTarget setting, the average for each file,
+                 how many are below fileCoverageTarget, and the three least covered.
+The Detail lists the
+                 files below it, and those with nothing to measure.
+Failing tests, and coverage below a
+                 target, are Failed where the project's settings say they fail the Pester check, and a
+                 Warning where they don't, so the step predicts the pull request's result.
                  -TestScope Changed runs only the tests for the files changed since the branch left the
                  default branch, without coverage: a quicker check while you work, but the full run is the one
                  that counts, as a test that only uses a changed function through another isn't found.
@@ -60,11 +68,22 @@ A subject over 120 characters is noted in the Detail, as
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
 The Detail gives the commonest
                  rules, then each finding's file and line, up to 50.
-Findings are advisory, as there
+Findings are advisory, as there,
+                 unless the project's lintMustPass setting is on, when they're Failed
   ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1.
 The Detail gives each rule set, with
                  the file and line of its first 20 findings.
-Findings are advisory, as there
+Findings are advisory, as there, except in
+                 the sets the project's projectRulesMustPass setting names, such as SecretsScan: one of
+                 those that isn't clean, or didn't run, is Failed, as the pipeline's check is.
+                 -TestScope Changed or Affected checks only the source files changed, as each rule looks at
+                 one file at a time.
+The Project Rules pipeline still checks every file
+  Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
+                 files with no test, and private functions nothing calls.
+The Detail gives each check, with
+                 its first 20 findings.
+Findings, never Failed, as each is for a person to decide on
   Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
   BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
   NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
@@ -77,6 +96,24 @@ change the result, and your session is left as it was.
 -Skip leaves checks out.
 While a check runs, the
 progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
+
+Without -Snapshot, the checks read the project as they go, so it mustn't be edited, stashed or switched to
+another branch until they end.
+-Snapshot checks a copy instead: a git worktree at the project's commit, with
+the work not yet committed copied in, under <temp>/ModuleForge/snapshots/.
+The project can then be changed while
+the checks run.
+It isn't quicker, it only removes the wait.
+A Snapshot result comes first, saying what was
+checked: the commit, the branch, and the files copied and removed.
+Paths in the results are the project's, not
+the copy's.
+The copy is removed when the checks end, the build with it.
+When git can't make one, the Snapshot
+result Fails and nothing is checked: -Snapshot never checks the project itself instead.
+A run that's killed can't remove its copy.
+The next run with -Snapshot removes it, and -RemoveSnapshots does so
+without running any checks.
 
 Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
 Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
@@ -100,9 +137,11 @@ ModuleForge  Passed   00:00:00 1.5.0, in BuildDependencies.psd1's [1.5.0, 2.0.0)
 PSGallery has nothing newer
 Templates    Passed   00:00:01 14 current, 1 changed by you
 Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
-Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
+Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97% against 75%.
+Files average 96%, 0 below 75%, least covered source/private/Get-Thing.ps1 88%, source/public/Set-Thing.ps1 92%, source/public/Get-Other.ps1 95%
 Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
 ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
+Audit        Findings 00:00:01 1 file with no test
 Build        Passed   00:00:04 0.0.0-zprev004
 BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
 NextRelease  Passed   00:00:01 Next Prerelease, carrying on v1.2.0-prev003, then Promote to Stable once it's tested and nothing else is coming for the series.
@@ -162,6 +201,39 @@ names of the tests that failed, without a table cutting anything off.
 ]
 
 ### EXAMPLE 5
+
+Invoke-MFPreFlight -Snapshot -AsJson
+
+#### DESCRIPTION
+Every check, against a copy of the project as it stands now, so it can be edited while the checks run, such as
+by an AI assistant that started them in the background.
+
+#### OUTPUT
+[
+  {
+    "Step": "Snapshot",
+    "Status": "Passed",
+    "Duration": "00:00:01",
+    "Summary": "Checking a snapshot of 8f4a4c4 on feat/thing, with 2 uncommitted files copied and 0 removed.
+The project can be changed while the checks run",
+    "Detail": [ "Copied: source/functions/Get-Thing.ps1", "Copied: source/functions/Get-Thing.Tests.ps1" ]
+  },
+  ...
+]
+
+### EXAMPLE 6
+
+Invoke-MFPreFlight -RemoveSnapshots
+
+#### DESCRIPTION
+Removes the snapshots of runs that ended without removing them, such as one that was killed, and runs no checks.
+
+#### OUTPUT
+Step     Status Duration Summary
+----     ------ -------- -------
+Snapshot Passed 00:00:01 Removed 1 snapshot left by a run that ended, and left 0 whose run is still going
+
+### EXAMPLE 7
 
 (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
@@ -284,6 +356,27 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -RemoveSnapshots
+
+Remove the snapshots of runs that ended without removing them, and run no checks
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -Skip
 
 Checks to leave out
@@ -305,12 +398,35 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -Snapshot
+
+Check a copy of the project, a git worktree with the uncommitted work copied in, so the project can be changed
+while the checks run
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -TestScope
 
 The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
 branch left the default branch, or on it, since the last release, for a quicker check while you work.
 Affected adds
-the tests for every file that uses a changed one
+the tests for every file that uses a changed one.
+Both also limit Project Rules to the source files changed
 
 ```yaml
 Type: System.String

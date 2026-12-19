@@ -29,6 +29,7 @@ Reference documentation for all exported ModuleForge functions.
 - [Get-MFProject](./Get-MFProject.md)
 - [Get-MFProjectTemplate](./Get-MFProjectTemplate.md)
 - [Get-MFScriptAnalyzerSummary](./Get-MFScriptAnalyzerSummary.md)
+- [Get-MFVersion](./Get-MFVersion.md)
 - [Invoke-MFBuildPreRelease](./Invoke-MFBuildPreRelease.md)
 - [Invoke-MFPreFlight](./Invoke-MFPreFlight.md)
 - [New-MFFunction](./New-MFFunction.md)
