@@ -92,6 +92,9 @@ jobs:
       displayName: 'Install dependencies'
 
     - pwsh: |
+        #The settings, read before the tests run, as a test can change the environment
+        $fileTarget = [int]$env:FILE_COVERAGE_TARGET
+        $testsMustPass = "$env:TESTS_MUST_PASS"
         #Exactly the versions the install step resolved, so a newer copy elsewhere on the agent can't take their place
         foreach($entry in ($env:MF_TEST_MODULES -split ';' | Where-Object { $_ }))
         {
@@ -171,7 +174,6 @@ jobs:
           foreach($command in @($pesterCapture.CodeCoverage.CommandsMissed)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Missed++ }
           $measured = @($fileCounts.GetEnumerator() | ForEach-Object { [PSCustomObject][ordered]@{ file = $_.Key; commands = $_.Value.Hit + $_.Value.Missed; executed = $_.Value.Hit; percent = [math]::Round(100 * $_.Value.Hit / ($_.Value.Hit + $_.Value.Missed), 1) } } | Sort-Object -Property percent, file)
           $sourceFiles = @(Get-ChildItem -LiteralPath $pesterConfigHash.CodeCoverage.Path -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' } | ForEach-Object { & $relative $_.FullName })
-          $fileTarget = [int]$env:FILE_COVERAGE_TARGET
           $fileCoverage = [ordered]@{
             average = $(if($measured){ [math]::Round(($measured | Measure-Object -Property percent -Average).Average, 1) }else{ 100 })
             belowTarget = @($measured | Where-Object percent -lt $fileTarget).Count
@@ -192,7 +194,7 @@ jobs:
         {
           $message = "Pester failed: $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"
           #pesterCoverageTestsMustPass off: the job passes with a warning
-          if($env:TESTS_MUST_PASS -eq 'false'){ Write-Host "##vso[task.logissue type=warning]$message. pesterCoverageTestsMustPass is off, so this doesn't fail the check" }else{ throw $message }
+          if($testsMustPass -eq 'false'){ Write-Host "##vso[task.logissue type=warning]$message. pesterCoverageTestsMustPass is off, so this doesn't fail the check" }else{ throw $message }
         }
 
       name: RunPester

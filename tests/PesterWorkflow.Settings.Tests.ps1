@@ -61,16 +61,12 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
         }
     }
 
-    It 'Should read the settings from the branch a pull request merges into, not the pull request' -Skip:($Name -like 'Azure*') {
+    It 'Should read the settings from the branch a pull request merges into, not the pull request' {
         $text = Get-Content -Path $Path -Raw
-        $text.Contains('ref: ${{ github.event.pull_request.base.sha || github.sha }}') | Should -BeTrue
-        $text.Contains('sparse-checkout: moduleForgeConfig.xml') | Should -BeTrue
-    }
-
-    It 'Should read the settings from the branch a pull request merges into, through the API, checking out nothing' -Skip:($Name -notlike 'Azure*') {
-        $text = Get-Content -Path $Path -Raw
-        $text.Contains('SYSTEM_PULLREQUEST_TARGETBRANCH') | Should -BeTrue
-        $text.Contains('/items?path=/moduleForgeConfig.xml') | Should -BeTrue
+        #GitHub checks out only the settings file from the base commit. Azure DevOps checks out nothing, reading it through the API
+        $expected = if($Name -like 'Azure*'){ @('SYSTEM_PULLREQUEST_TARGETBRANCH', '/items?path=/moduleForgeConfig.xml') }
+            else{ @('ref: ${{ github.event.pull_request.base.sha || github.sha }}', 'sparse-checkout: moduleForgeConfig.xml') }
+        foreach($line in $expected){ $text.Contains($line) | Should -BeTrue -Because "it should have $line" }
     }
 
     It 'Should give what the template did before the settings, for a config without them' {
@@ -149,7 +145,7 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
             "Set-Location -LiteralPath '$project'"
             "`$pesterConfigHash = @{ Run = @{ Path = './source'; PassThru = `$true }; CodeCoverage = @{ Enabled = `$true; Path = @('./source/public', './source/private') }; Output = @{ Verbosity = 'None' } }"
             "`$pesterCapture = Invoke-Pester -Configuration (New-PesterConfiguration -Hashtable `$pesterConfigHash)"
-            "`$env:FILE_COVERAGE_TARGET = '75'"
+            "`$fileTarget = 75"
             $relative
             $block
             "`$fileCoverage | ConvertTo-Json -Depth 4 -Compress"
@@ -172,6 +168,15 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
         $fileCoverage.measured | Should -Be 3
         $fileCoverage.atZero | Should -Be 'source/private/Get-Unused.ps1'
         $fileCoverage.atZeroCount | Should -Be 1
+    }
+
+    It 'Should read no setting from the environment, which the tests it follows can change, as ModuleForge''s own do' {
+        $block | Should -Not -Match '\$env:'
+        $lines = (Get-Content -Path $Path -Raw) -split '\r?\n'
+        $read = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq '$fileTarget = [int]$env:FILE_COVERAGE_TARGET' })
+        $run = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim().StartsWith('Invoke-Pester -Configuration') })
+        $read | Should -BeGreaterThan -1
+        $read | Should -BeLessThan $run
     }
 
     It 'Should list a file with nothing to measure apart, and leave it out of every figure' {
