@@ -4,8 +4,11 @@
 #
 # The default PSScriptAnalyzer pipeline checks your code follows expected
 # PowerShell idioms. This one checks it follows your own, and keeps its own
-# pull request comment up to date. It never repeats the default rules, and
-# findings are advisory.
+# pull request comment up to date. It never repeats the default rules.
+# Findings are advisory, unless the projectRulesMustPass setting names their
+# rule set:
+#   Update-MFProject -ProjectRulesMustPass SecretsScan
+# Then the ProjectRulesCheck job fails for them.
 #
 # TO ENABLE:
 #   1. Run Add-MFProjectRules, which adds this file as projectRules.yml with
@@ -51,8 +54,39 @@
 trigger: none
 
 jobs:
+  #Reads which rule sets' findings fail the check from moduleForgeConfig.xml, as Update-MFProject sets it. For a pull
+  #request, from the branch it merges into, so it can't loosen its own checks
+  - job: Plan
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: none
+    - pwsh: |
+        #Through the REST API, so no code is checked out here. For a pull request, the branch it merges into
+        $branch = $(if($env:SYSTEM_PULLREQUEST_TARGETBRANCH){ $env:SYSTEM_PULLREQUEST_TARGETBRANCH }else{ $env:BUILD_SOURCEBRANCH }) -replace '^refs/heads/',''
+        $uri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_ID)/items?path=/moduleForgeConfig.xml&versionDescriptor.version=$([uri]::EscapeDataString($branch))&versionDescriptor.versionType=branch&%24format=octetStream&api-version=7.1"
+        Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" } -OutFile ./moduleForgeConfig.xml
+        #BEGIN project rules setting
+        $config = Import-Clixml -LiteralPath ./moduleForgeConfig.xml -ErrorAction Stop
+        #A config saved from a hashtable reads back as one, whose names are its keys
+        $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+        #Rule set names, as a list a step can split. A name that couldn't be a rule set's is left out
+        $mustPass = @($(if($names -contains 'projectRulesMustPass'){ $config.projectRulesMustPass }) | Where-Object { "$_" -match '^[A-Za-z0-9_.-]+$' } | ForEach-Object { "$_" }) -join ','
+        #END project rules setting
+        #A variable can't be set to nothing, so none is a dash
+        Write-Host "projectRulesMustPass: $mustPass"
+        Write-Host "##vso[task.setvariable variable=projectRulesMustPass;isOutput=true]$(if($mustPass){ $mustPass }else{ '-' })"
+      name: settings
+      displayName: 'Read which findings fail the check'
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
   - job: ProjectRulesScan
-    continueOnError: true
+    dependsOn: Plan
+    continueOnError: true #A rule set that can't run is reported, not failed. ProjectRulesCheck fails for the sets that must pass
+    variables:
+      projectRulesMustPass: $[ dependencies.Plan.outputs['settings.projectRulesMustPass'] ]
     pool:
       name: 'Azure Pipelines'
       vmImage: 'ubuntu-latest'
@@ -62,14 +96,22 @@ jobs:
 
     - pwsh: |
         $reportPath = join-path -path $env:BUILD_ARTIFACTSTAGINGDIRECTORY -childPath 'projectRules.md'
-        $result = & ./scripts/Invoke-MFProjectRules.ps1 -InstallPSScriptAnalyzer -ReportPath $reportPath
+        $rules = @{ InstallPSScriptAnalyzer = $true; ReportPath = $reportPath }
+        #A copy of the script from before projectRulesMustPass hasn't got -MustPass, which only words the report
+        if((Get-Command ./scripts/Invoke-MFProjectRules.ps1).Parameters.ContainsKey('MustPass')){ $rules.MustPass = @("$env:MUST_PASS" -split ',' | Where-Object { $_ -and $_ -ne '-' }) }
+        $result = & ./scripts/Invoke-MFProjectRules.ps1 @rules
         if($result.HasRuleSets)
         {
           $result.ThreadStatus|out-file -FilePath (join-path -path $env:BUILD_ARTIFACTSTAGINGDIRECTORY -childPath 'threadStatus.txt') -encoding UTF8
           write-output '##vso[task.setvariable variable=hasReport;isOutput=true]true'
         }
+        #The sets that ran, and those with findings or that couldn't run, for ProjectRulesCheck. A dash for none
+        write-output "##vso[task.setvariable variable=ran;isOutput=true]$(@(@($result.RuleSets | ForEach-Object Name) + '-') -join ',')"
+        write-output "##vso[task.setvariable variable=notClean;isOutput=true]$(@(@($result.RuleSets | Where-Object Status -ne 'Clean' | ForEach-Object Name) + '-') -join ',')"
       name: RunProjectRules
       displayName: 'Run project rules'
+      env:
+        MUST_PASS: $(projectRulesMustPass)
 
     - publish: $(Build.ArtifactStagingDirectory)
       artifact: projectRules
@@ -148,3 +190,41 @@ jobs:
       displayName: 'Update pull request comment'
       env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  #Fails for the rule sets projectRulesMustPass names that have findings, or couldn't run. The rest stay advisory.
+  #Skipped when it names none. Whether a failure blocks the merge is up to branch policy
+  - job: ProjectRulesCheck
+    dependsOn:
+    - Plan
+    - ProjectRulesScan
+    condition: and(not(canceled()), ne(dependencies.Plan.outputs['settings.projectRulesMustPass'], '-'))
+    variables:
+      mustPass: $[ dependencies.Plan.outputs['settings.projectRulesMustPass'] ]
+      ran: $[ dependencies.ProjectRulesScan.outputs['RunProjectRules.ran'] ]
+      notClean: $[ dependencies.ProjectRulesScan.outputs['RunProjectRules.notClean'] ]
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: none
+    - pwsh: |
+        #BEGIN project rules check
+        $mustPass = @("$env:MUST_PASS" -split ',' | Where-Object { $_ })
+        $ran = @("$env:RAN" -split ',' | Where-Object { $_ -match '^[A-Za-z0-9_.-]+$' })
+        $notClean = @("$env:NOT_CLEAN" -split ',' | Where-Object { $_ -match '^[A-Za-z0-9_.-]+$' })
+        #Matched without regard to case. A set that must pass and didn't run, such as a misspelled name, fails too
+        $blocking = @($notClean | Where-Object { $_ -in $mustPass })
+        $missing = @($mustPass | Where-Object { $_ -notin $ran })
+        $message = @(
+          if($blocking){ "$($blocking -join ', ') didn't come back clean" }
+          if($missing){ "$($missing -join ', ') didn't run" }
+        ) -join '. '
+        if($message){ $message = "$message. projectRulesMustPass names them, so they fail the check" }
+        #END project rules check
+        if($message){ Write-Host "##vso[task.logissue type=error]$message"; exit 1 }
+        "Clean: $($mustPass -join ', ')"
+      displayName: 'Check the rule sets that must pass'
+      env:
+        MUST_PASS: $(mustPass)
+        RAN: $(ran) #PR code writes these values, so keep them out of the script text
+        NOT_CLEAN: $(notClean)

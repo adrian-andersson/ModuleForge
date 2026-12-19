@@ -1,8 +1,37 @@
 trigger: none
 
 jobs:
+  #Reads whether lint findings fail the check from moduleForgeConfig.xml, as Update-MFProject -LintMustPass sets it. For a
+  #pull request, from the branch it merges into, so it can't loosen its own checks
+  - job: Plan
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: none
+    - pwsh: |
+        #Through the REST API, so no code is checked out here. For a pull request, the branch it merges into
+        $branch = $(if($env:SYSTEM_PULLREQUEST_TARGETBRANCH){ $env:SYSTEM_PULLREQUEST_TARGETBRANCH }else{ $env:BUILD_SOURCEBRANCH }) -replace '^refs/heads/',''
+        $uri = "$($env:SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)$($env:SYSTEM_TEAMPROJECTID)/_apis/git/repositories/$($env:BUILD_REPOSITORY_ID)/items?path=/moduleForgeConfig.xml&versionDescriptor.version=$([uri]::EscapeDataString($branch))&versionDescriptor.versionType=branch&%24format=octetStream&api-version=7.1"
+        Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" } -OutFile ./moduleForgeConfig.xml
+        #BEGIN lint setting
+        $config = Import-Clixml -LiteralPath ./moduleForgeConfig.xml -ErrorAction Stop
+        #A config saved from a hashtable reads back as one, whose names are its keys
+        $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+        $lintMustPass = if($names -contains 'lintMustPass' -and [bool]$config.lintMustPass){ 'true' }else{ 'false' }
+        #END lint setting
+        Write-Host "lintMustPass: $lintMustPass"
+        Write-Host "##vso[task.setvariable variable=lintMustPass;isOutput=true]$lintMustPass"
+      name: settings
+      displayName: 'Read whether findings fail the check'
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
   - job: ExecutePsScriptAnalyzerReview
-    continueOnError: true
+    dependsOn: Plan
+    continueOnError: true #A lint run that fails is reported, not failed. LintCheck fails for findings when lintMustPass is on
+    variables:
+      lintMustPass: $[ dependencies.Plan.outputs['settings.lintMustPass'] ]
     pool:
       name: 'Azure Pipelines'
       vmImage: 'ubuntu-latest'
@@ -67,6 +96,8 @@ jobs:
             '⚠️ **No source files found** in source/functions, source/public or source/private, so nothing was checked'
         }
         write-verbose "Canary findings: $canaryHits. $scanSummary"
+        #For LintCheck, which fails for them when lintMustPass is on
+        Write-Host "##vso[task.setvariable variable=findings;isOutput=true]$($capture.Count)"
         #Resolve the analyzer version once so both the results and no-results branches can use it
         $psScriptAnalyzerVer = $(Get-Module psscriptanalyzer|Select-Object Name,@{Name='Version';Expression={if ($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"} else {"$($_.Version)"}}}).version
         if ($env:BUILD_REASON -eq 'PullRequest')
@@ -148,7 +179,7 @@ jobs:
                 $lintResultMarkdown = @(
                     "### 🕵️ PSScriptAnalyzer Linting Results 🕵️‍♀️"
                     ''
-                    '_Code Quality Advisory Only_'
+                    $(if($env:LINT_MUST_PASS -eq 'true'){'_Findings fail the check, as lintMustPass is on_'}else{'_Code Quality Advisory Only_'})
                     ''
                     "- **Errors:** $($capture.where{$_.severity -eq 'Error'}.count)❌"
                     "- **Warnings:** $($capture.where{$_.severity -eq 'Warning'}.count)⚠️"
@@ -209,6 +240,8 @@ jobs:
         }
       name: RunPSScriptAnalyzer
       displayName: 'Run PSScriptAnalyzer tests'
+      env:
+        LINT_MUST_PASS: $(lintMustPass)
 
     - publish: $(Build.ArtifactStagingDirectory)
       artifact: lintResult
@@ -267,6 +300,31 @@ jobs:
       displayName: 'Post lint comment'
       env:
           SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+  #Fails for lint findings when lintMustPass is on. Skipped when it's off, as findings are advisory then. Whether a
+  #failure blocks the merge is up to branch policy
+  - job: LintCheck
+    dependsOn:
+    - Plan
+    - ExecutePsScriptAnalyzerReview
+    condition: and(not(canceled()), eq(dependencies.Plan.outputs['settings.lintMustPass'], 'true'))
+    variables:
+      findings: $[ dependencies.ExecutePsScriptAnalyzerReview.outputs['RunPSScriptAnalyzer.findings'] ]
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    steps:
+    - checkout: none
+    - pwsh: |
+        #BEGIN lint check
+        $findings = 0
+        $message = $(if(![int]::TryParse("$env:FINDINGS", [ref]$findings)){ "The lint run gave no count of its findings" }elseif($findings -gt 0){ "$findings lint finding(s). lintMustPass is on, so they fail the check" })
+        #END lint check
+        if($message){ Write-Host "##vso[task.logissue type=error]$message"; exit 1 }
+        'No lint findings'
+      displayName: 'Check lint findings'
+      env:
+        FINDINGS: $(findings) #PR code writes this value, so keep it out of the script text
 
   - job: CommitSummary
     continueOnError: true
