@@ -85,22 +85,24 @@ jobs:
           }
           #END test settings
           #BEGIN pester plan
-          #What the run will do, folded away at the top of the Pester comment. From the settings alone, so nothing in it comes from the pull request
-          $yesNo = { param($Value, [string]$No) if("$Value" -eq 'true'){ 'Yes' }else{ $No } }
-          $mustPassOrNot = { param($Value) if("$Value" -eq 'true'){ 'must pass' }else{ 'advisory' } }
+          #What the run will do, folded away at the top of the Pester comment, with each setting as it's set. From the settings alone, so nothing in it comes from the pull request
+          $yesNo = { param($Value) if("$Value" -eq 'true'){ 'Yes' }else{ 'No, failures warn' } }
+          $below = { param($Value, [string]$Fails, [string]$Warns) if("$Value" -eq 'true'){ $Fails }else{ $Warns } }
+          $coverageRunner = if($settings.coverageOS){ $settings.coverageOS }else{ 'None' }
+          $otherRunners = if($settings.additionalOS){ $settings.additionalOS -replace ',', ', ' }else{ 'None' }
           $summary = @("$($settings.runners)" -split ',' | Where-Object { $_ } | ForEach-Object { if($_ -eq $settings.coverageOS){ "$_ with coverage" }else{ $_ } }) -join ', '
           $planMarkdown = @(
             "<details><summary>📋 Plan: $(if($summary){ $summary }else{ 'no runners' })</summary>"
             ''
-            '| Check | Value | Setting |'
+            '| Check | Means | Setting |'
             '| --- | --- | --- |'
-            "| Coverage runner | $(if($settings.coverageOS){ $settings.coverageOS }else{ 'None' }) | pesterCoverageRunner |"
-            "| Other runners | $(if($settings.additionalOS){ $settings.additionalOS -replace ',', ', ' }else{ 'None' }) | pesterAdditionalRunners |"
-            "| Coverage run's tests must pass | $(& $yesNo $settings.coverageTestsMustPass 'No, failures warn') | pesterCoverageTestsMustPass |"
-            "| Other runners' tests must pass | $(& $yesNo $settings.additionalMustPass 'No, failures warn') | pesterAdditionalMustPass |"
-            "| Coverage target | $($settings.coverageTarget)%, $(& $mustPassOrNot $settings.coverageMustPass) | coverageTarget, coverageMustPass |"
-            "| Target for each file | $($settings.fileCoverageTarget)%, $(& $mustPassOrNot $settings.fileCoverageMustPass) | fileCoverageTarget, fileCoverageMustPass |"
-            "| Files at 0% | $(if($settings.noFilesWithZeroCoverage -eq 'true'){ 'Fail the check' }else{ 'Allowed' }) | noFilesWithZeroCoverage |"
+            "| Coverage runner | $coverageRunner | pesterCoverageRunner: $coverageRunner |"
+            "| Other runners | $otherRunners | pesterAdditionalRunners: $otherRunners |"
+            "| Coverage run's tests must pass | $(& $yesNo $settings.coverageTestsMustPass) | pesterCoverageTestsMustPass: $($settings.coverageTestsMustPass) |"
+            "| Other runners' tests must pass | $(& $yesNo $settings.additionalMustPass) | pesterAdditionalMustPass: $($settings.additionalMustPass) |"
+            "| Coverage target | $($settings.coverageTarget)%, $(& $below $settings.coverageMustPass 'fails the check below it' 'warns below it') | coverageTarget: $($settings.coverageTarget), coverageMustPass: $($settings.coverageMustPass) |"
+            "| Target for each file | $($settings.fileCoverageTarget)%, $(& $below $settings.fileCoverageMustPass 'fails the check for any file below it' 'warns for any file below it') | fileCoverageTarget: $($settings.fileCoverageTarget), fileCoverageMustPass: $($settings.fileCoverageMustPass) |"
+            "| Files at 0% | $(& $below $settings.noFilesWithZeroCoverage 'Fail the check' 'Listed, but don''t fail the check') | noFilesWithZeroCoverage: $($settings.noFilesWithZeroCoverage) |"
             ''
             'From `moduleForgeConfig.xml` on the branch this pull request merges into, so a change to it here applies once it merges.'
             ''

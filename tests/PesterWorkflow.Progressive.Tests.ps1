@@ -78,19 +78,26 @@ Describe 'The plan in the <Name>' -ForEach $pipelines {
     It 'Should fold the plan away, naming the runners in its summary' {
         $text = & $planFor ([PSCustomObject]@{ moduleName = 'Plan'; pesterAdditionalRunners = [string[]]@('Windows', 'macOS') })
         $text.StartsWith('<details><summary>📋 Plan: Linux with coverage, Windows, macOS</summary>') | Should -BeTrue
-        $text.Contains('| Other runners | Windows, macOS | pesterAdditionalRunners |') | Should -BeTrue
+        $text.Contains('| Other runners | Windows, macOS | pesterAdditionalRunners: Windows, macOS |') | Should -BeTrue
         $text.TrimEnd().EndsWith('</details>') | Should -BeTrue
     }
 
-    It 'Should say what each setting does, as the settings give it' {
+    It 'Should say what each setting means, and give it as it''s set' {
         $text = & $planFor ([PSCustomObject]@{ moduleName = 'Plan'; pesterAdditionalMustPass = $false; coverageTarget = 90; coverageMustPass = $true; noFilesWithZeroCoverage = $true })
-        $text.Contains('| Coverage runner | Linux | pesterCoverageRunner |') | Should -BeTrue
-        $text.Contains('| Other runners | None | pesterAdditionalRunners |') | Should -BeTrue
-        $text.Contains('| Coverage run''s tests must pass | Yes | pesterCoverageTestsMustPass |') | Should -BeTrue
-        $text.Contains('| Other runners'' tests must pass | No, failures warn | pesterAdditionalMustPass |') | Should -BeTrue
-        $text.Contains('| Coverage target | 90%, must pass | coverageTarget, coverageMustPass |') | Should -BeTrue
-        $text.Contains('| Target for each file | 75%, advisory | fileCoverageTarget, fileCoverageMustPass |') | Should -BeTrue
-        $text.Contains('| Files at 0% | Fail the check | noFilesWithZeroCoverage |') | Should -BeTrue
+        $text.Contains('| Check | Means | Setting |') | Should -BeTrue
+        $text.Contains('| Coverage runner | Linux | pesterCoverageRunner: Linux |') | Should -BeTrue
+        $text.Contains('| Other runners | None | pesterAdditionalRunners: None |') | Should -BeTrue
+        $text.Contains('| Coverage run''s tests must pass | Yes | pesterCoverageTestsMustPass: true |') | Should -BeTrue
+        $text.Contains('| Other runners'' tests must pass | No, failures warn | pesterAdditionalMustPass: false |') | Should -BeTrue
+        $text.Contains('| Coverage target | 90%, fails the check below it | coverageTarget: 90, coverageMustPass: true |') | Should -BeTrue
+        $text.Contains('| Target for each file | 75%, warns for any file below it | fileCoverageTarget: 75, fileCoverageMustPass: false |') | Should -BeTrue
+        $text.Contains('| Files at 0% | Fail the check | noFilesWithZeroCoverage: true |') | Should -BeTrue
+    }
+
+    It 'Should say plainly that files at 0% don''t fail the check when the setting is off' {
+        $text = & $planFor ([PSCustomObject]@{ moduleName = 'Plan'; coverageMustPass = $false })
+        $text.Contains('| Files at 0% | Listed, but don''t fail the check | noFilesWithZeroCoverage: false |') | Should -BeTrue
+        $text.Contains('| Coverage target | 75%, warns below it | coverageTarget: 75, coverageMustPass: false |') | Should -BeTrue
     }
 
     It 'Should say a pull request''s own change to the settings applies once it merges' {
