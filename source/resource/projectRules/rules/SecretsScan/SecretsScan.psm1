@@ -32,8 +32,24 @@ $script:MFConnectionStringPattern = @(
 $script:MFSecretName = '(?i)(passw(or)?d|secret|api_?key|access_?key|private_?key|token|credential)s?$'
 #Values that are clearly not real: empty, all x or *, <like this>, {like this}, and example wording
 $script:MFPlaceholder = '(?i)^(x+|\*+|<.*>|\{.*\}|\[.*\]|your[-_ ].*|.*placeholder.*|.*example.*|.*redacted.*|dummy|test|fake|none|null|n/a|token|secret)$'
-#Each file's findings, for the rules after the first. Weak, so a file's entry goes when PSScriptAnalyzer is done with it
-$script:MFSecretsCache = [System.Runtime.CompilerServices.ConditionalWeakTable[object,object[]]]::new()
+#Each file's findings, for the rules after the first. Weak, so a file's entry goes when PSScriptAnalyzer is done with it.
+#PSScriptAnalyzer loads a copy of this module for each of its rules, in a runspace of its own, and runs them at the same
+#time, so a cache in script scope is never shared. This one is kept once per process, where every copy finds it, keyed
+#by this file's path, so two copies of the rule set, such as a project's and ModuleForge's, never share one
+$script:MFSharedCacheName = "ModuleForge.ProjectRules.SecretsScan|$PSCommandPath"
+[System.Threading.Monitor]::Enter([AppDomain]::CurrentDomain)
+try
+{
+    if($null -eq [AppDomain]::CurrentDomain.GetData($script:MFSharedCacheName))
+    {
+        [AppDomain]::CurrentDomain.SetData($script:MFSharedCacheName, [System.Runtime.CompilerServices.ConditionalWeakTable[object,object[]]]::new())
+    }
+}
+finally
+{
+    [System.Threading.Monitor]::Exit([AppDomain]::CurrentDomain)
+}
+$script:MFSecretsCache = [AppDomain]::CurrentDomain.GetData($script:MFSharedCacheName)
 
 function Get-MFSecretsScanAnalysis
 {
@@ -151,7 +167,8 @@ function Get-MFSecretsScanAnalysis
 
 function Get-MFSecretsScanFinding
 {
-    #The findings for one check. PSScriptAnalyzer gives each rule the same file, so it's only analysed once
+    #The findings for one check. PSScriptAnalyzer gives each rule the same syntax tree, so the first rule to reach a
+    #file analyses it, and the others wait for its result
     [CmdletBinding()]
     [OutputType([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]])]
     PARAM(
@@ -163,11 +180,20 @@ function Get-MFSecretsScanFinding
     process{
         #Rules are called for every script block in a file. Only the file's top level is checked, so nothing is reported twice
         if($null -ne $ScriptBlockAst.Parent){ return }
+        #Locked on the file's syntax tree, as the rules run at the same time, and would otherwise each analyse the file
         $analysis = $null
-        if(!$script:MFSecretsCache.TryGetValue($ScriptBlockAst, [ref]$analysis))
+        [System.Threading.Monitor]::Enter($ScriptBlockAst)
+        try
         {
-            $analysis = [object[]]@(Get-MFSecretsScanAnalysis -ScriptBlockAst $ScriptBlockAst)
-            try{ $script:MFSecretsCache.Add($ScriptBlockAst, $analysis) }catch [System.ArgumentException]{ Write-Verbose 'Another rule analysed this file at the same time' }
+            if(!$script:MFSecretsCache.TryGetValue($ScriptBlockAst, [ref]$analysis))
+            {
+                $analysis = [object[]]@(Get-MFSecretsScanAnalysis -ScriptBlockAst $ScriptBlockAst)
+                $script:MFSecretsCache.Add($ScriptBlockAst, $analysis)
+            }
+        }
+        finally
+        {
+            [System.Threading.Monitor]::Exit($ScriptBlockAst)
         }
         $ruleName = "Measure-MFSecretsScan$Check"
         $analysis.Where{ $_.RuleName -eq $ruleName }

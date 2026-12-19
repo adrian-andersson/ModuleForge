@@ -230,6 +230,39 @@ Describe 'Invoke-MFProjectRules scanning' {
         }
         ((Invoke-TestProject $project).RuleSets.Findings | Where-Object { $_.ScriptName -eq 'Get-Other.ps1' }).Line | Should -Be @(1,2,3)
     }
+    It 'Should say how many files it checked' {
+        $project = New-TestProject @{
+            'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule
+            'source/private/Get-Other.ps1' = 'Get-Foo'
+        }
+        (Invoke-TestProject $project).Files | Should -Be 2
+    }
+    It 'Should check only the files -Path names, from the project root or in full' {
+        $project = New-TestProject @{
+            'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule
+            'source/private/Get-Other.ps1' = 'Get-Foo'
+            'source/private/Get-Third.ps1' = 'Get-Foo'
+        }
+        $full = Join-Path -Path $project -ChildPath 'source/private/Get-Third.ps1'
+        $result = Invoke-TestProject $project @{ Path = @('source/private/Get-Other.ps1', $full) }
+        $result.Files | Should -Be 2
+        @($result.RuleSets.Findings.ScriptName | Sort-Object) | Should -Be @('Get-Other.ps1', 'Get-Third.ps1')
+    }
+    It 'Should leave out the files -Path names that it wouldn''t scan, or that are gone' {
+        $project = New-TestProject @{
+            'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule
+            'source/resource/template.ps1' = 'Get-Foo'
+        }
+        $result = Invoke-TestProject $project @{ Path = @('README.md', 'source/resource/template.ps1', 'source/functions/Get-Thing.Tests.ps1', 'source/functions/Gone.ps1') }
+        $result.Files | Should -Be 0
+        $result.RuleSets.Findings | Should -BeNullOrEmpty
+    }
+    It 'Should check nothing when -Path is empty' {
+        $project = New-TestProject @{ 'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule }
+        $result = Invoke-TestProject $project @{ Path = @() }
+        $result.Files | Should -Be 0
+        $result.RuleSets.Findings | Should -BeNullOrEmpty
+    }
     It 'Should cope with a source folder holding no scripts, as scaffolded projects have' {
         $project = New-TestProject @{
             'PSScriptAnalyzer/clm.psd1' = $clmSettings

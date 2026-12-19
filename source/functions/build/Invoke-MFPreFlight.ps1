@@ -29,7 +29,9 @@ function Invoke-MFPreFlight
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
                              rules, then each finding's file and line, up to 50. Findings are advisory, as there
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
-                             the file and line of its first 20 findings. Findings are advisory, as there
+                             the file and line of its first 20 findings. Findings are advisory, as there.
+                             -TestScope Changed or Affected checks only the source files changed, as each rule looks at
+                             one file at a time. The Project Rules pipeline still checks every file
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, and private functions nothing calls. The Detail gives each check, with
                              its first 20 findings. Findings, never Failed, as each is for a person to decide on
@@ -191,7 +193,7 @@ function Invoke-MFPreFlight
         [string]$ReleaseNotes = 'Prerelease',
         #The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
         #branch left the default branch, or on it, since the last release, for a quicker check while you work. Affected adds
-        #the tests for every file that uses a changed one
+        #the tests for every file that uses a changed one. Both also limit Project Rules to the source files changed
         [Parameter()]
         [ValidateSet('All','Changed','Affected')]
         [string]$TestScope = 'All',
@@ -606,9 +608,33 @@ $result = @{
                         & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
                         continue
                     }
+                    #-TestScope Changed or Affected: only the source files changed, as each rule looks at one file at a time
+                    $pathList = '$null'
+                    $since = @{ Base = $null }
+                    if($TestScope -in 'Changed','Affected')
+                    {
+                        try{
+                            Push-Location -LiteralPath $root
+                            $since = & $getSince
+                        }catch{
+                            $since = @{ Base = $null }
+                        }finally{
+                            Pop-Location
+                        }
+                        if($since.Base)
+                        {
+                            $changed = @((Get-MFChangedTest -ModulePath $root -Since $since.Base).ChangedFiles)
+                            $pathList = "@($(($changed | ForEach-Object { & $quote $_ }) -join ','))"
+                        }
+                    }
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvailable = `$true }; return }
-`$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
+`$arguments = @{ ProjectPath = $(& $quote $root) }
+`$pathList = $pathList
+#A copy of the script from before -Path checks every file
+`$scoped = `$null -ne `$pathList -and (Get-Command -Name $(& $quote $script)).Parameters.ContainsKey('Path')
+if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
+`$r = & $(& $quote $script) @arguments
 #Where each finding is, from the project root: the first 20 of each rule set
 `$where = {
     param(`$Findings)
@@ -618,15 +644,24 @@ if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvaila
         '{0} {1}: {2}' -f `$at, `$_.RuleName, ("`$(`$_.Message)" -split '\r?\n')[0]
     }) + @(if(@(`$Findings).Count -gt 20){ "and `$(@(`$Findings).Count - 20) more" })
 }
-`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; Where = @(& `$where `$_.Findings) } }) }
+`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; Scoped = `$scoped; Files = `$r.Files; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; Where = @(& `$where `$_.Findings) } }) }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
                     if(!$run.HasRuleSets){ & $newResult $step 'Skipped' 'The project has no Project Rules. Add-MFProjectRules adds them'; continue }
+                    $scopeNote = if($TestScope -notin 'Changed','Affected'){ '' }
+                        elseif(!$since.Base){ '. Every file, as there was nothing to compare the changes with' }
+                        elseif(!$run.Scoped){ '. Every file, as scripts/Invoke-MFProjectRules.ps1 is from before -Path. Update-MFProjectTemplate brings it up to date' }
+                        else{ ". Only the $($run.Files) source $(if($run.Files -eq 1){ 'file' }else{ 'files' }) changed $($since.From)" }
+                    if($run.Scoped -and !$run.Files)
+                    {
+                        & $newResult $step 'Skipped' "No source files the rules check changed $($since.From)"
+                        continue
+                    }
                     $sets = @($run.RuleSets)
                     $status = if($sets.Status -contains 'Failed'){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
                     $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
-                    & $newResult $step $status $summary $sets
+                    & $newResult $step $status "$summary$scopeNote" $sets
                 }
                 'Audit' {
                     $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
