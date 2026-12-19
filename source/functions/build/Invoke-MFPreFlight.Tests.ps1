@@ -300,6 +300,15 @@ Describe 'Setup' {
         (@(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'ProjectRules'))[0]).Status | Should -Be 'Findings'
     }
 
+    It 'Should fail when projectRulesMustPass names a set that didn''t run, as the Project Rules workflow''s check does' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $project = & $newProject 'findingsMissing'
+        @{ moduleName = 'TestModule'; projectRulesMustPass = [string[]]@('SecretScan') } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $rules = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'ProjectRules'))[0]
+        $rules.Status | Should -Be 'Failed'
+        $rules.Summary | Should -Be 'CrossPlatform Clean. Fails the check, as projectRulesMustPass names SecretScan, which didn''t run'
+    }
+
     It 'Should give the commonest lint rules, then where each finding is, saying how many more there are' {
         Mock Invoke-MFChildPowerShell {
             [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 52; Informations = 0; Top = @('PSAvoidUsingWriteHost: 52'); Where = @('source/private/Get-Thing.ps1:12 PSAvoidUsingWriteHost (Warning): Uses Write-Host'); More = 2 }

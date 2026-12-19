@@ -8,12 +8,43 @@ on:
 
 
 jobs:
+  #Reads whether lint findings fail the check from moduleForgeConfig.xml, as Update-MFProject -LintMustPass sets it. For a
+  #pull request, from the branch it merges into, so it can't loosen its own checks
+  settings:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      lintMustPass: ${{ steps.settings.outputs.lintMustPass }}
+    steps:
+      - name: Checkout the settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: moduleForgeConfig.xml
+          sparse-checkout-cone-mode: false
+
+      - name: Read whether findings fail the check
+        id: settings
+        shell: pwsh
+        run: |
+          #BEGIN lint setting
+          $config = Import-Clixml -LiteralPath ./moduleForgeConfig.xml -ErrorAction Stop
+          #A config saved from a hashtable reads back as one, whose names are its keys
+          $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+          $lintMustPass = if($names -contains 'lintMustPass' -and [bool]$config.lintMustPass){ 'true' }else{ 'false' }
+          #END lint setting
+          "lintMustPass=$lintMustPass" >> $env:GITHUB_OUTPUT
+
   psScriptAnalyzerReview:
+    needs: settings
     runs-on: ubuntu-latest
     permissions:
       contents: read #This job runs repository code, so it gets nothing else. The lintComment job posts the PR comment
     outputs:
       report: ${{ steps.lint_report.outputs.report }}
+      findings: ${{ steps.psscriptanalyzer_tests.outputs.findings }}
 
     steps:
       - name: Checkout repository
@@ -34,6 +65,8 @@ jobs:
       - name: Run PSScriptAnalyzer tests
         shell: pwsh
         id: psscriptanalyzer_tests
+        env:
+          LINT_MUST_PASS: ${{ needs.settings.outputs.lintMustPass }}
         run: |
             $verbosePreference = 'continue'
             #Exactly the version the install step resolved, so a newer copy elsewhere on the runner can't take its place
@@ -80,6 +113,8 @@ jobs:
                 '⚠️ **No source files found** in source/functions, source/public or source/private, so nothing was checked'
             }
             write-verbose "Canary findings: $canaryHits. $scanSummary"
+            #For lintCheck, which fails for them when lintMustPass is on
+            "findings=$($capture.Count)" >> $env:GITHUB_OUTPUT
             $psScriptAnalyzerVer = (get-module PSScriptAnalyzer|Select-object @{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}).version
             if($capture)
             {
@@ -158,7 +193,7 @@ jobs:
                 $lintResultMarkdown = @(
                     "### 🕵️ PSScriptAnalyzer Linting Results 🕵️‍♀️"
                     ''
-                    '_Code Quality Advisory Only_'
+                    $(if($env:LINT_MUST_PASS -eq 'true'){'_Findings fail the check, as lintMustPass is on_'}else{'_Code Quality Advisory Only_'})
                     ''
                     "- **Errors:** $($capture.where{$_.severity -eq 'Error'}.count)❌"
                     "- **Warnings:** $($capture.where{$_.severity -eq 'Warning'}.count)⚠️"
@@ -253,6 +288,26 @@ jobs:
         with:
           path: psInvokeResult.md
           header: psInvokeResult
+
+  #Fails for lint findings when lintMustPass is on. Skipped when it's off, as findings are advisory then. Whether a
+  #failure blocks the merge is up to branch protection
+  lintCheck:
+    needs: [settings, psScriptAnalyzerReview]
+    if: needs.settings.outputs.lintMustPass == 'true'
+    runs-on: ubuntu-latest
+    permissions: {} #Only reads a number, so it needs no token access
+    steps:
+      - name: Check lint findings
+        shell: pwsh
+        env:
+          FINDINGS: ${{ needs.psScriptAnalyzerReview.outputs.findings }} #PR code writes this value, so keep it out of the script text
+        run: |
+          #BEGIN lint check
+          $findings = 0
+          $message = $(if(![int]::TryParse("$env:FINDINGS", [ref]$findings)){ "The lint run gave no count of its findings" }elseif($findings -gt 0){ "$findings lint finding(s). lintMustPass is on, so they fail the check" })
+          #END lint check
+          if($message){ "::error title=Lint::$message"; exit 1 }
+          'No lint findings'
 
   commitSummary:
     if: github.event_name == 'pull_request'

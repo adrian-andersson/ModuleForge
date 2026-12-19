@@ -36,8 +36,8 @@ function Invoke-MFPreFlight
                              unless the project's lintMustPass setting is on, when they're Failed
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
                              the file and line of its first 20 findings. Findings are advisory, as there, except in
-                             the sets the project's projectRulesMustPass setting names, such as SecretsScan, which
-                             are Failed.
+                             the sets the project's projectRulesMustPass setting names, such as SecretsScan: one of
+                             those that isn't clean, or didn't run, is Failed, as the pipeline's check is.
                              -TestScope Changed or Affected checks only the source files changed, as each rule looks at
                              one file at a time. The Project Rules pipeline still checks every file
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
@@ -712,11 +712,14 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
                     }
                     $sets = @($run.RuleSets)
                     #Findings are advisory, but for the sets the project's projectRulesMustPass setting names, which fail the check
+                    #unless they come back clean, as the Project Rules workflow's check does. A named set that didn't run fails too
                     $mustPass = @((Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).ProjectRulesMustPass)
-                    $blocking = @($sets.Where({ $_.Status -eq 'Findings' -and $_.Name -in $mustPass }).Name)
-                    $status = if($sets.Status -contains 'Failed' -or $blocking){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
+                    $blocking = @($sets.Where({ $_.Status -ne 'Clean' -and $_.Name -in $mustPass }).Name)
+                    $missing = @($mustPass.Where({ $_ -notin $sets.Name }))
+                    $status = if($sets.Status -contains 'Failed' -or $blocking -or $missing){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
                     $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
                     if($blocking){ $summary += ". Fails the check, as projectRulesMustPass names $($blocking -join ', ')" }
+                    if($missing){ $summary += ". Fails the check, as projectRulesMustPass names $($missing -join ', '), which didn't run" }
                     & $newResult $step $status "$summary$scopeNote" $sets
                 }
                 'Audit' {

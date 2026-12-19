@@ -21,7 +21,9 @@
         lint, because a class anywhere in a module can matter as much as a function. -Path checks
         only the files it names from those folders, such as the ones a change touched.
 
-        Advisory only. Findings, and rule sets that could not run, are reported and never throw.
+        Findings, and rule sets that could not run, are reported and never throw. The report says
+        which sets -MustPass names, the projectRulesMustPass setting, whose findings fail the check
+        in CI; the rest are advisory.
         A rule set that reports nothing is only shown as clean if it can be shown to have run:
         a misspelled rule name or a missing Enable = $true also produce zero findings.
 
@@ -72,7 +74,12 @@ PARAM(
     #Only these files, from the project root or in full. Files outside the folders it scans, or that are gone, are left out
     [Parameter()]
     [AllowEmptyCollection()]
-    [string[]]$Path
+    [string[]]$Path,
+    #The rule sets whose findings fail the check, as projectRulesMustPass names them, matched without regard to case. Only
+    #changes the report's wording and each set's MustPass: this script never throws for findings
+    [Parameter()]
+    [AllowEmptyCollection()]
+    [string[]]$MustPass
 )
 
 if(!$PSBoundParameters.ContainsKey('InformationAction'))
@@ -144,7 +151,7 @@ function ConvertTo-MFTableCell
 
 function New-MFReport
 {
-    PARAM([object[]]$RuleSet,[int]$Top,[string]$AnalyzerVersion,[string]$AnalyzerSource)
+    PARAM([object[]]$RuleSet,[int]$Top,[string]$AnalyzerVersion,[string]$AnalyzerSource,[string[]]$MustPass)
 
     #Matched by the Azure DevOps comment job to find this report's thread
     $marker = '<!-- moduleforge:project-rules -->'
@@ -176,6 +183,8 @@ function New-MFReport
         ) -join "`n"
     }
 
+    #The sets whose findings fail the check, as projectRulesMustPass names them
+    $named = @(foreach($set in $RuleSet){ if($set.Name -in $MustPass){ $set.Name } })
     $statusText = @{
         Clean = {'✅ Clean'}
         Findings = {'⚠️ Findings'}
@@ -207,7 +216,7 @@ function New-MFReport
         $marker
         $title
         ''
-        "_Your project's own standards. Advisory only._"
+        $(if($named){ "_Your project's own standards. Findings in $(($named | ForEach-Object { '`{0}`' -f $_ }) -join ', ') fail the check, as projectRulesMustPass names them. The rest are advisory._" }else{ "_Your project's own standards. Advisory only._" })
         ''
         '|Rule set|Type|Status|Findings|'
         '|-|-|-|-|'
@@ -428,8 +437,9 @@ foreach($ruleSet in $ruleSets)
     $ruleSet.Findings.ForEach{ Write-Information "  $($_.ScriptName):$($_.Line) [$($_.RuleName)] $($_.Message)" }
 }
 
-$results = @($ruleSets | Sort-Object -Property { $_.Name } | ForEach-Object { [PSCustomObject]$_ })
-$report = New-MFReport -RuleSet $results -Top $Top -AnalyzerVersion $analyzerVersion -AnalyzerSource $analyzerSource
+#MustPass: whether -MustPass names the set, so its findings fail the check
+$results = @($ruleSets | Sort-Object -Property { $_.Name } | ForEach-Object { $_.MustPass = $_.Name -in $MustPass; [PSCustomObject]$_ })
+$report = New-MFReport -RuleSet $results -Top $Top -AnalyzerVersion $analyzerVersion -AnalyzerSource $analyzerSource -MustPass $MustPass
 if($ReportPath)
 {
     $report | Out-File -FilePath $ReportPath -Encoding UTF8

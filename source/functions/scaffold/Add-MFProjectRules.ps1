@@ -7,7 +7,9 @@ function Add-MFProjectRules
 
         .DESCRIPTION
             Project Rules run a project's own PSScriptAnalyzer rules, from a PSScriptAnalyzer folder in the project root,
-            as an advisory pass with its own pull request comment. This copies ready-made rule sets into that folder:
+            as a pass with its own pull request comment. Findings are advisory, but in the sets Update-MFProject
+            -ProjectRulesMustPass names, such as SecretsScan, which fail the check. This copies ready-made rule sets
+            into that folder:
 
               - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
                                 with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer

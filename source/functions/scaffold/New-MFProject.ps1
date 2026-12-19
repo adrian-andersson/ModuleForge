@@ -74,12 +74,13 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('None','PesterAndScriptAnalyzer','All')]
         [string]$TestDependencies = 'PesterAndScriptAnalyzer',
-        #The runner the Pester workflow measures coverage on, and posts its comment from: Linux, Windows or None. Linux by
-        #default. Use one or the other, as each runs every test
+        #The runner the Pester workflow measures coverage on: Linux, Windows or None. Linux by default. Each runner's
+        #results show in the pull request's Pester comment as soon as it finishes
         [Parameter()]
         [ValidateSet('Linux','Windows','None')]
         [string]$PesterCoverageRunner = 'Linux',
-        #Other runners the tests run on, without coverage: any of Windows, macOS and Linux. None by default
+        #Other runners the tests run on, without coverage: any of Windows, macOS and Linux. None by default. The coverage
+        #runner is left out, as it already runs every test
         [Parameter()]
         [AllowEmptyCollection()]
         [ValidateSet('Windows','macOS','Linux')]

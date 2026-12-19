@@ -26,10 +26,10 @@ Describe 'Check Clean Environment' {
 }
 
 Describe 'Get-MFCheckSetting' {
-    It 'Should give what the GitHub Pester workflow did before the settings, for a config without them' {
+    It 'Should give what the Pester templates did before the settings, for a config without them: Ubuntu only, with coverage advisory' {
         $settings = Get-MFCheckSetting -ModulePath (& $newProject 'github' -Files '.github/workflows/pesterTest.yml')
         $settings.PesterCoverageRunner | Should -Be 'Linux'
-        $settings.PesterAdditionalRunners | Should -Be @('Windows','macOS')
+        $settings.PesterAdditionalRunners | Should -BeNullOrEmpty
         $settings.PesterCoverageTestsMustPass | Should -BeTrue
         $settings.PesterAdditionalMustPass | Should -BeTrue
         $settings.CoverageTarget | Should -Be 75
@@ -40,17 +40,13 @@ Describe 'Get-MFCheckSetting' {
         $settings.Set | Should -BeFalse
     }
 
-    It 'Should give what the Azure DevOps Pester pipeline did, when it''s the only one: Ubuntu only, with coverage advisory, as on GitHub' {
-        $settings = Get-MFCheckSetting -ModulePath (& $newProject 'azure' -Files '.azuredevops/pipelines/pesterTest.yml')
-        $settings.PesterAdditionalRunners | Should -BeNullOrEmpty
-        $settings.CoverageMustPass | Should -BeFalse
-    }
-
-    It 'Should give GitHub''s, with both pipelines, or neither' {
-        $both = Get-MFCheckSetting -ModulePath (& $newProject 'both' -Files '.github/workflows/pesterTest.yml','.azuredevops/pipelines/pesterTest.yml')
-        $both.PesterAdditionalRunners | Should -Be @('Windows','macOS')
-        $both.CoverageMustPass | Should -BeFalse
-        (Get-MFCheckSetting -ModulePath (& $newProject 'neither')).CoverageMustPass | Should -BeFalse
+    It 'Should give the same, whichever pipelines the project has' {
+        foreach($files in @(@('.azuredevops/pipelines/pesterTest.yml'), @('.github/workflows/pesterTest.yml','.azuredevops/pipelines/pesterTest.yml'), @()))
+        {
+            $settings = Get-MFCheckSetting -ModulePath (& $newProject "pipelines$($files.Count)$(@($files)[0] -replace '\W')" -Files $files)
+            $settings.PesterAdditionalRunners | Should -BeNullOrEmpty
+            $settings.CoverageMustPass | Should -BeFalse
+        }
     }
 
     It 'Should read the settings the project has, including false, 0 and none' {
@@ -76,7 +72,7 @@ Describe 'Get-MFCheckSetting' {
         $settings = Get-MFCheckSetting -ModulePath (& $newProject 'partly' -Config @{ coverageTarget = 85 })
         $settings.CoverageTarget | Should -Be 85
         $settings.FileCoverageTarget | Should -Be 75
-        $settings.PesterAdditionalRunners | Should -Be @('Windows','macOS')
+        $settings.PesterAdditionalRunners | Should -BeNullOrEmpty
         $settings.Set | Should -BeTrue
     }
 

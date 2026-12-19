@@ -10,7 +10,6 @@ BeforeDiscovery{
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $pipelineFolder = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines'
     $comments = @(
-        @{ Report = 'Pester results'; Path = Join-Path $pipelineFolder 'pesterTest.yml'; Copy = 0; Call = "& `$sendThread `$comment 'pester' 'active'" }
         @{ Report = 'lint'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 0; Call = "& `$sendThread `$lintResultMarkdown 'lint' 'active'" }
         @{ Report = 'Commit Summary'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 1; Call = "& `$sendThread `$summaryMarkdown 'commit-summary' `$threadStatus" }
     )
@@ -68,8 +67,8 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
 
     It 'has the same $sendThread as every other comment' {
         $folder = Split-Path -Path $Path -Parent
-        $all = @('pesterTest.yml', 'scriptAnalyzerLintReport.yml' | ForEach-Object { Get-SendThreadBlock -Path (Join-Path $folder $_) })
-        $all.Count | Should -Be 3
+        $all = @('scriptAnalyzerLintReport.yml' | ForEach-Object { Get-SendThreadBlock -Path (Join-Path $folder $_) })
+        $all.Count | Should -Be 2
         @($all | Select-Object -Unique).Count | Should -Be 1
     }
 
@@ -129,6 +128,8 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
     }
 }
 
+#What it fails for is tested with the other Pester pipelines, in PesterWorkflow.Settings.Tests.ps1. The Pester thread has its own
+#send block, with a section for each agent, tested in PesterWorkflow.Progressive.Tests.ps1
 Describe 'Azure DevOps Check Code Coverage step' {
     BeforeAll{
         $projectRoot = $PSScriptRoot
@@ -136,37 +137,17 @@ Describe 'Azure DevOps Check Code Coverage step' {
         $lines = (Get-Content -Path (Join-Path $projectRoot 'source/resource/azureDevOps/pipelines/pesterTest.yml') -Raw) -split '\r?\n'
         $display = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq "displayName: 'Check Code Coverage'" })
         $first = [array]::FindLastIndex($lines, $display, [Predicate[string]]{ param($l) $l.Trim() -eq '- pwsh: |' }) + 1
-        $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
-        $code = ($lines[$first..($display - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
-        $check = [scriptblock]::Create($code)
-        $stepEnv = ($lines[$display..($display + 5)] -join "`n")
+        $code = $lines[$first..($display - 1)] -join "`n"
+        $next = [array]::FindIndex($lines, $display + 1, [Predicate[string]]{ param($l) $l.Trim() -eq '' })
+        $stepEnv = $lines[$display..$next] -join "`n"
     }
 
-    BeforeEach{
-        Mock Invoke-RestMethod {}
-        Mock Write-Host {}
-        $env:BUILD_REASON = 'PullRequest'
-    }
-
-    AfterAll{
-        'BUILD_REASON', 'ACTUAL_COVERAGE', 'TARGET_COVERAGE' | ForEach-Object { Remove-Item -Path "env:$_" -ErrorAction SilentlyContinue }
-    }
-
-    It 'fails below the target, without commenting, as the Pester comment shows coverage' {
-        $env:ACTUAL_COVERAGE = '40'
-        $env:TARGET_COVERAGE = '75'
-        { & $check } | Should -Throw '*40% is below the required threshold of 75%*'
-        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
-    }
-
-    It 'passes at the target, without commenting' {
-        $env:ACTUAL_COVERAGE = '75'
-        $env:TARGET_COVERAGE = '75'
-        { & $check } | Should -Not -Throw
-        Should -Invoke Invoke-RestMethod -Times 0 -Exactly
+    It 'posts nothing, as the Pester comment shows coverage' {
+        $code.Contains('Invoke-RestMethod') | Should -BeFalse
     }
 
     It 'is given no access token, as it posts nothing' {
+        $stepEnv.Contains('COVERAGE_TARGET') | Should -BeTrue
         $stepEnv.Contains('SYSTEM_ACCESSTOKEN') | Should -BeFalse
     }
 }

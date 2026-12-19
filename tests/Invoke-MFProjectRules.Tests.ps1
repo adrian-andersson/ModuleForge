@@ -389,14 +389,25 @@ Describe 'Invoke-MFProjectRules report' {
         $mixed.ThreadStatus | Should -Be 'active'
         $clean.ThreadStatus | Should -Be 'closed'
     }
+    It 'Should call findings advisory when -MustPass names none of the sets' {
+        $mixed.Report.Contains("_Your project's own standards. Advisory only._") | Should -BeTrue
+        $mixed.RuleSets.MustPass | Should -Not -Contain $true
+    }
+    It 'Should name the sets -MustPass names, matched without regard to case, and mark them' {
+        $named = Invoke-TestProject $mixedProject @{ MustPass = @('ZETA', 'NotASet') }
+        $named.Report.Contains("_Your project's own standards. Findings in ``zeta`` fail the check, as projectRulesMustPass names them. The rest are advisory._") | Should -BeTrue
+        ($named.RuleSets | Where-Object MustPass).Name | Should -Be 'zeta'
+    }
 }
 
 Describe 'Project Rules template for <Name>' -ForEach $templates {
     BeforeAll{
         $content = Get-Content -LiteralPath (join-path $projectRoot $Path) -Raw
     }
-    It 'Should call the script' {
-        $content | Should -Match 'Invoke-MFProjectRules\.ps1 -InstallPSScriptAnalyzer'
+    It 'Should call the script, with -MustPass only when that copy of it has it' {
+        $content | Should -Match 'Invoke-MFProjectRules\.ps1 @rules'
+        $content | Should -Match 'InstallPSScriptAnalyzer = \$true'
+        $content | Should -Match "Parameters\.ContainsKey\('MustPass'\)\)\{ \`$rules\.MustPass = "
     }
     It 'Should include a working CLM example' {
         $content | Should -Match 'PSUseConstrainedLanguageMode'

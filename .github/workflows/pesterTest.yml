@@ -7,25 +7,233 @@ on:
   workflow_dispatch:
 
 
+#The jobs for Linux, Windows and macOS share their steps through YAML anchors (&name, then *name), so a change to one is a
+#change to all three. The project's settings choose which of them run
 jobs:
-  pesterTest:
+  #Reads which runners to use and what fails the check from moduleForgeConfig.xml, as Update-MFProject sets them, so
+  #they change without editing this workflow. For a pull request, from the branch it merges into, so it can't loosen its own checks
+  plan:
     runs-on: ubuntu-latest
     permissions:
-      contents: read #PR code runs in this job, so it gets nothing else. The pesterComment job posts the PR comment
+      contents: read
     outputs:
-      coverage: ${{ steps.pester_tests.outputs.coverage }}
-      coverageTarget: ${{ steps.pester_tests.outputs.coverageTarget }}
-      result: ${{ steps.pester_tests.outputs.result }}
-      passedCount: ${{ steps.pester_tests.outputs.passedCount }}
-      failedCount: ${{ steps.pester_tests.outputs.failedCount }}
-      skippedCount: ${{ steps.pester_tests.outputs.skippedCount }}
-      duration: ${{ steps.pester_tests.outputs.duration }}
-      pesterVersion: ${{ steps.pester_tests.outputs.pesterVersion }}
-      toolSources: ${{ steps.pester_tests.outputs.toolSources }}
-      details: ${{ steps.pester_tests.outputs.details }}
-
-
+      planJson: ${{ steps.settings.outputs.planJson }}
+      runners: ${{ steps.settings.outputs.runners }}
+      coverageOS: ${{ steps.settings.outputs.coverageOS }}
+      LinuxRole: ${{ steps.settings.outputs.LinuxRole }}
+      WindowsRole: ${{ steps.settings.outputs.WindowsRole }}
+      macOSRole: ${{ steps.settings.outputs.macOSRole }}
+      coverageTarget: ${{ steps.settings.outputs.coverageTarget }}
+      coverageMustPass: ${{ steps.settings.outputs.coverageMustPass }}
+      fileCoverageTarget: ${{ steps.settings.outputs.fileCoverageTarget }}
+      fileCoverageMustPass: ${{ steps.settings.outputs.fileCoverageMustPass }}
+      noFilesWithZeroCoverage: ${{ steps.settings.outputs.noFilesWithZeroCoverage }}
     steps:
+      - name: Checkout the settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: moduleForgeConfig.xml
+          sparse-checkout-cone-mode: false
+
+      - name: Read the test settings
+        id: settings
+        shell: pwsh
+        run: |
+          #BEGIN test settings
+          $config = Import-Clixml -LiteralPath ./moduleForgeConfig.xml -ErrorAction Stop
+          #A config saved from a hashtable reads back as one, whose names are its keys
+          $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+          #A setting the config hasn't got means what this workflow did before it existed
+          $setting = { param($Name, $Default) if($names -contains $Name -and $null -ne $config.$Name){ $config.$Name }else{ $Default } }
+          #Runner names in any case, spelled as the jobs are named
+          $runners = @('Linux', 'Windows', 'macOS')
+          $osName = {
+            param($Name, $Setting)
+            foreach($known in $runners){ if($known -eq "$Name"){ return $known } }
+            throw "$Setting names '$Name', which isn't Linux, Windows or macOS"
+          }
+          $percent = {
+            param($Name)
+            $value = & $setting $Name 75
+            if("$value" -notmatch '^\d{1,3}$' -or [int]"$value" -gt 100){ throw "$Name is '$value', which isn't a percent from 0 to 100" }
+            [int]"$value"
+          }
+          $flag = { param($Name, $Default) if([bool](& $setting $Name $Default)){ 'true' }else{ 'false' } }
+          $coverageOS = "$(& $setting 'pesterCoverageRunner' 'Linux')"
+          $coverageOS = if($coverageOS -eq 'None'){ '' }else{ & $osName $coverageOS 'pesterCoverageRunner' }
+          #The other runners, once each, leaving out the coverage runner, which already runs every test
+          $additional = [Collections.Generic.List[string]]::new()
+          foreach($name in @(& $setting 'pesterAdditionalRunners' $null | Where-Object { $_ })){ $os = & $osName $name 'pesterAdditionalRunners'; if($os -ne $coverageOS -and !$additional.Contains($os)){ $additional.Add($os) } }
+          #What each runner's jobs do: coverage, other (the tests without coverage) or none, when they're skipped
+          $roleOf = { param($Os) if($Os -eq $coverageOS){ 'coverage' }elseif($additional.Contains($Os)){ 'other' }else{ 'none' } }
+          $settings = [ordered]@{
+            coverageOS = $coverageOS
+            additionalOS = $additional -join ','
+            runners = @(@($coverageOS) + @($additional) | Where-Object { $_ }) -join ','
+            LinuxRole = & $roleOf 'Linux'
+            WindowsRole = & $roleOf 'Windows'
+            macOSRole = & $roleOf 'macOS'
+            coverageTestsMustPass = & $flag 'pesterCoverageTestsMustPass' $true
+            additionalMustPass = & $flag 'pesterAdditionalMustPass' $true
+            coverageTarget = & $percent 'coverageTarget'
+            coverageMustPass = & $flag 'coverageMustPass' $false
+            fileCoverageTarget = & $percent 'fileCoverageTarget'
+            fileCoverageMustPass = & $flag 'fileCoverageMustPass' $false
+            noFilesWithZeroCoverage = & $flag 'noFilesWithZeroCoverage' $false
+          }
+          #END test settings
+          #BEGIN pester plan
+          #What the run will do, folded away at the top of the Pester comment, with each setting as it's set. From the settings alone, so nothing in it comes from the pull request
+          $yesNo = { param($Value) if("$Value" -eq 'true'){ 'Yes' }else{ 'No, failures warn' } }
+          $below = { param($Value, [string]$Fails, [string]$Warns) if("$Value" -eq 'true'){ $Fails }else{ $Warns } }
+          $coverageRunner = if($settings.coverageOS){ $settings.coverageOS }else{ 'None' }
+          $otherRunners = if($settings.additionalOS){ $settings.additionalOS -replace ',', ', ' }else{ 'None' }
+          $summary = @("$($settings.runners)" -split ',' | Where-Object { $_ } | ForEach-Object { if($_ -eq $settings.coverageOS){ "$_ with coverage" }else{ $_ } }) -join ', '
+          $planMarkdown = @(
+            "<details><summary>📋 Plan: $(if($summary){ $summary }else{ 'no runners' })</summary>"
+            ''
+            '| Check | Means | Setting |'
+            '| --- | --- | --- |'
+            "| Coverage runner | $coverageRunner | pesterCoverageRunner: $coverageRunner |"
+            "| Other runners | $otherRunners | pesterAdditionalRunners: $otherRunners |"
+            "| Coverage run's tests must pass | $(& $yesNo $settings.coverageTestsMustPass) | pesterCoverageTestsMustPass: $($settings.coverageTestsMustPass) |"
+            "| Other runners' tests must pass | $(& $yesNo $settings.additionalMustPass) | pesterAdditionalMustPass: $($settings.additionalMustPass) |"
+            "| Coverage target | $($settings.coverageTarget)%, $(& $below $settings.coverageMustPass 'fails the check below it' 'warns below it') | coverageTarget: $($settings.coverageTarget), coverageMustPass: $($settings.coverageMustPass) |"
+            "| Target for each file | $($settings.fileCoverageTarget)%, $(& $below $settings.fileCoverageMustPass 'fails the check for any file below it' 'warns for any file below it') | fileCoverageTarget: $($settings.fileCoverageTarget), fileCoverageMustPass: $($settings.fileCoverageMustPass) |"
+            "| Files at 0% | $(& $below $settings.noFilesWithZeroCoverage 'Fail the check' 'Listed, but don''t fail the check') | noFilesWithZeroCoverage: $($settings.noFilesWithZeroCoverage) |"
+            ''
+            'From `moduleForgeConfig.xml` on the branch this pull request merges into, so a change to it here applies once it merges.'
+            ''
+            '</details>'
+          ) -join "`n"
+          #END pester plan
+          #Every setting in one value too, which each job reads before its tests run
+          $settings.plan = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($planMarkdown))
+          $settings.planJson = ConvertTo-Json -Compress -InputObject $settings
+          $settings.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          $planMarkdown | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  #Posts the Pester comment as the run starts, or resets the one this pull request already has: the plan, then a
+  #section for each runner, each marked running until its own job fills it in
+  pesterCommentStart:
+    name: pesterComment (start)
+    needs: plan
+    if: github.event_name == 'pull_request' && needs.plan.outputs.runners != ''
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pull-requests: write #Only to post the comment. This job must never checkout or run repository code
+    env:
+      PLAN: ${{ needs.plan.outputs.planJson }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Post the Pester comment
+        shell: pwsh
+        run: |
+          $plan = ConvertFrom-Json -InputObject "$env:PLAN" -AsHashtable
+          #BEGIN pester comment body
+          #The Pester comment: the run it's for, the plan, then each runner's section between its own markers, so each job
+          #changes only its own. Only jobs of the run its first line names may change a section, as an older run can finish later
+          $runOf = { param([string]$Body) if($Body -match '^<!-- moduleforge:pester run=(\d+) -->'){ [long]$Matches[1] }else{ 0 } }
+          $sectionMarks = { param([string]$Os) "<!-- moduleforge:pester:$Os -->"; "<!-- /moduleforge:pester:$Os -->" }
+          $getSection = {
+            param([string]$Body, [string]$Os)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring($start + $open.Length, $end - $start - $open.Length).Trim()
+          }
+          $setSection = {
+            param([string]$Body, [string]$Os, [string]$Content)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring(0, $start + $open.Length) + "`n" + $Content.Trim() + "`n" + $Body.Substring($end)
+          }
+          $pendingSection = { param([string]$Os, [string]$Role) "### 🧪 Pester on $Os$(if($Role -eq 'coverage'){ ', with coverage' })`n⏳ Running" }
+          $newComment = {
+            param([long]$RunId, [string]$Plan, [string[]]$Runners, [hashtable]$Sections, [string]$Footer)
+            @(
+              "<!-- moduleforge:pester run=$RunId -->"
+              $Plan
+              foreach($os in $Runners){ $open, $close = & $sectionMarks $os; ''; $open; "$($Sections[$os])".Trim(); $close }
+              ''
+              $Footer
+            ) -join "`n"
+          }
+          $planMarkdown = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$($plan.plan)")) }catch{ '' }
+          $runners = @("$($plan.runners)" -split ',' | Where-Object { $_ })
+          #END pester comment body
+          #BEGIN pester comment send
+          #Finds, reads and writes the Pester comment. It takes over the one the sticky comment action posted before, so a
+          #pull request keeps one Pester comment
+          $runId = [long]$env:GITHUB_RUN_ID
+          $api = "$($env:GITHUB_API_URL)/repos/$($env:GITHUB_REPOSITORY)"
+          $headers = @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $findComment = {
+            $fallback = $null
+            for($page = 1; $page -le 30; $page++)
+            {
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
+              foreach($found in $batch)
+              {
+                if("$($found.user.type)" -ne 'Bot'){ continue }
+                if("$($found.body)".StartsWith('<!-- moduleforge:pester run=')){ return [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+                if(!$fallback -and "$($found.body)".Contains('<!-- Sticky Pull Request CommentpesterResult -->')){ $fallback = $found }
+              }
+              if($batch.Count -lt 100){ break }
+            }
+            if($fallback){ [pscustomobject]@{ id = $fallback.id; body = "$($fallback.body)" -replace '\r\n', "`n" } }
+          }
+          $readComment = { param($Id) $found = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Get; [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+          $writeComment = { param($Id, [string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Patch -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $postComment = { param([string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments" -Headers $headers -Method Post -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $note = { param([string]$Message) "::notice title=Pester comment::$Message" }
+          #When, and from which push, as GitHub only says an edited comment changed
+          $footer = {
+            param([string]$When)
+            $runUrl = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)"
+            $commit = if($env:HEAD_SHA -match '^[0-9a-f]{7,40}$'){ $env:HEAD_SHA.Substring(0,7) }else{ 'unknown' }
+            $attempt = if([int]$env:GITHUB_RUN_ATTEMPT -gt 1){ ", attempt $($env:GITHUB_RUN_ATTEMPT)" }
+            "_$When $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [run $($env:GITHUB_RUN_NUMBER)$attempt]($runUrl)_"
+          }
+          #END pester comment send
+          #BEGIN pester comment start
+          #Every runner pending. A newer run's comment is left alone, as this run is out of date
+          $sections = @{}
+          foreach($os in $runners){ $sections[$os] = & $pendingSection $os $plan["$($os)Role"] }
+          $body = & $newComment $runId $planMarkdown $runners $sections (& $footer 'Started')
+          $comment = & $findComment
+          if($comment -and (& $runOf $comment.body) -gt $runId){ & $note 'A newer run has started, so this one leaves the Pester comment to it' }
+          elseif($comment){ & $writeComment $comment.id $body }
+          else{ & $postComment $body }
+          #END pester comment start
+
+  #One job for each runner, sharing their steps. The settings choose which run, and which one measures coverage
+  pesterLinux:
+    name: pesterTest (Linux)
+    needs: plan
+    if: needs.plan.outputs.LinuxRole != 'none'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read #PR code runs in this job, so it gets nothing else. The pesterComment jobs post the PR comment
+    env:
+      PESTER_OS: Linux
+      PESTER_ROLE: ${{ needs.plan.outputs.LinuxRole }}
+      PLAN: ${{ needs.plan.outputs.planJson }}
+    outputs: &pesterOutputs
+      results: ${{ steps.pester_tests.outputs.results }}
+      coverage: ${{ steps.pester_tests.outputs.coverage }}
+      filesBelowTarget: ${{ steps.pester_tests.outputs.filesBelowTarget }}
+      filesAtZero: ${{ steps.pester_tests.outputs.filesAtZero }}
+    steps: &pesterSteps
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,6 +255,14 @@ jobs:
         shell: pwsh
         id: pester_tests
         run: |
+          #The settings, read before the tests run, as a test can change the environment
+          $plan = ConvertFrom-Json -InputObject "$env:PLAN" -AsHashtable
+          $os = "$env:PESTER_OS"
+          $withCoverage = "$env:PESTER_ROLE" -eq 'coverage'
+          $fileTarget = [int]$plan.fileCoverageTarget
+          $testsMustPass, $mustPassSetting = if($withCoverage){ "$($plan.coverageTestsMustPass)", 'pesterCoverageTestsMustPass' }else{ "$($plan.additionalMustPass)", 'pesterAdditionalMustPass' }
+          $toolSources = "$env:MF_TEST_MODULE_SOURCES"
+          $outputFile = "$env:GITHUB_OUTPUT"
           #Exactly the versions the install step resolved, so a newer copy elsewhere on the runner can't take their place
           foreach($entry in ($env:MF_TEST_MODULES -split ';' | Where-Object { $_ }))
           {
@@ -69,9 +285,11 @@ jobs:
                   Passthru = $true
                   Path = $runPaths
               }
+              #Only the coverage runner measures it
               CodeCoverage = @{
-                  Enabled = $true
+                  Enabled = $withCoverage
                   Path = $(if(test-path $privatePath){ @($functionsPaths) + $privatePath }else{ @($functionsPaths) })
+                  CoveragePercentTarget = [int]$plan.coverageTarget
               }
               Output = @{
                   Verbosity = 'Detailed'
@@ -88,94 +306,170 @@ jobs:
 
           if($pesterCapture)
           {
-            # Export as job output. The pesterComment job builds the PR comment from these
-            "coverage=$([math]::Round($pesterCapture.CodeCoverage.CoveragePercent, 0))" >> $env:GITHUB_OUTPUT
-            "coverageTarget=$($pesterCapture.CodeCoverage.CoveragePercentTarget)" >> $env:GITHUB_OUTPUT
-            "result=$($pesterCapture.Result)" >> $env:GITHUB_OUTPUT
-            "passedCount=$($pesterCapture.PassedCount)" >> $env:GITHUB_OUTPUT
-            "failedCount=$($pesterCapture.FailedCount)" >> $env:GITHUB_OUTPUT
-            "skippedCount=$($pesterCapture.SkippedCount)" >> $env:GITHUB_OUTPUT
-            "duration=$($pesterCapture.Duration.toString())" >> $env:GITHUB_OUTPUT
-            "pesterVersion=$($pesterCapture.Version)" >> $env:GITHUB_OUTPUT
-            "toolSources=$($env:MF_TEST_MODULE_SOURCES)" >> $env:GITHUB_OUTPUT
-            #Failed and skipped tests, and test files that didn't run, for the comment. The first few of each, as the log has them all
+            #BEGIN pester outputs
+            #What the comment shows, from the run: the counts, the first few failed and skipped tests and test files that didn't
+            #run, as the log has them all, and coverage from the coverage runner
             $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath((Get-Location).Path, "$Path") -replace '\\','/' } }
             #The error's first line, and the Expected, But was and Actual lines Pester puts under it, as for two strings that differ
             $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3)) -join "`n" } }
             #Describe › Context › It, and the error of the block whose setup failed when the test has none of its own
             $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join ' › ' }
             $testError = { param($Test) $message = & $errorText $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
-            $details = [ordered]@{
-              failed = @($pesterCapture.Failed | Select-Object -First 20 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File; error = & $testError $_ } })
-              containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $errorText $_.ErrorRecord } })
-              containerCount = [int]$pesterCapture.FailedContainersCount
-              skipped = @($pesterCapture.Skipped | Select-Object -First 50 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File } })
+            $outputs = [ordered]@{
+              result = "$($pesterCapture.Result)"
+              passedCount = [int]$pesterCapture.PassedCount
+              failedCount = [int]$pesterCapture.FailedCount
+              skippedCount = [int]$pesterCapture.SkippedCount
+              duration = "$($pesterCapture.Duration)"
+              pesterVersion = "$($pesterCapture.Version)"
+              toolSources = $toolSources
+              psVersion = "$($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)"
+              osDescription = [Runtime.InteropServices.RuntimeInformation]::OSDescription
+              details = [ordered]@{
+                failed = @($pesterCapture.Failed | Select-Object -First 20 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File; error = & $testError $_ } })
+                containers = @($pesterCapture.FailedContainers | Select-Object -First 20 | ForEach-Object { [ordered]@{ file = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); error = & $errorText $_.ErrorRecord } })
+                containerCount = [int]$pesterCapture.FailedContainersCount
+                skipped = @($pesterCapture.Skipped | Select-Object -First 50 | ForEach-Object { [ordered]@{ name = & $testName $_; file = & $relative $_.ScriptBlock.File } })
+              }
             }
-            $detailsEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($details | ConvertTo-Json -Depth 4 -Compress)))
-            "details=$detailsEncoded" >> $env:GITHUB_OUTPUT
-          }else{
-            throw 'Error with Pester Invocation'
+            if($withCoverage)
+            {
+              $outputs.coverage = [math]::Round($pesterCapture.CodeCoverage.CoveragePercent, 0)
+              #BEGIN coverage by file
+              #From the commands Pester ran and missed, so there's no second run. A file with commands, none run, is at 0%. A file
+              #with none, such as one holding only a class, an enum or data, has nothing to measure, and is left out of every figure
+              $fileCounts = @{}
+              foreach($command in @($pesterCapture.CodeCoverage.CommandsExecuted)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Hit++ }
+              foreach($command in @($pesterCapture.CodeCoverage.CommandsMissed)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Missed++ }
+              $measured = @($fileCounts.GetEnumerator() | ForEach-Object { [PSCustomObject][ordered]@{ file = $_.Key; commands = $_.Value.Hit + $_.Value.Missed; executed = $_.Value.Hit; percent = [math]::Round(100 * $_.Value.Hit / ($_.Value.Hit + $_.Value.Missed), 1) } } | Sort-Object -Property percent, file)
+              $sourceFiles = @(Get-ChildItem -LiteralPath $pesterConfigHash.CodeCoverage.Path -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' } | ForEach-Object { & $relative $_.FullName })
+              $fileCoverage = [ordered]@{
+                average = $(if($measured){ [math]::Round(($measured | Measure-Object -Property percent -Average).Average, 1) }else{ 100 })
+                belowTarget = @($measured | Where-Object percent -lt $fileTarget).Count
+                atZero = @($measured | Where-Object percent -eq 0 | Select-Object -First 50 | ForEach-Object file)
+                atZeroCount = @($measured | Where-Object percent -eq 0).Count
+                leastCovered = @($measured | Select-Object -First 3)
+                measured = $measured.Count
+                nothingToMeasure = @($sourceFiles | Where-Object { !$fileCounts.ContainsKey($_) } | Sort-Object | Select-Object -First 50)
+                nothingToMeasureCount = @($sourceFiles | Where-Object { !$fileCounts.ContainsKey($_) }).Count
+              }
+              #END coverage by file
+              $outputs.fileCoverage = $fileCoverage
+            }
+            #END pester outputs
+            #All of it for the comment, and the coverage figures on their own for the coverage check
+            @(
+              "results=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($outputs | ConvertTo-Json -Depth 6 -Compress))))"
+              if($withCoverage){ "coverage=$($outputs.coverage)"; "filesBelowTarget=$($outputs.fileCoverage.belowTarget)"; "filesAtZero=$($outputs.fileCoverage.atZeroCount)" }
+            ) | Add-Content -LiteralPath $outputFile -Encoding utf8
           }
 
-          if($pesterFailed){throw 'Error with Pester invocation'}
-          if($pesterCapture.Result -eq 'Failed'){throw "Pester failed: $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"}
+          if($pesterFailed -or !$pesterCapture){ throw 'Error with Pester invocation' }
+          if($pesterCapture.Result -eq 'Failed')
+          {
+            $message = "Pester failed on $($os): $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"
+            #Its must-pass setting off: the check passes with a warning, and Build and Release's Pester check passes too
+            if($testsMustPass -eq 'false'){ "::warning title=Failing tests on $($os)::$message. $mustPassSetting is off, so this doesn't fail the check" }else{ throw $message }
+          }
 
-  pesterComment:
-    needs: pesterTest
-    if: always() && github.event_name == 'pull_request'
+  pesterWindows:
+    name: pesterTest (Windows)
+    needs: plan
+    if: needs.plan.outputs.WindowsRole != 'none'
+    runs-on: windows-latest
+    permissions:
+      contents: read #PR code runs in this job, so it gets nothing else. The pesterComment jobs post the PR comment
+    env:
+      PESTER_OS: Windows
+      PESTER_ROLE: ${{ needs.plan.outputs.WindowsRole }}
+      PLAN: ${{ needs.plan.outputs.planJson }}
+    outputs: *pesterOutputs
+    steps: *pesterSteps
+
+  pesterMacOS:
+    name: pesterTest (macOS)
+    needs: plan
+    if: needs.plan.outputs.macOSRole != 'none'
+    runs-on: macos-latest
+    permissions:
+      contents: read #PR code runs in this job, so it gets nothing else. The pesterComment jobs post the PR comment
+    env:
+      PESTER_OS: macOS
+      PESTER_ROLE: ${{ needs.plan.outputs.macOSRole }}
+      PLAN: ${{ needs.plan.outputs.planJson }}
+    outputs: *pesterOutputs
+    steps: *pesterSteps
+
+  #Fills in one runner's section of the Pester comment as soon as its tests finish, sharing their steps. A job that
+  #finishes with no results, or is cancelled, says so
+  pesterCommentLinux:
+    name: pesterComment (Linux)
+    needs: [plan, pesterCommentStart, pesterLinux]
+    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.LinuxRole != 'none'
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
-      pull-requests: write #Needed for adding comment. This job must never checkout or run repository code
-
-    steps:
-      - name: Build PR comment
+      pull-requests: write #Only to update the comment. This job must never checkout or run repository code
+    outputs:
+      section: ${{ steps.section.outputs.section }}
+    env:
+      PESTER_OS: Linux
+      JOB_RESULT: ${{ needs.pesterLinux.result }}
+      RESULTS: ${{ needs.pesterLinux.outputs.results }} #Written while PR code was running, so untrusted. Read from env, never in script text
+      PLAN: ${{ needs.plan.outputs.planJson }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps: &pesterCommentSteps
+      - name: Show the results in the Pester comment
+        id: section
         shell: pwsh
-        env:
-          #These values were written while PR code was running, so they are untrusted. Read them from env, never in script text
-          COVERAGE: ${{ needs.pesterTest.outputs.coverage }}
-          COVERAGE_TARGET: ${{ needs.pesterTest.outputs.coverageTarget }}
-          PESTER_RESULT: ${{ needs.pesterTest.outputs.result }}
-          PASSED_COUNT: ${{ needs.pesterTest.outputs.passedCount }}
-          FAILED_COUNT: ${{ needs.pesterTest.outputs.failedCount }}
-          SKIPPED_COUNT: ${{ needs.pesterTest.outputs.skippedCount }}
-          PESTER_DURATION: ${{ needs.pesterTest.outputs.duration }}
-          PESTER_VERSION: ${{ needs.pesterTest.outputs.pesterVersion }}
-          TOOL_SOURCES: ${{ needs.pesterTest.outputs.toolSources }}
-          PESTER_DETAILS: ${{ needs.pesterTest.outputs.details }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          $pesterResult = $env:PESTER_RESULT
-          if($pesterResult -match '^[A-Za-z]+$')
-          {
-            $cc = [int]$env:COVERAGE
-            $ccp = [int]$env:COVERAGE_TARGET
-            $passedCount = [int]$env:PASSED_COUNT
-            $failedCount = [int]$env:FAILED_COUNT
-            $skippedCount = [int]$env:SKIPPED_COUNT
-            $duration = $(if($env:PESTER_DURATION -match '^[0-9:.]+$'){$env:PESTER_DURATION}else{'Unknown'})
-            $pesterVersion = $(if($env:PESTER_VERSION -match '^[0-9A-Za-z.\-]+$'){$env:PESTER_VERSION}else{'Unknown'})
-            $midpoint = $ccp + ((100 - $ccp) / 2)
+          $plan = ConvertFrom-Json -InputObject "$env:PLAN" -AsHashtable
+          $os = "$env:PESTER_OS"
+          $role = "$($plan["$($os)Role"])"
+          $results = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$env:RESULTS")) | ConvertFrom-Json -AsHashtable -ErrorAction Stop }catch{ $null }
+          if($results -isnot [Collections.IDictionary]){ $results = @{} }
+          #BEGIN pester section
+          #One runner's results. PR code wrote them, so each value is escaped: no table breaks, code, HTML or @mentions
+          $cell = {
+            param($Text, [int]$Max = 160)
+            $value = ("$Text" -replace '[\r\n\t]+',' ').Trim()
+            if($value.Length -gt $Max){ $value = $value.Substring(0, $Max) + '…' }
+            $value.Replace('\','\\').Replace('|','\|').Replace('`',"'").Replace('<','&lt;').Replace('>','&gt;').Replace('@',"@$([char]0x200B)")
+          }
+          #An error over several lines, each line escaped, then kept apart with <br> in its cell
+          $cellLines = { param($Text) @("$Text" -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { & $cell $_ }) -join '<br>' }
+          $number = { param($Value) $parsed = 0.0; if([double]::TryParse("$Value", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)){ [math]::Round($parsed, 1) }else{ 0 } }
+          $renderSection = {
+            param([string]$Os, [string]$Role, [string]$JobResult, [Collections.IDictionary]$Results, [Collections.IDictionary]$Plan)
+            $withCoverage = $Role -eq 'coverage'
+            $heading = "### 🧪 Pester on $Os$(if($withCoverage){ ', with coverage' })"
+            $pesterResult = "$($Results.result)"
+            if($pesterResult -notmatch '^[A-Za-z]+$')
+            {
+              if($JobResult -match '^cancel'){ return "$heading`n⚪ Cancelled before Pester finished" }
+              return "$heading`n❌ Pester couldn't finish the run. Its log says why"
+            }
+            $passedCount = [int](& $number $Results.passedCount)
+            $failedCount = [int](& $number $Results.failedCount)
+            $skippedCount = [int](& $number $Results.skippedCount)
+            $duration = $(if("$($Results.duration)" -match '^[0-9:.]+$'){ "$($Results.duration)" }else{ 'Unknown' })
+            $pesterVersion = $(if("$($Results.pesterVersion)" -match '^[0-9A-Za-z.\-]+$'){ "$($Results.pesterVersion)" }else{ 'Unknown' })
+            $mustPass, $setting = if($withCoverage){ "$($Plan.coverageTestsMustPass)", 'pesterCoverageTestsMustPass' }else{ "$($Plan.additionalMustPass)", 'pesterAdditionalMustPass' }
+            $resultBadge = $(if($pesterResult -eq 'Passed'){ '✅' }elseif($mustPass -eq 'false'){ "🟡 Not failing the check, as $setting is off" }else{ '❌' })
             #One line per test module, with where it came from. Fall back to the Pester version alone
-            $moduleLines = @(($env:TOOL_SOURCES -split ';') | Where-Object { $_ -match "^[A-Za-z0-9.]+\|[0-9A-Za-z.\-]+\|[A-Za-z0-9 .,'()\[\]\-]+$" } | ForEach-Object {
+            $moduleLines = @(("$($Results.toolSources)" -split ';') | Where-Object { $_ -match "^[A-Za-z0-9.]+\|[0-9A-Za-z.\-]+\|[A-Za-z0-9 .,'()\[\]\-]+$" } | ForEach-Object {
               $parts = $_ -split '\|'
               "**$($parts[0]):** $($parts[1]) · $($parts[2])"
             })
             if(!$moduleLines){ $moduleLines = @("**Pester Version:** $pesterVersion") }
-            #Failed and skipped tests, and test files that didn't run, first. PR code wrote them, so each value is escaped: no table breaks, code, HTML or @mentions
-            $details = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$env:PESTER_DETAILS")) | ConvertFrom-Json -ErrorAction Stop }catch{ $null }
-            $cell = {
-              param($Text, [int]$Max = 160)
-              $value = ("$Text" -replace '[\r\n\t]+',' ').Trim()
-              if($value.Length -gt $Max){ $value = $value.Substring(0, $Max) + '…' }
-              $value.Replace('\','\\').Replace('|','\|').Replace('`',"'").Replace('<','&lt;').Replace('>','&gt;').Replace('@',"@$([char]0x200B)")
-            }
-            #An error over several lines, each line escaped, then kept apart with <br> in its cell
-            $cellLines = { param($Text) @("$Text" -split '\r?\n' | Where-Object { $_.Trim() } | ForEach-Object { & $cell $_ }) -join '<br>' }
+            #Failed and skipped tests, and test files that didn't run, first
+            $details = $Results.details
             $failedTests = @($details.failed | Where-Object { $_ -and $_.name })
             $failedFiles = @($details.containers | Where-Object { $_ -and $_.file })
             $skippedTests = @($details.skipped | Where-Object { $_ -and $_.name })
-            $failedFileCount = [int]("$($details.containerCount)" -replace '[^0-9]','')
+            $failedFileCount = [int](& $number $details.containerCount)
             $detailLines = @(
               if($failedTests.Count)
               {
@@ -206,93 +500,371 @@ jobs:
                 '</details>'
               }
             )
-            $badge = $(if($cc -lt $ccp){"🔴 Below the target"}elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
-            $pesterMarkdown = @(
-              "### 🧪 Pester Test Results"
-              "**Result:** $pesterResult $(if($pesterResult -eq 'Passed'){"✅"}else{"❌"})"
+            $coverageLines = @(
+              if($withCoverage)
+              {
+                $cc = [int](& $number $Results.coverage)
+                $ccp = [int](& $number $Plan.coverageTarget)
+                $midpoint = $ccp + ((100 - $ccp) / 2)
+                #Below a target with its must-pass setting off doesn't fail the check, so it's yellow, not red
+                $badge = $(if($cc -lt $ccp){ if("$($Plan.coverageMustPass)" -eq 'true'){"🔴 Below the target"}else{"🟡 Below the target, which doesn't fail the check"} }elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
+                ''
+                '#### 📊 Code Coverage'
+                "**Coverage:** $($cc)% $badge"
+                "**Target:** $($ccp)%"
+                #BEGIN coverage by file comment
+                #The least covered files, those at 0%, and those with nothing to measure, each folded away. PR code wrote them, so each is escaped
+                $fileCoverage = $Results.fileCoverage
+                $fileTarget = [int](& $number $Plan.fileCoverageTarget)
+                $fileLines = @(
+                  if($fileCoverage -is [Collections.IDictionary])
+                  {
+                    $belowTarget = [int](& $number $fileCoverage.belowTarget)
+                    $atZeroCount = [int](& $number $fileCoverage.atZeroCount)
+                    $leastCovered = @($fileCoverage.leastCovered | Where-Object { $_ -and $_.file })
+                    $atZero = @($fileCoverage.atZero | Where-Object { $_ })
+                    $nothingCount = [int](& $number $fileCoverage.nothingToMeasureCount)
+                    $nothing = @($fileCoverage.nothingToMeasure | Where-Object { $_ })
+                    $fileBadge = if($belowTarget -eq 0){ '🟢' }elseif("$($Plan.fileCoverageMustPass)" -eq 'true'){ '🔴' }else{ '🟡' }
+                    "**By file:** $(& $number $fileCoverage.average)% on average, $belowTarget of $([int](& $number $fileCoverage.measured)) below $fileTarget% $fileBadge"
+                    if($leastCovered.Count)
+                    {
+                      ''
+                      "<details><summary>📄 The $($leastCovered.Count) least covered</summary>"
+                      ''
+                      '| File | Coverage | Commands run |'
+                      '| --- | --- | --- |'
+                      $leastCovered.ForEach{ "| $(& $cell $_.file 120) | $(& $number $_.percent)% | $([int](& $number $_.executed)) of $([int](& $number $_.commands)) |" }
+                      ''
+                      '</details>'
+                    }
+                    if($atZeroCount)
+                    {
+                      ''
+                      "<details><summary>$(if("$($Plan.noFilesWithZeroCoverage)" -eq 'true'){ '🔴' }else{ '🟡' }) $atZeroCount at 0%, as no test runs them</summary>"
+                      ''
+                      $atZero.ForEach{ "- $(& $cell $_ 120)" }
+                      if($atZeroCount -gt $atZero.Count){ "- _And $($atZeroCount - $atZero.Count) more._" }
+                      ''
+                      '</details>'
+                    }
+                    if($nothingCount)
+                    {
+                      ''
+                      "<details><summary>⚪ $nothingCount with nothing to measure</summary>"
+                      ''
+                      '> [!NOTE]'
+                      '> These files have no commands to run, such as ones holding only an enum, a class or data, so they''re left out of every figure. Test them through the functions that use them.'
+                      ''
+                      $nothing.ForEach{ "- $(& $cell $_ 120)" }
+                      if($nothingCount -gt $nothing.Count){ "- _And $($nothingCount - $nothing.Count) more._" }
+                      ''
+                      '</details>'
+                    }
+                  }
+                )
+                #END coverage by file comment
+                $fileLines
+              }
+            )
+            @(
+              $heading
+              "**Result:** $pesterResult $resultBadge"
               "**Tests:** 🟢 $passedCount passed | 🔴 $failedCount failed | ⚪ $skippedCount skipped"
               "**Duration:** $duration"
               $detailLines
-              "`n"
-              "### 📊 Code Coverage"
-              "**Coverage:**  $($cc)% $badge"
-              "**Target:** $($ccp)%"
-              "`n"
+              $coverageLines
+              ''
               '<details><summary>ℹ️ Runtime info</summary>'
               ''
               $moduleLines
-              "**PSVersion:** $($psversiontable.PSVersion.ToString()) $($psversiontable.PSEdition)"
-              "**OS:** $($psversiontable.OS) $($psversiontable.Platform)"
+              "**PSVersion:** $(& $cell $Results.psVersion 40)"
+              "**OS:** $(& $cell $Results.osDescription 120)"
               ''
               '</details>'
-              "`n"
-              "_This comment was generated automatically by the CI pipeline._"
-            ) -join "`n"
-          }else{
-            $pesterMarkdown = @(
-              '### ❌ Pester Test Run Failed'
-              'Pester encountered an error and could not complete the test run.'
-              'Please check the logs for more details.'
-              '_This comment was generated automatically by the CI pipeline._'
             ) -join "`n"
           }
-          $pesterMarkdown|out-file -FilePath pesterMarkdown.md -encoding UTF8
+          $section = & $renderSection $os $role "$env:JOB_RESULT" $results $plan
+          #END pester section
+          #For the last job, which writes the whole comment again from every section, whatever happens here
+          "section=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($section)))" | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          #BEGIN pester comment body
+          #The Pester comment: the run it's for, the plan, then each runner's section between its own markers, so each job
+          #changes only its own. Only jobs of the run its first line names may change a section, as an older run can finish later
+          $runOf = { param([string]$Body) if($Body -match '^<!-- moduleforge:pester run=(\d+) -->'){ [long]$Matches[1] }else{ 0 } }
+          $sectionMarks = { param([string]$Os) "<!-- moduleforge:pester:$Os -->"; "<!-- /moduleforge:pester:$Os -->" }
+          $getSection = {
+            param([string]$Body, [string]$Os)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring($start + $open.Length, $end - $start - $open.Length).Trim()
+          }
+          $setSection = {
+            param([string]$Body, [string]$Os, [string]$Content)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring(0, $start + $open.Length) + "`n" + $Content.Trim() + "`n" + $Body.Substring($end)
+          }
+          $pendingSection = { param([string]$Os, [string]$Role) "### 🧪 Pester on $Os$(if($Role -eq 'coverage'){ ', with coverage' })`n⏳ Running" }
+          $newComment = {
+            param([long]$RunId, [string]$Plan, [string[]]$Runners, [hashtable]$Sections, [string]$Footer)
+            @(
+              "<!-- moduleforge:pester run=$RunId -->"
+              $Plan
+              foreach($os in $Runners){ $open, $close = & $sectionMarks $os; ''; $open; "$($Sections[$os])".Trim(); $close }
+              ''
+              $Footer
+            ) -join "`n"
+          }
+          $planMarkdown = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$($plan.plan)")) }catch{ '' }
+          $runners = @("$($plan.runners)" -split ',' | Where-Object { $_ })
+          #END pester comment body
+          #BEGIN pester comment send
+          #Finds, reads and writes the Pester comment. It takes over the one the sticky comment action posted before, so a
+          #pull request keeps one Pester comment
+          $runId = [long]$env:GITHUB_RUN_ID
+          $api = "$($env:GITHUB_API_URL)/repos/$($env:GITHUB_REPOSITORY)"
+          $headers = @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $findComment = {
+            $fallback = $null
+            for($page = 1; $page -le 30; $page++)
+            {
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
+              foreach($found in $batch)
+              {
+                if("$($found.user.type)" -ne 'Bot'){ continue }
+                if("$($found.body)".StartsWith('<!-- moduleforge:pester run=')){ return [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+                if(!$fallback -and "$($found.body)".Contains('<!-- Sticky Pull Request CommentpesterResult -->')){ $fallback = $found }
+              }
+              if($batch.Count -lt 100){ break }
+            }
+            if($fallback){ [pscustomobject]@{ id = $fallback.id; body = "$($fallback.body)" -replace '\r\n', "`n" } }
+          }
+          $readComment = { param($Id) $found = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Get; [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+          $writeComment = { param($Id, [string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Patch -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $postComment = { param([string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments" -Headers $headers -Method Post -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $note = { param([string]$Message) "::notice title=Pester comment::$Message" }
           #When, and from which push, as GitHub only says an edited comment changed
-          $runUrl = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)"
-          $commit = if($env:HEAD_SHA -match '^[0-9a-f]{7,40}$'){ $env:HEAD_SHA.Substring(0,7) }else{ 'unknown' }
-          $attempt = if([int]$env:GITHUB_RUN_ATTEMPT -gt 1){ ", attempt $($env:GITHUB_RUN_ATTEMPT)" }
-          "`n_Updated $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [run $($env:GITHUB_RUN_NUMBER)$attempt]($runUrl)_"|Add-Content -Path pesterMarkdown.md -Encoding UTF8
+          $footer = {
+            param([string]$When)
+            $runUrl = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)"
+            $commit = if($env:HEAD_SHA -match '^[0-9a-f]{7,40}$'){ $env:HEAD_SHA.Substring(0,7) }else{ 'unknown' }
+            $attempt = if([int]$env:GITHUB_RUN_ATTEMPT -gt 1){ ", attempt $($env:GITHUB_RUN_ATTEMPT)" }
+            "_$When $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [run $($env:GITHUB_RUN_NUMBER)$attempt]($runUrl)_"
+          }
+          #END pester comment send
+          #BEGIN pester comment update
+          #Replaces only this runner's section, then reads it back after a moment, as two jobs finishing together can each
+          #write over the other's. Leaves a comment another run started alone: the last job writes this run's whole comment
+          for($attempt = 1; $attempt -le 4; $attempt++)
+          {
+            $comment = & $findComment
+            if(!$comment){ & $note 'There''s no Pester comment yet, so the last job writes it'; break }
+            $commentRun = & $runOf $comment.body
+            if($commentRun -gt $runId){ & $note 'A newer run has started, so these results aren''t shown'; break }
+            if($commentRun -lt $runId){ & $note 'The Pester comment is from an earlier run, so the last job writes this one'; break }
+            $updated = & $setSection $comment.body $os $section
+            if($null -eq $updated){ & $note "The Pester comment has no section for $os, so the last job writes it"; break }
+            if($updated -cne $comment.body){ & $writeComment $comment.id $updated }
+            Start-Sleep -Seconds (Get-Random -Minimum 3 -Maximum 9)
+            $check = & $readComment $comment.id
+            if((& $runOf $check.body) -ne $runId -or (& $getSection $check.body $os) -ceq $section.Trim()){ break }
+            & $note "Another job's update replaced the $os results, so they're written again"
+          }
+          #END pester comment update
 
-      - name: Add Coverage PR Comment
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-        with:
-          path: pesterMarkdown.md
-          header: pesterResult
+  pesterCommentWindows:
+    name: pesterComment (Windows)
+    needs: [plan, pesterCommentStart, pesterWindows]
+    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.WindowsRole != 'none'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pull-requests: write #Only to update the comment. This job must never checkout or run repository code
+    outputs:
+      section: ${{ steps.section.outputs.section }}
+    env:
+      PESTER_OS: Windows
+      JOB_RESULT: ${{ needs.pesterWindows.result }}
+      RESULTS: ${{ needs.pesterWindows.outputs.results }} #Written while PR code was running, so untrusted. Read from env, never in script text
+      PLAN: ${{ needs.plan.outputs.planJson }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps: *pesterCommentSteps
 
+  pesterCommentMacOS:
+    name: pesterComment (macOS)
+    needs: [plan, pesterCommentStart, pesterMacOS]
+    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.macOSRole != 'none'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pull-requests: write #Only to update the comment. This job must never checkout or run repository code
+    outputs:
+      section: ${{ steps.section.outputs.section }}
+    env:
+      PESTER_OS: macOS
+      JOB_RESULT: ${{ needs.pesterMacOS.result }}
+      RESULTS: ${{ needs.pesterMacOS.outputs.results }} #Written while PR code was running, so untrusted. Read from env, never in script text
+      PLAN: ${{ needs.plan.outputs.planJson }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps: *pesterCommentSteps
+
+  #Writes the whole comment again once every runner is done, from the sections their jobs made, so it ends right
+  #whichever order they finished in, and even if an update was missed
+  pesterComment:
+    needs: [plan, pesterCommentStart, pesterCommentLinux, pesterCommentWindows, pesterCommentMacOS]
+    if: always() && github.event_name == 'pull_request' && needs.plan.result == 'success' && needs.plan.outputs.runners != ''
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      pull-requests: write #Only to update the comment. This job must never checkout or run repository code
+    env:
+      PLAN: ${{ needs.plan.outputs.planJson }}
+      SECTION_LINUX: ${{ needs.pesterCommentLinux.outputs.section }}
+      SECTION_WINDOWS: ${{ needs.pesterCommentWindows.outputs.section }}
+      SECTION_MACOS: ${{ needs.pesterCommentMacOS.outputs.section }}
+      GH_TOKEN: ${{ github.token }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Write the whole Pester comment
+        shell: pwsh
+        run: |
+          $plan = ConvertFrom-Json -InputObject "$env:PLAN" -AsHashtable
+          #BEGIN pester comment body
+          #The Pester comment: the run it's for, the plan, then each runner's section between its own markers, so each job
+          #changes only its own. Only jobs of the run its first line names may change a section, as an older run can finish later
+          $runOf = { param([string]$Body) if($Body -match '^<!-- moduleforge:pester run=(\d+) -->'){ [long]$Matches[1] }else{ 0 } }
+          $sectionMarks = { param([string]$Os) "<!-- moduleforge:pester:$Os -->"; "<!-- /moduleforge:pester:$Os -->" }
+          $getSection = {
+            param([string]$Body, [string]$Os)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring($start + $open.Length, $end - $start - $open.Length).Trim()
+          }
+          $setSection = {
+            param([string]$Body, [string]$Os, [string]$Content)
+            $open, $close = & $sectionMarks $Os
+            $start = $Body.IndexOf($open)
+            $end = $Body.IndexOf($close)
+            if($start -lt 0 -or $end -lt $start){ return $null }
+            $Body.Substring(0, $start + $open.Length) + "`n" + $Content.Trim() + "`n" + $Body.Substring($end)
+          }
+          $pendingSection = { param([string]$Os, [string]$Role) "### 🧪 Pester on $Os$(if($Role -eq 'coverage'){ ', with coverage' })`n⏳ Running" }
+          $newComment = {
+            param([long]$RunId, [string]$Plan, [string[]]$Runners, [hashtable]$Sections, [string]$Footer)
+            @(
+              "<!-- moduleforge:pester run=$RunId -->"
+              $Plan
+              foreach($os in $Runners){ $open, $close = & $sectionMarks $os; ''; $open; "$($Sections[$os])".Trim(); $close }
+              ''
+              $Footer
+            ) -join "`n"
+          }
+          $planMarkdown = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$($plan.plan)")) }catch{ '' }
+          $runners = @("$($plan.runners)" -split ',' | Where-Object { $_ })
+          #END pester comment body
+          #BEGIN pester comment send
+          #Finds, reads and writes the Pester comment. It takes over the one the sticky comment action posted before, so a
+          #pull request keeps one Pester comment
+          $runId = [long]$env:GITHUB_RUN_ID
+          $api = "$($env:GITHUB_API_URL)/repos/$($env:GITHUB_REPOSITORY)"
+          $headers = @{ Authorization = "Bearer $($env:GH_TOKEN)"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
+          $findComment = {
+            $fallback = $null
+            for($page = 1; $page -le 30; $page++)
+            {
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
+              foreach($found in $batch)
+              {
+                if("$($found.user.type)" -ne 'Bot'){ continue }
+                if("$($found.body)".StartsWith('<!-- moduleforge:pester run=')){ return [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+                if(!$fallback -and "$($found.body)".Contains('<!-- Sticky Pull Request CommentpesterResult -->')){ $fallback = $found }
+              }
+              if($batch.Count -lt 100){ break }
+            }
+            if($fallback){ [pscustomobject]@{ id = $fallback.id; body = "$($fallback.body)" -replace '\r\n', "`n" } }
+          }
+          $readComment = { param($Id) $found = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Get; [pscustomobject]@{ id = $found.id; body = "$($found.body)" -replace '\r\n', "`n" } }
+          $writeComment = { param($Id, [string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/comments/$Id" -Headers $headers -Method Patch -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $postComment = { param([string]$Body) $null = Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments" -Headers $headers -Method Post -ContentType 'application/json; charset=utf-8' -Body (@{ body = $Body } | ConvertTo-Json) }
+          $note = { param([string]$Message) "::notice title=Pester comment::$Message" }
+          #When, and from which push, as GitHub only says an edited comment changed
+          $footer = {
+            param([string]$When)
+            $runUrl = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)"
+            $commit = if($env:HEAD_SHA -match '^[0-9a-f]{7,40}$'){ $env:HEAD_SHA.Substring(0,7) }else{ 'unknown' }
+            $attempt = if([int]$env:GITHUB_RUN_ATTEMPT -gt 1){ ", attempt $($env:GITHUB_RUN_ATTEMPT)" }
+            "_$When $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC for commit ``$commit`` · [run $($env:GITHUB_RUN_NUMBER)$attempt]($runUrl)_"
+          }
+          #END pester comment send
+          #BEGIN pester comment final
+          #Every section, from the job that made it. Their jobs ran on runners with no pull request code, so the sections are
+          #used as they are. A runner whose section is missing says so. A newer run's comment is left alone
+          $sections = @{}
+          foreach($os in $runners)
+          {
+            $encoded = [Environment]::GetEnvironmentVariable("SECTION_$($os.ToUpperInvariant())")
+            $text = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$encoded")) }catch{ '' }
+            $sections[$os] = if($text.Trim()){ $text }else{ "### 🧪 Pester on $os`n⚠️ No results, as the job that shows them didn't finish. The run's log says why" }
+          }
+          $body = & $newComment $runId $planMarkdown $runners $sections (& $footer 'Finished')
+          $comment = & $findComment
+          if($comment -and (& $runOf $comment.body) -gt $runId){ & $note 'A newer run has started, so these results aren''t shown' }
+          elseif($comment){ & $writeComment $comment.id $body }
+          else{ & $postComment $body }
+          #END pester comment final
+
+  #Fails only for the targets whose must-pass setting is on: coverageMustPass, fileCoverageMustPass and
+  #noFilesWithZeroCoverage. A target missed with its setting off passes, with a warning. Whether a failure blocks
+  #the merge is up to branch protection. Runs after the coverage runner's tests pass, whichever runner that is
   codeCoverageCheck:
-      needs: pesterTest
+      needs: [plan, pesterLinux, pesterWindows, pesterMacOS]
+      if: always() && ((needs.plan.outputs.LinuxRole == 'coverage' && needs.pesterLinux.result == 'success') || (needs.plan.outputs.WindowsRole == 'coverage' && needs.pesterWindows.result == 'success') || (needs.plan.outputs.macOSRole == 'coverage' && needs.pesterMacOS.result == 'success'))
       runs-on: ubuntu-latest
-      permissions: {} #Only compares two numbers, so it needs no token access
-      #Advisory: a miss shows on this check, but doesn't fail the workflow, as the Pester comment's badge already reports coverage.
-      #To make coverage block a merge, delete the continue-on-error line below and require this check in branch protection
-      continue-on-error: true
+      permissions: {} #Only compares numbers, so it needs no token access
       steps:
         - name: Check Coverage Threshold
           shell: pwsh
           env:
-            COVERAGE: ${{ needs.pesterTest.outputs.coverage }} #PR code writes this value, so keep it out of the script text
-            COVERAGE_TARGET: ${{ needs.pesterTest.outputs.coverageTarget }}
+            #PR code writes these values, so keep them out of the script text. Only the coverage runner's job sets them
+            COVERAGE: ${{ needs.pesterLinux.outputs.coverage || needs.pesterWindows.outputs.coverage || needs.pesterMacOS.outputs.coverage }}
+            FILES_BELOW_TARGET: ${{ needs.pesterLinux.outputs.filesBelowTarget || needs.pesterWindows.outputs.filesBelowTarget || needs.pesterMacOS.outputs.filesBelowTarget }}
+            FILES_AT_ZERO: ${{ needs.pesterLinux.outputs.filesAtZero || needs.pesterWindows.outputs.filesAtZero || needs.pesterMacOS.outputs.filesAtZero }}
+            COVERAGE_TARGET: ${{ needs.plan.outputs.coverageTarget }}
+            COVERAGE_MUST_PASS: ${{ needs.plan.outputs.coverageMustPass }}
+            FILE_COVERAGE_TARGET: ${{ needs.plan.outputs.fileCoverageTarget }}
+            FILE_COVERAGE_MUST_PASS: ${{ needs.plan.outputs.fileCoverageMustPass }}
+            NO_FILES_WITH_ZERO_COVERAGE: ${{ needs.plan.outputs.noFilesWithZeroCoverage }}
           run: |
+            #BEGIN coverage check
+            $failures = [Collections.Generic.List[string]]::new()
+            $check = {
+              param([bool]$Missed, [string]$MustPass, [string]$Setting, [string]$Message)
+              if(!$Missed){ return }
+              if($MustPass -eq 'true'){ "::error title=Coverage::$Message"; $failures.Add($Message) }
+              else{ "::warning title=Coverage::$Message. $Setting is off, so this doesn't fail the check" }
+            }
             $coverage = [int]$env:COVERAGE
             $coverageTarget = [int]$env:COVERAGE_TARGET
-            Write-Verbose "Coverage from previous job: $coverage%"
-
-            if ($coverage -lt $coverageTarget) {
-              Write-Error "Code coverage ($coverage%) is below the required threshold ($coverageTarget%)."
-              exit 1
-            } else {
-              Write-Verbose "Coverage is acceptable."
-            }
-
-  # Test on Windows and macOS as well.
-  # These runs fail the check if a test fails, but the PR comment and coverage check above
-  # only report the Ubuntu run, so their results never overwrite each other.
-  pesterTestOtherOS:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Run Pester tests
-        shell: pwsh
-        run: |
-          ./source/resource/scripts/Install-MFBuildDependencies.ps1 -ForTests | Format-Table
-          $result = ./source/resource/scripts/Invoke-MFPester.ps1 -SkipCodeCoverage -Verbosity Normal
-          if($result.Result -ne 'Passed'){throw "Pester failed on $($env:RUNNER_OS): $($result.FailedCount) test(s)"}
+            $filesBelow = [int]$env:FILES_BELOW_TARGET
+            $filesAtZero = [int]$env:FILES_AT_ZERO
+            & $check ($coverage -lt $coverageTarget) $env:COVERAGE_MUST_PASS 'coverageMustPass' "Code coverage ($coverage%) is below the required threshold ($coverageTarget%)"
+            & $check ($filesBelow -gt 0) $env:FILE_COVERAGE_MUST_PASS 'fileCoverageMustPass' "$filesBelow file(s) are below $([int]$env:FILE_COVERAGE_TARGET)% coverage"
+            #Files at 0% are among those below the target already, so they're only checked when the setting is on
+            if($env:NO_FILES_WITH_ZERO_COVERAGE -eq 'true'){ & $check ($filesAtZero -gt 0) 'true' 'noFilesWithZeroCoverage' "$filesAtZero file(s) have no coverage, as no test runs them" }
+            #END coverage check
+            if($failures.Count){ exit 1 }
+            Write-Verbose 'Coverage is acceptable.'
