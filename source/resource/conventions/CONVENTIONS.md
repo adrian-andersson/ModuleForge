@@ -232,6 +232,7 @@ Each pull request runs two kinds of lint, and each posts its own comment:
   - **SecretsScan**: tokens, keys and passwords written into the code
   - **Suppressions**: a suppressed rule with no `Justification` saying why
   - **Placeholders**: unfinished work, such as a throw saying it isn't implemented, a function that does nothing yet, template help text, and `TODO` comments
+  - **Pitfalls**: code that runs but does the wrong thing, such as `ArrayList.Add` leaking into output, `break` in `ForEach-Object`, brackets in a `-like` pattern, and `.Count` on output not wrapped in `@()`
 
   `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`. To drop a rule set, delete its folder.
 

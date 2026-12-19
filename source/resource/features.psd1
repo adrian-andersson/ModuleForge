@@ -25,6 +25,7 @@
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
     'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
+    'ProjectRules.Pitfalls'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Pitfalls' }
     'ProjectRules.Placeholders'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Placeholders' }
     'ProjectRules.Suppressions'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Suppressions' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }

@@ -36,6 +36,11 @@ function Add-MFProjectRules
               - Placeholders    Custom rules that flag unfinished work: a throw saying it isn't implemented, a
                                 function that does nothing yet, help still holding New-MFFunction's template text,
                                 as Warnings, and TODO, FIXME and HACK comments, as Information
+              - Pitfalls        Custom rules that flag code that runs but does the wrong thing: a collection
+                                method's return value leaking into output, such as ArrayList.Add, break or
+                                continue in a ForEach-Object script block, brackets in a -like or -match pattern
+                                that look meant as text, and .Count on command output not wrapped in @(), as
+                                Warnings, and return with a value in a ForEach-Object script block, as Information
 
             It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
             project uses, with Add-MFProjectWorkflow -Name ProjectRules. A projectRules.yml.example from an earlier
@@ -58,7 +63,8 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
             PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1,
             PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1,
-            PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1,
+            PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -83,8 +89,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -131,6 +137,7 @@ function Add-MFProjectRules
             SecretsScan = @('rules/SecretsScan/SecretsScan.psm1')
             Suppressions = @('rules/Suppressions/Suppressions.psm1')
             Placeholders = @('rules/Placeholders/Placeholders.psm1')
+            Pitfalls = @('rules/Pitfalls/Pitfalls.psm1')
         }
     }
 
