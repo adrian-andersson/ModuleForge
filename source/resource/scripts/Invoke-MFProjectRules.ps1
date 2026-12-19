@@ -18,7 +18,8 @@
           - A PSScriptAnalyzerSettings.psd1 sitting beside a source file is not picked up.
 
         Scans source\functions, private, classes, enums and validationClasses, unlike the default
-        lint, because a class anywhere in a module can matter as much as a function.
+        lint, because a class anywhere in a module can matter as much as a function. -Path checks
+        only the files it names from those folders, such as the ones a change touched.
 
         Advisory only. Findings, and rule sets that could not run, are reported and never throw.
         A rule set that reports nothing is only shown as clean if it can be shown to have run:
@@ -42,8 +43,13 @@
 
         Install the latest PSScriptAnalyzer if there is anything to run, and save the report.
 
+    .EXAMPLE
+        .\scripts\Invoke-MFProjectRules.ps1 -Path source/functions/Get-Thing.ps1, source/private/Get-Helper.ps1
+
+        Run the project's rule sets over two files only.
+
     .OUTPUTS
-        [PSCustomObject] - HasRuleSets, ThreadStatus (active or closed), Report (markdown) and RuleSets
+        [PSCustomObject] - HasRuleSets, ThreadStatus (active or closed), Report (markdown), RuleSets and Files, the number of files checked
 
     .NOTES
         Author: Adrian Andersson
@@ -62,7 +68,11 @@ PARAM(
     #Maximum rows in each report table
     [Parameter()]
     [ValidateRange(1,100)]
-    [int]$Top = 5
+    [int]$Top = 5,
+    #Only these files, from the project root or in full. Files outside the folders it scans, or that are gone, are left out
+    [Parameter()]
+    [AllowEmptyCollection()]
+    [string[]]$Path
 )
 
 if(!$PSBoundParameters.ContainsKey('InformationAction'))
@@ -238,6 +248,7 @@ $noRuleSets = [PSCustomObject]@{
     ThreadStatus = $null
     Report = $null
     RuleSets = @()
+    Files = 0
 }
 
 $rulesFolder = Get-MFChildFolder -Path $ProjectPath -Name 'PSScriptAnalyzer'
@@ -323,6 +334,16 @@ $sourceFiles = @(foreach($folder in $sourceFolders)
         } | ForEach-Object { $_.FullName }
     }
 })
+if($PSBoundParameters.ContainsKey('Path'))
+{
+    $wanted = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach($item in $Path.Where{ $_ })
+    {
+        #Full paths, as .NET resolves a relative one from the process's folder, not the project's
+        $null = $wanted.Add([System.IO.Path]::GetFullPath($item, $ProjectPath))
+    }
+    $sourceFiles = @($sourceFiles.Where{ $wanted.Contains([System.IO.Path]::GetFullPath($_)) })
+}
 Write-Verbose "Source files: $($sourceFiles.Count)"
 
 $ruleSets = [System.Collections.Generic.List[hashtable]]::new()
@@ -419,4 +440,5 @@ if($ReportPath)
     ThreadStatus = if($results.Where{$_.Status -ne 'Clean'}){'active'}else{'closed'}
     Report = $report
     RuleSets = $results
+    Files = $sourceFiles.Count
 }
