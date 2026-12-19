@@ -16,6 +16,7 @@ BeforeAll{
         'Get-MFProjectTemplate.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFProjectFacts.ps1'
+        'Get-MFCheckSetting.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'Update-MFConventionsBlock.ps1'
         'Add-MFBuildDependency.ps1'

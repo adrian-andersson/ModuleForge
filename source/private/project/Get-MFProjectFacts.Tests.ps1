@@ -12,6 +12,7 @@ BeforeAll{
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
         'Get-MFChangeLogPrefix.ps1'
+        'Get-MFCheckSetting.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -52,6 +53,16 @@ Describe 'Get-MFProjectFacts' {
         $facts.AllowPSGalleryPublishForPrivateRepo | Should -BeFalse
         $facts.AllowAZDTagRelease | Should -BeFalse
         $facts.ExportFolders | Should -Be @('functions')
+    }
+
+    It 'Should give the test runners and coverage targets, and whether any is set' {
+        $facts = Get-MFProjectFacts -ModulePath (& $newProject 'testSettings' -Config @{ coverageTarget = 85; pesterAdditionalRunners = [string[]]@('macOS') } -Folders 'source/functions') -Catalog $catalog
+        $facts.CoverageTarget | Should -Be 85
+        $facts.PesterAdditionalRunners | Should -Be 'macOS'
+        $facts.PesterCoverageRunner | Should -Be 'Linux'
+        $facts.FileCoverageMustPass | Should -BeFalse
+        $facts.CheckSettingsSet | Should -BeTrue
+        (Get-MFProjectFacts -ModulePath (& $newProject 'noTestSettings' -Folders 'source/functions') -Catalog $catalog).CheckSettingsSet | Should -BeFalse
     }
 
     It 'Should read the settings the project has' {

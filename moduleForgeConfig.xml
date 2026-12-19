@@ -55,13 +55,38 @@
       <Nil N="PrivateData" />
       <S N="testDependencies">All</S>
       <Obj N="limitReleasesToBranches" RefId="4">
+        <TNRef RefId="1" />
+        <LST>
+          <S>main</S>
+        </LST>
+      </Obj>
+      <S N="pesterCoverageRunner">Linux</S>
+      <Obj N="pesterAdditionalRunners" RefId="5">
         <TN RefId="3">
           <T>System.String[]</T>
           <T>System.Array</T>
           <T>System.Object</T>
         </TN>
         <LST>
-          <S>main</S>
+          <S>Windows</S>
+          <S>macOS</S>
+        </LST>
+      </Obj>
+      <B N="pesterCoverageTestsMustPass">true</B>
+      <B N="pesterAdditionalMustPass">true</B>
+      <I32 N="coverageTarget">85</I32>
+      <B N="coverageMustPass">true</B>
+      <I32 N="fileCoverageTarget">75</I32>
+      <B N="fileCoverageMustPass">false</B>
+      <B N="noFilesWithZeroCoverage">false</B>
+      <Obj N="projectRulesMustPass" RefId="6">
+        <TNRef RefId="3" />
+        <LST>
+          <S>ArrayAddition</S>
+          <S>CrossPlatform</S>
+          <S>HelpExamples</S>
+          <S>NestedFunctions</S>
+          <S>SecretsScan</S>
         </LST>
       </Obj>
     </MS>

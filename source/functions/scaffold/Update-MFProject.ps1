@@ -82,6 +82,45 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('None','PesterAndScriptAnalyzer','All')]
         [string]$TestDependencies,
+        #The runner that measures coverage and posts the Pester comment: Linux, Windows or None. See New-MFProject
+        [Parameter()]
+        [ValidateSet('Linux','Windows','None')]
+        [string]$PesterCoverageRunner,
+        #Other runners the tests run on, without coverage: any of Windows, macOS and Linux. @() for none. See New-MFProject
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [ValidateSet('Windows','macOS','Linux')]
+        [string[]]$PesterAdditionalRunners,
+        #Whether a failing test on the coverage runner fails the check. See New-MFProject
+        [Parameter()]
+        [bool]$PesterCoverageTestsMustPass,
+        #Whether a failing test on an additional runner fails the check. See New-MFProject
+        [Parameter()]
+        [bool]$PesterAdditionalMustPass,
+        #The total code coverage to aim for, as a percent. See New-MFProject
+        [Parameter()]
+        [ValidateRange(0,100)]
+        [int]$CoverageTarget,
+        #Whether coverage below CoverageTarget fails the check. See New-MFProject
+        [Parameter()]
+        [bool]$CoverageMustPass,
+        #The code coverage to aim for in each file, as a percent. See New-MFProject
+        [Parameter()]
+        [ValidateRange(0,100)]
+        [int]$FileCoverageTarget,
+        #Whether a file below FileCoverageTarget fails the check. See New-MFProject
+        [Parameter()]
+        [bool]$FileCoverageMustPass,
+        #Whether a file no test reaches, at 0%, fails the check. See New-MFProject
+        [Parameter()]
+        [bool]$NoFilesWithZeroCoverage,
+        #Whether lint findings fail the lint check. See New-MFProject
+        [Parameter()]
+        [bool]$LintMustPass,
+        #The Project Rules sets whose findings fail the check, such as SecretsScan. @() for none. See New-MFProject
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$ProjectRulesMustPass,
         #Where the first release starts, while the project has no version tag: a major version, such as 1 for 1.0.0-prev001,
         #or a full version, such as 2.3.0. See New-MFProject
         [Parameter()]
@@ -217,6 +256,41 @@ function Update-MFProject
             write-verbose "Updating Module testDependencies from: $($config.testDependencies) -> $($TestDependencies)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'testDependencies' -NotePropertyValue $TestDependencies -Force
+        }
+
+        #The test runners, coverage targets and findings that fail a check. ContainsKey, as $false, 0 and @() are values too. Configs made before these
+        #settings existed don't have the properties yet
+        $checkSettings = [ordered]@{
+            PesterCoverageRunner = 'pesterCoverageRunner'
+            PesterAdditionalRunners = 'pesterAdditionalRunners'
+            PesterCoverageTestsMustPass = 'pesterCoverageTestsMustPass'
+            PesterAdditionalMustPass = 'pesterAdditionalMustPass'
+            CoverageTarget = 'coverageTarget'
+            CoverageMustPass = 'coverageMustPass'
+            FileCoverageTarget = 'fileCoverageTarget'
+            FileCoverageMustPass = 'fileCoverageMustPass'
+            NoFilesWithZeroCoverage = 'noFilesWithZeroCoverage'
+            LintMustPass = 'lintMustPass'
+            ProjectRulesMustPass = 'projectRulesMustPass'
+        }
+        #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
+        $runnerName = { param($name) foreach($known in 'Linux','Windows','macOS','None'){ if($known -eq $name){ return $known } } }
+        #Names are matched without regard to case, so keep the first spelling of each
+        $uniqueNames = {
+            param($names)
+            $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            [string[]]@($names | Where-Object { $_ -and $seen.Add($_) })
+        }
+        foreach($parameter in $checkSettings.Keys)
+        {
+            if(!$PSBoundParameters.ContainsKey($parameter)){ continue }
+            $value = $PSBoundParameters[$parameter]
+            if($parameter -eq 'PesterCoverageRunner'){ $value = & $runnerName $value }
+            if($parameter -eq 'PesterAdditionalRunners'){ $value = & $uniqueNames @($value | ForEach-Object { & $runnerName $_ }) }
+            if($parameter -eq 'ProjectRulesMustPass'){ $value = & $uniqueNames $value }
+            $name = $checkSettings[$parameter]
+            write-verbose "Updating Module $name from: $(@($config.$name) -join ', ') -> $(@($value) -join ', ')"
+            $config|Add-Member -NotePropertyName $name -NotePropertyValue $value -Force
         }
 
         #ContainsKey, as 0 is a start version too

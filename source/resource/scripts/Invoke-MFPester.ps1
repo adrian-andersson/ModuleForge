@@ -28,6 +28,13 @@
           - Additional filenames can be excluded via the ExcludeFromCoverage parameter.
           - Pass -SkipCodeCoverage to disable coverage entirely. Required on Constrained
             Language Mode systems, where Pester's coverage instrumentation cannot run.
+          - The target is the project's coverageTarget setting, or 75 when it isn't set.
+          - Coverage for each file is added to the result, as FileCoverage: each file's percent,
+            the average, how many are below the fileCoverageTarget setting (75 when not set),
+            the three least covered, and those at 0%. A file with no commands, such as one
+            holding only a class or data, has nothing to measure. It's listed in
+            NothingToMeasure, and left out of every figure, as it's tested through the code
+            that uses it.
 
         Sets the working directory to the project root before invoking Pester so that
         test files using the existing get-location convention resolve paths correctly.
@@ -58,8 +65,8 @@
     .EXAMPLE
         .\scripts\Invoke-MFPester.ps1 -AsJson
 
-        Run all tests, and return a JSON summary: the counts, coverage, and each failed test with its file and the first
-        line of its error. For a script or an AI assistant, which then needn't read Pester's output.
+        Run all tests, and return a JSON summary: the counts, coverage in total and for each file, and each failed test
+        with its file and the first line of its error. For a script or an AI assistant, which then needn't read Pester's output.
 
     .NOTES
         Author: Adrian Andersson
@@ -107,6 +114,14 @@ if(-not $root)
 }
 
 Write-Verbose "Project root: $root"
+#The coverage targets, from the project's settings, as the Pester workflows read them. 75 when they aren't set, as that's
+#Pester's own default, which every project had before they were settings
+$configFile = Get-ChildItem -LiteralPath $root -File | Where-Object { $_.Name -ieq 'moduleForgeConfig.xml' } | Select-Object -First 1
+$config = try{ Import-Clixml -LiteralPath $configFile.FullName -ErrorAction Stop }catch{ Write-Verbose "Unable to read $($configFile.Name), so using the default coverage targets: $_"; $null }
+$coverageTarget = if($null -ne $config.coverageTarget){ [int]$config.coverageTarget }else{ 75 }
+$fileCoverageTarget = if($null -ne $config.fileCoverageTarget){ [int]$config.fileCoverageTarget }else{ 75 }
+$rootFull = ([IO.Path]::GetFullPath("$root")).TrimEnd('\','/')
+$relative = { param($Path) if("$Path"){ $full = [IO.Path]::GetFullPath("$Path"); if($full.StartsWith("$rootFull", [StringComparison]::OrdinalIgnoreCase)){ $full = $full.Substring($rootFull.Length).TrimStart('\','/') }; $full -replace '\\','/' } }
 #Exported functions can be in source/functions, source/public or both
 $functionsPaths = @('functions','public' | ForEach-Object { Join-Path $root 'source' $_ } | Where-Object { Test-Path $_ })
 
@@ -171,7 +186,7 @@ else
         $_.Name -notin $ExcludeFromCoverage
     }.FullName
     Write-Verbose "Coverage files: $($coveragePaths.Count)"
-    $pesterHashtable.CodeCoverage = @{Enabled = $true; Path = $coveragePaths}
+    $pesterHashtable.CodeCoverage = @{Enabled = $true; Path = $coveragePaths; CoveragePercentTarget = $coverageTarget}
 }
 
 $pesterConfig = New-PesterConfiguration -hashtable $pesterHashtable
@@ -181,12 +196,40 @@ try
 {
     Set-Location $root
     $run = Invoke-Pester -Configuration $pesterConfig
+
+    #Coverage for each file, from the commands Pester ran and missed, so there's no second run. A file with no commands,
+    #such as one holding only a class or data, has nothing to measure: it's listed apart, and left out of every figure,
+    #as it's tested through the code that uses it. A file with commands and none run is at 0%, and counts
+    if($run.CodeCoverage -and $coveragePaths)
+    {
+        $counts = @{}
+        foreach($command in @($run.CodeCoverage.CommandsExecuted)){ if(!$counts[$command.File]){ $counts[$command.File] = @{ Hit = 0; Missed = 0 } }; $counts[$command.File].Hit++ }
+        foreach($command in @($run.CodeCoverage.CommandsMissed)){ if(!$counts[$command.File]){ $counts[$command.File] = @{ Hit = 0; Missed = 0 } }; $counts[$command.File].Missed++ }
+        $measured = [Collections.Generic.List[object]]::new()
+        $nothingToMeasure = [Collections.Generic.List[string]]::new()
+        foreach($path in @($coveragePaths))
+        {
+            $count = $counts[$path]
+            if(!$count){ $nothingToMeasure.Add((& $relative $path)); continue }
+            $commands = $count.Hit + $count.Missed
+            $measured.Add([PSCustomObject][ordered]@{ File = & $relative $path; Commands = $commands; Executed = $count.Hit; Percent = [math]::Round(100 * $count.Hit / $commands, 1) })
+        }
+        $byPercent = @($measured | Sort-Object -Property Percent, File)
+        $fileCoverage = [PSCustomObject][ordered]@{
+            Target           = $fileCoverageTarget
+            Average          = $(if($byPercent){ [math]::Round(($byPercent | Measure-Object -Property Percent -Average).Average, 1) })
+            BelowTarget      = @($byPercent | Where-Object Percent -lt $fileCoverageTarget).Count
+            ZeroCoverage     = @($byPercent | Where-Object Percent -eq 0 | ForEach-Object File)
+            LeastCovered     = @($byPercent | Select-Object -First 3)
+            Files            = $byPercent
+            NothingToMeasure = @($nothingToMeasure | Sort-Object)
+        }
+        $run | Add-Member -NotePropertyName 'FileCoverage' -NotePropertyValue $fileCoverage -Force
+    }
     if(!$AsJson){ return $run }
 
     #A summary to read without Pester's objects: each failed test with its file and the first line of its error, as the
     #pull request comment shows them. Paths are from the project root
-    $rootFull = ([IO.Path]::GetFullPath("$root")).TrimEnd('\','/')
-    $relative = { param($Path) if("$Path"){ $full = [IO.Path]::GetFullPath("$Path"); if($full.StartsWith("$rootFull", [StringComparison]::OrdinalIgnoreCase)){ $full = $full.Substring($rootFull.Length).TrimStart('\','/') }; $full -replace '\\','/' } }
     $firstLine = { param($ErrorRecord) if($ErrorRecord){ @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() })[0] } }
     #A test's name with the blocks it's in, and its error, or its setup's, as a test whose BeforeAll failed has none of its own
     $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join " $([char]0x203A) " }
@@ -200,6 +243,8 @@ try
         FailedContainers = [int]$run.FailedContainersCount
         Duration         = "$($run.Duration)"
         Coverage         = $(if($run.CodeCoverage){ [math]::Round($run.CodeCoverage.CoveragePercent, 1) })
+        CoverageTarget   = $(if($run.CodeCoverage){ $coverageTarget })
+        FileCoverage     = $run.FileCoverage
         FailedTests      = @($run.Failed | ForEach-Object { [ordered]@{ Name = & $testName $_; File = & $relative $_.ScriptBlock.File; Error = & $testError $_ } })
         FailedFiles      = @($run.Containers | Where-Object Result -eq 'Failed' | ForEach-Object { [ordered]@{ File = & $relative $(if($_.Item.FullName){ $_.Item.FullName }else{ $_.Item }); Error = & $firstLine $_.ErrorRecord } })
         SkippedTests     = @($run.Skipped | ForEach-Object { [ordered]@{ Name = & $testName $_; File = & $relative $_.ScriptBlock.File } })

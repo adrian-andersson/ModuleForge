@@ -74,6 +74,48 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('None','PesterAndScriptAnalyzer','All')]
         [string]$TestDependencies = 'PesterAndScriptAnalyzer',
+        #The runner the Pester workflow measures coverage on, and posts its comment from: Linux, Windows or None. Linux by
+        #default. Use one or the other, as each runs every test
+        [Parameter()]
+        [ValidateSet('Linux','Windows','None')]
+        [string]$PesterCoverageRunner = 'Linux',
+        #Other runners the tests run on, without coverage: any of Windows, macOS and Linux. None by default
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [ValidateSet('Windows','macOS','Linux')]
+        [string[]]$PesterAdditionalRunners = @(),
+        #Whether a failing test on the coverage runner fails the check, with a red X. On by default. Off, it's a warning,
+        #and Build and Release's Pester gate passes too
+        [Parameter()]
+        [bool]$PesterCoverageTestsMustPass = $true,
+        #Whether a failing test on an additional runner fails the check. On by default. Off, it's a warning
+        [Parameter()]
+        [bool]$PesterAdditionalMustPass = $true,
+        #The total code coverage to aim for, as a percent. 75 by default
+        [Parameter()]
+        [ValidateRange(0,100)]
+        [int]$CoverageTarget = 75,
+        #Whether coverage below CoverageTarget fails the check. On by default. Off, it's a warning
+        [Parameter()]
+        [bool]$CoverageMustPass = $true,
+        #The code coverage to aim for in each file, as a percent. 75 by default. A file with nothing to measure is left out
+        [Parameter()]
+        [ValidateRange(0,100)]
+        [int]$FileCoverageTarget = 75,
+        #Whether a file below FileCoverageTarget fails the check. On by default. Off, it's a warning
+        [Parameter()]
+        [bool]$FileCoverageMustPass = $true,
+        #Whether a file no test reaches, at 0%, fails the check, whatever FileCoverageTarget is. Off by default
+        [Parameter()]
+        [bool]$NoFilesWithZeroCoverage = $false,
+        #Whether lint findings fail the lint check. Off by default, so they're advisory
+        [Parameter()]
+        [bool]$LintMustPass = $false,
+        #The Project Rules sets whose findings fail the Project Rules check, such as SecretsScan. The rest are advisory.
+        #None by default
+        [Parameter()]
+        [AllowEmptyCollection()]
+        [string[]]$ProjectRulesMustPass = @(),
         #How much of the CI source a build records in the module, for builds in GitHub Actions or Azure Pipelines.
         #Auto records the repository, branch and run URL only when the repository is public, on GitHub; Full always
         #records them; Minimal records only the commit, run ID and attempt, which reveal nothing without access to the
@@ -234,6 +276,15 @@ function New-MFProject
         $releaseBranches = $null
         if($LimitReleasesToBranches){ $releaseBranches = [string[]]@($LimitReleasesToBranches | Select-Object -Unique) }
 
+        #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
+        $runnerName = { param($name) foreach($known in 'Linux','Windows','macOS','None'){ if($known -eq $name){ return $known } } }
+        #Names are matched without regard to case, so keep the first spelling of each
+        $uniqueNames = {
+            param($names)
+            $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            [string[]]@($names | Where-Object { $_ -and $seen.Add($_) })
+        }
+
         write-verbose 'Create config file'
         $config = [psCustomObject]@{
             #The params set from this function
@@ -242,6 +293,17 @@ function New-MFProject
             minimumPsVersion = $minimumPsVersion
             startVersion = $start.Stored
             testDependencies = $TestDependencies
+            pesterCoverageRunner = & $runnerName $PesterCoverageRunner
+            pesterAdditionalRunners = & $uniqueNames @($PesterAdditionalRunners | ForEach-Object { & $runnerName $_ })
+            pesterCoverageTestsMustPass = $PesterCoverageTestsMustPass
+            pesterAdditionalMustPass = $PesterAdditionalMustPass
+            coverageTarget = $CoverageTarget
+            coverageMustPass = $CoverageMustPass
+            fileCoverageTarget = $FileCoverageTarget
+            fileCoverageMustPass = $FileCoverageMustPass
+            noFilesWithZeroCoverage = $NoFilesWithZeroCoverage
+            lintMustPass = $LintMustPass
+            projectRulesMustPass = & $uniqueNames $ProjectRulesMustPass
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution

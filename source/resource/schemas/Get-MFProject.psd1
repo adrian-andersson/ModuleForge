@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 2
+    Version = 3
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -33,6 +33,18 @@
             AllowAZDTagRelease = @{ type = 'boolean' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }
             ModuleForgePinPrerelease = @{ type = 'boolean' }
+            PesterCoverageRunner = @{ type = 'string'; enum = 'Linux', 'Windows', 'None'; description = 'The runner that measures coverage and posts the Pester comment' }
+            PesterAdditionalRunners = @{ type = 'array'; items = @{ type = 'string' }; description = 'The other runners the tests run on, without coverage' }
+            PesterCoverageTestsMustPass = @{ type = 'boolean' }
+            PesterAdditionalMustPass = @{ type = 'boolean' }
+            CoverageTarget = @{ type = 'integer'; description = 'The total coverage to aim for, as a percent' }
+            CoverageMustPass = @{ type = 'boolean' }
+            FileCoverageTarget = @{ type = 'integer'; description = 'The coverage to aim for in each file, as a percent' }
+            FileCoverageMustPass = @{ type = 'boolean' }
+            NoFilesWithZeroCoverage = @{ type = 'boolean' }
+            LintMustPass = @{ type = 'boolean'; description = 'Whether lint findings fail the lint check' }
+            ProjectRulesMustPass = @{ type = 'array'; items = @{ type = 'string' }; description = 'The Project Rules sets whose findings fail the check. The rest are advisory' }
+            CheckSettingsSet = @{ type = 'boolean'; description = 'Whether any setting for the checks is set: test runners, coverage or findings. When none is, each is what the pipelines did before they existed' }
             LatestRelease = @{ type = 'string', 'null'; description = 'The newest version tag' }
             LastStableRelease = @{ type = 'string', 'null' }
             NextRelease = @{ type = 'string'; description = 'The Release choice the changes need, with why, or Unknown when git can''t read the history' }
