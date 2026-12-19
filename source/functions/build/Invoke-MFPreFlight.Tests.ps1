@@ -300,6 +300,51 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         Should -Invoke Get-MFChangedTest -Times 0 -Exactly
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -notlike '*-TestPath*' }
     }
+
+    It 'Should check only the changed files against the Project Rules' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1', 'README.md'); TestFiles = @(); Untested = @() } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $true; Files = 1; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesChanged') -Skip (& $skipAllBut 'ProjectRules') -TestScope Affected)[0]
+        $rules.Status | Should -Be 'Passed'
+        $rules.Summary | Should -Be 'HelpExamples Clean. Only the 1 source file changed since v1.2.0'
+        Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' -and !$Affected }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("`$pathList = @('source/functions/Get-A.ps1','README.md')") }
+    }
+
+    It 'Should skip the Project Rules when no file they check changed' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('README.md'); TestFiles = @(); Untested = @() } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $true; Files = 0; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesNoneChanged') -Skip (& $skipAllBut 'ProjectRules') -TestScope Changed)[0]
+        $rules.Status | Should -Be 'Skipped'
+        $rules.Summary | Should -Be 'No source files the rules check changed since v1.2.0'
+    }
+
+    It 'Should check every file with a copy of Invoke-MFProjectRules.ps1 from before -Path, and say why' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1'); TestFiles = @(); Untested = @() } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $false; Files = 9; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesOldScript') -Skip (& $skipAllBut 'ProjectRules') -TestScope Affected)[0]
+        $rules.Status | Should -Be 'Passed'
+        $rules.Summary | Should -BeLike 'HelpExamples Clean. Every file, as scripts/Invoke-MFProjectRules.ps1 is from before -Path*'
+    }
+
+    It 'Should check every file against the Project Rules when there''s nothing to compare the changes with' {
+        Mock Get-MFGitVersionTag {}
+        Mock Get-MFChangedTest {}
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesNoRelease') -Skip (& $skipAllBut 'ProjectRules') -TestScope Changed)[0]
+        $rules.Summary | Should -BeLike '*. Every file, as there was nothing to compare the changes with'
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains('$pathList = $null') }
+    }
+}
+
+Describe 'Invoke-MFPreFlight Project Rules without -TestScope' {
+    It 'Should check every file, without looking for changes' {
+        Mock Invoke-MFChildPowerShell $passingRun
+        Mock Get-MFChangedTest {}
+        $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesAll') -Skip (& $skipAllBut 'ProjectRules'))[0]
+        $rules.Summary | Should -Be 'HelpExamples Clean'
+        Should -Invoke Get-MFChangedTest -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains('$pathList = $null') }
+    }
 }
 
 Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
