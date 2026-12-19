@@ -274,7 +274,7 @@ function Update-MFProject
             ProjectRulesMustPass = 'projectRulesMustPass'
         }
         #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
-        $runnerName = { param($name) @('Linux','Windows','macOS','None').Where({ $_ -eq $name }, 'First')[0] }
+        $runnerName = { param($name) foreach($known in 'Linux','Windows','macOS','None'){ if($known -eq $name){ return $known } } }
         #Names are matched without regard to case, so keep the first spelling of each
         $uniqueNames = {
             param($names)
