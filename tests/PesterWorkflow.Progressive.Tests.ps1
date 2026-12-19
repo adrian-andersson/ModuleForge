@@ -355,7 +355,8 @@ Describe 'Sending the comment in the <Name>' -ForEach $pipelines {
         $script:pages = @()
         Mock Invoke-RestMethod {
             $script:calls.Add([pscustomobject]@{ Uri = $Uri; Method = "$Method"; Body = $Body })
-            if("$Method" -eq 'Get' -and $Uri -match '[?&]page=(\d+)'){ $script:pages[[int]$Matches[1] - 1] }
+            #A page of comments as one array, not one comment at a time, as Invoke-RestMethod gives it
+            if("$Method" -eq 'Get' -and $Uri -match '[?&]page=(\d+)'){ Write-Output -NoEnumerate $script:pages[[int]$Matches[1] - 1] }
             elseif("$Method" -eq 'Get' -and $Uri -match '/threads\?'){ [pscustomobject]@{ value = $script:pages } }
             elseif("$Method" -eq 'Get'){ [pscustomobject]@{ id = 7; body = "a`r`nb"; content = "a`r`nb" } }
         }

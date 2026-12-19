@@ -178,7 +178,8 @@ jobs:
             $fallback = $null
             for($page = 1; $page -le 30; $page++)
             {
-              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get)
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
               foreach($found in $batch)
               {
                 if("$($found.user.type)" -ne 'Bot'){ continue }
@@ -628,7 +629,8 @@ jobs:
             $fallback = $null
             for($page = 1; $page -le 30; $page++)
             {
-              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get)
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
               foreach($found in $batch)
               {
                 if("$($found.user.type)" -ne 'Bot'){ continue }
@@ -779,7 +781,8 @@ jobs:
             $fallback = $null
             for($page = 1; $page -le 30; $page++)
             {
-              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get)
+              #Invoke-RestMethod gives the page as one array, so it's unrolled into its comments
+              $batch = @(Invoke-RestMethod -Uri "$api/issues/$($env:PR_NUMBER)/comments?per_page=100&page=$page" -Headers $headers -Method Get | ForEach-Object { $_ })
               foreach($found in $batch)
               {
                 if("$($found.user.type)" -ne 'Bot'){ continue }
