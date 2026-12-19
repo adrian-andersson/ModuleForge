@@ -72,8 +72,11 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     It 'Should give what the template did before the settings, for a config without them' {
         $settings = & $plan ([PSCustomObject]@{ moduleName = 'Defaults' }) 'defaults'
         $settings.coverageOS | Should -Be 'Linux'
-        $settings.coverageRunner | Should -Be 'ubuntu-latest'
-        $settings.additionalRunners | Should -Be '[]'
+        $settings.additionalOS | Should -BeNullOrEmpty
+        $settings.runners | Should -Be 'Linux'
+        $settings.LinuxRole | Should -Be 'coverage'
+        $settings.WindowsRole | Should -Be 'none'
+        $settings.macOSRole | Should -Be 'none'
         $settings.coverageTestsMustPass | Should -Be 'true'
         $settings.additionalMustPass | Should -Be 'true'
         $settings.coverageTarget | Should -Be 75
@@ -90,8 +93,11 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
             fileCoverageTarget = 0; fileCoverageMustPass = $true; noFilesWithZeroCoverage = $true
         }) 'set'
         $settings.coverageOS | Should -BeExactly 'Windows'
-        $settings.coverageRunner | Should -Be 'windows-latest'
-        $settings.additionalRunners | Should -BeExactly '[{"os":"macOS","runner":"macos-latest"},{"os":"Linux","runner":"ubuntu-latest"}]'
+        $settings.additionalOS | Should -BeExactly 'macOS,Linux'
+        $settings.runners | Should -BeExactly 'Windows,macOS,Linux'
+        $settings.WindowsRole | Should -Be 'coverage'
+        $settings.macOSRole | Should -Be 'other'
+        $settings.LinuxRole | Should -Be 'other'
         $settings.coverageTestsMustPass | Should -Be 'false'
         $settings.additionalMustPass | Should -Be 'false'
         $settings.coverageTarget | Should -Be 85
@@ -101,11 +107,26 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
         $settings.noFilesWithZeroCoverage | Should -Be 'true'
     }
 
-    It 'Should give no coverage runner for None, and one additional runner as a list' {
+    It 'Should give no coverage runner for None, and one additional runner' {
         $settings = & $plan ([PSCustomObject]@{ moduleName = 'None'; pesterCoverageRunner = 'None'; pesterAdditionalRunners = [string[]]@('Windows') }) 'none'
         $settings.coverageOS | Should -BeNullOrEmpty
-        $settings.coverageRunner | Should -BeNullOrEmpty
-        $settings.additionalRunners | Should -Be '[{"os":"Windows","runner":"windows-latest"}]'
+        $settings.additionalOS | Should -Be 'Windows'
+        $settings.runners | Should -Be 'Windows'
+        $settings.LinuxRole | Should -Be 'none'
+        $settings.WindowsRole | Should -Be 'other'
+    }
+
+    It 'Should leave the coverage runner out of the other runners, as it already runs every test' {
+        $settings = & $plan ([PSCustomObject]@{ moduleName = 'Twice'; pesterCoverageRunner = 'Linux'; pesterAdditionalRunners = [string[]]@('linux', 'Windows') }) 'twice'
+        $settings.additionalOS | Should -Be 'Windows'
+        $settings.runners | Should -Be 'Linux,Windows'
+        $settings.LinuxRole | Should -Be 'coverage'
+    }
+
+    It 'Should give no runners when coverage is None and there are no others' {
+        $settings = & $plan ([PSCustomObject]@{ moduleName = 'Nothing'; pesterCoverageRunner = 'None' }) 'nothing'
+        $settings.runners | Should -BeNullOrEmpty
+        @($settings.LinuxRole, $settings.WindowsRole, $settings.macOSRole) | Should -Be @('none', 'none', 'none')
     }
 
     It 'Should read a config saved from a hashtable' {
@@ -172,11 +193,15 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
 
     It 'Should read no setting from the environment, which the tests it follows can change, as ModuleForge''s own do' {
         $block | Should -Not -Match '\$env:'
+        (& $getMarked $Path 'pester outputs') | Should -Not -Match '\$env:'
         $lines = (Get-Content -Path $Path -Raw) -split '\r?\n'
-        $read = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq '$fileTarget = [int]$env:FILE_COVERAGE_TARGET' })
         $run = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim().StartsWith('Invoke-Pester -Configuration') })
-        $read | Should -BeGreaterThan -1
-        $read | Should -BeLessThan $run
+        foreach($read in '$plan = ConvertFrom-Json -InputObject "$env:PLAN" -AsHashtable', '$fileTarget = [int]$plan.fileCoverageTarget', '$toolSources = "$env:MF_TEST_MODULE_SOURCES"')
+        {
+            $at = [array]::FindLastIndex($lines, $run, [Predicate[string]]{ param($l) $l.Trim() -eq $read })
+            $at | Should -BeGreaterThan -1 -Because "the test step should read $read"
+            $at | Should -BeLessThan $run
+        }
     }
 
     It 'Should list a file with nothing to measure apart, and leave it out of every figure' {
@@ -189,14 +214,13 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
 Describe 'Coverage by file in the <Name> comment' -ForEach $pipelines {
     BeforeAll{
         . ([scriptblock]::Create((& $getBlock $Path '$cell = {')))
+        . ([scriptblock]::Create((((Get-Content -Path $Path) | Where-Object { $_.TrimStart().StartsWith('$number = ') } | Select-Object -First 1).Trim())))
         $render = [scriptblock]::Create((& $getMarked $Path 'coverage by file comment'))
-        #What the comment shows for this coverage, with these settings
+        #What the comment shows for this coverage, with these settings. The coverage reaches it as JSON, as from the test job
         $comment = {
             param($Coverage, [hashtable]$Settings = @{})
-            $env:FILE_COVERAGE = $(if($Coverage -is [string]){ $Coverage }else{ [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($Coverage | ConvertTo-Json -Depth 4 -Compress))) })
-            $env:FILE_COVERAGE_TARGET = '75'
-            $env:FILE_COVERAGE_MUST_PASS = "$($Settings.FileMustPass)"
-            $env:NO_FILES_WITH_ZERO_COVERAGE = "$($Settings.NoZero)"
+            $Results = @{ fileCoverage = $(if($Coverage -is [string]){ $Coverage }else{ $Coverage | ConvertTo-Json -Depth 4 -Compress | ConvertFrom-Json -AsHashtable }) }
+            $Plan = @{ fileCoverageTarget = '75'; fileCoverageMustPass = "$($Settings.FileMustPass)"; noFilesWithZeroCoverage = "$($Settings.NoZero)" }
             . $render
             $fileLines -join "`n"
         }
@@ -209,10 +233,6 @@ Describe 'Coverage by file in the <Name> comment' -ForEach $pipelines {
             nothingToMeasure = @('source/private/Data.ps1'); nothingToMeasureCount = 1
         }
     }
-    AfterAll{
-        'FILE_COVERAGE','FILE_COVERAGE_TARGET','FILE_COVERAGE_MUST_PASS','NO_FILES_WITH_ZERO_COVERAGE' | ForEach-Object { Remove-Item -Path "env:$_" -ErrorAction SilentlyContinue }
-    }
-
     It 'Should give the average and how many files are below the target, in yellow when that doesn''t fail the check' {
         (& $comment $sample).Contains('**By file:** 55.6% on average, 2 of 3 below 75% 🟡') | Should -BeTrue
         (& $comment $sample @{ FileMustPass = 'true' }).Contains('2 of 3 below 75% 🔴') | Should -BeTrue
@@ -296,9 +316,9 @@ Describe 'The coverage check in the <Name>' -ForEach $pipelines {
 }
 
 Describe 'Failing tests in the <Name>' -ForEach $pipelines {
-    It 'Should only warn when the must-pass setting for that run is off' {
+    It 'Should only warn when the must-pass setting for that runner''s role is off' {
         $text = Get-Content -Path $Path -Raw
-        $text.Contains('pesterCoverageTestsMustPass is off, so this doesn''t fail the check') | Should -BeTrue
-        $text.Contains('pesterAdditionalMustPass is off, so this doesn''t fail the check') | Should -BeTrue
+        $text.Contains('$testsMustPass, $mustPassSetting = if($withCoverage){ "$($plan.coverageTestsMustPass)", ''pesterCoverageTestsMustPass'' }else{ "$($plan.additionalMustPass)", ''pesterAdditionalMustPass'' }') | Should -BeTrue
+        $text.Contains('$mustPassSetting is off, so this doesn''t fail the check') | Should -BeTrue
     }
 }

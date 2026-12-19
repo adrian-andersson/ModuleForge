@@ -16,15 +16,15 @@ BeforeDiscovery{
 }
 
 BeforeAll{
-    #The workflow's own lines, from the line starting with $First to the first line after it starting with $Last, unindented
-    $getBlock = {
-        param([string[]]$Lines, [string]$First, [scriptblock]$IsLast)
-        $start = [array]::FindIndex($Lines, [Predicate[string]]{ param($l) $l.TrimStart().StartsWith($First) })
-        if($start -lt 0){ throw "No line starting $First" }
-        $indent = $Lines[$start].Length - $Lines[$start].TrimStart().Length
-        $end = $start + 1
-        while($end -lt $Lines.Count -and !(& $IsLast $Lines[$end] $indent)){ $end++ }
-        ($Lines[$start..$end] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
+    #The lines between #BEGIN Name and #END Name, without their indent
+    $getMarked = {
+        param([string]$Path, [string]$Name)
+        $lines = (Get-Content -Path $Path -Raw) -split '\r?\n'
+        $start = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq "#BEGIN $Name" })
+        $end = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Trim() -eq "#END $Name" })
+        if($start -lt 0 -or $end -lt $start){ throw "No #BEGIN $Name and #END $Name in $Path" }
+        $indent = $lines[$start].Length - $lines[$start].TrimStart().Length
+        ($lines[$start..$end] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
     }
 
     #A project whose tests pass, fail, skip, and can't load, with a name that would break a table or mention someone
@@ -41,6 +41,7 @@ Describe 'Get-A' {
 }
 '@
     Set-Content (Join-Path $fixture 'source/functions/Get-B.Tests.ps1') "BeforeAll{ throw 'cannot load <b>this</b>' }`nDescribe 'B' { It 'x' { } }"
+    $settings = @{ coverageTestsMustPass = 'true'; additionalMustPass = 'true'; coverageTarget = 75; coverageMustPass = 'false'; fileCoverageTarget = 75; fileCoverageMustPass = 'false'; noFilesWithZeroCoverage = 'false' }
 }
 
 AfterAll{
@@ -49,23 +50,27 @@ AfterAll{
 
 Describe 'Pester comment in the <Name>' -ForEach $workflows {
     BeforeAll{
-        $lines = (Get-Content -Path $Path -Raw) -split '\r?\n'
-        $collect = & $getBlock $lines '#Failed and skipped tests, and test files that didn''t run, for the comment' { param($l) $l.TrimStart().StartsWith('$detailsEncoded = ') }
-        $render = & $getBlock $lines '#Failed and skipped tests, and test files that didn''t run, first' { param($l, $i) $l.Trim() -eq ')' -and ($l.Length - $l.TrimStart().Length) -eq $i }
-        $badgeLine = ($lines | Where-Object { $_.TrimStart().StartsWith('$badge = ') } | Select-Object -First 1).Trim()
+        $collect = & $getMarked $Path 'pester outputs'
+        . ([scriptblock]::Create((& $getMarked $Path 'pester section').Replace('$section = & $renderSection $os $role "$env:JOB_RESULT" $results $plan', '')))
 
-        #The test job's lines run after a real Pester run, in another process, so this one isn't disturbed
-        $script = "Set-Location '$fixture'`n`$pesterCapture = Invoke-Pester -Path ./source -PassThru -Output None`n$collect`n`$detailsEncoded"
-        $env:PESTER_DETAILS = pwsh -NoProfile -Command $script | Select-Object -Last 1
-        $failedCount = 3
-        $skippedCount = 1
-        . ([scriptblock]::Create($render))
-        $comment = $detailLines -join "`n"
-    }
-    AfterAll{
-        Remove-Item Env:PESTER_DETAILS -ErrorAction SilentlyContinue
+        #The test job's lines run after a real Pester run, in another process, so this one isn't disturbed. As the other
+        #runners do, without coverage
+        $script = @(
+            "Set-Location '$fixture'"
+            '$pesterCapture = Invoke-Pester -Path ./source -PassThru -Output None'
+            '$withCoverage = $false'
+            '$toolSources = ''Pester|6.3.0|PSGallery'''
+            $collect
+            '$outputs | ConvertTo-Json -Depth 6 -Compress'
+        ) -join "`n"
+        $results = pwsh -NoProfile -Command $script | Select-Object -Last 1 | ConvertFrom-Json -AsHashtable
+        $comment = & $renderSection 'Windows' 'other' 'success' $results $settings
     }
 
+    It 'Should head the section with its runner' {
+        $comment.StartsWith("### 🧪 Pester on Windows`n**Result:** Failed ❌") | Should -BeTrue
+        $comment.Contains('**Tests:** 🟢 1 passed | 🔴 3 failed | ⚪ 1 skipped') | Should -BeTrue
+    }
     It 'Should list each failed test, by its blocks and name, with its file and error' {
         $comment.Contains('| Get-A › fails with \| a pipe and @') | Should -BeTrue
         $comment.Contains('| source/functions/Get-A.Tests.ps1 | Expected 2, but got 1. |') | Should -BeTrue
@@ -92,13 +97,23 @@ Describe 'Pester comment in the <Name>' -ForEach $workflows {
         $comment.Contains('@someone') | Should -BeFalse
         $comment.Contains('<b>') | Should -BeFalse
     }
+    It 'Should show no coverage for a runner without it' {
+        $results.Contains('coverage') | Should -BeFalse
+        $comment.Contains('Code Coverage') | Should -BeFalse
+    }
+    It 'Should give the runtime of the runner the tests ran on, from the test job' {
+        $comment.Contains('**Pester:** 6.3.0 · PSGallery') | Should -BeTrue
+        $comment.Contains("**PSVersion:** $($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)") | Should -BeTrue
+        $comment.Contains("**OS:** $([Runtime.InteropServices.RuntimeInformation]::OSDescription)") | Should -BeTrue
+    }
     It 'Should show nothing more when the details are missing or not valid' {
-        $env:PESTER_DETAILS = 'not base64'
-        . ([scriptblock]::Create($render))
-        $detailLines | Should -BeNullOrEmpty
+        $plain = & $renderSection 'Linux' 'other' 'success' @{ result = 'Passed'; passedCount = 1; details = 'not details' } $settings
+        $plain.Contains('Failed tests') | Should -BeFalse
+        $plain.Contains('skipped</summary>') | Should -BeFalse
     }
     It 'Should say the badge is about coverage' {
-        $badgeLine.Contains('Good coverage') | Should -BeTrue
-        $badgeLine.Contains('"🟢 Good"') | Should -BeFalse
+        $text = Get-Content -Path $Path -Raw
+        $text.Contains('"🟢 Good coverage"') | Should -BeTrue
+        $text.Contains('"🟢 Good"') | Should -BeFalse
     }
 }

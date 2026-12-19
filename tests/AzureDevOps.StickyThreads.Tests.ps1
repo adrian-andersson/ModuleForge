@@ -10,7 +10,6 @@ BeforeDiscovery{
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $pipelineFolder = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines'
     $comments = @(
-        @{ Report = 'Pester results'; Path = Join-Path $pipelineFolder 'pesterTest.yml'; Copy = 0; Call = "& `$sendThread `$comment 'pester' 'active'" }
         @{ Report = 'lint'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 0; Call = "& `$sendThread `$lintResultMarkdown 'lint' 'active'" }
         @{ Report = 'Commit Summary'; Path = Join-Path $pipelineFolder 'scriptAnalyzerLintReport.yml'; Copy = 1; Call = "& `$sendThread `$summaryMarkdown 'commit-summary' `$threadStatus" }
     )
@@ -68,8 +67,8 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
 
     It 'has the same $sendThread as every other comment' {
         $folder = Split-Path -Path $Path -Parent
-        $all = @('pesterTest.yml', 'scriptAnalyzerLintReport.yml' | ForEach-Object { Get-SendThreadBlock -Path (Join-Path $folder $_) })
-        $all.Count | Should -Be 3
+        $all = @('scriptAnalyzerLintReport.yml' | ForEach-Object { Get-SendThreadBlock -Path (Join-Path $folder $_) })
+        $all.Count | Should -Be 2
         @($all | Select-Object -Unique).Count | Should -Be 1
     }
 
@@ -129,7 +128,8 @@ Describe 'Azure DevOps <Report> comment' -ForEach $comments {
     }
 }
 
-#What it fails for is tested with the other Pester pipelines, in PesterWorkflow.Settings.Tests.ps1
+#What it fails for is tested with the other Pester pipelines, in PesterWorkflow.Settings.Tests.ps1. The Pester thread has its own
+#send block, with a section for each agent, tested in PesterWorkflow.Progressive.Tests.ps1
 Describe 'Azure DevOps Check Code Coverage step' {
     BeforeAll{
         $projectRoot = $PSScriptRoot
