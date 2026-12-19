@@ -23,6 +23,7 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
+        'Get-MFCheckSetting.ps1'
         'ConvertTo-MFJson.ps1'
         'Get-MFLinkItem.ps1'
         'New-MFPreFlightSnapshot.ps1'
@@ -98,7 +99,7 @@ Describe 'Invoke-MFPreFlight when everything passes' {
     }
 
     It 'Should summarise the tests with their coverage' {
-        (& $statusOf $results 'Tests').Summary | Should -Be '10 passed, 0 failed, coverage 95%'
+        (& $statusOf $results 'Tests').Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%'
     }
 
     It 'Should name the version it built, and test against it' {
@@ -137,6 +138,98 @@ Describe 'Invoke-MFPreFlight when checks fail' {
         $tests.Status | Should -Be 'Failed'
         $tests.Detail | Should -Be @('Get-Thing.Should work')
     }
+
+    It 'Should only warn of a failing test when pesterCoverageTestsMustPass is off, as the Pester check passes' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 9; Failed = 1; Result = 'Failed'; FailedContainers = 0; Coverage = 90; FailedTests = @('Get-Thing.Should work') } } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+        $project = & $newProject 'failingTestAllowed'
+        @{ moduleName = 'TestModule'; pesterCoverageTestsMustPass = $false } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $tests = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Tests'))[0]
+        $tests.Status | Should -Be 'Warning'
+        $tests.Summary | Should -BeLike '*Not failing the check: failing tests, which pesterCoverageTestsMustPass lets pass'
+    }
+}
+
+Describe 'Invoke-MFPreFlight coverage, from the project''s settings' {
+    BeforeAll{
+        #A full run, with two files below the per-file target, one of them at 0%, and one with nothing to measure
+        $coverageRun = {
+            [PSCustomObject]@{
+                Passed = 10; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 80; FailedTests = @()
+                FileCoverage = [PSCustomObject]@{
+                    Average = 70.5; BelowTarget = 2; ZeroCoverage = @('source/private/Get-Unused.ps1'); NothingToMeasure = @('source/private/Data.ps1')
+                    LeastCovered = @('source/private/Get-Unused.ps1 0%', 'source/public/Get-Thing.ps1 50%', 'source/public/Set-Thing.ps1 100%')
+                    Below = @('source/private/Get-Unused.ps1 0%', 'source/public/Get-Thing.ps1 50%')
+                }
+            }
+        }
+        $testsWith = {
+            param([string]$Name, [hashtable]$Settings = @{})
+            $project = & $newProject $Name
+            $config = @{ moduleName = 'TestModule' }
+            foreach($key in $Settings.Keys){ $config[$key] = $Settings[$key] }
+            $config | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+            @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Tests'))[0]
+        }
+    }
+
+    BeforeEach{
+        Mock Invoke-MFChildPowerShell $coverageRun -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+    }
+
+    It 'Should give the total against its target, the average for each file, how many are below, and the three least covered' {
+        (& $testsWith 'coverageSummary').Summary | Should -BeLike '10 passed, 0 failed, coverage 80% against 75%. Files average 70.5%, 2 below 75%, least covered source/private/Get-Unused.ps1 0%, source/public/Get-Thing.ps1 50%, source/public/Set-Thing.ps1 100%*'
+    }
+
+    It 'Should list the files below the target, and those with nothing to measure, in the Detail' {
+        (& $testsWith 'coverageDetail').Detail | Should -Be @(
+            'Below 75%: source/private/Get-Unused.ps1 0%'
+            'Below 75%: source/public/Get-Thing.ps1 50%'
+            'Nothing to measure, so tested through the code that uses it: source/private/Data.ps1'
+        )
+    }
+
+    It 'Should warn of files below the target in a project that hasn''t set it, as the per-file target never failed before' {
+        $tests = & $testsWith 'coverageDefaults'
+        $tests.Status | Should -Be 'Warning'
+        $tests.Summary | Should -BeLike '*. Not failing the check: 2 files below 75%'
+    }
+
+    It 'Should fail when fileCoverageMustPass is on' {
+        $tests = & $testsWith 'fileMustPass' @{ fileCoverageMustPass = $true }
+        $tests.Status | Should -Be 'Failed'
+        $tests.Summary | Should -BeLike '*. Fails the check: file coverage'
+    }
+
+    It 'Should fail below the total target only when coverageMustPass is on, as coverage was advisory before the setting' {
+        $failing = & $testsWith 'totalBelow' @{ coverageTarget = 85; coverageMustPass = $true }
+        $failing.Status | Should -Be 'Failed'
+        $failing.Summary | Should -BeLike '*coverage 80% against 85%*. Fails the check: coverage'
+        $warning = & $testsWith 'totalBelowAllowed' @{ coverageTarget = 85 }
+        $warning.Status | Should -Be 'Warning'
+        $warning.Summary | Should -BeLike '*. Not failing the check: coverage below its target, 2 files below 75%'
+    }
+
+    It 'Should fail on a file at 0% only when noFilesWithZeroCoverage is on' {
+        (& $testsWith 'zeroFilesAllowed').Summary | Should -Not -BeLike '*at 0%*'
+        $tests = & $testsWith 'zeroFiles' @{ noFilesWithZeroCoverage = $true }
+        $tests.Status | Should -Be 'Failed'
+        $tests.Summary | Should -BeLike '*. Fails the check: 1 files at 0%'
+    }
+
+    It 'Should pass when everything meets the settings' {
+        Mock Invoke-MFChildPowerShell {
+            [PSCustomObject]@{
+                Passed = 10; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 90; FailedTests = @()
+                FileCoverage = [PSCustomObject]@{ Average = 90; BelowTarget = 0; ZeroCoverage = @(); NothingToMeasure = @(); LeastCovered = @('source/public/Get-Thing.ps1 90%'); Below = @() }
+            }
+        } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
+        $tests = & $testsWith 'coverageMet' @{ fileCoverageMustPass = $true; noFilesWithZeroCoverage = $true }
+        $tests.Status | Should -Be 'Passed'
+        $tests.Detail | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Invoke-MFPreFlight when checks fail, continued' {
 
     It 'Should list each failed test with its file, line and error, and the Expected and But was lines, from a real run' {
         #A real Pester run in a new process, with a project script that runs the fixture's tests as Invoke-MFPester.ps1 would
@@ -186,6 +279,25 @@ Describe 'Setup' {
         (& $statusOf $results 'Lint').Summary | Should -Be '1 errors, 2 warnings, 0 information, in 4 files'
         (& $statusOf $results 'ProjectRules').Status | Should -Be 'Findings'
         (& $statusOf $results 'ProjectRules').Summary | Should -Be 'CrossPlatform 3, HelpExamples Clean'
+    }
+
+    It 'Should fail lint findings when lintMustPass is on, and the Project Rules sets projectRulesMustPass names' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 4; Errors = 1; Warnings = 2; Informations = 0; Top = @('PSAvoidUsingWriteHost: 2') } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Findings'; Findings = 3 }, [PSCustomObject]@{ Name = 'SecretsScan'; Status = 'Findings'; Findings = 1 }, [PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $project = & $newProject 'findingsMustPass'
+        @{ moduleName = 'TestModule'; lintMustPass = $true; projectRulesMustPass = [string[]]@('secretsscan', 'HelpExamples') } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        $results = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Lint','ProjectRules'))
+        (& $statusOf $results 'Lint').Status | Should -Be 'Failed'
+        (& $statusOf $results 'Lint').Summary | Should -Be '1 errors, 2 warnings, 0 information, in 4 files. Fails the check, as lintMustPass is on'
+        (& $statusOf $results 'ProjectRules').Status | Should -Be 'Failed'
+        (& $statusOf $results 'ProjectRules').Summary | Should -Be 'CrossPlatform 3, SecretsScan 1, HelpExamples Clean. Fails the check, as projectRulesMustPass names SecretsScan'
+    }
+
+    It 'Should keep findings advisory in the sets projectRulesMustPass doesn''t name' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Findings'; Findings = 3 }, [PSCustomObject]@{ Name = 'SecretsScan'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
+        $project = & $newProject 'findingsAdvisory'
+        @{ moduleName = 'TestModule'; projectRulesMustPass = [string[]]@('SecretsScan') } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+        (@(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'ProjectRules'))[0]).Status | Should -Be 'Findings'
     }
 
     It 'Should give the commonest lint rules, then where each finding is, saying how many more there are' {
@@ -264,7 +376,7 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1', 'source/functions/Get-B.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @('source/functions/Get-B.ps1') } }
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'changed') -Skip (& $skipAllBut 'Tests') -TestScope Changed)[0]
         $tests.Status | Should -Be 'Passed'
-        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95%, from 1 test files for the 2 files changed since v1.2.0. Only these, so no coverage'
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%, from 1 test files for the 2 files changed since v1.2.0. Only these, so no coverage'
         $tests.Detail | Should -Be @('No test names it: source/functions/Get-B.ps1')
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-SkipCodeCoverage -TestPath*Get-A.Tests.ps1*' }
@@ -273,7 +385,7 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
     It 'Should add the tests for what uses the changes, with -TestScope Affected' {
         Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/private/Get-B.ps1'); AffectedFiles = @('source/functions/Get-A.ps1', 'source/functions/Get-R.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1', 'source/functions/Get-R.Tests.ps1'); Untested = @() } }
         $tests = @(Invoke-MFPreFlight -ModulePath (& $newProject 'affected') -Skip (& $skipAllBut 'Tests') -TestScope Affected)[0]
-        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95%, from 2 test files for the 1 files changed since v1.2.0, and 2 files that use them. Only these, so no coverage'
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%, from 2 test files for the 1 files changed since v1.2.0, and 2 files that use them. Only these, so no coverage'
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Affected }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Get-A.Tests.ps1*Get-R.Tests.ps1*' }
     }

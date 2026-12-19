@@ -21,15 +21,23 @@ function Invoke-MFPreFlight
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                              The Detail gives each failed test's file and line, its name, and its error, with the Expected
                              and But was lines under it, then each test file that failed outside a test.
+                             The Summary gives coverage against the coverageTarget setting, the average for each file,
+                             how many are below fileCoverageTarget, and the three least covered. The Detail lists the
+                             files below it, and those with nothing to measure. Failing tests, and coverage below a
+                             target, are Failed where the project's settings say they fail the Pester check, and a
+                             Warning where they don't, so the step predicts the pull request's result.
                              -TestScope Changed runs only the tests for the files changed since the branch left the
                              default branch, without coverage: a quicker check while you work, but the full run is the one
                              that counts, as a test that only uses a changed function through another isn't found.
                              -TestScope Affected finds those too: the tests for every source file that uses a changed one,
                              directly or through others, from Get-MFDependencyTree's reading of the source
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
-                             rules, then each finding's file and line, up to 50. Findings are advisory, as there
+                             rules, then each finding's file and line, up to 50. Findings are advisory, as there,
+                             unless the project's lintMustPass setting is on, when they're Failed
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
-                             the file and line of its first 20 findings. Findings are advisory, as there.
+                             the file and line of its first 20 findings. Findings are advisory, as there, except in
+                             the sets the project's projectRulesMustPass setting names, such as SecretsScan, which
+                             are Failed.
                              -TestScope Changed or Affected checks only the source files changed, as each rule looks at
                              one file at a time. The Project Rules pipeline still checks every file
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
@@ -74,7 +82,7 @@ function Invoke-MFPreFlight
             ModuleForge  Passed   00:00:00 1.5.0, in BuildDependencies.psd1's [1.5.0, 2.0.0) pin for CI. PSGallery has nothing newer
             Templates    Passed   00:00:01 14 current, 1 changed by you
             Commits      Warning  00:00:00 1 of 3 commits since it left main would be left out of the release notes, with no prefix this project knows
-            Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97%
+            Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97% against 75%. Files average 96%, 0 below 75%, least covered source/private/Get-Thing.ps1 88%, source/public/Set-Thing.ps1 92%, source/public/Get-Other.ps1 95%
             Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
             Audit        Findings 00:00:01 1 file with no test
@@ -562,14 +570,56 @@ $failedTestLines
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
     Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
     FailedTests = @(& `$failedTestLines `$r)
+    FileCoverage = `$(if(`$r.FileCoverage){
+        `$f = `$r.FileCoverage
+        @{
+            Average = `$f.Average; BelowTarget = `$f.BelowTarget; ZeroCoverage = @(`$f.ZeroCoverage); NothingToMeasure = @(`$f.NothingToMeasure)
+            LeastCovered = @(`$f.LeastCovered | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
+            Below = @(`$f.Files | Where-Object { `$_.Percent -lt `$f.Target } | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
+        }
+    })
 }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    $summary = "$($run.Passed) passed, $($run.Failed) failed$(if($null -ne $run.Coverage){ ", coverage $($run.Coverage)%" })"
+                    #Failing tests, and coverage below its targets, fail the step only where the project's settings say they
+                    #fail the Pester check, so it predicts the pull request's result. Otherwise they're a warning
+                    $testSettings = Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile
+                    $coverageFailures = [Collections.Generic.List[string]]::new()
+                    $coverageWarnings = [Collections.Generic.List[string]]::new()
+                    $coverageDetail = [Collections.Generic.List[string]]::new()
+                    $summary = "$($run.Passed) passed, $($run.Failed) failed"
                     if($run.FailedContainers){ $summary += ", $($run.FailedContainers) test files failed outside a test" }
+                    if($run.Result -ne 'Passed' -or $run.FailedContainers)
+                    {
+                        if($testSettings.PesterCoverageTestsMustPass){ $coverageFailures.Add('tests') }else{ $coverageWarnings.Add('failing tests, which pesterCoverageTestsMustPass lets pass') }
+                    }
+                    if($null -ne $run.Coverage)
+                    {
+                        $summary += ", coverage $($run.Coverage)% against $($testSettings.CoverageTarget)%"
+                        if($run.Coverage -lt $testSettings.CoverageTarget)
+                        {
+                            if($testSettings.CoverageMustPass){ $coverageFailures.Add('coverage') }else{ $coverageWarnings.Add('coverage below its target') }
+                        }
+                    }
+                    $fileCoverage = $run.FileCoverage
+                    if($fileCoverage)
+                    {
+                        if($null -ne $fileCoverage.Average){ $summary += ". Files average $($fileCoverage.Average)%, $($fileCoverage.BelowTarget) below $($testSettings.FileCoverageTarget)%" }
+                        if(@($fileCoverage.LeastCovered).Count){ $summary += ", least covered $(@($fileCoverage.LeastCovered) -join ', ')" }
+                        if($fileCoverage.BelowTarget)
+                        {
+                            if($testSettings.FileCoverageMustPass){ $coverageFailures.Add('file coverage') }else{ $coverageWarnings.Add("$($fileCoverage.BelowTarget) files below $($testSettings.FileCoverageTarget)%") }
+                        }
+                        $zeroFiles = @($fileCoverage.ZeroCoverage | Where-Object { $_ })
+                        if($zeroFiles.Count -and $testSettings.NoFilesWithZeroCoverage){ $coverageFailures.Add("$($zeroFiles.Count) files at 0%") }
+                        foreach($line in @($fileCoverage.Below)){ $coverageDetail.Add("Below $($testSettings.FileCoverageTarget)%: $line") }
+                        foreach($file in @($fileCoverage.NothingToMeasure | Where-Object { $_ })){ $coverageDetail.Add("Nothing to measure, so tested through the code that uses it: $file") }
+                    }
                     $summary += $scopeNote
-                    $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }
-                    & $newResult $step $status $summary @(@($run.FailedTests) + $untested)
+                    $status = 'Passed'
+                    if($coverageWarnings.Count){ $status = 'Warning'; $summary += ". Not failing the check: $($coverageWarnings -join ', ')" }
+                    if($coverageFailures.Count){ $status = 'Failed'; $summary += ". Fails the check: $($coverageFailures -join ', ')" }
+                    & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail)
                 }
                 'Lint' {
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @'
@@ -597,9 +647,11 @@ $result = @{
                     if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
                     if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
                     $total = $run.Errors + $run.Warnings + $run.Informations
-                    $status = if($total){ 'Findings' }else{ 'Passed' }
+                    #Advisory, unless the project's lintMustPass setting makes findings fail the lint check
+                    $lintMustPass = (Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).LintMustPass
+                    $status = if(!$total){ 'Passed' }elseif($lintMustPass){ 'Failed' }else{ 'Findings' }
                     $detail = @(@($run.Top) + @($run.Where) + @(if($run.More){ "and $($run.More) more" }))
-                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files" $detail
+                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files$(if($total -and $lintMustPass){ '. Fails the check, as lintMustPass is on' })" $detail
                 }
                 'ProjectRules' {
                     $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
@@ -659,8 +711,12 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
                         continue
                     }
                     $sets = @($run.RuleSets)
-                    $status = if($sets.Status -contains 'Failed'){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
+                    #Findings are advisory, but for the sets the project's projectRulesMustPass setting names, which fail the check
+                    $mustPass = @((Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).ProjectRulesMustPass)
+                    $blocking = @($sets.Where({ $_.Status -eq 'Findings' -and $_.Name -in $mustPass }).Name)
+                    $status = if($sets.Status -contains 'Failed' -or $blocking){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
                     $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
+                    if($blocking){ $summary += ". Fails the check, as projectRulesMustPass names $($blocking -join ', ')" }
                     & $newResult $step $status "$summary$scopeNote" $sets
                 }
                 'Audit' {
