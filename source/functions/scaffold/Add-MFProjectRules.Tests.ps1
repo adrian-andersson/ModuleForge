@@ -55,6 +55,8 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
         $path = New-TestProject -Name 'nestedContent'
@@ -662,5 +664,235 @@ class Widget {
     }
     It 'Should report only the five nested functions' {
         $findings | Should -HaveCount 5
+    }
+}
+
+Describe 'HelpExamples rules for parameter help' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'parameterHelp' -Folders 'source/functions','source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
+        $fixture = @'
+function Get-Gizmo {
+    <#
+        .SYNOPSIS
+            Gets a gizmo.
+        .PARAMETER Name
+            The gizmo's name.
+        .PARAMETER Colour
+            A parameter since renamed.
+        .PARAMETER Id
+            An entry by an alias.
+        .EXAMPLE
+            Get-Gizmo -Name 'a'
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Name,
+        #Above it
+        [string]$Above,
+        [Parameter()]
+        #Between its attributes
+        [string]$Between,
+        [string]$Undocumented, #After a comma, so the next parameter's
+        [Alias('Id')]
+        [string]$Key,
+        [string]$Bare,
+        [Parameter(DontShow)]
+        [string]$Hidden,
+        [string]$Last #After the last parameter
+    )
+    $Name
+}
+'@
+        $publicPath = Join-Path $path 'source/functions/Get-Gizmo.ps1'
+        $fixture | Set-Content $publicPath
+        $privatePath = Join-Path $path 'source/private/Get-Gizmo.ps1'
+        $fixture | Set-Content $privatePath
+        $rulePath = Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples'
+        $public = @(Invoke-ScriptAnalyzer -Path $publicPath -CustomRulePath $rulePath -IncludeRule 'Measure-MFHelpParameter*')
+        $private = @(Invoke-ScriptAnalyzer -Path $privatePath -CustomRulePath $rulePath -IncludeRule 'Measure-MFHelpParameter*')
+    }
+    It 'Should report a .PARAMETER entry for a parameter the function does not have, as the help writes it' {
+        $unknown = @($public | Where-Object RuleName -eq 'Measure-MFHelpParameterUnknown')
+        $unknown | Should -HaveCount 2
+        @($unknown.Message | Where-Object { $_.Contains('entry for Colour,') -and $_.Contains('Rename it') }) | Should -HaveCount 1
+    }
+    It 'Should say when an entry uses an alias rather than the name' {
+        @($public.Message | Where-Object { $_.Contains('-Id is an alias of -Key') }) | Should -HaveCount 1
+    }
+    It 'Should report a public parameter with no help' {
+        $missing = @($public | Where-Object RuleName -eq 'Measure-MFHelpParameterMissing')
+        $missing.Message | ForEach-Object { ($_ -split ' ')[1] } | Should -Be @('-Undocumented','-Bare')
+    }
+    It 'Should take a comment above a parameter, between its attributes, after a comma or after the last one as its help, as Get-Help does' {
+        $public.Message | Where-Object { $_ -match '-(Above|Between|Key|Last) of' } | Should -BeNullOrEmpty
+    }
+    It 'Should leave alone a parameter marked DontShow' {
+        $public.Message | Where-Object { $_.Contains('-Hidden') } | Should -BeNullOrEmpty
+    }
+    It 'Should check entries for parameters that are not there in private functions too, but not missing help' {
+        @($private | Where-Object RuleName -eq 'Measure-MFHelpParameterUnknown') | Should -HaveCount 2
+        @($private | Where-Object RuleName -eq 'Measure-MFHelpParameterMissing') | Should -HaveCount 0
+    }
+    It 'Should be quiet when each is suppressed by name' {
+        $suppressed = "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFHelpParameterUnknown', '', Justification = 'Testing')]`n[Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFHelpParameterMissing', '', Justification = 'Testing')]`nparam()`n" + $fixture
+        $suppressedPath = Join-Path $path 'source/functions/Get-Suppressed.ps1'
+        $suppressed | Set-Content $suppressedPath
+        Invoke-ScriptAnalyzer -Path $suppressedPath -CustomRulePath $rulePath -IncludeRule 'Measure-MFHelpParameter*' | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Suppressions rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'suppressions' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet Suppressions
+        $fixture = @'
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '')]
+param()
+function Get-NoReason {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
+    param()
+}
+function Get-Empty {
+    [Diagnostics.CodeAnalysis.SuppressMessage('PSAvoidUsingWriteHost', '', Justification = '  ')]
+    param()
+}
+function Get-Todo {
+    [System.Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'TODO')]
+    param()
+}
+function Get-Reason {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Writes to the console for a person watching')]
+    param()
+}
+function Get-Suppressed {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFSuppressionJustification', '', Justification = 'Kept to show it can be suppressed')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '')]
+    param()
+}
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Suppressions') -IncludeRule 'Measure-MFSuppressionJustification')
+        $lines = ($fixture -split "`r?`n")
+        $findingFor = { param($text) $findings | Where-Object { $lines[$_.Line - 1].Contains($text) } }
+    }
+    It 'Should add a Suppressions rule module that exports its rule' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1'), [ref]$null, [ref]$null)
+        $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Should -Be @('Measure-MFSuppressionJustification')
+    }
+    It 'Should warn about a suppression with no Justification, naming the rule and the function' {
+        $finding = @($findings | Where-Object { $_.Message.Contains("in 'Get-NoReason'") })
+        $finding | Should -HaveCount 1
+        "$($finding.Severity)" | Should -Be 'Warning'
+        $finding.Message | Should -Match "^The suppression of 'PSAvoidUsingWriteHost' in 'Get-NoReason' has no Justification\. Say why"
+    }
+    It 'Should warn about one in the script itself, without naming a function' {
+        (& $findingFor 'PSUseDeclaredVarsMoreThanAssignments').Message | Should -Match "^The suppression of 'PSUseDeclaredVarsMoreThanAssignments' has no Justification"
+    }
+    It 'Should warn about an empty Justification, and one that gives no reason' {
+        (& $findingFor "Justification = '  '").Message | Should -Match 'has an empty Justification'
+        (& $findingFor "Justification = 'TODO'").Message | Should -Match "gives no reason, 'TODO'"
+    }
+    It 'Should accept a Justification that gives a reason' {
+        & $findingFor 'for a person watching' | Should -BeNullOrEmpty
+    }
+    It 'Should not report a suppression the function suppresses this rule for' {
+        $findings.Message | Where-Object { $_.Contains('Get-Suppressed') } | Should -BeNullOrEmpty
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 4
+    }
+}
+
+Describe 'Placeholders rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'placeholders' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet Placeholders
+        #Built from New-MFFunction's own template, so the test follows it if it changes
+        $template = (Get-Content (Join-Path $sourcePath 'resource/newFunction/Function.ps1.txt') -Raw).Replace('{{Name}}', 'Get-Template').Replace('{{Author}}', 'Someone')
+        $fixture = $template + @'
+
+function Get-Stub {
+    throw 'Not implemented yet'
+}
+function Get-NetStub {
+    throw [System.NotImplementedException]::new()
+}
+function Get-RealError {
+    param($Name)
+    if(!$Name){ throw 'Name is required' }
+    $Name
+}
+function Get-Empty {
+    [CmdletBinding()]
+    param()
+}
+function Get-Dots {
+    ...
+}
+function Get-Marked {
+    #TODO: handle more than one
+    # FIXME(someone) the order is wrong
+    $x = 1 # HACK: until the API is fixed
+    #remove the TODO once it's done, which only mentions one
+    # todo, in lower case
+    $x
+}
+function Get-Done {
+    <#
+        .SYNOPSIS
+            Gets a finished thing.
+    #>
+    param()
+    Write-Verbose 'Getting it'
+    'done'
+}
+function Get-Suppressed {
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFPlaceholderNotImplemented', '', Justification = 'Kept to show it can be suppressed')]
+    param()
+    throw 'Not implemented'
+}
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Placeholders') -IncludeRule 'Measure-MFPlaceholder*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $lines = ($fixture -split "`r?`n")
+        $reportFor = { param($text) ($findings | Where-Object { $lines[$_.Line - 1].Contains($text) }).ForEach{ "$($_.RuleName -replace '^Measure-MFPlaceholder',''):$($_.Severity)" } }
+        $rule = { param($name) @($findings | Where-Object RuleName -eq "Measure-MFPlaceholder$name") }
+    }
+    It 'Should add a Placeholders rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('NotImplemented','Comment','Body','Help').ForEach{ "Measure-MFPlaceholder$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about a throw saying it is not implemented, but not other throws' {
+        & $reportFor "throw 'Not implemented yet'" | Should -Be 'NotImplemented:Warning'
+        & $reportFor 'NotImplementedException' | Should -Be 'NotImplemented:Warning'
+        & $reportFor 'Name is required' | Should -BeNullOrEmpty
+        (& $rule 'NotImplemented')[0].Message | Should -Match "^'Get-Stub' throws that it isn't implemented"
+    }
+    It 'Should warn about functions that do nothing yet, including New-MFFunction''s starting body' {
+        (& $rule 'Body').Message | ForEach-Object { ($_ -split "'")[1] } | Should -Be @('Get-Template','Get-Empty','Get-Dots')
+    }
+    It 'Should warn about New-MFFunction''s help text, and its parameter comment' {
+        & $rule 'Help' | Should -HaveCount 2
+        (& $rule 'Help')[0].Message | Should -Match "such as 'One line on what Get-Template does\.'"
+    }
+    It 'Should list TODO, FIXME and HACK comments as Information, but not a mention of one, or lower case' {
+        & $reportFor '#TODO: handle' | Should -Be 'Comment:Information'
+        & $reportFor 'FIXME(someone)' | Should -Be 'Comment:Information'
+        & $reportFor 'HACK: until' | Should -Be 'Comment:Information'
+        & $reportFor 'which only mentions one' | Should -BeNullOrEmpty
+        & $reportFor 'in lower case' | Should -BeNullOrEmpty
+    }
+    It 'Should leave a finished function alone, and a check the function suppresses' {
+        $findings.Message | Where-Object { $_ -match 'Get-(Done|RealError|Suppressed)' } | Should -BeNullOrEmpty
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 10
     }
 }
