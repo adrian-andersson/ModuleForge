@@ -58,6 +58,8 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Contract/Contract.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
         $path = New-TestProject -Name 'nestedContent'
@@ -1035,5 +1037,151 @@ function Get-Parameter {
     }
     It 'Should report only what the fixture expects' {
         $findings | Should -HaveCount 16
+    }
+}
+
+Describe 'ErrorHygiene rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'errorHygiene' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet ErrorHygiene
+        $fixture = @'
+function Get-Catches {
+    [CmdletBinding()]
+    param()
+    try{ Get-Item -Path 'nowhere' -ErrorAction Stop }catch{ Write-Verbose 'quiet: no error in it' }
+    foreach($i in 1..2){ try{ Get-Item -Path $i -ErrorAction Stop }catch{ continue } }
+    try{ Get-Item -Path 'nowhere' -ErrorAction Stop }catch{ Write-Verbose "fallback: $($_.Exception.Message)" }
+    try{ Get-Item -Path 'nowhere' -ErrorAction Stop }catch{ Write-Warning 'warned: not there' }
+    try{ Get-Item -Path 'nowhere' -ErrorAction Stop }catch{ return $false }
+    try{ Get-Item -Path 'nowhere' -ErrorAction Stop }catch{ }
+}
+function Copy-Things {
+    [CmdletBinding()]
+    param()
+    try{
+        Copy-Item -Path 'a' -Destination 'b'
+        Remove-Item -Path 'a'
+        Write-Verbose 'Copied'
+    }catch{ throw "Copy failed: $_" }
+    try{ Copy-Item -Path 'stopped' -Destination 'b' -ErrorAction Stop }catch{ throw }
+    try{ Copy-Item -Path 'stopped' -Destination 'b' -EA:Stop }catch{ throw }
+    try{ Push-Location 'x'; [IO.File]::ReadAllText('y') }catch{ throw }finally{ Pop-Location }
+    try{ Copy-Item -Path 'no catch' -Destination 'b' }finally{ }
+}
+function Copy-Preferred {
+    [CmdletBinding()]
+    param()
+    $ErrorActionPreference = 'Stop'
+    try{ Copy-Item -Path 'preference' -Destination 'b' }catch{ throw }
+}
+function Remove-Things {
+    [CmdletBinding()]
+    param()
+    Remove-Item -Path 'unexplained' -ErrorAction SilentlyContinue
+    Remove-Item -Path 'same line' -ErrorAction Ignore # it may already be gone
+    #It may already be gone
+    Remove-Item -Path 'line above' -ErrorAction Ignore
+    $found = Get-Item -Path 'a check' -ErrorAction SilentlyContinue
+    Stop-Process -Name 'numbered' -EA 0
+    $ErrorActionPreference = 'SilentlyContinue'
+}
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/ErrorHygiene') -IncludeRule 'Measure-MFErrorHygiene*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $lines = ($fixture -split "`r?`n")
+        $reportFor = { param($text) ($findings | Where-Object { $lines[$_.Line - 1].Contains($text) }).ForEach{ "$($_.RuleName -replace '^Measure-MFErrorHygiene',''):$($_.Severity)" } }
+        $rule = { param($name) @($findings | Where-Object RuleName -eq "Measure-MFErrorHygiene$name") }
+    }
+    It 'Should add an ErrorHygiene rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('QuietCatch','TryWithoutStop','SilentNoReason').ForEach{ "Measure-MFErrorHygiene$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about a catch that drops the error' {
+        & $reportFor 'quiet: no error in it' | Should -Be 'QuietCatch:Warning'
+        & $reportFor 'catch{ continue }' | Should -Be 'QuietCatch:Warning'
+    }
+    It 'Should leave alone a catch that records, warns, returns a value, or is empty, which is lint''s' {
+        foreach($text in 'fallback: ','warned: ','return $false','catch{ }'){ & $reportFor $text | Should -BeNullOrEmpty -Because $text }
+        & $rule 'QuietCatch' | Should -HaveCount 2
+    }
+    It 'Should warn about a try whose commands have no -ErrorAction Stop, once, naming them' {
+        $try = & $rule 'TryWithoutStop'
+        $try | Should -HaveCount 1
+        $lines[$try[0].Line - 1] | Should -Match "Copy-Item -Path 'a'"
+        $try[0].Message | Should -Match 'on Copy-Item, Remove-Item, so'
+    }
+    It 'Should leave alone a try with Stop, with only Push-Location and .NET calls, with no catch, or where the function sets $ErrorActionPreference' {
+        foreach($text in "'stopped'","Push-Location 'x'","'no catch'","'preference'"){ & $reportFor $text | Should -BeNullOrEmpty -Because $text }
+    }
+    It 'Should note errors dropped with no reason, but not with a comment, or on a check' {
+        & $reportFor "'unexplained'" | Should -Be 'SilentNoReason:Information'
+        & $reportFor "'numbered'" | Should -Be 'SilentNoReason:Information'
+        & $reportFor "= 'SilentlyContinue'" | Should -Be 'SilentNoReason:Information'
+        foreach($text in "'same line'","'line above'","'a check'"){ & $reportFor $text | Should -BeNullOrEmpty -Because $text }
+        (& $rule 'SilentNoReason')[0].Message | Should -Match '^Remove-Item drops its errors with -ErrorAction SilentlyContinue'
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 6
+    }
+}
+
+Describe 'Contract rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'contract' -Folders 'source/functions'
+        Add-MFProjectRules -ModulePath $path -RuleSet Contract
+        $fixture = @'
+function Get-Bound { [CmdletBinding()] param() 1 }
+function Get-Unbound { param($Name) $Name }
+function Get-Old($Name) { $Name }
+function Get-Piped {
+    [CmdletBinding()]
+    param([Parameter(ValueFromPipeline)][string]$Name)
+    $Name
+}
+function Get-ByName {
+    [CmdletBinding()]
+    param([Parameter(ValueFromPipelineByPropertyName = $true)][string]$Name)
+    end { $Name }
+}
+function Get-Processed {
+    [CmdletBinding()]
+    param([Parameter(ValueFromPipeline)][string]$Name)
+    process { $Name }
+}
+function Get-NotPiped {
+    [CmdletBinding()]
+    param([Parameter(ValueFromPipeline = $false)][string]$Name)
+    $Name
+}
+filter Get-Filtered { $_ }
+'@
+        $fixturePath = Join-Path $path 'source/functions/Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Contract') -IncludeRule 'Measure-MFContract*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $named = { param($rule) @($findings | Where-Object RuleName -eq "Measure-MFContract$rule").Message | ForEach-Object { ($_ -split "'")[1] } }
+    }
+    It 'Should add a Contract rule module with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Contract/Contract.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be @('CmdletBinding','PipelineProcess').ForEach{ "Measure-MFContract$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about functions without [CmdletBinding()], but not a filter' {
+        & $named 'CmdletBinding' | Should -Be @('Get-Unbound','Get-Old')
+        ($findings | Where-Object { $_.Message.StartsWith("'Get-Old'") }).Message | Should -Match 'Move its parameters into a param\(\) block'
+    }
+    It 'Should warn about pipeline input with no process block, naming the parameters' {
+        & $named 'PipelineProcess' | Should -Be @('Get-Piped','Get-ByName')
+        ($findings | Where-Object { $_.Message.StartsWith("'Get-Piped'") }).Message | Should -Match 'takes -Name from the pipeline'
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 4
     }
 }

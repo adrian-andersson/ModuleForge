@@ -41,6 +41,13 @@ function Add-MFProjectRules
                                 continue in a ForEach-Object script block, brackets in a -like or -match pattern
                                 that look meant as text, and .Count on command output not wrapped in @(), as
                                 Warnings, and return with a value in a ForEach-Object script block, as Information
+              - ErrorHygiene    Custom rules that flag errors that go unseen: a catch that drops the error, and a
+                                try whose commands have no -ErrorAction Stop, so their errors never reach the
+                                catch, as Warnings, and -ErrorAction SilentlyContinue or Ignore on a command that
+                                changes something, with no comment saying why, as Information
+              - Contract        Custom rules that flag functions that don't behave as a caller expects: no
+                                [CmdletBinding()], and a parameter taking pipeline input with no process block, so
+                                only the last item piped is handled
 
             It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
             project uses, with Add-MFProjectWorkflow -Name ProjectRules. A projectRules.yml.example from an earlier
@@ -64,7 +71,9 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1,
             PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1,
             PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1,
-            PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1,
+            PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1,
+            PSScriptAnalyzer/rules/Contract/Contract.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -89,8 +98,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -138,6 +147,8 @@ function Add-MFProjectRules
             Suppressions = @('rules/Suppressions/Suppressions.psm1')
             Placeholders = @('rules/Placeholders/Placeholders.psm1')
             Pitfalls = @('rules/Pitfalls/Pitfalls.psm1')
+            ErrorHygiene = @('rules/ErrorHygiene/ErrorHygiene.psm1')
+            Contract = @('rules/Contract/Contract.psm1')
         }
     }
 
