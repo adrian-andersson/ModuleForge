@@ -10,10 +10,10 @@ function Get-MFCheckSetting
             missing them fails the check, whether a file at 0% does, and whether lint findings and each Project Rules set's findings fail the check.
 
             A setting the config hasn't got means what the Pester pipelines did before it existed, so a project that
-            hasn't set them gets the same checks. GitHub's ran Windows and macOS as well, and Azure DevOps's only Ubuntu, so a
-            project with only the Azure DevOps pipeline gets that. Both showed coverage below 75% on its own check, without
-            failing the run, so coverage stays advisory. A file below the per-file target was never checked, so it's a warning. Lint and Project Rules findings were
-            advisory, so they still are.
+            hasn't set them gets the same checks. Both templates ran only Ubuntu, as the GitHub template's Windows and macOS
+            runs were commented out, and showed coverage below 75% on its own check without failing the run, so coverage
+            stays advisory. A file below the per-file target was never checked, so it's a warning. Lint and Project Rules
+            findings were advisory, so they still are.
 
         .EXAMPLE
             Get-MFCheckSetting -ModulePath C:\Projects\MyModule
@@ -23,7 +23,7 @@ function Get-MFCheckSetting
 
             #### OUTPUT
             PesterCoverageRunner        : Linux
-            PesterAdditionalRunners     : {Windows, macOS}
+            PesterAdditionalRunners     : {}
             PesterCoverageTestsMustPass : True
             PesterAdditionalMustPass    : True
             CoverageTarget              : 75
@@ -60,16 +60,13 @@ function Get-MFCheckSetting
         #A config saved from a hashtable reads back as one, whose names are its keys
         $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
         $setting = { param($Name, $Default) if($names -contains $Name -and $null -ne $config.$Name){ $config.$Name }else{ $Default } }
-        #Whether only the Azure DevOps Pester pipeline is there, for what a missing setting means
-        $azureOnly = (Test-Path -LiteralPath (Join-Path -Path $ModulePath -ChildPath '.azuredevops/pipelines/pesterTest.yml') -PathType Leaf) -and
-            !(Test-Path -LiteralPath (Join-Path -Path $ModulePath -ChildPath '.github/workflows/pesterTest.yml') -PathType Leaf)
         $settings = 'pesterCoverageRunner','pesterAdditionalRunners','pesterCoverageTestsMustPass','pesterAdditionalMustPass','coverageTarget','coverageMustPass','fileCoverageTarget','fileCoverageMustPass','noFilesWithZeroCoverage','lintMustPass','projectRulesMustPass'
 
         [PSCustomObject][ordered]@{
             #The runner that measures coverage and posts the Pester comment: Linux, Windows or None
             PesterCoverageRunner        = "$(& $setting 'pesterCoverageRunner' 'Linux')"
             #The other runners the tests run on, without coverage
-            PesterAdditionalRunners     = @(& $setting 'pesterAdditionalRunners' $(if(!$azureOnly){ @('Windows','macOS') }) | Where-Object { $_ } | ForEach-Object { "$_" })
+            PesterAdditionalRunners     = @(& $setting 'pesterAdditionalRunners' $null | Where-Object { $_ } | ForEach-Object { "$_" })
             PesterCoverageTestsMustPass = [bool](& $setting 'pesterCoverageTestsMustPass' $true)
             PesterAdditionalMustPass    = [bool](& $setting 'pesterAdditionalMustPass' $true)
             CoverageTarget              = [int](& $setting 'coverageTarget' 75)

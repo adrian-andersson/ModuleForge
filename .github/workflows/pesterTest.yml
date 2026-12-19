@@ -8,13 +8,89 @@ on:
 
 
 jobs:
-  pesterTest:
+  #Reads which runners to use and what fails the check from moduleForgeConfig.xml, as Update-MFProject sets them, so
+  #they change without editing this workflow. For a pull request, from the branch it merges into, so it can't loosen its own checks
+  plan:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      coverageOS: ${{ steps.settings.outputs.coverageOS }}
+      coverageRunner: ${{ steps.settings.outputs.coverageRunner }}
+      additionalRunners: ${{ steps.settings.outputs.additionalRunners }}
+      coverageTestsMustPass: ${{ steps.settings.outputs.coverageTestsMustPass }}
+      additionalMustPass: ${{ steps.settings.outputs.additionalMustPass }}
+      coverageTarget: ${{ steps.settings.outputs.coverageTarget }}
+      coverageMustPass: ${{ steps.settings.outputs.coverageMustPass }}
+      fileCoverageTarget: ${{ steps.settings.outputs.fileCoverageTarget }}
+      fileCoverageMustPass: ${{ steps.settings.outputs.fileCoverageMustPass }}
+      noFilesWithZeroCoverage: ${{ steps.settings.outputs.noFilesWithZeroCoverage }}
+    steps:
+      - name: Checkout the settings
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          sparse-checkout: moduleForgeConfig.xml
+          sparse-checkout-cone-mode: false
+
+      - name: Read the test settings
+        id: settings
+        shell: pwsh
+        run: |
+          #BEGIN test settings
+          $config = Import-Clixml -LiteralPath ./moduleForgeConfig.xml -ErrorAction Stop
+          #A config saved from a hashtable reads back as one, whose names are its keys
+          $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+          #A setting the config hasn't got means what this workflow did before it existed
+          $setting = { param($Name, $Default) if($names -contains $Name -and $null -ne $config.$Name){ $config.$Name }else{ $Default } }
+          #Runner names in any case, as the template spells them, with the runner each uses
+          $runners = [ordered]@{ Linux = 'ubuntu-latest'; Windows = 'windows-latest'; macOS = 'macos-latest' }
+          $osName = {
+            param($Name, $Setting)
+            foreach($known in $runners.Keys){ if($known -eq "$Name"){ return $known } }
+            throw "$Setting names '$Name', which isn't Linux, Windows or macOS"
+          }
+          $percent = {
+            param($Name)
+            $value = & $setting $Name 75
+            if("$value" -notmatch '^\d{1,3}$' -or [int]"$value" -gt 100){ throw "$Name is '$value', which isn't a percent from 0 to 100" }
+            [int]"$value"
+          }
+          $flag = { param($Name, $Default) if([bool](& $setting $Name $Default)){ 'true' }else{ 'false' } }
+          $coverageOS = "$(& $setting 'pesterCoverageRunner' 'Linux')"
+          $coverageOS = if($coverageOS -eq 'None'){ '' }else{ & $osName $coverageOS 'pesterCoverageRunner' }
+          $additional = [Collections.Generic.List[string]]::new()
+          foreach($name in @(& $setting 'pesterAdditionalRunners' $null | Where-Object { $_ })){ $os = & $osName $name 'pesterAdditionalRunners'; if(!$additional.Contains($os)){ $additional.Add($os) } }
+          $settings = [ordered]@{
+            coverageOS = $coverageOS
+            coverageRunner = $(if($coverageOS){ $runners[$coverageOS] })
+            additionalRunners = ConvertTo-Json -Compress -InputObject @($additional | ForEach-Object { [ordered]@{ os = $_; runner = $runners[$_] } })
+            coverageTestsMustPass = & $flag 'pesterCoverageTestsMustPass' $true
+            additionalMustPass = & $flag 'pesterAdditionalMustPass' $true
+            coverageTarget = & $percent 'coverageTarget'
+            coverageMustPass = & $flag 'coverageMustPass' $false
+            fileCoverageTarget = & $percent 'fileCoverageTarget'
+            fileCoverageMustPass = & $flag 'fileCoverageMustPass' $false
+            noFilesWithZeroCoverage = & $flag 'noFilesWithZeroCoverage' $false
+          }
+          #END test settings
+          $settings.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } | Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8
+          @('| Setting | Value |', '| --- | --- |') + @($settings.GetEnumerator() | ForEach-Object { "| $($_.Key) | $(if("$($_.Value)"){ $_.Value }else{ 'none' }) |" }) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+
+  pesterTest:
+    needs: plan
+    #pesterCoverageRunner None runs no coverage, and posts no comment
+    if: needs.plan.outputs.coverageRunner != ''
+    runs-on: ${{ needs.plan.outputs.coverageRunner }}
     permissions:
       contents: read #PR code runs in this job, so it gets nothing else. The pesterComment job posts the PR comment
     outputs:
       coverage: ${{ steps.pester_tests.outputs.coverage }}
-      coverageTarget: ${{ steps.pester_tests.outputs.coverageTarget }}
+      fileAverage: ${{ steps.pester_tests.outputs.fileAverage }}
+      filesBelowTarget: ${{ steps.pester_tests.outputs.filesBelowTarget }}
+      filesAtZero: ${{ steps.pester_tests.outputs.filesAtZero }}
+      fileCoverage: ${{ steps.pester_tests.outputs.fileCoverage }}
       result: ${{ steps.pester_tests.outputs.result }}
       passedCount: ${{ steps.pester_tests.outputs.passedCount }}
       failedCount: ${{ steps.pester_tests.outputs.failedCount }}
@@ -46,6 +122,10 @@ jobs:
       - name: Run Pester tests
         shell: pwsh
         id: pester_tests
+        env:
+          TESTS_MUST_PASS: ${{ needs.plan.outputs.coverageTestsMustPass }}
+          COVERAGE_TARGET: ${{ needs.plan.outputs.coverageTarget }}
+          FILE_COVERAGE_TARGET: ${{ needs.plan.outputs.fileCoverageTarget }}
         run: |
           #Exactly the versions the install step resolved, so a newer copy elsewhere on the runner can't take their place
           foreach($entry in ($env:MF_TEST_MODULES -split ';' | Where-Object { $_ }))
@@ -72,6 +152,7 @@ jobs:
               CodeCoverage = @{
                   Enabled = $true
                   Path = $(if(test-path $privatePath){ @($functionsPaths) + $privatePath }else{ @($functionsPaths) })
+                  CoveragePercentTarget = [int]$env:COVERAGE_TARGET
               }
               Output = @{
                   Verbosity = 'Detailed'
@@ -90,7 +171,6 @@ jobs:
           {
             # Export as job output. The pesterComment job builds the PR comment from these
             "coverage=$([math]::Round($pesterCapture.CodeCoverage.CoveragePercent, 0))" >> $env:GITHUB_OUTPUT
-            "coverageTarget=$($pesterCapture.CodeCoverage.CoveragePercentTarget)" >> $env:GITHUB_OUTPUT
             "result=$($pesterCapture.Result)" >> $env:GITHUB_OUTPUT
             "passedCount=$($pesterCapture.PassedCount)" >> $env:GITHUB_OUTPUT
             "failedCount=$($pesterCapture.FailedCount)" >> $env:GITHUB_OUTPUT
@@ -113,16 +193,45 @@ jobs:
             }
             $detailsEncoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($details | ConvertTo-Json -Depth 4 -Compress)))
             "details=$detailsEncoded" >> $env:GITHUB_OUTPUT
+            #BEGIN coverage by file
+            #From the commands Pester ran and missed, so there's no second run. A file with commands, none run, is at 0%. A file
+            #with none, such as one holding only a class, an enum or data, has nothing to measure, and is left out of every figure
+            $fileCounts = @{}
+            foreach($command in @($pesterCapture.CodeCoverage.CommandsExecuted)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Hit++ }
+            foreach($command in @($pesterCapture.CodeCoverage.CommandsMissed)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Missed++ }
+            $measured = @($fileCounts.GetEnumerator() | ForEach-Object { [PSCustomObject][ordered]@{ file = $_.Key; commands = $_.Value.Hit + $_.Value.Missed; executed = $_.Value.Hit; percent = [math]::Round(100 * $_.Value.Hit / ($_.Value.Hit + $_.Value.Missed), 1) } } | Sort-Object -Property percent, file)
+            $sourceFiles = @(Get-ChildItem -LiteralPath $pesterConfigHash.CodeCoverage.Path -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' } | ForEach-Object { & $relative $_.FullName })
+            $fileTarget = [int]$env:FILE_COVERAGE_TARGET
+            $fileCoverage = [ordered]@{
+              average = $(if($measured){ [math]::Round(($measured | Measure-Object -Property percent -Average).Average, 1) }else{ 100 })
+              belowTarget = @($measured | Where-Object percent -lt $fileTarget).Count
+              atZero = @($measured | Where-Object percent -eq 0 | Select-Object -First 50 | ForEach-Object file)
+              atZeroCount = @($measured | Where-Object percent -eq 0).Count
+              leastCovered = @($measured | Select-Object -First 3)
+              measured = $measured.Count
+              nothingToMeasure = @($sourceFiles | Where-Object { !$fileCounts.ContainsKey($_) } | Sort-Object | Select-Object -First 50)
+              nothingToMeasureCount = @($sourceFiles | Where-Object { !$fileCounts.ContainsKey($_) }).Count
+            }
+            #END coverage by file
+            "fileAverage=$($fileCoverage.average)" >> $env:GITHUB_OUTPUT
+            "filesBelowTarget=$($fileCoverage.belowTarget)" >> $env:GITHUB_OUTPUT
+            "filesAtZero=$($fileCoverage.atZeroCount)" >> $env:GITHUB_OUTPUT
+            "fileCoverage=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($fileCoverage | ConvertTo-Json -Depth 4 -Compress))))" >> $env:GITHUB_OUTPUT
           }else{
             throw 'Error with Pester Invocation'
           }
 
           if($pesterFailed){throw 'Error with Pester invocation'}
-          if($pesterCapture.Result -eq 'Failed'){throw "Pester failed: $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"}
+          if($pesterCapture.Result -eq 'Failed')
+          {
+            $message = "Pester failed: $($pesterCapture.FailedCount) test(s), $($pesterCapture.FailedContainersCount) container(s)"
+            #pesterCoverageTestsMustPass off: the check passes with a warning, and Build and Release's Pester check passes too
+            if($env:TESTS_MUST_PASS -eq 'false'){ "::warning title=Failing tests::$message. pesterCoverageTestsMustPass is off, so this doesn't fail the check" }else{ throw $message }
+          }
 
   pesterComment:
-    needs: pesterTest
-    if: always() && github.event_name == 'pull_request'
+    needs: [plan, pesterTest]
+    if: always() && github.event_name == 'pull_request' && needs.plan.outputs.coverageRunner != ''
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -134,7 +243,7 @@ jobs:
         env:
           #These values were written while PR code was running, so they are untrusted. Read them from env, never in script text
           COVERAGE: ${{ needs.pesterTest.outputs.coverage }}
-          COVERAGE_TARGET: ${{ needs.pesterTest.outputs.coverageTarget }}
+          FILE_COVERAGE: ${{ needs.pesterTest.outputs.fileCoverage }}
           PESTER_RESULT: ${{ needs.pesterTest.outputs.result }}
           PASSED_COUNT: ${{ needs.pesterTest.outputs.passedCount }}
           FAILED_COUNT: ${{ needs.pesterTest.outputs.failedCount }}
@@ -144,6 +253,14 @@ jobs:
           TOOL_SOURCES: ${{ needs.pesterTest.outputs.toolSources }}
           PESTER_DETAILS: ${{ needs.pesterTest.outputs.details }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          #The settings, from the branch the pull request merges into
+          COVERAGE_OS: ${{ needs.plan.outputs.coverageOS }}
+          COVERAGE_TARGET: ${{ needs.plan.outputs.coverageTarget }}
+          TESTS_MUST_PASS: ${{ needs.plan.outputs.coverageTestsMustPass }}
+          COVERAGE_MUST_PASS: ${{ needs.plan.outputs.coverageMustPass }}
+          FILE_COVERAGE_TARGET: ${{ needs.plan.outputs.fileCoverageTarget }}
+          FILE_COVERAGE_MUST_PASS: ${{ needs.plan.outputs.fileCoverageMustPass }}
+          NO_FILES_WITH_ZERO_COVERAGE: ${{ needs.plan.outputs.noFilesWithZeroCoverage }}
         run: |
           $pesterResult = $env:PESTER_RESULT
           if($pesterResult -match '^[A-Za-z]+$')
@@ -206,10 +323,66 @@ jobs:
                 '</details>'
               }
             )
-            $badge = $(if($cc -lt $ccp){"🔴 Below the target"}elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
+            #BEGIN coverage by file comment
+            #The least covered files, those at 0%, and those with nothing to measure, each folded away. PR code wrote them, so each is escaped
+            $fileCoverage = try{ [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String("$env:FILE_COVERAGE")) | ConvertFrom-Json -ErrorAction Stop }catch{ $null }
+            $fileTarget = [int]$env:FILE_COVERAGE_TARGET
+            $number = { param($Value) $parsed = 0.0; if([double]::TryParse("$Value", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed)){ [math]::Round($parsed, 1) }else{ 0 } }
+            $fileLines = @(
+              if($fileCoverage)
+              {
+                $belowTarget = [int](& $number $fileCoverage.belowTarget)
+                $atZeroCount = [int](& $number $fileCoverage.atZeroCount)
+                $leastCovered = @($fileCoverage.leastCovered | Where-Object { $_ -and $_.file })
+                $atZero = @($fileCoverage.atZero | Where-Object { $_ })
+                $nothingCount = [int](& $number $fileCoverage.nothingToMeasureCount)
+                $nothing = @($fileCoverage.nothingToMeasure | Where-Object { $_ })
+                $fileBadge = if($belowTarget -eq 0){ '🟢' }elseif($env:FILE_COVERAGE_MUST_PASS -eq 'true'){ '🔴' }else{ '🟡' }
+                "**By file:** $(& $number $fileCoverage.average)% on average, $belowTarget of $([int](& $number $fileCoverage.measured)) below $fileTarget% $fileBadge"
+                if($leastCovered.Count)
+                {
+                  ''
+                  "<details><summary>📄 The $($leastCovered.Count) least covered</summary>"
+                  ''
+                  '| File | Coverage | Commands run |'
+                  '| --- | --- | --- |'
+                  $leastCovered.ForEach{ "| $(& $cell $_.file 120) | $(& $number $_.percent)% | $([int](& $number $_.executed)) of $([int](& $number $_.commands)) |" }
+                  ''
+                  '</details>'
+                }
+                if($atZeroCount)
+                {
+                  ''
+                  "<details><summary>$(if($env:NO_FILES_WITH_ZERO_COVERAGE -eq 'true'){ '🔴' }else{ '🟡' }) $atZeroCount at 0%, as no test runs them</summary>"
+                  ''
+                  $atZero.ForEach{ "- $(& $cell $_ 120)" }
+                  if($atZeroCount -gt $atZero.Count){ "- _And $($atZeroCount - $atZero.Count) more._" }
+                  ''
+                  '</details>'
+                }
+                if($nothingCount)
+                {
+                  ''
+                  "<details><summary>⚪ $nothingCount with nothing to measure</summary>"
+                  ''
+                  '> [!NOTE]'
+                  '> These files have no commands to run, such as ones holding only an enum, a class or data, so they''re left out of every figure. Test them through the functions that use them.'
+                  ''
+                  $nothing.ForEach{ "- $(& $cell $_ 120)" }
+                  if($nothingCount -gt $nothing.Count){ "- _And $($nothingCount - $nothing.Count) more._" }
+                  ''
+                  '</details>'
+                }
+              }
+            )
+            #END coverage by file comment
+            #Below a target with its must-pass setting off doesn't fail the check, so it's yellow, not red
+            $badge = $(if($cc -lt $ccp){ if($env:COVERAGE_MUST_PASS -eq 'true'){"🔴 Below the target"}else{"🟡 Below the target, which doesn't fail the check"} }elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
+            $resultBadge = $(if($pesterResult -eq 'Passed'){"✅"}elseif($env:TESTS_MUST_PASS -eq 'false'){"🟡 Not failing the check, as pesterCoverageTestsMustPass is off"}else{"❌"})
+            $os = $(if($env:COVERAGE_OS -match '^[A-Za-z]+$'){ " on $($env:COVERAGE_OS)" })
             $pesterMarkdown = @(
-              "### 🧪 Pester Test Results"
-              "**Result:** $pesterResult $(if($pesterResult -eq 'Passed'){"✅"}else{"❌"})"
+              "### 🧪 Pester Test Results$os"
+              "**Result:** $pesterResult $resultBadge"
               "**Tests:** 🟢 $passedCount passed | 🔴 $failedCount failed | ⚪ $skippedCount skipped"
               "**Duration:** $duration"
               $detailLines
@@ -217,6 +390,7 @@ jobs:
               "### 📊 Code Coverage"
               "**Coverage:**  $($cc)% $badge"
               "**Target:** $($ccp)%"
+              $fileLines
               "`n"
               '<details><summary>ℹ️ Runtime info</summary>'
               ''
@@ -249,40 +423,58 @@ jobs:
           path: pesterMarkdown.md
           header: pesterResult
 
+  #Fails only for the targets whose must-pass setting is on: coverageMustPass, fileCoverageMustPass and
+  #noFilesWithZeroCoverage. A target missed with its setting off passes, with a warning. Whether a failure blocks
+  #the merge is up to branch protection
   codeCoverageCheck:
-      needs: pesterTest
+      needs: [plan, pesterTest]
       runs-on: ubuntu-latest
-      permissions: {} #Only compares two numbers, so it needs no token access
-      #Advisory: a miss shows on this check, but doesn't fail the workflow, as the Pester comment's badge already reports coverage.
-      #To make coverage block a merge, delete the continue-on-error line below and require this check in branch protection
-      continue-on-error: true
+      permissions: {} #Only compares numbers, so it needs no token access
       steps:
         - name: Check Coverage Threshold
           shell: pwsh
           env:
-            COVERAGE: ${{ needs.pesterTest.outputs.coverage }} #PR code writes this value, so keep it out of the script text
-            COVERAGE_TARGET: ${{ needs.pesterTest.outputs.coverageTarget }}
+            COVERAGE: ${{ needs.pesterTest.outputs.coverage }} #PR code writes these values, so keep them out of the script text
+            FILES_BELOW_TARGET: ${{ needs.pesterTest.outputs.filesBelowTarget }}
+            FILES_AT_ZERO: ${{ needs.pesterTest.outputs.filesAtZero }}
+            COVERAGE_TARGET: ${{ needs.plan.outputs.coverageTarget }}
+            COVERAGE_MUST_PASS: ${{ needs.plan.outputs.coverageMustPass }}
+            FILE_COVERAGE_TARGET: ${{ needs.plan.outputs.fileCoverageTarget }}
+            FILE_COVERAGE_MUST_PASS: ${{ needs.plan.outputs.fileCoverageMustPass }}
+            NO_FILES_WITH_ZERO_COVERAGE: ${{ needs.plan.outputs.noFilesWithZeroCoverage }}
           run: |
+            #BEGIN coverage check
+            $failures = [Collections.Generic.List[string]]::new()
+            $check = {
+              param([bool]$Missed, [string]$MustPass, [string]$Setting, [string]$Message)
+              if(!$Missed){ return }
+              if($MustPass -eq 'true'){ "::error title=Coverage::$Message"; $failures.Add($Message) }
+              else{ "::warning title=Coverage::$Message. $Setting is off, so this doesn't fail the check" }
+            }
             $coverage = [int]$env:COVERAGE
             $coverageTarget = [int]$env:COVERAGE_TARGET
-            Write-Verbose "Coverage from previous job: $coverage%"
+            $filesBelow = [int]$env:FILES_BELOW_TARGET
+            $filesAtZero = [int]$env:FILES_AT_ZERO
+            & $check ($coverage -lt $coverageTarget) $env:COVERAGE_MUST_PASS 'coverageMustPass' "Code coverage ($coverage%) is below the required threshold ($coverageTarget%)"
+            & $check ($filesBelow -gt 0) $env:FILE_COVERAGE_MUST_PASS 'fileCoverageMustPass' "$filesBelow file(s) are below $([int]$env:FILE_COVERAGE_TARGET)% coverage"
+            #Files at 0% are among those below the target already, so they're only checked when the setting is on
+            if($env:NO_FILES_WITH_ZERO_COVERAGE -eq 'true'){ & $check ($filesAtZero -gt 0) 'true' 'noFilesWithZeroCoverage' "$filesAtZero file(s) have no coverage, as no test runs them" }
+            #END coverage check
+            if($failures.Count){ exit 1 }
+            Write-Verbose 'Coverage is acceptable.'
 
-            if ($coverage -lt $coverageTarget) {
-              Write-Error "Code coverage ($coverage%) is below the required threshold ($coverageTarget%)."
-              exit 1
-            } else {
-              Write-Verbose "Coverage is acceptable."
-            }
-
-  # Test on Windows and macOS as well.
-  # These runs fail the check if a test fails, but the PR comment and coverage check above
-  # only report the Ubuntu run, so their results never overwrite each other.
+  #The other runners pesterAdditionalRunners names, which run the tests without coverage. Each fails the check if a test
+  #fails, unless pesterAdditionalMustPass is off, but the PR comment and coverage check only report the coverage run,
+  #so their results never overwrite each other. Skipped when it names none
   pesterTestOtherOS:
+    needs: plan
+    if: needs.plan.outputs.additionalRunners != '[]' && needs.plan.outputs.additionalRunners != ''
+    name: pesterTestOtherOS (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+        include: ${{ fromJSON(needs.plan.outputs.additionalRunners) }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     steps:
@@ -292,7 +484,13 @@ jobs:
           persist-credentials: false
       - name: Run Pester tests
         shell: pwsh
+        env:
+          TESTS_MUST_PASS: ${{ needs.plan.outputs.additionalMustPass }}
         run: |
           ./source/resource/scripts/Install-MFBuildDependencies.ps1 -ForTests | Format-Table
           $result = ./source/resource/scripts/Invoke-MFPester.ps1 -SkipCodeCoverage -Verbosity Normal
-          if($result.Result -ne 'Passed'){throw "Pester failed on $($env:RUNNER_OS): $($result.FailedCount) test(s)"}
+          if($result.Result -ne 'Passed')
+          {
+            $message = "Pester failed on $($env:RUNNER_OS): $($result.FailedCount) test(s)"
+            if($env:TESTS_MUST_PASS -eq 'false'){ "::warning title=Failing tests on $($env:RUNNER_OS)::$message. pesterAdditionalMustPass is off, so this doesn't fail the check" }else{ throw $message }
+          }
