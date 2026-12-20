@@ -18,6 +18,7 @@ BeforeAll{
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
+        'Get-MFReleasedFunctionName.ps1'
         'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }

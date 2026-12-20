@@ -217,23 +217,15 @@ function Test-MFCommitMessage
                 $sourceFile = Get-ChildItem -LiteralPath (Join-Path -Path $projectRoot -ChildPath 'source') -Recurse -File -Filter "$($read.Scope).ps1" -ErrorAction SilentlyContinue | Select-Object -First 1
                 if($sourceFile -and !$releasedState)
                 {
-                    #The function files at the last version tag, read once, by file name, so a function moved since still counts
-                    $releasedFunctions = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-                    Push-Location -LiteralPath $projectRoot
+                    #Read once, for the first fix: that needs it
                     try{
-                        $lastTag = (Get-MFGitVersionTag -ErrorAction Stop | Select-Object -First 1).Tag
-                        if($lastTag)
-                        {
-                            $files = @(git ls-tree -r --name-only $lastTag -- source 2>$null)
-                            if($LASTEXITCODE -ne 0){ throw "Unable to list source/ at $lastTag" }
-                            foreach($file in $files | Where-Object { $_ -like '*.ps1' }){ $null = $releasedFunctions.Add([IO.Path]::GetFileNameWithoutExtension($file)) }
-                        }
+                        $released = Get-MFReleasedFunctionName -ProjectRoot $projectRoot -ErrorAction Stop
+                        $lastTag = $released.Tag
+                        $releasedFunctions = $released.Names
                         $releasedState = 'Read'
                     }catch{
                         write-verbose "Unable to read what the last release had, so fix: isn't checked against it: $($_.Exception.Message)"
                         $releasedState = 'Unavailable'
-                    }finally{
-                        Pop-Location
                     }
                 }
                 if($sourceFile -and $releasedState -eq 'Read' -and !$releasedFunctions.Contains($read.Scope))
