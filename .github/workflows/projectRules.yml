@@ -54,22 +54,38 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 #A pull request is a merge commit, and its first parent is what the exceptions are compared with
 
       - name: Run project rules
         shell: pwsh
         id: project_rules
         env:
           MUST_PASS: ${{ needs.settings.outputs.projectRulesMustPass }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           #This repository runs the template directly, as it has no scripts folder of its own
           $rules = @{ InstallPSScriptAnalyzer = $true }
           #A copy of the script from before projectRulesMustPass hasn't got -MustPass, which only words the report
           if((Get-Command ./source/resource/scripts/Invoke-MFProjectRules.ps1).Parameters.ContainsKey('MustPass')){ $rules.MustPass = @("$env:MUST_PASS" -split ',' | Where-Object { $_ }) }
           $result = & ./source/resource/scripts/Invoke-MFProjectRules.ps1 @rules
-          if($result.HasRuleSets)
+          #BEGIN rule exceptions
+          #On a pull request, the exceptions it makes to the checks come first, as decisions for a reviewer to check. Its
+          #merge commit's first parent is the branch it merges into, so that's what it's compared with
+          $exceptions = $null
+          if((Test-Path -LiteralPath ./source/resource/scripts/Get-MFRuleException.ps1) -and @("$(git rev-list --parents -n 1 HEAD 2>$null)".Trim() -split ' ').Count -eq 3)
           {
+            try{
+              $exceptions = (& ./source/resource/scripts/Get-MFRuleException.ps1 -ProjectPath . -Base 'HEAD^1' -BaseName "$env:BASE_REF").Report
+            }catch{
+              Write-Warning "Couldn't list the exceptions to the checks: $($_.Exception.Message)"
+            }
+          }
+          #END rule exceptions
+          if($result.HasRuleSets -or $exceptions)
+          {
+            $report = @($exceptions; if($result.HasRuleSets){ $result.Report }) -ne $null -join "`n"
             #Base64 so nothing in a rule message can break out of the job output
-            "report=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($result.Report)))" >> $env:GITHUB_OUTPUT
+            "report=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($report)))" >> $env:GITHUB_OUTPUT
           }
           #The sets that ran, and those with findings or that couldn't run, for projectRulesCheck
           "ran=$(@($result.RuleSets | ForEach-Object Name) -join ',')" >> $env:GITHUB_OUTPUT
