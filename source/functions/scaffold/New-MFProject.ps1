@@ -336,7 +336,7 @@ function New-MFProject
         if($PSCmdlet.ShouldProcess($configPath, 'Create new ModuleForge project configuration'))
         {
             try{
-                $config|export-clixml $configPath
+                $config|export-clixml $configPath -ErrorAction Stop
             }catch{
                 throw 'Error exporting config'
             }

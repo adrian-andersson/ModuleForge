@@ -148,7 +148,7 @@ function Build-MFProject
             write-verbose "Module folder found at: $($moduleOutputFolder), need to replace"
             try{
                 #-LiteralPath, so nothing in the path is read as a wildcard
-                remove-item -LiteralPath $moduleOutputFolder -force -Recurse
+                remove-item -LiteralPath $moduleOutputFolder -force -Recurse -ErrorAction Stop
                 #Windows can hold a brief lock on the folder after remove-item returns. Poll until it
                 #clears (usually near-instant) rather than blindly sleeping a fixed couple of seconds.
                 $waitUntil = (get-date).AddSeconds(5)
@@ -159,7 +159,7 @@ function Build-MFProject
                 #Save to var to lose the output. More efficient than |out-null
                 $null = new-item -ItemType Directory -Path $moduleOutputFolder -ErrorAction Stop
             }catch{
-                throw 'Unable to recreate Module folder'
+                throw "Unable to recreate Module folder: $($_.Exception.Message)"
             }
         }
 
@@ -216,9 +216,9 @@ function Build-MFProject
         #What folders do we need to copy the files contents of
         [array]$copyFolders = @('resource','bin')
 
-        $scriptsToProcess = New-Object System.Collections.Generic.List[string]
-        $functionsToExport = New-Object System.Collections.Generic.List[string]
-        $aliasesToExport = New-Object System.Collections.Generic.List[string]
+        $scriptsToProcess = [System.Collections.Generic.List[string]]::new()
+        $functionsToExport = [System.Collections.Generic.List[string]]::new()
+        $aliasesToExport = [System.Collections.Generic.List[string]]::new()
         #$DscResourcesToExport = New-Object System.Collections.Generic.List[string] #No Dsc Support presently
 
     }
@@ -627,6 +627,7 @@ function Build-MFProject
                 New-ModuleManifest @splatManifest
                 Move-Item -LiteralPath $stagedManifest -Destination $manifestFile -Force
             }finally{
+                #Clean-up of the staging folder, which may not exist if the manifest step failed, so an error here would hide that one
                 Remove-Item -LiteralPath (Split-Path -Path $stagedManifest -Parent) -Recurse -Force -ErrorAction Ignore
             }
         }else{

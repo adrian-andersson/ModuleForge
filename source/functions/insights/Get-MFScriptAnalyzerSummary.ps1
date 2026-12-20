@@ -85,6 +85,7 @@ function Get-MFScriptAnalyzerSummary
         #Use a GenList to avoid iterative arrays
         $capture = [System.Collections.Generic.List[object]]::new()
         $functionFiles.foreach{
+            #Cleared each time round, so the last file's result can't carry over. It doesn't exist the first time
             remove-variable invokeResult -errorAction ignore
             if($SuppressOutput)
             {

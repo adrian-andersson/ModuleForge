@@ -34,7 +34,7 @@ function Get-MFProjectRoot
     process{
         try{
             $searchPath = (get-item $ModulePath -ErrorAction Stop).FullName
-            $searchPath = (Resolve-Path $searchPath).ProviderPath
+            $searchPath = (Resolve-Path $searchPath -ErrorAction Stop).ProviderPath
         }catch{
             throw "Path not accessible: $ModulePath"
         }

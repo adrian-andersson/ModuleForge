@@ -69,6 +69,7 @@ function Find-MFGalleryModuleVersion
             if(!$found.Stable){ $found.Stable = $null }
             $found
         }finally{
+            #Clean-up in finally: the job may already be gone, and an error here would hide the real one
             Remove-Job -Job $job -Force -ErrorAction Ignore
         }
     }

@@ -108,6 +108,7 @@ function Invoke-MFBuildPreRelease
             $manifest = Join-Path -Path $root -ChildPath 'build' -AdditionalChildPath $moduleName, "$moduleName.psd1"
             #An old copy left loaded would hide the new build's changes. Classes from it can only be stale if there was one
             $wasLoaded = [bool](Get-Module -Name $moduleName)
+            #It may not be loaded, which is fine: this only makes sure no old copy is
             Remove-Module -Name $moduleName -ErrorAction SilentlyContinue
             #ScriptsToProcess, which carry the validators, run in the scope that calls Import-Module. Here that's ModuleForge's
             #own, where the session can't see them. So run them first in the caller's scope, as a top-level import would

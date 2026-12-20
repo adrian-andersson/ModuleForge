@@ -63,7 +63,7 @@
         }
         $moduleName = (import-clixml $configPath -erroraction stop).moduleName
 
-        $moduleFolder = join-path -path (join-path -path $ModulePath -ChildPath 'build') -ChildPath $moduleName
+        $moduleFolder = Join-Path -Path $ModulePath -ChildPath 'build' -AdditionalChildPath $moduleName
         $manifestPath = join-path -path $moduleFolder -ChildPath "$moduleName.psd1"
         if(!(test-path $manifestPath))
         {

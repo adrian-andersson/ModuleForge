@@ -106,6 +106,7 @@ function Get-MFFolderItemDetails
         $job|Wait-Job|out-null
         write-verbose 'Retrieving output and returning result'
         $jobErrors = $null
+        #The job's errors are collected in jobErrors and thrown together below, rather than written one by one as they arrive
         $output = Receive-Job -Job $job -ErrorVariable jobErrors -ErrorAction SilentlyContinue
         $jobState = $job.State
         remove-job -job $job
