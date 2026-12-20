@@ -48,6 +48,14 @@ function Add-MFProjectRules
               - Contract        Custom rules that flag functions that don't behave as a caller expects: no
                                 [CmdletBinding()], and a parameter taking pipeline input with no process block, so
                                 only the last item piped is handled
+              - PesterIntegrity Custom rules for the project's Pester tests, from PSScriptAnalyzer/testRules, which
+                                check *.Tests.ps1 files rather than source. Tests that pass without checking
+                                anything, as Warnings: no assertion, an empty test, a Should on a constant,
+                                Should -Throw with no expected error, and a Should on a mocked command's output.
+                                Tests that check the wrong thing or cost time, as Information: a skip with no
+                                reason, Should -Invoke with no count or on a command that only reads, such as
+                                Get-Date, Start-Sleep, a test of parameter declarations
+                                or that a command exists, Should -Not -Throw on its own, and duplicate tests
 
             It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
             project uses, with Add-MFProjectWorkflow -Name ProjectRules. A projectRules.yml.example from an earlier
@@ -73,7 +81,8 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1,
             PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1,
             PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1,
-            PSScriptAnalyzer/rules/Contract/Contract.psm1, and an enabled projectRules.yml in
+            PSScriptAnalyzer/rules/Contract/Contract.psm1,
+            PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
         .EXAMPLE
@@ -98,8 +107,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','PesterIntegrity')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','PesterIntegrity'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -149,6 +158,8 @@ function Add-MFProjectRules
             Pitfalls = @('rules/Pitfalls/Pitfalls.psm1')
             ErrorHygiene = @('rules/ErrorHygiene/ErrorHygiene.psm1')
             Contract = @('rules/Contract/Contract.psm1')
+            #testRules check the project's Pester tests, not its source
+            PesterIntegrity = @('testRules/PesterIntegrity/PesterIntegrity.psm1')
         }
     }
 
@@ -190,6 +201,12 @@ function Add-MFProjectRules
 
         #The workflows call scripts/Invoke-MFProjectRules.ps1, and older projects may not have it. Skips existing files
         Add-MFProjectScripts -ModulePath $ModulePath -WarningAction SilentlyContinue
+        #A copy from before testRules runs only the rule sets for source, so a set for tests would never run
+        $projectScript = Join-Path $ModulePath 'scripts/Invoke-MFProjectRules.ps1'
+        if('PesterIntegrity' -in $RuleSet -and (Test-Path -LiteralPath $projectScript) -and !(Select-String -LiteralPath $projectScript -Pattern 'testRules' -SimpleMatch -Quiet))
+        {
+            write-warning 'PesterIntegrity checks tests from PSScriptAnalyzer/testRules, which this project''s scripts/Invoke-MFProjectRules.ps1 is too old to run. Update-MFProjectTemplate brings it up to date'
+        }
         #CONVENTIONS.md lists the rule sets, so bring it up to date
         $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
     }

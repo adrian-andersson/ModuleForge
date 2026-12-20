@@ -127,7 +127,10 @@ function Get-MFProjectTemplate
             $platforms = @('Any') + @(Get-MFProjectPlatform -ModulePath $root -Catalog $catalog)
             $rulesFolder = Join-Path -Path $root -ChildPath 'PSScriptAnalyzer'
             $ruleSets = @(
-                Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'rules') -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
+                foreach($folder in 'rules','testRules')
+                {
+                    Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath $folder) -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
+                }
                 if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
             )
             write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
