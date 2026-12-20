@@ -50,7 +50,7 @@ BeforeAll{
         if(!$NoScripts)
         {
             $null = New-Item -ItemType Directory -Path (Join-Path $root 'scripts')
-            $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFPester.ps1'), (Join-Path $root 'scripts/Invoke-MFProjectRules.ps1'), (Join-Path $root 'scripts/Invoke-MFModuleAudit.ps1')
+            $null = New-Item -ItemType File -Path (Join-Path $root 'scripts/Invoke-MFPester.ps1'), (Join-Path $root 'scripts/Invoke-MFProjectRules.ps1'), (Join-Path $root 'scripts/Invoke-MFModuleAudit.ps1'), (Join-Path $root 'scripts/Get-MFRuleException.ps1')
         }
         if(!$NoBuildTest){ $null = New-Item -ItemType Directory -Path (Join-Path $root 'buildTest') }
         $root
@@ -63,13 +63,14 @@ BeforeAll{
             '*Invoke-ScriptAnalyzer*'     { [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 0; Informations = 0; Top = @() } }
             '*Invoke-MFProjectRules.ps1*' { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } }
             '*Invoke-MFModuleAudit.ps1*'  { [PSCustomObject]@{ Checks = @('LeftOut', 'Untested', 'Uncalled' | ForEach-Object { [PSCustomObject]@{ Name = $_; Status = 'Clean'; Findings = 0; Where = @() } }) } }
+            '*Get-MFRuleException.ps1*'  { [PSCustomObject]@{ Exceptions = @() } }
             '*Invoke-MFBuildPreRelease*'  { [PSCustomObject]@{ Version = '0.0.0-zprev003' } }
             '*buildTest*'                 { [PSCustomObject]@{ Passed = 5; Failed = 0; Result = 'Passed'; FailedContainers = 0; FailedTests = @() } }
         }
     }
     $statusOf = { param($Results, $Step) $Results.Where({ $_.Step -eq $Step }, 'First')[0] }
     #-Skip (& $skipAllBut 'ModuleForge','Tests','Lint','ProjectRules','Build','BuildTest','ReleaseNotes') every check but those given, so each test runs only what it's about
-    $allSteps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes')
+    $allSteps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Exceptions','Audit','Build','BuildTest','NextRelease','ReleaseNotes')
     $skipAllBut = { param([string[]]$Keep) $allSteps.Where({ $_ -notin $Keep }) }
 }
 
@@ -94,7 +95,7 @@ Describe 'Invoke-MFPreFlight when everything passes' {
         $results.Step | Should -Be $allSteps
     }
 
-    It 'Should pass <_>' -ForEach @('Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes') {
+    It 'Should pass <_>' -ForEach @('Templates','Commits','Tests','Lint','ProjectRules','Exceptions','Audit','Build','BuildTest','NextRelease','ReleaseNotes') {
         (& $statusOf $results $_).Status | Should -Be 'Passed'
     }
 
@@ -115,7 +116,7 @@ Describe 'Invoke-MFPreFlight when everything passes' {
     }
 
     It 'Should run each check but the release notes in a new process, from the project root' {
-        Should -Invoke Invoke-MFChildPowerShell -Times 6 -Exactly -Scope Describe -ParameterFilter { $WorkingDirectory -eq $project }
+        Should -Invoke Invoke-MFChildPowerShell -Times 7 -Exactly -Scope Describe -ParameterFilter { $WorkingDirectory -eq $project }
     }
 
     It 'Should give each result in the shape its schema gives, which Get-MFVersion -Schema reports' {
@@ -473,13 +474,53 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
         Mock Invoke-MFChildPowerShell $passingRun
     }
 
-    It 'Should skip the tests, Project Rules and the audit, pointing to Update-MFProjectTemplate, when their scripts are missing' {
-        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'noScripts' -NoScripts) -Skip (& $skipAllBut 'Tests','ProjectRules','Audit'))
-        foreach($step in 'Tests','ProjectRules','Audit')
+    It 'Should skip the tests, Project Rules, the exceptions and the audit, pointing to Update-MFProjectTemplate, when their scripts are missing' {
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'noScripts' -NoScripts) -Skip (& $skipAllBut 'Tests','ProjectRules','Exceptions','Audit'))
+        foreach($step in 'Tests','ProjectRules','Exceptions','Audit')
         {
             (& $statusOf $results $step).Status | Should -Be 'Skipped'
             (& $statusOf $results $step).Summary | Should -BeLike '*Update-MFProjectTemplate*'
         }
+    }
+
+    It 'Should report the exceptions as Findings, never Failed, comparing with where the work starts, and list each in the Detail' {
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0-prev003'; Version = [semver]'1.2.0-prev003' } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @(
+            [PSCustomObject]@{ Kind = 'Suppression'; Where = 'source/functions/Get-Thing.ps1:3'; Name = 'PSAvoidUsingWriteHost in Get-Thing'; Detail = 'Justification: Writes to the console on purpose' }
+            [PSCustomObject]@{ Kind = 'Skip'; Where = 'source/functions/Get-Thing.Tests.ps1:2'; Name = 'Get-Thing > Gets the thing'; Detail = 'It -Skip' }
+            [PSCustomObject]@{ Kind = 'Skip'; Where = 'source/functions/Get-Thing.Tests.ps1:6'; Name = 'Get-Thing > Gets it later'; Detail = 'Set-ItResult -Pending, with no -Because' }
+            [PSCustomObject]@{ Kind = 'Setting'; Where = 'moduleForgeConfig.xml'; Name = 'coverageTarget'; Detail = 'Lowered from 85% to 70%' }
+        ) } } -ParameterFilter { $Script -like '*Get-MFRuleException.ps1*' }
+        $exceptions = @(Invoke-MFPreFlight -ModulePath (& $newProject 'exceptionsFound') -Skip (& $skipAllBut 'Exceptions'))[0]
+        $exceptions.Status | Should -Be 'Findings'
+        $exceptions.Summary | Should -Be '1 suppression, 2 skipped tests, 1 check loosened or changed since v1.2.0-prev003, each a decision to check'
+        $exceptions.Detail[0] | Should -Be 'source/functions/Get-Thing.ps1:3 Suppression: PSAvoidUsingWriteHost in Get-Thing: Justification: Writes to the console on purpose'
+        $exceptions.Detail[3] | Should -Be 'moduleForgeConfig.xml Setting: coverageTarget: Lowered from 85% to 70%'
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like "*Get-MFRuleException.ps1*-Base 'v1.2.0-prev003'*" }
+    }
+
+    It 'Should say there are no exceptions when the work makes none' {
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0-prev003'; Version = [semver]'1.2.0-prev003' } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @() } } -ParameterFilter { $Script -like '*Get-MFRuleException.ps1*' }
+        $exceptions = @(Invoke-MFPreFlight -ModulePath (& $newProject 'exceptionsNone') -Skip (& $skipAllBut 'Exceptions'))[0]
+        $exceptions.Status | Should -Be 'Passed'
+        $exceptions.Summary | Should -Be 'No new suppressions, skipped tests or loosened checks since v1.2.0-prev003'
+    }
+
+    It 'Should skip the exceptions when there''s nothing to compare with, without running the script' {
+        Mock Get-MFGitVersionTag { }
+        Mock Invoke-MFChildPowerShell { throw 'should not run' } -ParameterFilter { $Script -like '*Get-MFRuleException.ps1*' }
+        $exceptions = @(Invoke-MFPreFlight -ModulePath (& $newProject 'exceptionsNoBase') -Skip (& $skipAllBut 'Exceptions'))[0]
+        $exceptions.Status | Should -Be 'Skipped'
+        $exceptions.Summary | Should -BeLike 'Nothing to compare with*'
+    }
+
+    It 'Should fail the exceptions step, saying why, when the script can''t run' {
+        Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0-prev003'; Version = [semver]'1.2.0-prev003' } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Error = "Couldn't find where this branch left v1.2.0-prev003" } } -ParameterFilter { $Script -like '*Get-MFRuleException.ps1*' }
+        $exceptions = @(Invoke-MFPreFlight -ModulePath (& $newProject 'exceptionsError') -Skip (& $skipAllBut 'Exceptions'))[0]
+        $exceptions.Status | Should -Be 'Failed'
+        $exceptions.Summary | Should -Be "Didn't run: Couldn't find where this branch left v1.2.0-prev003"
     }
 
     It 'Should skip Build Test when there''s no buildTest folder' {

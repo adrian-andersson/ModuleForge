@@ -40,6 +40,11 @@ function Invoke-MFPreFlight
                              those that isn't clean, or didn't run, is Failed, as the pipeline's check is.
                              -TestScope Changed or Affected checks only the files changed, source or tests, as each rule looks at
                              one file at a time. The Project Rules pipeline still checks every file
+              Exceptions     the project's own scripts/Get-MFRuleException.ps1: the exceptions the work makes to the
+                             checks since the branch left the default branch, or on it, since the last release, uncommitted
+                             work included. New or changed suppressions with their Justification, tests newly skipped, and
+                             checks loosened, such as a coverage target lowered or a rule set removed. The Detail lists
+                             each. Findings, never Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, and private functions nothing calls. The Detail gives each check, with
                              its first 20 findings. Findings, never Failed, as each is for a person to decide on
@@ -85,6 +90,7 @@ function Invoke-MFPreFlight
             Tests        Passed   00:00:41 37 passed, 0 failed, coverage 97% against 75%. Files average 96%, 0 below 75%, least covered source/private/Get-Thing.ps1 88%, source/public/Set-Thing.ps1 92%, source/public/Get-Other.ps1 95%
             Lint         Findings 00:00:06 0 errors, 3 warnings, 1 information, in 12 files
             ProjectRules Passed   00:00:07 ArrayAddition Clean, HelpExamples Clean
+            Exceptions   Passed   00:00:01 No new suppressions, skipped tests or loosened checks since it left main
             Audit        Findings 00:00:01 1 file with no test
             Build        Passed   00:00:04 0.0.0-zprev004
             BuildTest    Passed   00:00:03 27 passed, 0 failed, against 0.0.0-zprev004
@@ -193,7 +199,7 @@ function Invoke-MFPreFlight
         [string]$ModulePath,
         #Checks to leave out
         [Parameter()]
-        [ValidateSet('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes')]
+        [ValidateSet('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Exceptions','Audit','Build','BuildTest','NextRelease','ReleaseNotes')]
         [string[]]$Skip,
         #The release notes to preview: a prerelease's, since the last release, or a stable release's, since the last stable one
         [Parameter()]
@@ -322,7 +328,7 @@ $failedTestLines = {
         #With -AsJson, the results are returned together at the end
         $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
-        $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Audit','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
+        $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Exceptions','Audit','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
         $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
@@ -721,6 +727,49 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
                     if($blocking){ $summary += ". Fails the check, as projectRulesMustPass names $($blocking -join ', ')" }
                     if($missing){ $summary += ". Fails the check, as projectRulesMustPass names $($missing -join ', '), which didn't run" }
                     & $newResult $step $status "$summary$scopeNote" $sets
+                }
+                'Exceptions' {
+                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Get-MFRuleException.ps1'
+                    if(!(Test-Path -LiteralPath $script))
+                    {
+                        & $newResult $step 'Skipped' 'scripts/Get-MFRuleException.ps1 is missing. Update-MFProjectTemplate adds it'
+                        continue
+                    }
+                    try{
+                        Push-Location -LiteralPath $root
+                        $since = & $getSince
+                    }catch{
+                        $since = @{ Base = $null }
+                    }finally{
+                        Pop-Location
+                    }
+                    if(!$since.Base)
+                    {
+                        & $newResult $step 'Skipped' 'Nothing to compare with, as git has no default branch this left and no release yet'
+                        continue
+                    }
+                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
+`$r = & $(& $quote $script) -ProjectPath $(& $quote $root) -Base $(& $quote $since.Base)
+`$result = @{ Exceptions = @(`$r.Exceptions | ForEach-Object { @{ Kind = `$_.Kind; Where = "`$(`$_.Path)`$(if(`$_.Line){ ":`$(`$_.Line)" })"; Name = `$_.Name; Detail = `$_.Detail } }) }
+"@
+                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
+                    $found = @($run.Exceptions | Where-Object { $_ })
+                    $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
+                    $suppressions = @($found.Where({ $_.Kind -eq 'Suppression' })).Count
+                    $skips = @($found.Where({ $_.Kind -eq 'Skip' })).Count
+                    $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip' })).Count
+                    $summary = @(
+                        if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
+                        if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
+                        if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
+                    ) -join ', '
+                    #Each is a decision for a person to check, not a fault, so Findings, never Failed
+                    if($summary)
+                    {
+                        & $newResult $step 'Findings' "$summary $($since.From), each a decision to check" @($found | ForEach-Object { '{0} {1}: {2}: {3}' -f $_.Where, $_.Kind, $_.Name, $_.Detail })
+                    }else{
+                        & $newResult $step 'Passed' "No new suppressions, skipped tests or loosened checks $($since.From)"
+                    }
                 }
                 'Audit' {
                     $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
