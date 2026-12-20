@@ -9,6 +9,17 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFPreFlightAuditResult.ps1'
+        'Get-MFPreFlightBuildTestResult.ps1'
+        'Get-MFPreFlightCommitResult.ps1'
+        'Get-MFPreFlightExceptionResult.ps1'
+        'Get-MFPreFlightLintResult.ps1'
+        'Get-MFPreFlightModuleForgeResult.ps1'
+        'Get-MFPreFlightProjectRuleResult.ps1'
+        'Get-MFPreFlightReleaseNoteResult.ps1'
+        'Get-MFPreFlightSnapshotResult.ps1'
+        'Get-MFPreFlightTemplateResult.ps1'
+        'Get-MFPreFlightTestResult.ps1'
         'Read-MFProjectConfig.ps1'
         'ConvertTo-MFStartVersion.ps1'
         'Get-MFProjectRoot.ps1'

@@ -1,0 +1,150 @@
+function Get-MFPreFlightTestResult
+{
+
+    <#
+        .SYNOPSIS
+            Preflight's Tests check: runs the project's tests in a new process, all or those -TestScope picks, with coverage.
+
+        .DESCRIPTION
+            One of Invoke-MFPreFlight's checks, run in its own function so each can be read and tested alone. Returns the
+            check's result, made with the context's NewResult. The context is the run's shared state, which
+            Invoke-MFPreFlight builds once. This check reads:
+                - Root, the project root, or the snapshot being checked
+                - ConfigFile, the config file name
+                - NewResult, the script block that makes a result
+                - TestScope, All, Changed or Affected
+                - GetSince, the script block that finds where the work began
+                - Quote, the script block that quotes text for a script
+                - Progress, the progress table
+                - OnTestOutput, the script block that shows the tests' progress
+                - FailedTestLines, the script that lists each failed test
+
+        .EXAMPLE
+            Get-MFPreFlightTestResult -Context $context
+
+            #### DESCRIPTION
+            Run the Tests check with the run's shared state, and return its result.
+
+        .NOTES
+            Author: Adrian Andersson
+    #>
+
+    [CmdletBinding()]
+    [OutputType([PSCustomObject])]
+    PARAM(
+        #The run's shared state, from Invoke-MFPreFlight
+        [Parameter(Mandatory)]
+        [hashtable]$Context
+    )
+    process{
+        $step = 'Tests'
+        $root = $Context.Root
+        $ConfigFile = $Context.ConfigFile
+        $newResult = $Context.NewResult
+        $TestScope = $Context.TestScope
+        $getSince = $Context.GetSince
+        $quote = $Context.Quote
+        $progress = $Context.Progress
+        $onTestOutput = $Context.OnTestOutput
+        $failedTestLines = $Context.FailedTestLines
+        Write-Verbose "Running the tests in $root, scope $TestScope"
+        $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFPester.ps1'
+        if(!(Test-Path -LiteralPath $script))
+        {
+            & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
+            return
+        }
+        #-TestScope Changed: only the tests for what's changed, without coverage, as it would only measure some
+        $scopeArguments = ''
+        $scopeNote = ''
+        $untested = @()
+        if($TestScope -in 'Changed','Affected')
+        {
+            try{
+                Push-Location -LiteralPath $root
+                $since = & $getSince
+            }catch{
+                $since = @{ Base = $null }
+            }finally{
+                Pop-Location
+            }
+            if(!$since.Base)
+            {
+                $scopeNote = ', every test, as there was nothing to compare the changes with'
+            }else{
+                $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -Affected:($TestScope -eq 'Affected')
+                $affectedCount = @($changes.AffectedFiles | Where-Object { $_ }).Count
+                $usedBy = if($affectedCount){ ", and $affectedCount files that use them" }
+                $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
+                if(!$changes.TestFiles.Count)
+                {
+                    & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy" $untested
+                    return
+                }
+                $scopeArguments = " -SkipCodeCoverage -TestPath $(($changes.TestFiles | ForEach-Object { & $quote (Join-Path -Path $root -ChildPath $_) }) -join ',')"
+                $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy. Only these, so no coverage"
+            }
+        }
+        $progress.Total = 0
+        $progress.Failed = 0
+        $progress.Files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        $progress.Detail = 'finding the tests'
+        $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
+`$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
+$failedTestLines
+`$result = @{
+    Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
+    Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
+    FailedTests = @(& `$failedTestLines `$r)
+    FileCoverage = `$(if(`$r.FileCoverage){
+        `$f = `$r.FileCoverage
+        @{
+            Average = `$f.Average; BelowTarget = `$f.BelowTarget; ZeroCoverage = @(`$f.ZeroCoverage); NothingToMeasure = @(`$f.NothingToMeasure)
+            LeastCovered = @(`$f.LeastCovered | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
+            Below = @(`$f.Files | Where-Object { `$_.Percent -lt `$f.Target } | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
+        }
+    })
+}
+"@
+        if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
+        #Failing tests, and coverage below its targets, fail the step only where the project's settings say they
+        #fail the Pester check, so it predicts the pull request's result. Otherwise they're a warning
+        $testSettings = Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile
+        $coverageFailures = [Collections.Generic.List[string]]::new()
+        $coverageWarnings = [Collections.Generic.List[string]]::new()
+        $coverageDetail = [Collections.Generic.List[string]]::new()
+        $summary = "$($run.Passed) passed, $($run.Failed) failed"
+        if($run.FailedContainers){ $summary += ", $($run.FailedContainers) test files failed outside a test" }
+        if($run.Result -ne 'Passed' -or $run.FailedContainers)
+        {
+            if($testSettings.PesterCoverageTestsMustPass){ $coverageFailures.Add('tests') }else{ $coverageWarnings.Add('failing tests, which pesterCoverageTestsMustPass lets pass') }
+        }
+        if($null -ne $run.Coverage)
+        {
+            $summary += ", coverage $($run.Coverage)% against $($testSettings.CoverageTarget)%"
+            if($run.Coverage -lt $testSettings.CoverageTarget)
+            {
+                if($testSettings.CoverageMustPass){ $coverageFailures.Add('coverage') }else{ $coverageWarnings.Add('coverage below its target') }
+            }
+        }
+        $fileCoverage = $run.FileCoverage
+        if($fileCoverage)
+        {
+            if($null -ne $fileCoverage.Average){ $summary += ". Files average $($fileCoverage.Average)%, $($fileCoverage.BelowTarget) below $($testSettings.FileCoverageTarget)%" }
+            if(@($fileCoverage.LeastCovered).Count){ $summary += ", least covered $(@($fileCoverage.LeastCovered) -join ', ')" }
+            if($fileCoverage.BelowTarget)
+            {
+                if($testSettings.FileCoverageMustPass){ $coverageFailures.Add('file coverage') }else{ $coverageWarnings.Add("$($fileCoverage.BelowTarget) files below $($testSettings.FileCoverageTarget)%") }
+            }
+            $zeroFiles = @($fileCoverage.ZeroCoverage | Where-Object { $_ })
+            if($zeroFiles.Count -and $testSettings.NoFilesWithZeroCoverage){ $coverageFailures.Add("$($zeroFiles.Count) files at 0%") }
+            foreach($line in @($fileCoverage.Below)){ $coverageDetail.Add("Below $($testSettings.FileCoverageTarget)%: $line") }
+            foreach($file in @($fileCoverage.NothingToMeasure | Where-Object { $_ })){ $coverageDetail.Add("Nothing to measure, so tested through the code that uses it: $file") }
+        }
+        $summary += $scopeNote
+        $status = 'Passed'
+        if($coverageWarnings.Count){ $status = 'Warning'; $summary += ". Not failing the check: $($coverageWarnings -join ', ')" }
+        if($coverageFailures.Count){ $status = 'Failed'; $summary += ". Fails the check: $($coverageFailures -join ', ')" }
+        & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail)
+    }
+}
