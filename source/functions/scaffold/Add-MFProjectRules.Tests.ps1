@@ -62,6 +62,7 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Contract/Contract.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/compatibility.psd1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Modernize/Modernize.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
@@ -1397,5 +1398,68 @@ function Get-Fixture
         $outside = Join-Path $TestDrive 'Outside.ps1'
         $fixture | Set-Content -Path $outside
         @(Invoke-ScriptAnalyzer -Path $outside -CustomRulePath (Join-Path $TestDrive 'modern/PSScriptAnalyzer/rules/Modernize') -IncludeRule 'Measure-MFModernize*') | Should -HaveCount 0
+    }
+}
+
+Describe 'DynamicCode rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'dynamicCode' -Folders 'source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet DynamicCode
+        $fixture = @'
+function Get-Fixture
+{
+    [CmdletBinding()]
+    param([string]$Text, [string]$Root)
+    $a = [scriptblock]::Create($Text)
+    $b = $ExecutionContext.InvokeCommand.NewScriptBlock("Write-Output $Text")
+    & (Join-Path $Root 'Setup.ps1')
+    $plugin = Join-Path $Root 'plugin.ps1'
+    . $plugin
+    Add-Type -TypeDefinition $Text
+    $c = Import-Clixml -Path $Root
+    $d = [System.Management.Automation.PSSerializer]::Deserialize($Text)
+    $e = [System.Runtime.Serialization.Formatters.Binary.BinaryFormatter]::new()
+    $f = New-Object System.Runtime.Serialization.Formatters.Binary.BinaryFormatter
+    #Left alone
+    $g = [scriptblock]::Create('Get-Date')
+    $block = { 'x' }
+    & $block
+    & $Text
+    Add-Type -TypeDefinition 'public class X {}'
+    Add-Type -Path (Join-Path $Root 'bin/x.dll')
+    . { 'inline' }
+    & 'Get-Date'
+}
+'@
+        $fixturePath = Join-Path $path 'source/private/Get-Fixture.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/DynamicCode') -IncludeRule 'Measure-MFDynamicCode*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $linesFor = { param($rule) @(@($findings | Where-Object RuleName -eq "Measure-MFDynamicCode$rule").Line | Sort-Object) }
+    }
+    It 'Should add a DynamicCode rule module, with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be ('ScriptBlock','Path','AddType','Clixml','BinaryFormatter').ForEach{ "Measure-MFDynamicCode$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about a script block made from text that isn''t literal' {
+        & $linesFor 'ScriptBlock' | Should -Be @(5, 6)
+    }
+    It 'Should warn about & or . on a path built at runtime, and not on a script block' {
+        & $linesFor 'Path' | Should -Be @(7, 9)
+        ($findings | Where-Object Line -eq 9).Message | Should -Match '^Dot-sources'
+    }
+    It 'Should warn about Add-Type compiling code that isn''t literal' {
+        & $linesFor 'AddType' | Should -Be @(10)
+    }
+    It 'Should warn about CLIXML and BinaryFormatter' {
+        & $linesFor 'Clixml' | Should -Be @(11, 12)
+        & $linesFor 'BinaryFormatter' | Should -Be @(13, 14)
+    }
+    It 'Should report only what the fixture expects, all as Warnings' {
+        $findings | Should -HaveCount 9
+        @($findings.Severity | Sort-Object -Unique) | Should -Be 'Warning'
     }
 }
