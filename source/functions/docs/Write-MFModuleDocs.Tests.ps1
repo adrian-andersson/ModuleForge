@@ -22,6 +22,11 @@ BeforeAll{
         'Get-MFChildLinkList.ps1'
         'Write-MFSectionIndex.ps1'
         'Write-MFLlmsTxt.ps1'
+        'ConvertTo-MFFunctionDocPage.ps1'
+        'Add-MFDocsSectionFrontMatter.ps1'
+        'Add-MFDocsFrontMatter.ps1'
+        'Get-MFDocsSectionSummary.ps1'
+        'Write-MFDocsHomePage.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
