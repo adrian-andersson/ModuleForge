@@ -51,7 +51,7 @@ function Get-MFProjectFacts
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
-        $config = Import-Clixml -LiteralPath (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
+        $config = Read-MFProjectConfig -Path (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
         $source = Join-Path -Path $ModulePath -ChildPath 'source'
 
         #Exported functions are read from both folders, so list the ones there are

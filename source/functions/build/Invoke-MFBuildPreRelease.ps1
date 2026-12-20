@@ -53,6 +53,7 @@ function Invoke-MFBuildPreRelease
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFDynamicCodeScriptBlock', '', Justification = "Dot-sources the ScriptsToProcess of the module it has just built, named in that build's own manifest, in the caller's scope, as a top-level import would")]
     [OutputType([semver])]
     PARAM(
         #Root path of the module. Searches upward from the current working directory if not supplied
@@ -104,7 +105,7 @@ function Invoke-MFBuildPreRelease
 
         if($Import)
         {
-            $moduleName = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).moduleName
+            $moduleName = (Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile)).moduleName
             $manifest = Join-Path -Path $root -ChildPath 'build' -AdditionalChildPath $moduleName, "$moduleName.psd1"
             #An old copy left loaded would hide the new build's changes. Classes from it can only be stale if there was one
             $wasLoaded = [bool](Get-Module -Name $moduleName)

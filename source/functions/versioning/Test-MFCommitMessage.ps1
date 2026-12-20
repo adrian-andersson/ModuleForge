@@ -127,7 +127,7 @@ function Test-MFCommitMessage
         try{
             $projectRoot = Get-MFProjectRoot -ModulePath $ModulePath -ConfigFile $ConfigFile -ErrorAction Stop
             $configPath = Join-Path -Path $projectRoot -ChildPath $ConfigFile
-            $projectTypes = (Import-Clixml -LiteralPath $configPath -ErrorAction Stop).changeLogTypes
+            $projectTypes = (Read-MFProjectConfig -Path $configPath -ErrorAction Stop).changeLogTypes
         }catch{
             write-verbose "Not in a ModuleForge project, or its config can't be read, so using the default prefixes: $($_.Exception.Message)"
         }

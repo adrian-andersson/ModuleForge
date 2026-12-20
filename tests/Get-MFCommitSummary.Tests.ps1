@@ -246,6 +246,7 @@ Describe 'Get-MFCommitSummary.ps1 names the Release choice a release now would n
             . (Get-ChildItem -LiteralPath (Join-Path $projectRoot 'source/private') -Recurse -Filter "$file.ps1").FullName
         }
         . (Join-Path $projectRoot 'source/private/project/Get-MFNextRelease.ps1')
+        . (Join-Path $projectRoot 'source/private/project/Read-MFProjectConfig.ps1')
         . (Join-Path $projectRoot 'source/functions/versioning/Get-MFNextSemver.ps1')
 
         function New-SeriesRepo

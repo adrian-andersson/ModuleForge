@@ -62,7 +62,7 @@ function Get-MFGitPrefixHelp
         $projectTypes = $null
         try{
             $configPath = Join-Path -Path (Get-MFProjectRoot -ErrorAction Stop) -ChildPath 'moduleForgeConfig.xml'
-            $projectTypes = (Import-Clixml -LiteralPath $configPath -ErrorAction Stop).changeLogTypes
+            $projectTypes = (Read-MFProjectConfig -Path $configPath -ErrorAction Stop).changeLogTypes
         }catch{
             write-verbose "Not in a ModuleForge project, or its config can't be read, so showing the default prefixes: $($_.Exception.Message)"
         }

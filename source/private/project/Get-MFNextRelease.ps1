@@ -89,7 +89,7 @@ function Get-MFNextRelease
 
         #Whether anything since the latest version tag goes in the release notes, with the project's own prefixes
         $configPath = Join-Path -Path $ModulePath -ChildPath $ConfigFile
-        $projectConfig = if(Test-Path -LiteralPath $configPath){ Import-Clixml -LiteralPath $configPath }
+        $projectConfig = if(Test-Path -LiteralPath $configPath){ Read-MFProjectConfig -Path $configPath }
         $changeSplat = if($projectConfig.changeLogTypes -is [hashtable] -and $projectConfig.changeLogTypes.Count){ @{ Change = $projectConfig.changeLogTypes } }else{ @{} }
         $listedPrefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue | Where-Object { $_.Included } | ForEach-Object { $_.Prefix })
         $listedSinceLatest = @($sinceLatestCommits | Where-Object {

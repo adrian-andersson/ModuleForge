@@ -405,7 +405,7 @@ $failedTestLines = {
         }
 
         #The project's own prefixes, from its changeLogTypes, for the Commits check
-        $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
+        $projectTypes = (Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
         $knownPrefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue | ForEach-Object { $_.Prefix })
 

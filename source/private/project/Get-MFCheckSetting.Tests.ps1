@@ -2,6 +2,12 @@
 param()
 
 BeforeAll{
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $sourcePath = join-path -path $projectRoot -childPath 'source'
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name 'Read-MFProjectConfig.ps1'
+    $dependencies.ForEach{ . $_ }
+
     #Load This File
     $functionName = 'Get-MFCheckSetting'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')

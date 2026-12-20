@@ -95,7 +95,7 @@ function Build-MFProject
             throw "Unable to find config file at: $configPath"
         }
 
-        $config = import-clixml -LiteralPath $configPath -erroraction stop
+        $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
 
         if(!$config)
         {

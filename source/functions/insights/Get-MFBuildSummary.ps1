@@ -61,7 +61,7 @@
         {
             throw "Unable to find config file at: $configPath"
         }
-        $moduleName = (import-clixml $configPath -erroraction stop).moduleName
+        $moduleName = (Read-MFProjectConfig -Path $configPath -ErrorAction Stop).moduleName
 
         $moduleFolder = Join-Path -Path $ModulePath -ChildPath 'build' -AdditionalChildPath $moduleName
         $manifestPath = join-path -path $moduleFolder -ChildPath "$moduleName.psd1"
