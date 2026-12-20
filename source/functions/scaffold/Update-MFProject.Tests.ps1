@@ -47,7 +47,7 @@ Describe 'Update-MFProject' {
         {$update = @{
                 moduleName = 'UpdatedName'
             };
-        Update-MFProject $update} | Should -throw
+        Update-MFProject $update} | Should -throw '*Unable to find config file at*'
     }
 
 
@@ -137,7 +137,7 @@ Describe 'Update-MFProject' {
     }
 
     It 'Should reject an unknown sourceProvenance setting' {
-        { Update-MFProject -SourceProvenance Everything } | Should -Throw
+        { Update-MFProject -SourceProvenance Everything } | Should -Throw "*parameter 'SourceProvenance'*"
     }
 
     It 'Should turn buildTestReleaseNotes off and on again, including on a config made before the setting existed' {
@@ -200,8 +200,8 @@ Describe 'Update-MFProject' {
     }
 
     It 'Should refuse a coverage target over 100, and a runner it doesn''t know' {
-        { Update-MFProject -CoverageTarget 101 } | Should -Throw
-        { Update-MFProject -PesterAdditionalRunners FreeBSD } | Should -Throw
+        { Update-MFProject -CoverageTarget 101 } | Should -Throw "*parameter 'CoverageTarget'*"
+        { Update-MFProject -PesterAdditionalRunners FreeBSD } | Should -Throw "*parameter 'PesterAdditionalRunners'*"
     }
 
     It 'Should set limitReleasesToBranches, and clear it with @(), including on a config made before the setting existed' {
@@ -249,7 +249,7 @@ Describe 'Update-MFProject' {
         @{ Name = 'an empty name'; Branch = '' }
         @{ Name = 'a leading dash'; Branch = '-main' }
     ) {
-        { Update-MFProject -LimitReleasesToBranches $Branch } | Should -Throw
+        { Update-MFProject -LimitReleasesToBranches $Branch } | Should -Throw "*can't be a branch name*"
     }
 
     It 'Should set preferredTestFileLocation, including on a config made before the setting existed' {
@@ -273,11 +273,11 @@ Describe 'Update-MFProject' {
     }
 
     It 'Should reject an unknown preferredPublicFolder' {
-        { Update-MFProject -PreferredPublicFolder Exported } | Should -Throw
+        { Update-MFProject -PreferredPublicFolder Exported } | Should -Throw "*parameter 'PreferredPublicFolder'*"
     }
 
     It 'Should reject an unknown preferredTestFileLocation' {
-        { Update-MFProject -PreferredTestFileLocation Elsewhere } | Should -Throw
+        { Update-MFProject -PreferredTestFileLocation Elsewhere } | Should -Throw "*parameter 'PreferredTestFileLocation'*"
     }
 
     It 'Should set changeLogTypes, including on a config made before the setting existed' {
@@ -361,7 +361,7 @@ Describe 'Update-MFProject' {
     }
 
     It 'Should reject an unknown testDependencies value' {
-        { Update-MFProject -TestDependencies Everything } | Should -Throw
+        { Update-MFProject -TestDependencies Everything } | Should -Throw "*parameter 'TestDependencies'*"
     }
 
     AfterAll{

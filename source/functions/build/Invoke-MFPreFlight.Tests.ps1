@@ -334,7 +334,7 @@ Describe 'Setup' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 0; Errors = 0; Warnings = 0; Informations = 0; Top = @(); Where = @(); More = 0 } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
         $lint = @(Invoke-MFPreFlight -ModulePath (& $newProject 'lintAsks') -Skip (& $skipAllBut 'Lint'))[0]
         $lint.Detail | Should -BeNullOrEmpty
-        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Where = *GetRelativePath*' -and $Script -like '*More = *' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Where = *GetRelativePath*' -and $Script -like '*More = *' }
     }
 
     It 'Should keep where each rule set''s findings are in the Project Rules Detail' {
@@ -343,7 +343,7 @@ Describe 'Setup' {
         } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
         $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesWhere') -Skip (& $skipAllBut 'ProjectRules'))[0]
         $rules.Detail[0].Where | Should -Be 'source/private/Get-Thing.ps1:3 Measure-MFCrossPlatformExe: names a .exe'
-        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' -and $Script -like '*Where = @(& $where*' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' -and $Script -like '*Where = @(& $where*' }
     }
 
     It 'Should skip Build Test when the build failed, as there''s nothing to test' {
@@ -376,14 +376,14 @@ Describe 'Invoke-MFPreFlight progress and durations' {
             & $passingRun
         } -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' }
         $null = Invoke-MFPreFlight -ModulePath (& $newProject 'progress') -Skip (& $skipAllBut 'Tests')
-        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Tests: 3 of 4 test files, 1 failed so far, 2m 15s' }
+        Should -Invoke Write-Progress -Times 1 -Exactly -ParameterFilter { $Status -eq 'Tests: 3 of 4 test files, 1 failed so far, 2m 15s' }
     }
 
     It 'Should show the last line a check wrote, with the time it''s taken' {
         Mock Write-Progress {}
         Mock Invoke-MFChildPowerShell { Start-Sleep -Milliseconds 260; & $OnOutput '3 of 9 files: Get-Thing.ps1' ([TimeSpan]::FromSeconds(4)); & $passingRun } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
         $null = Invoke-MFPreFlight -ModulePath (& $newProject 'lintProgress') -Skip (& $skipAllBut 'Lint')
-        Should -Invoke Write-Progress -ParameterFilter { $Status -eq 'Lint: 3 of 9 files: Get-Thing.ps1, 4s' }
+        Should -Invoke Write-Progress -Times 1 -Exactly -ParameterFilter { $Status -eq 'Lint: 3 of 9 files: Get-Thing.ps1, 4s' }
     }
 }
 
@@ -570,7 +570,7 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
         $audit.Status | Should -Be 'Findings'
         $audit.Summary | Should -Be '1 file the build leaves out, 2 files with no test'
         $audit.Detail[1].Where | Should -Contain 'source/functions/Get-B.ps1: No Get-B.Tests.ps1 in source or tests'
-        Should -Invoke Invoke-MFChildPowerShell -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*-ProjectPath*' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*-ProjectPath*' }
     }
 
     It 'Should say the audit found nothing when every check is clean' {

@@ -85,7 +85,7 @@ Describe 'Get-MFNextSemver' {
 
 Describe 'Get-MFNextSemver Error Handling' {
     It 'Should throw when no increment or switch is provided' {
-        { Get-MFNextSemver -Version ([semver]::new('1.0.0')) } | Should -Throw
+        { Get-MFNextSemver -Version ([semver]::new('1.0.0')) } | Should -Throw '*should be supplied*'
     }
     It 'Should throw a clear message when promoting a version that is already stable' {
         { Get-MFNextSemver -Version ([semver]::new('1.0.0')) -StableRelease } | Should -Throw '*already stable*'

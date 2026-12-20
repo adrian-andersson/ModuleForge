@@ -115,7 +115,7 @@ Describe 'Install-MFBuildDependencies' {
 
     It 'Should resolve a pinned module to the newest copy the pin allows, not the newest installed' {
         $null = & $scriptPath -ProjectPath (New-TestProject $pinned) -Name Pester
-        Should -Invoke Get-InstalledPSResource -ParameterFilter { $Name -eq 'Pester' -and $Version -eq '[6.0.0, 7.0.0)' }
+        Should -Invoke Get-InstalledPSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' -and $Version -eq '[6.0.0, 7.0.0)' }
     }
 
     It 'Should bootstrap PSResourceGet only when it is missing' {

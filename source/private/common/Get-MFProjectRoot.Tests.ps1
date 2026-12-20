@@ -46,11 +46,11 @@ Describe 'Get-MFProjectRoot' {
     }
 
     It 'Throws when no config file exists in the path or any parent' {
-        { Get-MFProjectRoot -ModulePath $orphan } | Should -Throw
+        { Get-MFProjectRoot -ModulePath $orphan } | Should -Throw "*Unable to locate 'moduleForgeConfig.xml'*"
     }
 
     It 'Throws when the supplied path does not exist' {
-        { Get-MFProjectRoot -ModulePath (join-path $testRoot 'doesNotExist') } | Should -Throw
+        { Get-MFProjectRoot -ModulePath (join-path $testRoot 'doesNotExist') } | Should -Throw '*Path not accessible*'
     }
 
     It 'Accepts pipeline input' {

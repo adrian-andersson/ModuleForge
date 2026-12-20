@@ -103,7 +103,7 @@ Describe 'Invoke-MFBuildPreRelease' {
         $subDir = Join-Path $root 'source' 'functions'
         $null = New-Item -ItemType Directory -Path $subDir -Force
         $null = Invoke-MFBuildPreRelease -ModulePath $subDir
-        Should -Invoke Build-MFProject -ParameterFilter { $ModulePath -eq $root }
+        Should -Invoke Build-MFProject -Times 1 -Exactly -ParameterFilter { $ModulePath -eq $root }
     }
 
     It 'Should return only the version, not what Build-MFProject outputs' {
@@ -208,7 +208,7 @@ Describe 'Invoke-MFBuildPreRelease Error Handling' {
         $emptyDir = join-path ([System.IO.Path]::GetTempPath())"MFEmpty_$([System.IO.Path]::GetRandomFileName())"
         New-Item -ItemType Directory -Path $emptyDir | Out-Null
         try{
-            {Invoke-MFBuildPreRelease -ModulePath $emptyDir} | Should -Throw
+            {Invoke-MFBuildPreRelease -ModulePath $emptyDir} | Should -Throw "*Unable to locate 'moduleForgeConfig.xml'*"
         }finally{
             Remove-Item $emptyDir -Force -Recurse -ErrorAction SilentlyContinue -ProgressAction SilentlyContinue
         }

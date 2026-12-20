@@ -79,7 +79,11 @@ Describe 'Add-MFFilesAndFolders' {
 Describe 'Add-MFFilesAndFolders is idempotent' {
     It 'Does not throw when run again against an existing structure' {
         #Exercises the "directory is OK" / "file is OK" branches where everything already exists
-        { Add-MFFilesAndFolders -moduleRoot $testRoot } | Should -Not -Throw
+        $kept = join-path -path $testRoot -childPath 'source' -AdditionalChildPath 'private', '.mfignore'
+        Set-Content -LiteralPath $kept -Value 'Keep-Me.ps1'
+        Add-MFFilesAndFolders -moduleRoot $testRoot
+        Get-Content -LiteralPath $kept | Should -Be 'Keep-Me.ps1'
+        Test-Path (join-path -path $testRoot -childPath 'source' -AdditionalChildPath 'about', 'en-US') | Should -BeTrue
     }
 }
 

@@ -359,7 +359,16 @@ describe 'Add-MFRepositoryXmlData'{
     }
 
     it 'Should update the XML' {
-        {add-mfRepositoryXmlData -repositoryUri 'https://example.com' -branch 'main' -commit 'a1b2c3d' -NugetPackagePath $nuPkgRef -force} | Should -Not -Throw
+        $null = add-mfRepositoryXmlData -repositoryUri 'https://example.com' -branch 'main' -commit 'a1b2c3d' -NugetPackagePath $nuPkgRef -force
+        #The package is a zip: read its nuspec back to see the repository element went in
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($nuPkgRef)
+        try{
+            $reader = [System.IO.StreamReader]::new(($zip.Entries | Where-Object Name -like '*.nuspec').Open())
+            try{ $nuspec = [xml]$reader.ReadToEnd() }finally{ $reader.Dispose() }
+        }finally{ $zip.Dispose() }
+        $nuspec.package.metadata.repository.url | Should -BeLike 'https://example.com*'
+        $nuspec.package.metadata.repository.branch | Should -Be 'main'
+        $nuspec.package.metadata.repository.commit | Should -Be 'a1b2c3d'
     }
 }
 
@@ -704,11 +713,8 @@ Describe 'Build-MFProject with about topics in source/about' {
         'function Get-AboutThing { [CmdletBinding()] param() ''thing'' }' | Set-Content (Join-Path $aboutProject 'source/functions/Get-AboutThing.ps1')
         $aboutSource = Join-Path $aboutProject 'source/about'
         "TOPIC`n    about_AboutModule`n`nSHORT DESCRIPTION`n    Says what AboutModule is for." | Set-Content (Join-Path $aboutSource 'en-US/about_AboutModule.help.txt')
-        #en-us is the same folder as en-US where the file system ignores case, as Windows' and macOS' do by default
-        $null = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'caseCheck') -Force
-        $caseSensitive = !(Test-Path (Join-Path $TestDrive 'CASECHECK'))
-        $folders = @('de-DE','notACulture') + @(if($caseSensitive){ 'en-us' })
-        foreach($folder in $folders)
+        #fr-fr has no fr-FR beside it, so it's a folder of its own on every file system, including those that ignore case
+        foreach($folder in @('de-DE','notACulture','fr-fr'))
         {
             $null = New-Item -ItemType Directory -Path (Join-Path $aboutSource $folder) -Force
             "TOPIC`n    about_AboutModule" | Set-Content (Join-Path $aboutSource "$folder/about_AboutModule.help.txt")
@@ -739,9 +745,8 @@ Describe 'Build-MFProject with about topics in source/about' {
     }
 
     It 'Should leave out, with a warning naming the right one, a culture folder in the wrong case, as Linux wouldn''t find it' {
-        if(!$caseSensitive){ Set-ItResult -Skipped -Because 'this file system ignores case, so en-us is en-US'; return }
-        @(Get-ChildItem $builtFolder -Directory).Name.Where({ $_ -ceq 'en-us' }) | Should -BeNullOrEmpty
-        "$buildWarnings" | Should -BeLike '*source/about/en-us should be named en-US*'
+        @(Get-ChildItem $builtFolder -Directory).Name.Where({ $_ -like 'fr-*' }) | Should -BeNullOrEmpty
+        "$buildWarnings" | Should -BeLike '*source/about/fr-fr should be named fr-FR*'
     }
 
     It 'Should make the topic one Get-Help finds once the module is on PSModulePath' {
