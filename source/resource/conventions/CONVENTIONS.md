@@ -235,6 +235,8 @@ Each pull request runs two kinds of lint, and each posts its own comment:
   - **Pitfalls**: code that runs but does the wrong thing, such as `ArrayList.Add` leaking into output, `break` in `ForEach-Object`, brackets in a `-like` pattern, and `.Count` on output not wrapped in `@()`
   - **ErrorHygiene**: errors that go unseen, such as a `catch` that drops the error, a `try` whose commands have no `-ErrorAction Stop`, and `-ErrorAction SilentlyContinue` with no comment saying why
   - **Contract**: functions that don't behave as a caller expects, such as no `[CmdletBinding()]`, or pipeline input with no `process` block
+  - **Compatibility**: syntax, commands and types the `MinimumPsVersion` doesn't have, such as the ternary operator in a module that targets 5.1
+  - **Modernize**: code written for an older version than the `MinimumPsVersion`, where it has a better way, such as a version check that can't be true, `New-Object` where `::new()` is faster, or `Join-Path` inside `Join-Path`
   - **PesterIntegrity**: tests that pass without checking anything, such as a test with no assertion, or `Should -Throw` with no expected error, and tests that check the wrong thing, such as parameter declarations, a mock's own output, or that a command which only reads was called
 
   `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`, or in `PSScriptAnalyzer/testRules/<Name>/` to check the `*.Tests.ps1` files instead of the source. To drop a rule set, delete its folder.

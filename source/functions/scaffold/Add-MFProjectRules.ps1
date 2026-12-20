@@ -48,6 +48,16 @@ function Add-MFProjectRules
               - Contract        Custom rules that flag functions that don't behave as a caller expects: no
                                 [CmdletBinding()], and a parameter taking pipeline input with no process block, so
                                 only the last item piped is handled
+              - Compatibility   PSScriptAnalyzer settings that flag syntax, commands and types the project's
+                                MinimumPsVersion doesn't have, such as the ternary operator in a module that
+                                targets 5.1. PSScriptAnalyzer knows of no changes after PowerShell 7.0, so from
+                                7.0 there's little to find, and the report says when there's nothing to check
+              - Modernize       Custom rules that flag code written for an older version than the project's
+                                MinimumPsVersion, where it has a better way: a version check that can't be true,
+                                as a Warning, and New-Object PSObject, ArrayList, New-Object for a .NET type,
+                                Join-Path inside Join-Path, Invoke-WebRequest -UseBasicParsing and
+                                [Environment]::OSVersion.Platform, as Information. With the CLM rule set, it leaves
+                                out what Constrained Language Mode forbids, such as [PSCustomObject]@{} and ::new()
               - PesterIntegrity Custom rules for the project's Pester tests, from PSScriptAnalyzer/testRules, which
                                 check *.Tests.ps1 files rather than source. Tests that pass without checking
                                 anything, as Warnings: no assertion, an empty test, a Should on a constant,
@@ -81,7 +91,8 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1,
             PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1,
             PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1,
-            PSScriptAnalyzer/rules/Contract/Contract.psm1,
+            PSScriptAnalyzer/rules/Contract/Contract.psm1, PSScriptAnalyzer/compatibility.psd1,
+            PSScriptAnalyzer/rules/Modernize/Modernize.psm1,
             PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
@@ -107,8 +118,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','PesterIntegrity')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','PesterIntegrity'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','PesterIntegrity')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','PesterIntegrity'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -158,6 +169,8 @@ function Add-MFProjectRules
             Pitfalls = @('rules/Pitfalls/Pitfalls.psm1')
             ErrorHygiene = @('rules/ErrorHygiene/ErrorHygiene.psm1')
             Contract = @('rules/Contract/Contract.psm1')
+            Compatibility = @('compatibility.psd1')
+            Modernize = @('rules/Modernize/Modernize.psm1')
             #testRules check the project's Pester tests, not its source
             PesterIntegrity = @('testRules/PesterIntegrity/PesterIntegrity.psm1')
         }

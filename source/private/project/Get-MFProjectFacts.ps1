@@ -62,6 +62,7 @@ function Get-MFProjectFacts
         $rulesFolder = Join-Path -Path $ModulePath -ChildPath 'PSScriptAnalyzer'
         $ruleSets = @(
             if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
+            if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'compatibility.psd1')){ 'Compatibility' }
             foreach($folder in 'rules','testRules')
             {
                 Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath $folder) -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
