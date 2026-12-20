@@ -1,7 +1,7 @@
 <#
     .SYNOPSIS
-        Checks a ModuleForge project across its files: what the build leaves out, what has no test, and private
-        functions nothing calls.
+        Checks a ModuleForge project across its files: what the build leaves out, what has no test, private functions
+        nothing calls, and commands it calls that nothing provides.
 
     .DESCRIPTION
         Checks a PSScriptAnalyzer rule can't make, as a rule sees one script block at a time. Each check reports what it
@@ -15,6 +15,14 @@
                       ones with tests are covered
           Uncalled    private functions that no other built file calls as a command. One whose name appears elsewhere,
                       but not as a command, such as in a string, may be called by a name built at runtime, so it says so
+          Undefined   commands the built files call that nothing provides: not a function or alias the project defines,
+                      not part of PowerShell or a module the system ships, not a program on the PATH, and not exported
+                      by a module in RequiredModules or BuildDependencies.psd1. Code brought in from elsewhere often calls
+                      a helper that stayed behind, which otherwise only shows when it runs. A dependency whose exports
+                      can't be read, as it isn't installed here or exports everything, is named as where it may come
+                      from. A command whose name is built at runtime, such as & "Get-$Kind", can't be checked, so it's
+                      listed as unknown. What PowerShell and the system provide is read on the machine running this, so
+                      a Windows-only command is found on Windows and not elsewhere
 
         Reads only, and needs nothing but PowerShell, so CI can run it without ModuleForge.
 
@@ -43,8 +51,8 @@ PARAM(
     [string]$ProjectPath,
     #The checks to run. Every one by default
     [Parameter()]
-    [ValidateSet('LeftOut', 'Untested', 'Uncalled')]
-    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled')
+    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined')]
+    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined')
 )
 
 if(!$ProjectPath)
@@ -90,6 +98,28 @@ foreach($folderName in $codeFolders)
 }
 Write-Verbose "$($built.Count) files built, $($leftOut.Count) left out"
 
+#Every built file's syntax, the commands it calls and its text, read once for the checks that need them
+$cache = @{}
+$readBuilt = {
+    if(!$cache.ContainsKey('Read'))
+    {
+        $cache.Read = @(foreach($item in $built)
+        {
+            $tokens = $errors = $null
+            $ast = [Management.Automation.Language.Parser]::ParseFile($item.File.FullName, [ref]$tokens, [ref]$errors)
+            $calls = @($ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true))
+            $commands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($command in $calls)
+            {
+                $commandName = $command.GetCommandName()
+                if($commandName){ $null = $commands.Add($commandName) }
+            }
+            [PSCustomObject]@{ Item = $item; Ast = $ast; Calls = $calls; Commands = $commands; Text = $ast.Extent.Text }
+        })
+    }
+    $cache.Read
+}
+
 $checks = foreach($name in $Check)
 {
     $findings = switch($name)
@@ -112,20 +142,9 @@ $checks = foreach($name in $Check)
             }
         }
         'Uncalled' {
-            #Every built file's commands and text, read once. A private function counts as called when another file
-            #calls it as a command, including from a class method or an argument completer
-            $read = foreach($item in $built)
-            {
-                $tokens = $errors = $null
-                $ast = [Management.Automation.Language.Parser]::ParseFile($item.File.FullName, [ref]$tokens, [ref]$errors)
-                $commands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-                foreach($command in $ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true))
-                {
-                    $commandName = $command.GetCommandName()
-                    if($commandName){ $null = $commands.Add($commandName) }
-                }
-                [PSCustomObject]@{ Item = $item; Ast = $ast; Commands = $commands; Text = $ast.Extent.Text }
-            }
+            #A private function counts as called when another file calls it as a command, including from a class method
+            #or an argument completer
+            $read = & $readBuilt
             foreach($file in $read.Where({ $_.Item.Folder -eq 'private' }))
             {
                 #Only the file's own functions, not those nested inside them
@@ -142,6 +161,119 @@ $checks = foreach($name in $Check)
                         'Nothing in the module calls it'
                     }
                     & $newFinding (& $relative $file.Item.File.FullName) $function.Name $reason
+                }
+            }
+        }
+        'Undefined' {
+            $read = & $readBuilt
+            #What the project defines: every function, nested ones included, and every alias, from [Alias()] on a
+            #function or Set-Alias and New-Alias with a literal name
+            $defined = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($file in $read)
+            {
+                foreach($function in $file.Ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true))
+                {
+                    $null = $defined.Add(($function.Name -replace '^(global|script|local|private):', ''))
+                }
+                foreach($attribute in $file.Ast.FindAll({ $args[0] -is [Management.Automation.Language.AttributeAst] -and $args[0].TypeName.Name -match '^(System\.Management\.Automation\.)?Alias(Attribute)?$' -and $args[0].Parent -is [Management.Automation.Language.ParamBlockAst] }, $true))
+                {
+                    foreach($value in $attribute.PositionalArguments.FindAll({ $args[0] -is [Management.Automation.Language.StringConstantExpressionAst] }, $true)){ $null = $defined.Add($value.Value) }
+                }
+                foreach($call in $file.Calls.Where({ $_.GetCommandName() -in 'Set-Alias', 'New-Alias' }))
+                {
+                    $elements = @($call.CommandElements)
+                    $named = for($i = 1; $i -lt $elements.Count - 1; $i++){ if($elements[$i] -is [Management.Automation.Language.CommandParameterAst] -and $elements[$i].ParameterName -eq 'Name'){ $elements[$i + 1] } }
+                    $aliasName = if($named){ @($named)[0] }else{ $elements[1..($elements.Count - 1)].Where({ $_ -isnot [Management.Automation.Language.CommandParameterAst] }, 'First')[0] }
+                    if($aliasName -is [Management.Automation.Language.StringConstantExpressionAst]){ $null = $defined.Add($aliasName.Value) }
+                }
+            }
+
+            #The modules the project says it needs, and what each exports, from the newest copy installed here. One that
+            #isn't installed, or whose exports can't be read, is named as where a command may come from
+            $dependencyNames = [Collections.Generic.List[string]]::new()
+            $configFile = Join-Path -Path $ProjectPath -ChildPath 'moduleForgeConfig.xml'
+            try{
+                $config = Import-Clixml -LiteralPath $configFile -ErrorAction Stop
+                foreach($required in @($config.RequiredModules)){ if($required -is [string]){ $dependencyNames.Add($required) }elseif($required.ModuleName){ $dependencyNames.Add("$($required.ModuleName)") } }
+            }catch{
+                Write-Warning "Couldn't read RequiredModules from moduleForgeConfig.xml: $($_.Exception.Message)"
+            }
+            $dependencyFile = Join-Path -Path $ProjectPath -ChildPath 'BuildDependencies.psd1'
+            if(Test-Path -LiteralPath $dependencyFile)
+            {
+                try{
+                    foreach($key in (Import-PowerShellDataFile -LiteralPath $dependencyFile -ErrorAction Stop).Keys){ $dependencyNames.Add("$key") }
+                }catch{
+                    Write-Warning "Couldn't read BuildDependencies.psd1: $($_.Exception.Message)"
+                }
+            }
+            $exported = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $unreadable = [Collections.Generic.List[string]]::new()
+            foreach($dependency in @($dependencyNames | Where-Object { $_ } | Select-Object -Unique))
+            {
+                $module = Get-Module -ListAvailable -Name $dependency -ErrorAction SilentlyContinue | Sort-Object -Property Version -Descending | Select-Object -First 1
+                if(!$module){ $unreadable.Add("$dependency, which isn't installed here"); continue }
+                $commandNames = @($module.ExportedCommands.Keys)
+                if(!$commandNames){ $unreadable.Add("$dependency, whose exports can't be read without importing it"); continue }
+                foreach($commandName in $commandNames){ $exported[$commandName] = $module.Name }
+            }
+
+            #PowerShell's own modules, and those the system ships, such as Windows' own, count as provided
+            $systemFolders = @($PSHOME) + @(if($env:windir){ Join-Path -Path $env:windir -ChildPath 'System32/WindowsPowerShell/v1.0/Modules' })
+            $resolved = @{}
+            $resolve = {
+                param([string]$CommandName)
+                if($resolved.ContainsKey($CommandName)){ return $resolved[$CommandName] }
+                $found = Get-Command -Name $CommandName -ErrorAction SilentlyContinue | Select-Object -First 1
+                if($found -is [Management.Automation.AliasInfo] -and $found.ResolvedCommand){ $found = $found.ResolvedCommand }
+                $where = if(!$found){ $null }
+                    elseif($found -is [Management.Automation.ApplicationInfo]){ 'System' }
+                    elseif(!$found.Module -or $found.Source -like 'Microsoft.PowerShell.*'){ 'System' }
+                    elseif($systemFolders.Where({ $found.Module.ModuleBase.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }, 'First')){ 'System' }
+                    else{ $found.Module.Name }
+                $resolved[$CommandName] = $where
+                $where
+            }
+
+            $dependencyText = if($dependencyNames.Count){ "a module in RequiredModules or BuildDependencies.psd1 ($(@($dependencyNames | Select-Object -Unique) -join ', '))" }else{ 'a module in RequiredModules or BuildDependencies.psd1, which list none' }
+            foreach($file in $read)
+            {
+                $path = & $relative $file.Item.File.FullName
+                $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+                foreach($call in $file.Calls)
+                {
+                    $commandName = $call.GetCommandName()
+                    $line = $call.Extent.StartLineNumber
+                    if(!$commandName)
+                    {
+                        #& "Get-$Kind": a name built at runtime. A variable or a script block is left alone, as most are
+                        #a script block the code holds rather than a command's name
+                        $first = $call.CommandElements[0]
+                        if($call.InvocationOperator -ne 'Unknown' -and $first -is [Management.Automation.Language.ExpandableStringExpressionAst] -and $seen.Add($first.Extent.Text))
+                        {
+                            & $newFinding $path $first.Extent.Text "Called at line $line by a name built at runtime, so it can't be checked. Make sure each name it can build is a command the module has"
+                        }
+                        continue
+                    }
+                    #A path to a script or program is the caller's to check, not a command's name
+                    if($commandName -match '[/]|^\.|^[A-Za-z]:|^\\\\'){ continue }
+                    #Module\Command names its module, which makes no difference to whether the command exists
+                    $bare = $commandName -replace '^[^\\]+\\(?=[^\\]+$)', ''
+                    if($defined.Contains($bare) -or $exported.ContainsKey($bare) -or !$seen.Add($bare)){ continue }
+                    $where = & $resolve $bare
+                    if($where -eq 'System'){ continue }
+                    $reason = if($where)
+                    {
+                        "Called at line $line, and found in $where, which isn't in RequiredModules or BuildDependencies.psd1, so it may be missing where the module runs. Add $where to RequiredModules if the module needs it"
+                    }elseif($bare -notmatch '-'){
+                        #Not Verb-Noun, so most likely a program, such as one only some platforms have
+                        "Called at line $line, but there's no program by that name on this machine's PATH, and the project doesn't define it. If it's a program the module needs, say so in its help, and check which platforms have it"
+                    }else{
+                        $text = "Called at line $line, but nothing provides it: the project doesn't define it, and it isn't part of PowerShell, a program on the PATH, or exported by $dependencyText"
+                        if($unreadable.Count){ $text += ". It may come from $($unreadable -join '; ')" }
+                        "$text. Code brought in from elsewhere often calls a helper that stayed behind"
+                    }
+                    & $newFinding $path $bare $reason
                 }
             }
         }

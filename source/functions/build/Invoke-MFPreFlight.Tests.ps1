@@ -62,7 +62,7 @@ BeforeAll{
             '*Invoke-MFPester.ps1*'       { [PSCustomObject]@{ Passed = 10; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 95; FailedTests = @() } }
             '*Invoke-ScriptAnalyzer*'     { [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 0; Informations = 0; Top = @() } }
             '*Invoke-MFProjectRules.ps1*' { [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } }
-            '*Invoke-MFModuleAudit.ps1*'  { [PSCustomObject]@{ Checks = @('LeftOut', 'Untested', 'Uncalled' | ForEach-Object { [PSCustomObject]@{ Name = $_; Status = 'Clean'; Findings = 0; Where = @() } }) } }
+            '*Invoke-MFModuleAudit.ps1*'  { [PSCustomObject]@{ Checks = @('LeftOut', 'Untested', 'Uncalled', 'Undefined' | ForEach-Object { [PSCustomObject]@{ Name = $_; Status = 'Clean'; Findings = 0; Where = @() } }) } }
             '*Get-MFRuleException.ps1*'  { [PSCustomObject]@{ Exceptions = @() } }
             '*Invoke-MFBuildPreRelease*'  { [PSCustomObject]@{ Version = '0.0.0-zprev003' } }
             '*buildTest*'                 { [PSCustomObject]@{ Passed = 5; Failed = 0; Result = 'Passed'; FailedContainers = 0; FailedTests = @() } }
@@ -564,12 +564,22 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
     It 'Should say the audit found nothing when every check is clean' {
         $audit = @(Invoke-MFPreFlight -ModulePath (& $newProject 'auditClean') -Skip (& $skipAllBut 'Audit'))[0]
         $audit.Status | Should -Be 'Passed'
-        $audit.Summary | Should -Be 'Nothing left out of the build, every file has a test, and every private function is called'
+        $audit.Summary | Should -Be 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided'
     }
 
     It 'Should name one private function nothing calls in the singular' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @([PSCustomObject]@{ Name = 'Uncalled'; Status = 'Findings'; Findings = 1; Where = @('x') }) } } -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*' }
         (@(Invoke-MFPreFlight -ModulePath (& $newProject 'auditOne') -Skip (& $skipAllBut 'Audit'))[0]).Summary | Should -Be '1 private function nothing calls'
+    }
+
+    It 'Should count the commands called that nothing provides' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @(
+            [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 1; Where = @('x') }
+            [PSCustomObject]@{ Name = 'Undefined'; Status = 'Findings'; Findings = 2; Where = @('source/functions/Get-Thing.ps1: Called at line 3, but nothing provides it', 'y') }
+        ) } } -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*' }
+        $audit = @(Invoke-MFPreFlight -ModulePath (& $newProject 'auditUndefined') -Skip (& $skipAllBut 'Audit'))[0]
+        $audit.Status | Should -Be 'Findings'
+        $audit.Summary | Should -Be '1 file with no test, 2 commands called that nothing provides'
     }
 
     It 'Should skip Project Rules when the project has none' {

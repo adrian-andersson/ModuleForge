@@ -131,6 +131,77 @@ function Get-Thing {
         }
     }
 
+    Context 'Undefined' {
+        BeforeAll{
+            $function = @'
+function Get-Thing
+{
+    [Alias('gt')]
+    [CmdletBinding()]
+    PARAM([string]$Kind)
+    function Get-Inner { 'inner' }
+    Set-Alias -Name gx -Value Get-Thing
+    New-Alias gy Get-Thing
+    Get-Inner; Get-Helper; gt; gx; gy
+    Get-Missing -Name x
+    Get-Missing -Name y
+    Get-Process | Out-Null
+    Microsoft.PowerShell.Management\Get-Item .
+    % { $_ }
+    & "Get-$Kind"
+    & $Kind
+    ./tool.ps1
+    mf-no-such-program-here
+    nosuchprogramhere
+}
+'@
+            $root = & $newProject 'undefined' @{
+                'source/functions/Get-Thing.ps1' = $function
+                'source/private/Get-Helper.ps1'  = 'function Get-Helper { Invoke-Pester -Path x }'
+                'BuildDependencies.psd1'         = "@{ PSScriptAnalyzer = @{ version = '1.25.0' } }"
+            }
+            $check = & $checkOf (& $scriptPath -ProjectPath $root -Check Undefined) 'Undefined'
+            $reasons = @{}
+            foreach($finding in $check.Findings){ $reasons[$finding.Name] = $finding.Reason }
+        }
+        It 'Should list each command nothing provides once a file, with the line it''s first called at, naming the modules it looked in' {
+            $reasons['Get-Missing'] | Should -BeLike "Called at line 10, but nothing provides it:*exported by a module in RequiredModules or BuildDependencies.psd1 (PSScriptAnalyzer)*"
+            $check.Findings.Where({ $_.Name -eq 'Get-Missing' }).Count | Should -Be 1
+            $check.Findings.Where({ $_.Name -eq 'Get-Missing' })[0].Path | Should -Be 'source/functions/Get-Thing.ps1'
+        }
+        It 'Should count the project''s functions, nested ones and aliases, PowerShell''s own commands, and module-qualified names' {
+            foreach($provided in 'Get-Inner', 'Get-Helper', 'gt', 'gx', 'gy', 'Get-Process', 'Out-Null', 'Get-Item', '%', 'Set-Alias', 'New-Alias')
+            {
+                $reasons.ContainsKey($provided) | Should -BeFalse -Because "$provided is provided"
+            }
+        }
+        It 'Should name a module the command was found in that the project doesn''t list' {
+            $reasons['Invoke-Pester'] | Should -BeLike 'Called at line 1, and found in Pester, which isn''t in RequiredModules or BuildDependencies.psd1*Add Pester to RequiredModules*'
+        }
+        It 'Should list a name built at runtime as unknown, and leave a variable call and a script path alone' {
+            $reasons['"Get-$Kind"'] | Should -BeLike 'Called at line 15 by a name built at runtime, so it can''t be checked*'
+            $reasons.Keys | Should -Not -Contain './tool.ps1'
+            $check.Findings.Name | Should -Not -Contain '$Kind'
+        }
+        It 'Should say a name with no hyphen is most likely a program that isn''t on the PATH' {
+            $reasons['nosuchprogramhere'] | Should -BeLike "Called at line 19, but there's no program by that name on this machine's PATH*which platforms have it"
+            $reasons['mf-no-such-program-here'] | Should -BeLike 'Called at line 18, but nothing provides it*'
+        }
+        It 'Should name a dependency that isn''t installed as where a command may come from' {
+            $root = & $newProject 'undefinedRequired' @{ 'source/functions/Get-Thing.ps1' = 'function Get-Thing { Get-Missing }' }
+            @{ moduleName = 'undefinedRequired'; RequiredModules = @('Not.Installed.Anywhere', @{ ModuleName = 'Also.Not.Installed'; ModuleVersion = '1.0.0' }) } | Export-Clixml (Join-Path $root 'moduleForgeConfig.xml')
+            $finding = (& $checkOf (& $scriptPath -ProjectPath $root -Check Undefined) 'Undefined').Findings
+            $finding.Reason | Should -BeLike '*(Not.Installed.Anywhere, Also.Not.Installed). It may come from Not.Installed.Anywhere, which isn''t installed here; Also.Not.Installed, which isn''t installed here.*'
+        }
+        It 'Should count a command a listed dependency exports, from the copy installed here' {
+            $root = & $newProject 'undefinedExported' @{
+                'source/functions/Get-Thing.ps1' = 'function Get-Thing { Invoke-Pester -Path x }'
+                'BuildDependencies.psd1'         = "@{ Pester = @{ version = '6.0.0' } }"
+            }
+            (& $checkOf (& $scriptPath -ProjectPath $root -Check Undefined) 'Undefined').Status | Should -Be 'Clean'
+        }
+    }
+
     It 'Should report every check as Clean for a project with nothing to find' {
         $root = & $newProject 'clean' @{
             'source/functions/Get-Thing.ps1'       = 'function Get-Thing { Get-Helper }'
@@ -140,8 +211,8 @@ function Get-Thing {
         }
         $result = & $scriptPath -ProjectPath $root
         $result.ProjectPath | Should -Be (Resolve-Path -LiteralPath $root).ProviderPath
-        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled')
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean')
+        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined')
+        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean')
     }
 
     It 'Should find the project from its own folder, as scripts/ in a project' {
@@ -155,6 +226,6 @@ function Get-Thing {
 
     It 'Should report nothing for a project with no source folder' {
         $result = & $scriptPath -ProjectPath (& $newProject 'empty' @{})
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean')
+        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean')
     }
 }

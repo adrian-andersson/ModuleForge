@@ -33,7 +33,8 @@ function Get-MFProject
               its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                                        runs write at the project's root. Empty when the project isn't a repository
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
-                                       and private functions nothing calls, from ModuleForge's own copy of
+                                       private functions nothing calls, and commands the code calls that nothing
+                                       provides, from ModuleForge's own copy of
                                        scripts/Invoke-MFModuleAudit.ps1. Empty without -Audit, so an ordinary call
                                        stays fast
 
@@ -112,13 +113,15 @@ function Get-MFProject
             (Get-MFProject -Audit).Audit.Findings
 
             #### DESCRIPTION
-            What the audit finds: files the build leaves out, files with no test, and private functions nothing calls.
+            What the audit finds: files the build leaves out, files with no test, private functions nothing calls, and
+            commands the code calls that nothing provides.
 
             #### OUTPUT
             Path                            Name          Reason
             ----                            ----          ------
             source/private/Get-Thing.txt    Get-Thing.txt Not a .ps1 file, so the build leaves it out
             source/functions/Get-Report.ps1 Get-Report    No Get-Report.Tests.ps1 in source or tests
+            source/functions/Get-Report.ps1 Get-Helper    Called at line 12, but nothing provides it: ...
 
         .NOTES
             Author: Adrian Andersson
@@ -137,7 +140,8 @@ function Get-MFProject
         #List every version tag, not only those since the last stable release and that release
         [Parameter()]
         [switch]$AllTags,
-        #Audit the source: files the build leaves out, files with no test, and private functions nothing calls
+        #Audit the source: files the build leaves out, files with no test, private functions nothing calls, and commands
+        #the code calls that nothing provides
         [Parameter()]
         [switch]$Audit,
         #Module Config reference
