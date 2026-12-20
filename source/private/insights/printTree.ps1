@@ -11,6 +11,7 @@ function printTree {
         [System.Collections.Generic.HashSet[string]]$Ancestors = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     )
 
+    Write-Verbose "Printing dependencies of $node, level $level"
     $indent = '    ' * $level
     $hasChildren = $tree.ContainsKey($node)
 

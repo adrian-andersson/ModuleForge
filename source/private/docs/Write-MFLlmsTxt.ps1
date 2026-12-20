@@ -51,6 +51,7 @@ function Write-MFLlmsTxt
     $functionPages = @(Get-ChildItem -Path $functionsFull -Filter '*.md' -ErrorAction SilentlyContinue | Where-Object Name -ne 'index.md' | Sort-Object Name)
     $otherPages = @(Get-ChildItem -Path $docsFull -Filter '*.md' -Recurse | Where-Object { !$_.FullName.StartsWith($functionsFull, [StringComparison]::OrdinalIgnoreCase) -and $_.Name -ne 'index.md' } | Sort-Object FullName)
 
+    Write-Verbose "Listing $($functionPages.Count) function pages and $($otherPages.Count) other pages in llms.txt"
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add("# $ModuleName")
     $lines.Add('')
@@ -85,6 +86,7 @@ function Write-MFLlmsTxt
         $lines.Add('')
     }
 
+    Write-Verbose 'Collecting every function page into llms-full.txt'
     $full = [System.Collections.Generic.List[string]]::new()
     $full.Add("# $ModuleName$(if($Version){ " $Version" })")
     $full.Add('')

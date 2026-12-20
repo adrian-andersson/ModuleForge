@@ -26,6 +26,7 @@ function Get-MFChildLinkList
         $SubDirs
     )
     process{
+        Write-Verbose "Listing links to $(@($MdFiles).Count) pages and $(@($SubDirs).Count) sections"
         $links = [System.Collections.Generic.List[string]]::new()
 
         foreach($f in ($MdFiles | Sort-Object Name))

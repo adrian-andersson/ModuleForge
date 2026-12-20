@@ -428,6 +428,7 @@ $failedTestLines = {
 
         foreach($step in $steps)
         {
+            Write-Verbose "Preflight step: $step"
             $progress.Step = $step
             $progress.Index = $steps.IndexOf($step)
             $progress.Count = $steps.Count
@@ -468,7 +469,7 @@ $failedTestLines = {
                         $since = & $getSince
                         $range = if($since.Base){ "$($since.Base)..HEAD" }
                         $from = $since.From
-                        $commits = @(Get-MFGitCommit -Range $range)
+                        $commits = @(Get-MFGitCommit -Range $range -ErrorAction Stop)
                         #Problems lose a commit from the release notes, so they're a Warning. Notes are only advice: a long
                         #subject reads poorly as a line in the notes, but nothing is lost, so it doesn't change the status
                         $problems = [Collections.Generic.List[string]]::new()
@@ -476,8 +477,9 @@ $failedTestLines = {
                         foreach($commit in $commits)
                         {
                             $subject = "$($commit.Subject)"
+                            Write-Verbose "Checking commit $($commit.ShortHash): $subject"
                             $body = "$($commit.Body)"
-                            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body
+                            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body -ErrorAction Stop
                             #Left out on purpose, as the changelog does, so not a problem
                             if($read.Skipped){ continue }
                             if(!$read.HasPrefix){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
@@ -503,7 +505,7 @@ $failedTestLines = {
                 }
                 'NextRelease' {
                     try{
-                        $next = Get-MFNextRelease -ModulePath $root
+                        $next = Get-MFNextRelease -ModulePath $root -ErrorAction Stop
                         & $newResult $step 'Passed' $next.Summary $next
                     }catch{
                         & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
@@ -520,7 +522,7 @@ $failedTestLines = {
                         #And against the newest on the gallery. Offline, or a slow gallery, is a note, never a failure
                         $galleryStatus = try{
                             $gallery = Find-MFGalleryModuleVersion -Name 'ModuleForge' -ErrorAction Stop
-                            Get-MFGalleryVersionStatus -Version $moduleForgeVersion -Stable $gallery.Stable -Latest $gallery.Latest
+                            Get-MFGalleryVersionStatus -Version $moduleForgeVersion -Stable $gallery.Stable -Latest $gallery.Latest -ErrorAction Stop
                         }catch{
                             [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
                         }
@@ -859,12 +861,12 @@ $failedTestLines
                             $since = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0].Tag
                             $title = '# Complete Series Change Log'
                             $range = if($since){ "_Everything since $since, the last stable release._" }else{ '_Everything so far, as there has been no stable release._' }
-                            $changeLog = Get-MFGitChangeLog -FromLastStable
+                            $changeLog = Get-MFGitChangeLog -FromLastStable -ErrorAction Stop
                         }else{
                             $since = $tags[0].Tag
                             $title = '# Prerelease Change Log'
                             $range = if($since){ "_Changes since $since._" }else{ '_Everything so far, as there has been no release._' }
-                            $changeLog = Get-MFGitChangeLog -FromLastTag
+                            $changeLog = Get-MFGitChangeLog -FromLastTag -ErrorAction Stop
                         }
                         $body = (($changeLog -join "`n") -replace '^# Change Log\s*', '' -replace '^# No relevant commit messages to convert to changelog', '_No conventional commits in this range._')
                         $entries = @($body -split "`n" | Where-Object { $_ -match '^\s*- ' -and $_ -notmatch '^- \S+$' }).Count

@@ -74,6 +74,7 @@ function Get-MFTemplateCatalog
         foreach($group in $entries | Group-Object -Property ProjectPath | Sort-Object -Property Name)
         {
             $projectPath = $group.Name
+            Write-Verbose "Cataloguing template: $projectPath"
             #A path with both a plain and a .example template, as the pull request template has, isn't optional:
             #the .example is a second choice for the same file
             $main = @($group.Group | Where-Object { !$_.Optional })[0]

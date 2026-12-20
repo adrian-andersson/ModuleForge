@@ -207,6 +207,7 @@ function Write-MFModuleDocs
 
         foreach($funcFile in (Get-ChildItem $functionsFullPath -Filter '*.md' | Where-Object {$_.Name -ne 'index.md'}))
         {
+            Write-Verbose "Adding front matter to $($funcFile.Name)"
             $rawContent = Get-Content $funcFile.FullName -Raw
 
             # Parse and normalise the existing PlatyPS front matter
@@ -445,6 +446,7 @@ function Write-MFModuleDocs
 
                 foreach($sDir in $sectionDirs)
                 {
+                    Write-Verbose "Adding section '$($sDir.Name)' to the docs index"
                     $sDirTitle     = ConvertTo-MFNavTitle -FolderName $sDir.Name
                     $sDirIndexPath = join-path $sDir.FullName 'index.md'
                     $sDirDesc      = ''

@@ -140,6 +140,7 @@ function Get-MFProjectTemplate
             {
                 if($template.Platform -notin $platforms){ continue }
                 if($template.Kind -eq 'ProjectRule' -and $template.RuleSet -notin $ruleSets){ continue }
+                Write-Verbose "Checking template: $($template.ProjectPath)"
 
                 $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
                 $status = $null

@@ -132,14 +132,14 @@ function New-MFPreFlightSnapshot
                 #A submodule's change is a folder, and a file can go between git listing it and the copy
                 if(!(Test-Path -LiteralPath $from -PathType Leaf)){ continue }
                 $to = Join-Path -Path $worktree -ChildPath $file
-                $null = New-Item -ItemType Directory -Path (Split-Path -Path $to -Parent) -Force
-                Copy-Item -LiteralPath $from -Destination $to -Force
+                $null = New-Item -ItemType Directory -Path (Split-Path -Path $to -Parent) -Force -ErrorAction Stop
+                Copy-Item -LiteralPath $from -Destination $to -Force -ErrorAction Stop
                 $copied.Add($file)
             }
             foreach($file in $deleted)
             {
                 $at = Join-Path -Path $worktree -ChildPath $file
-                if(Test-Path -LiteralPath $at -PathType Leaf){ Remove-Item -LiteralPath $at -Force }
+                if(Test-Path -LiteralPath $at -PathType Leaf){ Remove-Item -LiteralPath $at -Force -ErrorAction Stop }
             }
             $snapshot.Copied = $copied.ToArray()
             $snapshot.Removed = @($deleted)
@@ -148,9 +148,10 @@ function New-MFPreFlightSnapshot
             #Links git didn't make, such as an ignored junction. Only ones that point inside the repository
             $links = [Collections.Generic.List[string]]::new()
             $refused = [Collections.Generic.List[string]]::new()
-            foreach($link in Get-MFLinkItem -Path $top)
+            foreach($link in Get-MFLinkItem -Path $top -ErrorAction Stop)
             {
                 $relative = $link.RelativePath.Replace('\', '/')
+                Write-Verbose "Recreating link: $relative"
                 $at = Join-Path -Path $worktree -ChildPath $link.RelativePath
                 if(Test-Path -LiteralPath $at){ continue }
                 if(!$link.Inside)
@@ -159,7 +160,7 @@ function New-MFPreFlightSnapshot
                     continue
                 }
                 $target = Join-Path -Path $worktree -ChildPath ([IO.Path]::GetRelativePath($top, $link.Target))
-                $null = New-Item -ItemType Directory -Path (Split-Path -Path $at -Parent) -Force
+                $null = New-Item -ItemType Directory -Path (Split-Path -Path $at -Parent) -Force -ErrorAction Stop
                 try{
                     #A junction needs no rights on Windows, as a symbolic link can
                     $type = if($link.Item -is [IO.DirectoryInfo] -and $IsWindows){ 'Junction' }else{ 'SymbolicLink' }

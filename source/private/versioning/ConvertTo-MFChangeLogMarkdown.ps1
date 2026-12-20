@@ -141,6 +141,7 @@ function ConvertTo-MFChangeLogMarkdown
         {
             $inSection = @($entries | Where-Object { $_.Section -eq $section })
             if($inSection.Count -eq 0){ continue }
+            Write-Verbose "Writing section '$section' with $($inSection.Count) entries"
             "`n$headingMarker $($headings[$section])`n"
             #Commits with no scope first, as they are. Then each scope, by name, with its commits under it
             $inSection.Where{ !$_.Scope }.ForEach{ "- $($_.Text)" }

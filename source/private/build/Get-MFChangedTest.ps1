@@ -136,6 +136,7 @@ function Get-MFChangedTest
             foreach($file in $changed)
             {
                 $file = $file -replace '\\', '/'
+                Write-Verbose "Finding tests for $file"
                 if($file -match '\.Tests\.ps1$')
                 {
                     if($tests.Path -contains $file){ $null = $found.Add($file) }
