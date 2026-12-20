@@ -64,6 +64,7 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Modernize/Modernize.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Complexity/Complexity.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
@@ -1529,6 +1530,86 @@ Describe 'Complexity rules' {
     }
     It 'Should report only what the fixture expects, all as Information' {
         $findings | Should -HaveCount 4
+        @($findings.Severity | Sort-Object -Unique) | Should -Be 'Information'
+    }
+}
+Describe 'Verbosity rules' {
+    BeforeAll {
+        $path = New-TestProject -Name 'verbosity' -Folders 'source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet Verbosity
+        #Built line by line, so each expected line is recorded
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $mark = @{}
+        $addLines = { param([string[]]$text) foreach($t in $text){ $lines.Add($t) } }
+        $at = { param($name) $mark[$name] = $lines.Count + 1 }
+        $statements = { param([int]$count, [string]$indent = '    ') 1..$count | ForEach-Object { '{0}$x = {1}' -f $indent, $_ } }
+
+        #11 statements and no message
+        & $at 'Silent'
+        & $addLines 'function Get-Silent','{','    [CmdletBinding()]','    param([string]$Name)'
+        & $addLines (& $statements 11)
+        & $addLines '}'
+        #10 statements is short enough to leave alone
+        & $addLines 'function Get-Ten','{','    [CmdletBinding()]','    param()'
+        & $addLines (& $statements 10)
+        & $addLines '}'
+        #Write-Debug and Write-Host don't show with -Verbose as a message would
+        & $at 'Debug'
+        & $addLines 'function Get-DebugOnly','{','    [CmdletBinding()]','    param()','    Write-Debug ''Starting''','    Write-Host ''Starting'''
+        & $addLines (& $statements 10)
+        & $addLines '}'
+        #Write-Progress counts
+        & $addLines 'function Get-Progress','{','    [CmdletBinding()]','    param()','    Write-Progress -Activity ''Working'''
+        & $addLines (& $statements 11)
+        & $addLines '}'
+        #A silent function's big loop is the function's finding, not the loop's
+        & $at 'SilentWithLoop'
+        & $addLines 'function Get-SilentLoop','{','    [CmdletBinding()]','    param($Items)','    foreach($i in $Items){'
+        & $addLines (& $statements 16 '        ')
+        & $addLines '    }','}'
+        #In a function that writes: an outer silent loop of 16 is reported, not the silent loop inside it,
+        #nor a loop that writes, nor one of 15
+        & $addLines 'function Get-Loops','{','    [CmdletBinding()]','    param($Items)','    Write-Verbose ''Starting'''
+        & $at 'Loop'
+        & $addLines '    foreach($i in $Items){','        foreach($j in $i){'
+        & $addLines (& $statements 16 '            ')
+        & $addLines '        }','    }','    foreach($i in $Items){','        Write-Verbose "Item $i"'
+        & $addLines (& $statements 16 '        ')
+        & $addLines '    }','    while($Items){'
+        & $addLines (& $statements 14 '        ')
+        & $addLines '        $Items = $null','    }','}'
+        #A class method is measured too, named by its class
+        & $addLines 'class Box','{','    [int] Run()','    {'
+        & $at 'Method'
+        & $addLines (& $statements 11 '        ')
+        & $addLines '        return 1','    }','}'
+
+        $fixturePath = Join-Path $path 'source/private/Get-Fixture.ps1'
+        $lines | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -IncludeRule 'Measure-MFVerbosity*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $forRule = { param($rule) @($findings | Where-Object RuleName -eq "Measure-MFVerbosity$rule" | Sort-Object Line) }
+    }
+    It 'Should add a Verbosity rule module, with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be ('Function','Loop').ForEach{ "Measure-MFVerbosity$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should note a function or class method over 10 statements that writes no message, Write-Debug and Write-Host aside' {
+        $silent = & $forRule 'Function'
+        $silent.Line | Should -Be @($mark['Silent'], $mark['Debug'], $mark['SilentWithLoop'], ($mark['Method'] - 2))
+        $silent[0].Message | Should -Match "^'Get-Silent' has 11 statements"
+        $silent[3].Message | Should -Match "^'Box::Run' has 12 statements"
+    }
+    It 'Should note only the outermost silent loop over 15 statements, in a function that writes' {
+        $loops = & $forRule 'Loop'
+        $loops.Line | Should -Be @($mark['Loop'])
+        $loops[0].Message | Should -Match "^A loop in 'Get-Loops' has 17 statements"
+    }
+    It 'Should report only what the fixture expects, all as Information' {
+        $findings | Should -HaveCount 5
         @($findings.Severity | Sort-Object -Unique) | Should -Be 'Information'
     }
 }
