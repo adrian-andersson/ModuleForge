@@ -132,6 +132,7 @@ function Get-MFProjectTemplate
                     Get-ChildItem -LiteralPath (Join-Path -Path $rulesFolder -ChildPath $folder) -Directory -ErrorAction Ignore | ForEach-Object { $_.Name }
                 }
                 if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'clm.psd1')){ 'CLM' }
+                if(Test-Path -LiteralPath (Join-Path -Path $rulesFolder -ChildPath 'compatibility.psd1')){ 'Compatibility' }
             )
             write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
 

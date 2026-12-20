@@ -60,6 +60,8 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Contract/Contract.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/compatibility.psd1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Modernize/Modernize.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
@@ -1303,5 +1305,97 @@ Describe 'sibling block' {
         ($oldWarnings -join "`n") | Should -Match 'too old to run'
         $null = Add-MFProjectRules -ModulePath $path -RuleSet PesterIntegrity -Force -WarningVariable currentWarnings
         ($currentWarnings -join "`n") | Should -Not -Match 'too old to run'
+    }
+}
+
+Describe 'Modernize rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $fixture = @'
+function Get-Fixture
+{
+    [CmdletBinding()]
+    param($a)
+    if($PSVersionTable.PSVersion.Major -lt 7){ 'old' }
+    if($PSEdition -eq 'Desktop'){ 'desktop' }
+    if(6 -le $PSVersionTable.PSVersion.Major){ 'new' }
+    if($PSVersionTable.PSVersion -lt [version]'7.2'){ 'old' }
+    $b = New-Object PSObject -Property @{ Name = 1 }
+    $c = New-Object System.Collections.ArrayList
+    $d = [System.Collections.ArrayList]::new()
+    $e = New-Object System.Collections.Generic.List[string]
+    $f = Join-Path (Join-Path $a 'b') 'c'
+    $g = Join-Path -Path (Join-Path (Join-Path $a 'b') 'c') -ChildPath 'd'
+    $h = Invoke-WebRequest -Uri 'https://example.com' -UseBasicParsing
+    $i = [Environment]::OSVersion.Platform
+    #Left alone
+    if($PSVersionTable.PSVersion.Major -ge 8){ 'future' }
+    if($PSVersionTable.PSVersion -ge [version]'7.8'){ 'later' }
+    $j = New-Object -ComObject Shell.Application
+    $k = New-Object System.Net.WebClient -Property @{ BaseAddress = 'x' }
+    $l = Join-Path $a 'b' 'c'
+    $m = Join-Path (Join-Path $a 'b' -Resolve) 'c'
+    $n = [System.Collections.Generic.List[string]]::new()
+    $o = $PSVersionTable.PSVersion.Major
+}
+'@
+        #The fixture in a project with the rules, the given MinimumPsVersion and, with -Clm, the CLM rule set
+        $findingsFor = {
+            param([string]$Name, [string]$Minimum, [switch]$Clm)
+            $project = New-TestProject -Name $Name -Folders 'source/private'
+            @{ MinimumPsVersion = $Minimum } | Export-Clixml -Path (Join-Path $project 'moduleForgeConfig.xml')
+            $sets = @('Modernize') + @(if($Clm){ 'CLM' })
+            Add-MFProjectRules -ModulePath $project -RuleSet $sets
+            $file = Join-Path $project 'source/private/Get-Fixture.ps1'
+            $fixture | Set-Content -Path $file
+            @(Invoke-ScriptAnalyzer -Path $file -CustomRulePath (Join-Path $project 'PSScriptAnalyzer/rules/Modernize') -IncludeRule 'Measure-MFModernize*' -ErrorAction Stop)
+        }
+        $linesFor = { param($findings, $rule) @(@($findings | Where-Object RuleName -eq "Measure-MFModernize$rule").Line | Sort-Object) }
+        $modern = & $findingsFor -Name 'modern' -Minimum '7.6'
+    }
+    It 'Should add a Modernize rule module, with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $TestDrive 'modern/PSScriptAnalyzer/rules/Modernize/Modernize.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $expected = 'VersionCheck','PSCustomObject','ArrayList','NewObject','JoinPath','UseBasicParsing','PlatformCheck'
+        $rules | Should -Be $expected.ForEach{ "Measure-MFModernize$_" }
+    }
+    It 'Should warn about a version or edition check that MinimumPsVersion decides' {
+        & $linesFor $modern 'VersionCheck' | Should -Be @(5, 6, 7, 8)
+        @($modern | Where-Object RuleName -eq 'Measure-MFModernizeVersionCheck').Severity | Sort-Object -Unique | Should -Be 'Warning'
+        ($modern | Where-Object Line -eq 5).Message | Should -Match 'is always false, as MinimumPsVersion is 7\.6'
+        ($modern | Where-Object Line -eq 7).Message | Should -Match 'is always true'
+    }
+    It 'Should note the older ways a project on 7.6 has a better way for' {
+        & $linesFor $modern 'PSCustomObject' | Should -Be @(9)
+        & $linesFor $modern 'ArrayList' | Should -Be @(10, 11)
+        & $linesFor $modern 'NewObject' | Should -Be @(12)
+        ($modern | Where-Object Line -eq 12).Message | Should -Match ([regex]::Escape('[System.Collections.Generic.List[string]]::new()'))
+        & $linesFor $modern 'JoinPath' | Should -Be @(13, 14)
+        & $linesFor $modern 'UseBasicParsing' | Should -Be @(15)
+        & $linesFor $modern 'PlatformCheck' | Should -Be @(16)
+    }
+    It 'Should report only what the fixture expects' {
+        $modern | Should -HaveCount 12
+    }
+    It 'Should leave out what Constrained Language Mode forbids when the project has the CLM rule set' {
+        $clm = & $findingsFor -Name 'withClm' -Minimum '7.6' -Clm
+        @($clm.RuleName | Sort-Object -Unique) | Should -Be @('Measure-MFModernizeJoinPath', 'Measure-MFModernizePlatformCheck', 'Measure-MFModernizeUseBasicParsing', 'Measure-MFModernizeVersionCheck')
+        $clm | Should -HaveCount 8
+    }
+    It 'Should suggest only what a project on 5.1 has' {
+        $old = & $findingsFor -Name 'old' -Minimum '5.1'
+        @($old.Line | Sort-Object) | Should -Be @(9, 10, 11, 12)
+    }
+    It 'Should check nothing, without failing, when it can''t read the project''s moduleForgeConfig.xml' {
+        $unread = New-TestProject -Name 'unread' -Folders 'source/private'
+        $file = Join-Path $unread 'source/private/Get-Fixture.ps1'
+        $fixture | Set-Content -Path $file
+        $found = @(Invoke-ScriptAnalyzer -Path $file -CustomRulePath (Join-Path $TestDrive 'modern/PSScriptAnalyzer/rules/Modernize') -IncludeRule 'Measure-MFModernize*' -ErrorVariable unreadErrors -ErrorAction SilentlyContinue -WarningAction SilentlyContinue)
+        $found | Should -HaveCount 0
+        $unreadErrors | Should -BeNullOrEmpty
+    }
+    It 'Should stay quiet for a file outside a project' {
+        $outside = Join-Path $TestDrive 'Outside.ps1'
+        $fixture | Set-Content -Path $outside
+        @(Invoke-ScriptAnalyzer -Path $outside -CustomRulePath (Join-Path $TestDrive 'modern/PSScriptAnalyzer/rules/Modernize') -IncludeRule 'Measure-MFModernize*') | Should -HaveCount 0
     }
 }

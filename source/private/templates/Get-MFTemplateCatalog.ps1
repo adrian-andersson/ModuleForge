@@ -94,7 +94,7 @@ function Get-MFTemplateCatalog
                 '*/pull_request_template.md' { 'PullRequestTemplate' }
                 default                     { 'Workflow' }
             }
-            $ruleSet = if($projectPath -match '^PSScriptAnalyzer/(rules|testRules)/(?<set>[^/]+)/'){ $Matches.set }elseif($projectPath -eq 'PSScriptAnalyzer/clm.psd1'){ 'CLM' }
+            $ruleSet = if($projectPath -match '^PSScriptAnalyzer/(rules|testRules)/(?<set>[^/]+)/'){ $Matches.set }elseif($projectPath -match '^PSScriptAnalyzer/(?<file>[^/]+\.psd1)$'){ @{ 'clm.psd1' = 'CLM'; 'compatibility.psd1' = 'Compatibility' }[$Matches.file] }
             $name = if($main.Optional)
             {
                 $baseName = [IO.Path]::GetFileNameWithoutExtension($projectPath)

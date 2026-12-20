@@ -25,8 +25,10 @@
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
     'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
+    'ProjectRules.Compatibility'       = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Compatibility' }
     'ProjectRules.Contract'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Contract' }
     'ProjectRules.ErrorHygiene'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'ErrorHygiene' }
+    'ProjectRules.Modernize'           = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Modernize' }
     'ProjectRules.PesterIntegrity'     = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'PesterIntegrity' }
     'ProjectRules.Pitfalls'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Pitfalls' }
     'ProjectRules.Placeholders'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Placeholders' }

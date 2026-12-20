@@ -62,7 +62,9 @@ Export-ModuleMember -Function Measure-*
             'source/functions/Get-Thing.ps1' = 'function Get-Thing { gci; Get-Foo; [PSCustomObject]@{a=1} }'
             'source/functions/Get-Thing.Tests.ps1' = 'gci; Get-Foo'
         }
-        foreach($item in ($source + $Files).GetEnumerator())
+        #The given files replace the defaults, such as a moduleForgeConfig.xml with settings
+        foreach($key in $Files.Keys){ $source[$key] = $Files[$key] }
+        foreach($item in $source.GetEnumerator())
         {
             $path = join-path -path $root -childPath $item.Key
             $null = new-item -Path $path -ItemType File -Force
@@ -325,6 +327,54 @@ Describe 'Invoke-MFProjectRules test rules' {
     It 'Should do nothing with an empty testRules folder' {
         $project = New-TestProject @{ 'PSScriptAnalyzer/testRules/readme.txt' = 'nothing here' }
         (Invoke-TestProject $project).HasRuleSets | Should -BeFalse
+    }
+}
+
+Describe 'Invoke-MFProjectRules compatibility' {
+    BeforeAll{
+        #The settings file Add-MFProjectRules ships, so the test checks what projects get
+        $compatibility = Get-Content -Raw -Path (join-path -path $projectRoot -childPath 'source/resource/projectRules/compatibility.psd1')
+        $config = { param([string]$Minimum) [System.Management.Automation.PSSerializer]::Serialize(@{ MinimumPsVersion = $Minimum }) }
+        #A ternary operator from 7.0, -AdditionalChildPath and [semver] from 6.0, and Get-WmiObject, which 7.0 doesn't have
+        $newer = 'function Get-New { $a = $true ? 1 : 2; Join-Path -Path a -ChildPath b -AdditionalChildPath c; [semver]"1.0.0"; Get-WmiObject -Class Win32_BIOS }'
+        $compatibleFor = {
+            param([string]$Minimum, [string]$Settings = $compatibility)
+            $files = @{ 'PSScriptAnalyzer/compatibility.psd1' = $Settings; 'source/functions/Get-New.ps1' = $newer }
+            if($Minimum){ $files['moduleForgeConfig.xml'] = & $config $Minimum }
+            Invoke-TestProject (New-TestProject $files)
+        }
+    }
+    It 'Should check syntax, commands and types against a MinimumPsVersion of 5.1' {
+        $set = (& $compatibleFor '5.1').RuleSets
+        $set.Status | Should -Be 'Findings'
+        @($set.Findings.RuleName | Sort-Object -Unique) | Should -Be @('PSUseCompatibleCommands', 'PSUseCompatibleSyntax', 'PSUseCompatibleTypes')
+        $set.Findings.Message | Where-Object { $_ -like '*ternary*' } | Should -Not -BeNullOrEmpty
+    }
+    It 'Should check commands against the 7.0 profile, with no syntax to check, for a MinimumPsVersion of 7.0' {
+        $set = (& $compatibleFor '7.0').RuleSets
+        @($set.Findings.RuleName | Sort-Object -Unique) | Should -Be @('PSUseCompatibleCommands')
+        $set.Findings.Message | Should -Match 'Get-WmiObject'
+    }
+    It 'Should say there is nothing to check for a MinimumPsVersion after 7.0, rather than report it as checked' {
+        $result = & $compatibleFor '7.6'
+        $result.RuleSets.Status | Should -Be 'Clean'
+        $result.RuleSets.Detail | Should -Match 'nothing to check, as MinimumPsVersion is 7\.6'
+        $result.Report | Should -Match '_compatibility: nothing to check'
+    }
+    It 'Should show the reason in the table when other rule sets have findings' {
+        $files = @{ 'PSScriptAnalyzer/compatibility.psd1' = $compatibility; 'PSScriptAnalyzer/rules/NoFoo.psm1' = $customRule; 'moduleForgeConfig.xml' = (& $config '7.6') }
+        (Invoke-TestProject (New-TestProject $files)).Report | Should -Match '\|compatibility\|Settings\|✅ Clean: nothing to check'
+    }
+    It 'Should keep the targets a settings file gives' {
+        $own = "@{ IncludeRules = @('PSUseCompatibleSyntax'); Rules = @{ PSUseCompatibleSyntax = @{ Enable = `$true; TargetVersions = @('5.1') } } }"
+        $set = (& $compatibleFor '7.6' $own).RuleSets
+        $set.Status | Should -Be 'Findings'
+        $set.Findings.RuleName | Sort-Object -Unique | Should -Be 'PSUseCompatibleSyntax'
+    }
+    It 'Should not run without a MinimumPsVersion to check against' {
+        $set = (& $compatibleFor '').RuleSets
+        $set.Status | Should -Be 'NotRun'
+        $set.Detail | Should -Be 'no MinimumPsVersion in moduleForgeConfig.xml to check against'
     }
 }
 
