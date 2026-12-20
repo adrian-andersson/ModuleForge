@@ -1214,6 +1214,7 @@ Describe 'reported' {
     It 'dup a' { Get-Thing | Should -Be 2 }
     It 'dup b' { Get-Thing | Should -Be 2 }
     It 'dup a' { Get-Thing | Should -Be 3 }
+    It 'invoke query' { Get-Thing; Should -Invoke Get-Remote -Times 1 -Exactly }
 }
 Describe 'left alone' {
     It 'helper asserts' { Assert-Thing (Get-Thing) }
@@ -1224,9 +1225,13 @@ Describe 'left alone' {
     #Waits for the API to ship
     It 'skip with comment' -Skip { Get-Thing | Should -Be 1 }
     It 'set result because' { Set-ItResult -Skipped -Because 'no network' }
-    It 'invoke counted' { Get-Thing; Should -Invoke Get-Remote -Times 1 -Exactly }
-    It 'invoke positional count' { Get-Thing; Should -Invoke Get-Remote 2 }
+    It 'invoke counted' { Get-Thing; Should -Invoke Set-Remote -Times 1 -Exactly }
+    It 'invoke positional count' { Get-Thing; Should -Invoke Set-Remote 2 }
     It 'not invoke' { Should -Not -Invoke Get-Remote }
+    It 'query with filter' { Get-Thing; Should -Invoke Get-Remote -Times 1 -Exactly -ParameterFilter { $Name -eq 'a' } }
+    It 'query skipped' { Get-Thing; Should -Invoke Get-Remote -Times 0 -Exactly }
+    It 'query skipped by position' { Get-Thing; Should -Invoke Get-Remote 0 -Exactly }
+    It 'never prompts' { Get-Thing; Should -Invoke Read-Host -Times 0 -Exactly; Should -Invoke Read-Host -Times 1 -Exactly }
     It 'alias' { $cmd.Parameters['Name'].Aliases | Should -Contain 'N' }
     It 'not exported' { Get-Command Get-Private -ErrorAction Ignore | Should -BeNullOrEmpty }
     It 'exported by the package' { Get-Command Get-Thing -Module Built | Should -Not -BeNullOrEmpty }
@@ -1255,7 +1260,7 @@ Describe 'sibling block' {
     It 'Should add a PesterIntegrity rule module to testRules, with a rule for each check' {
         $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1'), [ref]$null, [ref]$null)
         $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
-        $expected = 'NoAssertion','EmptyTest','Tautology','ThrowAnyError','MockedSubject','SkipNoReason','InvokeNoCount','Sleep','Declaration','ExistenceTest','NotThrowOnly','Duplicate'
+        $expected = 'NoAssertion','EmptyTest','Tautology','ThrowAnyError','MockedSubject','SkipNoReason','InvokeNoCount','InvokeQuery','Sleep','Declaration','ExistenceTest','NotThrowOnly','Duplicate'
         $rules | Should -Be $expected.ForEach{ "Measure-MFPester$_" }
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules') | Should -Be $false
     }
@@ -1275,6 +1280,9 @@ Describe 'sibling block' {
         & $linesFor 'InvokeNoCount' | Should -Be @(14)
         & $linesFor 'Sleep' | Should -Be @(15)
     }
+    It 'Should note Should -Invoke on a command that only reads, unless it filters, expects no calls or is Read-Host' {
+        & $linesFor 'InvokeQuery' | Should -Be @(14, 23)
+    }
     It 'Should note tests that check declarations, that a command exists, or only that nothing throws' {
         & $linesFor 'Declaration' | Should -Be @(16, 17)
         & $linesFor 'ExistenceTest' | Should -Be @(18)
@@ -1286,7 +1294,7 @@ Describe 'sibling block' {
         ($findings | Where-Object Line -eq 22).Message | Should -Match "same name as 'dup a' at line 20"
     }
     It 'Should report only what the fixture expects' {
-        $findings | Should -HaveCount 15
+        $findings | Should -HaveCount 17
     }
     It 'Should say when the project''s Project Rules script is too old to run it' {
         $old = New-TestProject -Name 'oldScript' -Folders 'scripts'

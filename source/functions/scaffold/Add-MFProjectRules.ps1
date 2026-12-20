@@ -53,7 +53,8 @@ function Add-MFProjectRules
                                 anything, as Warnings: no assertion, an empty test, a Should on a constant,
                                 Should -Throw with no expected error, and a Should on a mocked command's output.
                                 Tests that check the wrong thing or cost time, as Information: a skip with no
-                                reason, Should -Invoke with no count, Start-Sleep, a test of parameter declarations
+                                reason, Should -Invoke with no count or on a command that only reads, such as
+                                Get-Date, Start-Sleep, a test of parameter declarations
                                 or that a command exists, Should -Not -Throw on its own, and duplicate tests
 
             It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the

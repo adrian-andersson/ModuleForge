@@ -431,6 +431,50 @@ function Measure-MFPesterInvokeNoCount
     }
 }
 
+function Measure-MFPesterInvokeQuery
+{
+    <#
+        .SYNOPSIS
+            Should -Invoke on a command that only reads, such as Get-Date or Get-ChildItem.
+
+        .DESCRIPTION
+            A command that only reads matters for the value it returns, and the test can check what the code does
+            with that value. Checking it was called tests how the code works, so the test fails when the code is
+            refactored to get the value another way, though nothing a caller sees has changed. Left alone: a
+            -ParameterFilter, which checks what the code asked for, -Times 0 or Should -Not -Invoke, which check
+            that work was skipped, and Read-Host, which prompts. A command that changes something, such as Set-,
+            Remove- or Invoke-RestMethod, is a side effect worth asserting.
+    #>
+    [CmdletBinding()]
+    [OutputType([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]])]
+    PARAM(
+        [Parameter(Mandatory)]
+        [ValidateNotNullOrEmpty()]
+        [ScriptBlockAst]$ScriptBlockAst
+    )
+    process{
+        if($null -ne $ScriptBlockAst.Parent){ return }
+        $readVerbs = 'Get','Test','Find','Resolve','Search','Read','Measure','Select','Compare','Format','ConvertTo','ConvertFrom','Join','Split'
+        $calls = $ScriptBlockAst.FindAll({ $args[0] -is [CommandAst] -and $args[0].GetCommandName() -in 'Should','Assert-MockCalled' }, $true)
+        foreach($call in $calls)
+        {
+            $arguments = Get-MFPesterArgument -Command $call -WithValue $script:MFShouldValue
+            $named = $arguments.Named
+            if($call.GetCommandName() -eq 'Should' -and (!$named.ContainsKey('Invoke') -or $named.ContainsKey('Not'))){ continue }
+            if($named.ContainsKey('ParameterFilter')){ continue }
+            $positional = @($arguments.Positional)
+            $nameAst = if($named.ContainsKey('CommandName')){ $named.CommandName }else{ $positional | Select-Object -First 1 }
+            if($nameAst -isnot [StringConstantExpressionAst]){ continue }
+            $name = $nameAst.Value
+            if($name -notlike '*-*' -or $name -eq 'Read-Host' -or ($name -split '-')[0] -notin $readVerbs){ continue }
+            #The count can be given by name or by position, after the command's name
+            $times = if($named.ContainsKey('Times')){ $named.Times }elseif(!$named.ContainsKey('CommandName')){ $positional | Select-Object -Skip 1 -First 1 }else{ $positional | Select-Object -First 1 }
+            if($times -is [ConstantExpressionAst] -and "$($times.Value)" -eq '0'){ continue }
+            New-MFPesterRecord -Extent $call.Extent -RuleName 'Measure-MFPesterInvokeQuery' -Severity 'Information' -Message "'$($call.Extent.Text)' checks that '$name', which only reads, was called, so the test breaks when the code gets the value another way. Check the result that uses its value instead, or add -ParameterFilter if what it's asked for matters"
+        }
+    }
+}
+
 function Measure-MFPesterSleep
 {
     <#
