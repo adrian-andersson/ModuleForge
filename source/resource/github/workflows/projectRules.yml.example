@@ -18,6 +18,7 @@
 #
 #      PSScriptAnalyzer/*.psd1          Settings files naming the rules to run
 #      PSScriptAnalyzer/rules/<Name>/   Custom rule modules
+#      PSScriptAnalyzer/testRules/      The same, run on *.Tests.ps1 files
 #
 # EXAMPLE - check for Constrained Language Mode compatibility:
 #   Save this as PSScriptAnalyzer/clm.psd1. It needs PSScriptAnalyzer 1.25.0+

@@ -427,7 +427,7 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $true; Files = 1; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
         $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesChanged') -Skip (& $skipAllBut 'ProjectRules') -TestScope Affected)[0]
         $rules.Status | Should -Be 'Passed'
-        $rules.Summary | Should -Be 'HelpExamples Clean. Only the 1 source file changed since v1.2.0'
+        $rules.Summary | Should -Be 'HelpExamples Clean. Only the 1 file changed since v1.2.0'
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' -and !$Affected }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("`$pathList = @('source/functions/Get-A.ps1','README.md')") }
     }
@@ -437,7 +437,7 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $true; Files = 0; RuleSets = @([PSCustomObject]@{ Name = 'HelpExamples'; Status = 'Clean'; Findings = 0 }) } } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
         $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesNoneChanged') -Skip (& $skipAllBut 'ProjectRules') -TestScope Changed)[0]
         $rules.Status | Should -Be 'Skipped'
-        $rules.Summary | Should -Be 'No source files the rules check changed since v1.2.0'
+        $rules.Summary | Should -Be 'No files the rules check changed since v1.2.0'
     }
 
     It 'Should check every file with a copy of Invoke-MFProjectRules.ps1 from before -Path, and say why' {

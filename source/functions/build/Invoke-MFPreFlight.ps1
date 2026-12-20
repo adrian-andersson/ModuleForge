@@ -38,7 +38,7 @@ function Invoke-MFPreFlight
                              the file and line of its first 20 findings. Findings are advisory, as there, except in
                              the sets the project's projectRulesMustPass setting names, such as SecretsScan: one of
                              those that isn't clean, or didn't run, is Failed, as the pipeline's check is.
-                             -TestScope Changed or Affected checks only the source files changed, as each rule looks at
+                             -TestScope Changed or Affected checks only the files changed, source or tests, as each rule looks at
                              one file at a time. The Project Rules pipeline still checks every file
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, and private functions nothing calls. The Detail gives each check, with
@@ -201,7 +201,7 @@ function Invoke-MFPreFlight
         [string]$ReleaseNotes = 'Prerelease',
         #The tests to run: All, as the Pester pipeline runs them, or Changed, only those for the files changed since the
         #branch left the default branch, or on it, since the last release, for a quicker check while you work. Affected adds
-        #the tests for every file that uses a changed one. Both also limit Project Rules to the source files changed
+        #the tests for every file that uses a changed one. Both also limit Project Rules to the files changed
         [Parameter()]
         [ValidateSet('All','Changed','Affected')]
         [string]$TestScope = 'All',
@@ -660,7 +660,7 @@ $result = @{
                         & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
                         continue
                     }
-                    #-TestScope Changed or Affected: only the source files changed, as each rule looks at one file at a time
+                    #-TestScope Changed or Affected: only the files changed, as each rule looks at one file at a time
                     $pathList = '$null'
                     $since = @{ Base = $null }
                     if($TestScope -in 'Changed','Affected')
@@ -704,10 +704,10 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
                     $scopeNote = if($TestScope -notin 'Changed','Affected'){ '' }
                         elseif(!$since.Base){ '. Every file, as there was nothing to compare the changes with' }
                         elseif(!$run.Scoped){ '. Every file, as scripts/Invoke-MFProjectRules.ps1 is from before -Path. Update-MFProjectTemplate brings it up to date' }
-                        else{ ". Only the $($run.Files) source $(if($run.Files -eq 1){ 'file' }else{ 'files' }) changed $($since.From)" }
+                        else{ ". Only the $($run.Files) $(if($run.Files -eq 1){ 'file' }else{ 'files' }) changed $($since.From)" }
                     if($run.Scoped -and !$run.Files)
                     {
-                        & $newResult $step 'Skipped' "No source files the rules check changed $($since.From)"
+                        & $newResult $step 'Skipped' "No files the rules check changed $($since.From)"
                         continue
                     }
                     $sets = @($run.RuleSets)

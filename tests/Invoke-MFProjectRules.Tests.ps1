@@ -272,6 +272,62 @@ Describe 'Invoke-MFProjectRules scanning' {
     }
 }
 
+Describe 'Invoke-MFProjectRules test rules' {
+    BeforeAll{
+        $aliasSettings = "@{ IncludeRules = @('PSAvoidUsingCmdletAliases') }"
+        $testProject = New-TestProject @{
+            'PSScriptAnalyzer/rules/SourceRules/SourceRules.psm1' = $customRule
+            'PSScriptAnalyzer/testRules/TestRules/TestRules.psm1' = $customRule
+            'PSScriptAnalyzer/testRules/aliases.psd1' = $aliasSettings
+            'source/classes/MyClass.Tests.ps1' = 'Get-Foo'
+            'tests/Other.Tests.ps1' = 'Get-Foo'
+            'tests/fixtures/Helper.ps1' = 'Get-Foo; gci'
+        }
+        $testRun = Invoke-TestProject $testProject
+        $byName = @{}
+        $testRun.RuleSets | ForEach-Object { $byName[$_.Name] = $_ }
+    }
+    It 'Should name a rule set in testRules as checking tests' {
+        $byName.TestRules.Type | Should -Be 'Test rules'
+        $byName.TestRules.Target | Should -Be 'Tests'
+        $byName.aliases.Type | Should -Be 'Test settings'
+        $byName.SourceRules.Target | Should -Be 'Source'
+    }
+    It 'Should check the tests beside the source, in the types'' folders and in the tests folder' {
+        @($byName.TestRules.Findings.ScriptName | Sort-Object) | Should -Be @('Get-Thing.Tests.ps1', 'MyClass.Tests.ps1', 'Other.Tests.ps1')
+    }
+    It 'Should check only test files with test rules, and leave other scripts in the tests folder alone' {
+        $byName.TestRules.Findings.ScriptName | Should -Not -Contain 'Get-Thing.ps1'
+        $byName.TestRules.Findings.ScriptName | Should -Not -Contain 'Helper.ps1'
+        $byName.aliases.Findings.ScriptName | Should -Be 'Get-Thing.Tests.ps1'
+    }
+    It 'Should still keep test files out of the rule sets for source' {
+        $byName.SourceRules.Findings.ScriptName | Should -Be 'Get-Thing.ps1'
+    }
+    It 'Should count the test files it checked' {
+        $testRun.Files | Should -Be 4
+    }
+    It 'Should run test rules alone, checking only test files' {
+        $result = Invoke-TestProject (New-TestProject @{ 'PSScriptAnalyzer/testRules/TestRules.psm1' = $customRule })
+        $result.Files | Should -Be 1
+        $result.RuleSets.Findings.ScriptName | Should -Be 'Get-Thing.Tests.ps1'
+    }
+    It 'Should check only the test files -Path names' {
+        $result = Invoke-TestProject $testProject @{ Path = @('tests/Other.Tests.ps1') }
+        $result.Files | Should -Be 1
+        (@($result.RuleSets).Where{ $_.Name -eq 'TestRules' }).Findings.ScriptName | Should -Be 'Other.Tests.ps1'
+        (@($result.RuleSets).Where{ $_.Name -eq 'SourceRules' }).Findings | Should -BeNullOrEmpty
+    }
+    It 'Should show test rule sets in the report by type' {
+        $testRun.Report | Should -Match '\|TestRules\|Test rules\|⚠️ Findings\|3\|'
+        $testRun.Report | Should -Match '\|aliases\|Test settings\|⚠️ Findings\|1\|'
+    }
+    It 'Should do nothing with an empty testRules folder' {
+        $project = New-TestProject @{ 'PSScriptAnalyzer/testRules/readme.txt' = 'nothing here' }
+        (Invoke-TestProject $project).HasRuleSets | Should -BeFalse
+    }
+}
+
 Describe 'Invoke-MFProjectRules installing PSScriptAnalyzer' {
     BeforeAll{
         $installedVersion = (Get-Module -ListAvailable PSScriptAnalyzer | Sort-Object -Property Version -Descending | Select-Object -First 1).Version

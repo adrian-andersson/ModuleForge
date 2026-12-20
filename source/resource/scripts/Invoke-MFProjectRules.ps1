@@ -17,9 +17,15 @@
             files. Custom rules belong in the rules folder.
           - A PSScriptAnalyzerSettings.psd1 sitting beside a source file is not picked up.
 
-        Scans source\functions, private, classes, enums and validationClasses, unlike the default
-        lint, because a class anywhere in a module can matter as much as a function. -Path checks
-        only the files it names from those folders, such as the ones a change touched.
+        Scans source\functions, public, private, classes, enums and validationClasses, unlike the
+        default lint, because a class anywhere in a module can matter as much as a function. -Path
+        checks only the files it names from those folders, such as the ones a change touched.
+
+        Rule sets in PSScriptAnalyzer\testRules check the project's Pester tests instead: the
+        *.Tests.ps1 files in those folders and in tests. Settings files and custom rules go there
+        the same way as above:
+          - PSScriptAnalyzer\testRules\*.psd1   a settings file
+          - PSScriptAnalyzer\testRules\*        a folder or .psm1 file containing custom rules
 
         Findings, and rule sets that could not run, are reported and never throw. The report says
         which sets -MustPass names, the projectRulesMustPass setting, whose findings fail the check
@@ -51,7 +57,8 @@
         Run the project's rule sets over two files only.
 
     .OUTPUTS
-        [PSCustomObject] - HasRuleSets, ThreadStatus (active or closed), Report (markdown), RuleSets and Files, the number of files checked
+        [PSCustomObject] - HasRuleSets, ThreadStatus (active or closed), Report (markdown), RuleSets, each with its Target
+        (Source or Tests), and Files, the number of files checked
 
     .NOTES
         Author: Adrian Andersson
@@ -267,14 +274,22 @@ if(!$rulesFolder)
     return $noRuleSets
 }
 
-#Found first and run later, so a project with nothing to run never installs anything
-$settingsFiles = @(Get-ChildItem -LiteralPath $rulesFolder.FullName -File | Where-Object { $_.Extension -eq '.psd1' })
-
-$customRules = @()
-$customRulesFolder = Get-MFChildFolder -Path $rulesFolder.FullName -Name 'rules'
-if($customRulesFolder)
+#Found first and run later, so a project with nothing to run never installs anything. Each is a hashtable of the
+#file or folder and its Target: Source, or Tests for the ones in testRules, which check *.Tests.ps1 files instead
+$settingsFiles = [System.Collections.Generic.List[hashtable]]::new()
+$customRules = [System.Collections.Generic.List[hashtable]]::new()
+$testRulesFolder = Get-MFChildFolder -Path $rulesFolder.FullName -Name 'testRules'
+$places = @(
+    @{ Settings = $rulesFolder; Custom = (Get-MFChildFolder -Path $rulesFolder.FullName -Name 'rules'); Target = 'Source' }
+    if($testRulesFolder){ @{ Settings = $testRulesFolder; Custom = $testRulesFolder; Target = 'Tests' } }
+)
+foreach($place in $places)
 {
-    $customRules = @(Get-ChildItem -LiteralPath $customRulesFolder.FullName | Where-Object {
+    Get-ChildItem -LiteralPath $place.Settings.FullName -File | Where-Object { $_.Extension -eq '.psd1' } | ForEach-Object {
+        $settingsFiles.Add(@{ Item = $_; Target = $place.Target })
+    }
+    if(!$place.Custom){ continue }
+    Get-ChildItem -LiteralPath $place.Custom.FullName | Where-Object {
         if($_.PSIsContainer)
         {
             Get-ChildItem -LiteralPath $_.FullName -File -Recurse | Where-Object { $_.Extension -in '.psm1','.psd1' }
@@ -283,7 +298,7 @@ if($customRulesFolder)
         {
             $_.Extension -eq '.psm1'
         }
-    })
+    } | ForEach-Object { $customRules.Add(@{ Item = $_; Target = $place.Target }) }
 }
 
 if(($settingsFiles.Count + $customRules.Count) -lt 1)
@@ -333,16 +348,21 @@ $knownRules = @((Get-ScriptAnalyzerRule).RuleName)
 
 $sourceFolders = 'functions','public','private','classes','enums','validationClasses'
 $sourcePath = Get-MFChildFolder -Path $ProjectPath -Name 'source'
-$sourceFiles = @(foreach($folder in $sourceFolders)
+$scriptFiles = @(foreach($folder in $sourceFolders)
 {
     $found = if($sourcePath){ Get-MFChildFolder -Path $sourcePath.FullName -Name $folder }
     if($found)
     {
-        Get-ChildItem -LiteralPath $found.FullName -File -Recurse | Where-Object {
-            $_.Extension -eq '.ps1' -and $_.Name -notmatch '\.(Tests|Skip)\.ps1$'
-        } | ForEach-Object { $_.FullName }
+        Get-ChildItem -LiteralPath $found.FullName -File -Recurse | Where-Object { $_.Extension -eq '.ps1' }
     }
 })
+$sourceFiles = @($scriptFiles | Where-Object { $_.Name -notmatch '\.(Tests|Skip)\.ps1$' } | ForEach-Object { $_.FullName })
+#Tests beside the source, in the types' folders too, and in the tests folder
+$testsFolder = Get-MFChildFolder -Path $ProjectPath -Name 'tests'
+$testFiles = @(
+    @($scriptFiles) + @(if($testsFolder){ Get-ChildItem -LiteralPath $testsFolder.FullName -File -Recurse }) |
+        Where-Object { $_ -and $_.Name -match '\.Tests\.ps1$' } | ForEach-Object { $_.FullName }
+)
 if($PSBoundParameters.ContainsKey('Path'))
 {
     $wanted = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -352,14 +372,18 @@ if($PSBoundParameters.ContainsKey('Path'))
         $null = $wanted.Add([System.IO.Path]::GetFullPath($item, $ProjectPath))
     }
     $sourceFiles = @($sourceFiles.Where{ $wanted.Contains([System.IO.Path]::GetFullPath($_)) })
+    $testFiles = @($testFiles.Where{ $wanted.Contains([System.IO.Path]::GetFullPath($_)) })
 }
-Write-Verbose "Source files: $($sourceFiles.Count)"
+Write-Verbose "Source files: $($sourceFiles.Count). Test files: $($testFiles.Count)"
+$filesFor = @{ Source = $sourceFiles; Tests = $testFiles }
 
 $ruleSets = [System.Collections.Generic.List[hashtable]]::new()
 
-foreach($file in $settingsFiles)
+foreach($entry in $settingsFiles)
 {
-    $ruleSet = @{ Name = $file.BaseName; Type = 'Settings'; Status = 'NotRun'; Detail = $null; Unconfirmed = @(); Findings = @(); Splat = $null }
+    $file = $entry.Item
+    $type = if($entry.Target -eq 'Tests'){ 'Test settings' }else{ 'Settings' }
+    $ruleSet = @{ Name = $file.BaseName; Type = $type; Target = $entry.Target; Status = 'NotRun'; Detail = $null; Unconfirmed = @(); Findings = @(); Splat = $null }
     $ruleSets.Add($ruleSet)
     try
     {
@@ -400,11 +424,13 @@ foreach($file in $settingsFiles)
     $ruleSet.Splat = @{ Settings = $settings }
 }
 
-foreach($item in $customRules)
+foreach($entry in $customRules)
 {
+    $item = $entry.Item
     $ruleSets.Add(@{
         Name = $item.BaseName
-        Type = 'Custom rules'
+        Type = if($entry.Target -eq 'Tests'){ 'Test rules' }else{ 'Custom rules' }
+        Target = $entry.Target
         Status = 'NotRun'
         Detail = $null
         Unconfirmed = @()
@@ -417,9 +443,11 @@ foreach($item in $customRules)
 #PSScriptAnalyzer reports some parser notes, such as TypeNotFound for a class defined in another file, whatever
 #rules run. A rule name that matches nothing returns only those notes, so they can be removed from each rule set
 $parserNoise = @{}
+#Only the files a rule set checks: test files only when there is a rule set for them
+$checkedFiles = @(@($ruleSets | ForEach-Object { $_.Target }) | Sort-Object -Unique | ForEach-Object { $filesFor[$_] })
 if($ruleSets.Where{ $_.Splat })
 {
-    foreach($file in $sourceFiles)
+    foreach($file in $checkedFiles)
     {
         Invoke-ScriptAnalyzer -Path $file -Settings @{ IncludeRules = @('MFNoRuleMatchesThisName') } -ErrorAction SilentlyContinue | ForEach-Object {
             $parserNoise[(Get-MFFindingKey $_)] = $true
@@ -431,7 +459,7 @@ foreach($ruleSet in $ruleSets)
 {
     if($ruleSet.Splat)
     {
-        Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $sourceFiles -ParserNoise $parserNoise
+        Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $filesFor[$ruleSet.Target] -ParserNoise $parserNoise
     }
     Write-Information "$($ruleSet.Name): $($ruleSet.Status) $(if($ruleSet.Detail){"- $($ruleSet.Detail)"}else{"($(@($ruleSet.Findings).Count))"})"
     $ruleSet.Findings.ForEach{ Write-Information "  $($_.ScriptName):$($_.Line) [$($_.RuleName)] $($_.Message)" }
@@ -450,5 +478,5 @@ if($ReportPath)
     ThreadStatus = if($results.Where{$_.Status -ne 'Clean'}){'active'}else{'closed'}
     Report = $report
     RuleSets = $results
-    Files = $sourceFiles.Count
+    Files = $checkedFiles.Count
 }
