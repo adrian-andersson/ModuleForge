@@ -46,8 +46,9 @@ function Invoke-MFPreFlight
                              checks loosened, such as a coverage target lowered or a rule set removed. The Detail lists
                              each. Findings, never Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
-                             files with no test, and private functions nothing calls. The Detail gives each check, with
-                             its first 20 findings. Findings, never Failed, as each is for a person to decide on
+                             files with no test, private functions nothing calls, and commands the code calls that nothing
+                             provides. The Detail gives each check, with its first 20 findings. Findings, never Failed,
+                             as each is for a person to decide on
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
@@ -796,8 +797,9 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
                         if($count['LeftOut']){ "$(& $plural $count['LeftOut'] 'file' 'files') the build leaves out" }
                         if($count['Untested']){ & $plural $count['Untested'] 'file with no test' 'files with no test' }
                         if($count['Uncalled']){ "$(& $plural $count['Uncalled'] 'private function' 'private functions') nothing calls" }
+                        if($count['Undefined']){ "$(& $plural $count['Undefined'] 'command' 'commands') called that nothing provides" }
                     ) -join ', '
-                    if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, and every private function is called' }
+                    if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided' }
                     $status = if($checks.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
                     & $newResult $step $status $summary $checks
                 }

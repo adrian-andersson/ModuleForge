@@ -30,8 +30,9 @@ LONG DESCRIPTION
         command prefix, whether CI builds with this ModuleForge, and whether
         git ignores build/ and coverage.xml. A good first command. -Audit
         adds the files under source the build leaves out, files with no
-        test, and private functions nothing calls, which Invoke-MFPreFlight
-        reports too, in its Audit step.
+        test, private functions nothing calls, and commands the code calls
+        that nothing provides, which Invoke-MFPreFlight reports too, in its
+        Audit step.
 
     Get-MFVersion
         Which ModuleForge is loaded, with its prerelease label, the features
