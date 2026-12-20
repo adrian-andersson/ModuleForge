@@ -1465,7 +1465,7 @@ function Get-Fixture
     }
 }
 
-Describe 'Complexity rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Complexity rules' {
     BeforeAll {
         $path = New-TestProject -Name 'complexity' -Folders 'source/private'
         Add-MFProjectRules -ModulePath $path -RuleSet Complexity
