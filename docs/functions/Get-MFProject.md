@@ -20,7 +20,8 @@ Shows where a ModuleForge project stands, in one fast call: its settings, versio
 ### All parameter sets
 
 ```
-Get-MFProject [[-ModulePath] <string>] [[-ConfigFile] <string>] [-AsJson] [<CommonParameters>]
+Get-MFProject [[-ModulePath] <string>] [[-ConfigFile] <string>] [-AsJson] [-AllTags] [-Audit]
+ [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -34,14 +35,41 @@ Everything a person or an AI assistant needs at the start of a session, without 
   the project's facts      its name, where functions and tests go, the CI and optional workflows in use,
                            its Project Rules, its commit prefixes, and the ModuleForge version CI builds with,
                            with defaults filled in for settings an older config doesn't have
-  its versions             the latest release, and the last stable one, from the version tags, with every tag
-                           read as a version, in VersionTags
+  its versions             the latest release, and the last stable one, from the version tags.
+VersionTags
+                           lists the tags since the last stable release, and that release, each read as a
+                           version, newest first: the ones that decide the next version.
+VersionTagCount says
+                           how many there are in all, and -AllTags lists every one
   the next release         the Release choice the changes since the last stable release need, as
                            Invoke-MFPreFlight works it out, with the commits that decided it
   its templates            how many of the files ModuleForge manages are current, outdated, missing or changed,
                            in Templates, and in TemplateDetail each one that isn't current, with its path in
                            the project.
 Get-MFProjectTemplate lists every file, current ones too
+  its git state            in Git: the branch, the default branch and whether it's on it, how far ahead of
+                           and behind its upstream it is, as of the last fetch, and how many files are
+                           staged, changed but not staged, and new.
+Empty when the project isn't a repository
+  its agent files          in AgentFiles: whether AGENTS.md is there, and CONVENTIONS.md's status: Current or
+                           Outdated when its Project facts block is ModuleForge's, Own when it has none, as the
+                           file is all the project's own, or Missing
+  its command prefix       in CommandPrefix: the DefaultCommandPrefix setting, which the manifest adds to every
+                           exported name, the prefix the exported functions share in their names, and how
+                           many exported functions there are
+  the ModuleForge CI uses  in ModuleForgePinStatus: whether CI builds with the ModuleForge running this, from
+                           BuildDependencies.psd1's pin, as Invoke-MFPreFlight's ModuleForge step says, without
+                           asking PSGallery for the newest.
+Unknown when not run from the ModuleForge module
+  its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
+                           runs write at the project's root.
+Empty when the project isn't a repository
+  its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
+                           private functions nothing calls, and commands the code calls that nothing
+                           provides, from ModuleForge's own copy of
+                           scripts/Invoke-MFModuleAudit.ps1.
+Empty without -Audit, so an ordinary call
+                           stays fast
 
 Run from anywhere inside the project.
 It reads files and git, and runs no tests or builds, so it takes about a
@@ -91,8 +119,10 @@ fix      Bug Fixes                    True Fix
 Get-MFProject -AsJson
 
 #### DESCRIPTION
-Every field as JSON, including the commits behind the next Release choice and the version tags, for a script
-or an AI assistant to read without a table cutting anything off.
+Every field as JSON, including the commits behind the next Release choice, the recent version tags, the git
+state and the agent files, for a script or an AI assistant to read without a table cutting anything off.
+One
+call starts a session.
 
 #### OUTPUT
 {
@@ -103,16 +133,89 @@ or an AI assistant to read without a table cutting anything off.
     "Features": [ "3f2a1b9 feat(Get-Thing): adds -Force", "8c1d2e4 feat: Get-Other" ],
     ...
   },
-  "VersionTags": [ { "Tag": "v1.2.0-prev003", "Version": "1.2.0-prev003" }, ...
-],
+  "VersionTags": [ { "Tag": "v1.2.0-prev003", "Version": "1.2.0-prev003" }, ..., { "Tag": "v1.1.0", "Version": "1.1.0" } ],
+  "VersionTagCount": 24,
   ...
+  "Git": { "Branch": "feat/thing", "DefaultBranch": "main", "OnDefaultBranch": false, "Upstream": "origin/feat/thing", "Ahead": 1, "Behind": 0, "Staged": 0, "Unstaged": 1, "Untracked": 1 },
+  "AgentFiles": { "AgentsMd": true, "Conventions": "Current" },
+  "CommandPrefix": { "Setting": null, "Shared": "ABC", "Functions": 12 },
+  "ModuleForgePinStatus": { "Loaded": "1.6.0", "Status": "Passed", "Summary": "1.6.0, in BuildDependencies.psd1's [1.6.0, 2.0.0) pin for CI" },
+  "IgnoredOutputs": { "Build": true, "Coverage": true }
 }
 
+### EXAMPLE 4
+
+(Get-MFProject -AllTags).VersionTags.Count
+
+#### DESCRIPTION
+Every version tag, not only those since the last stable release.
+
+#### OUTPUT
+24
+
+### EXAMPLE 5
+
+(Get-MFProject -Audit).Audit.Findings
+
+#### DESCRIPTION
+What the audit finds: files the build leaves out, files with no test, private functions nothing calls, and
+commands the code calls that nothing provides.
+
+#### OUTPUT
+Path                            Name          Reason
+----                            ----          ------
+source/private/Get-Thing.txt    Get-Thing.txt Not a .ps1 file, so the build leaves it out
+source/functions/Get-Report.ps1 Get-Report    No Get-Report.Tests.ps1 in source or tests
+source/functions/Get-Report.ps1 Get-Helper    Called at line 12, but nothing provides it: ...
+
 ## PARAMETERS
+
+### -AllTags
+
+List every version tag, not only those since the last stable release and that release
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
 
 ### -AsJson
 
 Return JSON, with every field and versions as text, for a script or an AI assistant to read
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Audit
+
+Audit the source: files the build leaves out, files with no test, private functions nothing calls, and commands
+the code calls that nothing provides
 
 ```yaml
 Type: System.Management.Automation.SwitchParameter

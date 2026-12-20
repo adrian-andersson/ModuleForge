@@ -32,15 +32,19 @@ This cmdlet has the following aliases,
 ## DESCRIPTION
 
 Project Rules run a project's own PSScriptAnalyzer rules, from a PSScriptAnalyzer folder in the project root,
-as an advisory pass with its own pull request comment.
-This copies ready-made rule sets into that folder:
+as a pass with its own pull request comment.
+Findings are advisory, but in the sets Update-MFProject
+-ProjectRulesMustPass names, such as SecretsScan, which fail the check.
+This copies ready-made rule sets
+into that folder:
 
   - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
                     with the PSUseConstrainedLanguageMode rule.
 Needs PSScriptAnalyzer 1.25.0 or newer
   - HelpExamples    Custom rules that warn when a public function has no .EXAMPLE in its help, as the
-                    docs are generated from it, and when an example uses a parameter its function
-                    doesn't have
+                    docs are generated from it, when an example uses a parameter its function
+                    doesn't have, when a .PARAMETER entry names a parameter the function doesn't have,
+                    and when a public function's parameter has no help
   - ArrayAddition   A custom rule that flags += on an array, which copies the whole array each time,
                     and recommends a generic list instead.
 A Warning in a loop, Information elsewhere
@@ -59,6 +63,63 @@ One rule per check, so each can be suppressed.
                     strings, as Errors, and literal values given to something named like a password,
                     secret or token, as Warnings.
 Findings describe a secret without showing it
+  - Suppressions    A custom rule that warns when a suppressed rule doesn't say why: a SuppressMessage
+                    attribute with no Justification, an empty one, or one such as 'TODO' or 'n/a'
+  - Placeholders    Custom rules that flag unfinished work: a throw saying it isn't implemented, a
+                    function that does nothing yet, help still holding New-MFFunction's template text,
+                    as Warnings, and TODO, FIXME and HACK comments, as Information
+  - Pitfalls        Custom rules that flag code that runs but does the wrong thing: a collection
+                    method's return value leaking into output, such as ArrayList.Add, break or
+                    continue in a ForEach-Object script block, brackets in a -like or -match pattern
+                    that look meant as text, and .Count on command output not wrapped in @(), as
+                    Warnings, and return with a value in a ForEach-Object script block, as Information
+  - ErrorHygiene    Custom rules that flag errors that go unseen: a catch that drops the error, and a
+                    try whose commands have no -ErrorAction Stop, so their errors never reach the
+                    catch, as Warnings, and -ErrorAction SilentlyContinue or Ignore on a command that
+                    changes something, with no comment saying why, as Information
+  - Contract        Custom rules that flag functions that don't behave as a caller expects: no
+                    [CmdletBinding()], and a parameter taking pipeline input with no process block, so
+                    only the last item piped is handled
+  - Compatibility   PSScriptAnalyzer settings that flag syntax, commands and types the project's
+                    MinimumPsVersion doesn't have, such as the ternary operator in a module that
+                    targets 5.1.
+PSScriptAnalyzer knows of no changes after PowerShell 7.0, so from
+                    7.0 there's little to find, and the report says when there's nothing to check
+  - Modernize       Custom rules that flag code written for an older version than the project's
+                    MinimumPsVersion, where it has a better way: a version check that can't be true,
+                    as a Warning, and New-Object PSObject, ArrayList, New-Object for a .NET type,
+                    Join-Path inside Join-Path, Invoke-WebRequest -UseBasicParsing and
+                    [Environment]::OSVersion.Platform, as Information.
+With the CLM rule set, it leaves
+                    out what Constrained Language Mode forbids, such as [PSCustomObject]@{} and ::new()
+  - DynamicCode     Custom rules that warn about code that runs, compiles or rebuilds what it reads at
+                    runtime: a script block made from text, & or .
+on a path built at runtime, Add-Type
+                    compiling code that isn't written in the file, Import-Clixml and
+                    PSSerializer::Deserialize, and BinaryFormatter.
+Often deliberate, so suppress each
+                    with a Justification saying where the input comes from
+  - Complexity      Custom rules that note a function or class method with more than 150 lines of
+                    logic, not counting help, comments, the param block or lines holding only braces,
+                    and ifs, loops, switches and trys nested more than 4 deep, as Information.
+A prompt
+                    to check whether a function does more than one job, from measuring real projects,
+                    not a limit
+  - Verbosity       Custom rules that note code that runs without saying what it's doing, so -Verbose
+                    shows nothing, as Information: a function or class method over 10 statements that
+                    writes no message, and a loop over 15 statements that writes none, in a function
+                    that writes them elsewhere.
+Write-Verbose, Write-Information, Write-Warning,
+                    Write-Error and Write-Progress count; Write-Debug and Write-Host don't
+  - PesterIntegrity Custom rules for the project's Pester tests, from PSScriptAnalyzer/testRules, which
+                    check *.Tests.ps1 files rather than source.
+Tests that pass without checking
+                    anything, as Warnings: no assertion, an empty test, a Should on a constant,
+                    Should -Throw with no expected error, and a Should on a mocked command's output.
+                    Tests that check the wrong thing or cost time, as Information: a skip with no
+                    reason, Should -Invoke with no count or on a command that only reads, such as
+                    Get-Date, Start-Sleep, a test of parameter declarations
+                    or that a command exists, Should -Not -Throw on its own, and duplicate tests
 
 It then turns on the Project Rules workflow for GitHub and the pipeline for Azure DevOps, whichever the
 project uses, with Add-MFProjectWorkflow -Name ProjectRules.
@@ -85,7 +146,15 @@ PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1
 PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
 PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
 PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
-PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1, and an enabled projectRules.yml in
+PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1,
+PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1,
+PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1,
+PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1,
+PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1,
+PSScriptAnalyzer/rules/Contract/Contract.psm1, PSScriptAnalyzer/compatibility.psd1,
+PSScriptAnalyzer/rules/Modernize/Modernize.psm1, PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1,
+PSScriptAnalyzer/rules/Complexity/Complexity.psm1, PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1,
+PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1, and an enabled projectRules.yml in
 .github/workflows or .azuredevops/pipelines.
 
 ### EXAMPLE 2
@@ -176,7 +245,7 @@ Adds all of them by default
 
 ```yaml
 Type: System.String[]
-DefaultValue: "@('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan')"
+DefaultValue: "@('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity')"
 SupportsWildcards: false
 Aliases: []
 ParameterSets:
