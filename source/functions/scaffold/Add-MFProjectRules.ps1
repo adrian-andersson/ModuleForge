@@ -88,7 +88,7 @@ function Add-MFProjectRules
             still needs a pipeline creating for the file. It also adds any missing project scripts, as the workflow
             calls scripts/Invoke-MFProjectRules.ps1, which you can also run locally.
 
-            Existing files are skipped unless -Force is used.
+            Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again.
 
         .EXAMPLE
             Add-MFProjectRules
