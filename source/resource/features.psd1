@@ -36,6 +36,7 @@
     'ProjectRules.Pitfalls'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Pitfalls' }
     'ProjectRules.Placeholders'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Placeholders' }
     'ProjectRules.Suppressions'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Suppressions' }
+    'ProjectRules.Verbosity'           = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Verbosity' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
