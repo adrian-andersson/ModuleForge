@@ -60,6 +60,7 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Contract/Contract.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
         $path = New-TestProject -Name 'nestedContent'
@@ -1183,5 +1184,116 @@ filter Get-Filtered { $_ }
     }
     It 'Should report only what the fixture expects' {
         $findings | Should -HaveCount 4
+    }
+}
+
+Describe 'PesterIntegrity rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'pesterIntegrity' -Folders 'tests'
+        Add-MFProjectRules -ModulePath $path -RuleSet PesterIntegrity
+        $fixture = @'
+BeforeAll {
+    function Assert-Thing { param($x) $x | Should -Be 1 }
+    $cmd = Get-Command Get-Thing
+}
+Describe 'reported' {
+    BeforeAll { Mock Get-Remote { 'fake' } }
+    It 'no assertion' { Get-Thing }
+    It 'empty' { }
+    It 'tautology' { $true | Should -BeTrue }
+    It 'throw any' { { Get-Thing -Bad } | Should -Throw }
+    It 'mocked subject' { Get-Remote | Should -Be 'fake' }
+    It 'skipped' -Skip { Get-Thing | Should -Be 1 }
+    It 'set result' { Set-ItResult -Skipped }
+    It 'invoke no count' { Get-Thing; Should -Invoke Get-Remote }
+    It 'sleeps' { Start-Sleep -Seconds 1; Get-Thing | Should -Be 1 }
+    It 'declaration' { $cmd.Parameters['Name'].Attributes.Mandatory | Should -BeTrue }
+    It 'have parameter' { Get-Command Get-Thing | Should -HaveParameter Name -Mandatory }
+    It 'exists' { Get-Command Get-Thing | Should -Not -BeNullOrEmpty }
+    It 'not throw only' { { Get-Thing } | Should -Not -Throw }
+    It 'dup a' { Get-Thing | Should -Be 2 }
+    It 'dup b' { Get-Thing | Should -Be 2 }
+    It 'dup a' { Get-Thing | Should -Be 3 }
+}
+Describe 'left alone' {
+    It 'helper asserts' { Assert-Thing (Get-Thing) }
+    It 'variable block' { & $check }
+    It 'throw with message' { { Get-Thing -Bad } | Should -Throw '*bad*' }
+    It 'throw with id' { { Get-Thing -Bad } | Should -Throw -ErrorId 'X' }
+    It 'skip on condition' -Skip:(!$IsWindows) { Get-Thing | Should -Be 1 }
+    #Waits for the API to ship
+    It 'skip with comment' -Skip { Get-Thing | Should -Be 1 }
+    It 'set result because' { Set-ItResult -Skipped -Because 'no network' }
+    It 'invoke counted' { Get-Thing; Should -Invoke Get-Remote -Times 1 -Exactly }
+    It 'invoke positional count' { Get-Thing; Should -Invoke Get-Remote 2 }
+    It 'not invoke' { Should -Not -Invoke Get-Remote }
+    It 'alias' { $cmd.Parameters['Name'].Aliases | Should -Contain 'N' }
+    It 'not exported' { Get-Command Get-Private -ErrorAction Ignore | Should -BeNullOrEmpty }
+    It 'exported by the package' { Get-Command Get-Thing -Module Built | Should -Not -BeNullOrEmpty }
+    It 'not throw plus check' { { Get-Thing } | Should -Not -Throw; Get-Thing | Should -Be 1 }
+    It 'calls code' { Get-Thing | Should -Be 'fake' }
+    It 'constant through code' { 'name' | Get-Thing | Should -Be 'Name' }
+    It 'file exists' { 'TestDrive:\out.txt' | Should -Exist }
+    It 'slow mock' { Mock Get-Slow { Start-Sleep -Milliseconds 1; 1 }; Get-Thing | Should -Be 1 }
+    It 'per item <x>' -ForEach @(@{x=1},@{x=2}) { Get-Thing | Should -Be 1 }
+    It 'per item <x>' -ForEach @(@{x=3}) { Get-Thing | Should -Be 1 }
+}
+Describe 'other block' {
+    It 'dup a' { Get-Thing | Should -Be 2 }
+    It 'own mock' { Mock Get-Local { 1 }; Get-Thing | Should -Be 1 }
+    It 'module mock' { Mock Get-Remote2 { 1 } -ModuleName X; Get-Remote2 | Should -Be 1 }
+}
+Describe 'sibling block' {
+    It 'mock from another block' { Get-Local | Should -Be 1 }
+}
+'@
+        $fixturePath = Join-Path $path 'tests/Fixture.Tests.ps1'
+        $fixture | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity') -IncludeRule 'Measure-MFPester*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $linesFor = { param($rule) @($findings | Where-Object RuleName -eq "Measure-MFPester$rule").Line }
+    }
+    It 'Should add a PesterIntegrity rule module to testRules, with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $expected = 'NoAssertion','EmptyTest','Tautology','ThrowAnyError','MockedSubject','SkipNoReason','InvokeNoCount','Sleep','Declaration','ExistenceTest','NotThrowOnly','Duplicate'
+        $rules | Should -Be $expected.ForEach{ "Measure-MFPester$_" }
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules') | Should -Be $false
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should warn about tests that pass without checking anything' {
+        & $linesFor 'NoAssertion' | Should -Be @(7)
+        & $linesFor 'EmptyTest' | Should -Be @(8)
+        & $linesFor 'Tautology' | Should -Be @(9)
+        & $linesFor 'ThrowAnyError' | Should -Be @(10)
+        & $linesFor 'MockedSubject' | Should -Be @(11)
+        @($findings | Where-Object Line -le 11).Severity | Sort-Object -Unique | Should -Be 'Warning'
+    }
+    It 'Should note skips with no reason, an uncounted Should -Invoke and Start-Sleep' {
+        & $linesFor 'SkipNoReason' | Should -Be @(12, 13)
+        & $linesFor 'InvokeNoCount' | Should -Be @(14)
+        & $linesFor 'Sleep' | Should -Be @(15)
+    }
+    It 'Should note tests that check declarations, that a command exists, or only that nothing throws' {
+        & $linesFor 'Declaration' | Should -Be @(16, 17)
+        & $linesFor 'ExistenceTest' | Should -Be @(18)
+        & $linesFor 'NotThrowOnly' | Should -Be @(19)
+        @($findings | Where-Object Line -ge 12).Severity | Sort-Object -Unique | Should -Be 'Information'
+    }
+    It 'Should note a copied body or name only within one block' {
+        & $linesFor 'Duplicate' | Should -Be @(21, 22)
+        ($findings | Where-Object Line -eq 22).Message | Should -Match "same name as 'dup a' at line 20"
+    }
+    It 'Should report only what the fixture expects' {
+        $findings | Should -HaveCount 15
+    }
+    It 'Should say when the project''s Project Rules script is too old to run it' {
+        $old = New-TestProject -Name 'oldScript' -Folders 'scripts'
+        Set-Content -Path (Join-Path $old 'scripts/Invoke-MFProjectRules.ps1') -Value '#From before rule sets for tests'
+        $null = Add-MFProjectRules -ModulePath $old -RuleSet PesterIntegrity -WarningVariable oldWarnings
+        ($oldWarnings -join "`n") | Should -Match 'too old to run'
+        $null = Add-MFProjectRules -ModulePath $path -RuleSet PesterIntegrity -Force -WarningVariable currentWarnings
+        ($currentWarnings -join "`n") | Should -Not -Match 'too old to run'
     }
 }

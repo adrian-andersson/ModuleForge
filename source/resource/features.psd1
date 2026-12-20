@@ -27,6 +27,7 @@
     'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
     'ProjectRules.Contract'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Contract' }
     'ProjectRules.ErrorHygiene'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'ErrorHygiene' }
+    'ProjectRules.PesterIntegrity'     = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'PesterIntegrity' }
     'ProjectRules.Pitfalls'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Pitfalls' }
     'ProjectRules.Placeholders'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Placeholders' }
     'ProjectRules.Suppressions'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Suppressions' }
