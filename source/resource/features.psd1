@@ -20,6 +20,7 @@
     'Project.AsJson'                   = @{ Command = 'Get-MFProject'; Parameter = 'AsJson' }
     'Project.Audit'                    = @{ Command = 'Get-MFProject'; Parameter = 'Audit' }
     'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
+    'PreFlight.Exceptions'             = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Exceptions' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }

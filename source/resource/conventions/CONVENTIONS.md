@@ -242,6 +242,8 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 
   `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`, or in `PSScriptAnalyzer/testRules/<Name>/` to check the `*.Tests.ps1` files instead of the source. To drop a rule set, delete its folder.
 
+On a pull request, the Project Rules comment starts with the exceptions the change makes to the checks: new or changed suppressions with their `Justification`, tests newly skipped, and checks loosened, such as a coverage target lowered or a rule set removed. Each is a decision for the reviewer to check, not a fault. `Invoke-MFPreFlight` lists the same in its Exceptions step, so they can be checked before the pull request.
+
 **In this project, Lint and Project Rules findings are: advisory.** They comment on a pull request, and never block it, but explain or fix any you add. *Change this line to **binding**, and say which, such as lint Errors or particular rule sets, if their findings must be fixed or suppressed before a pull request merges.*
 
 To keep a finding on purpose, suppress it on the function, by the rule's name, with a reason:

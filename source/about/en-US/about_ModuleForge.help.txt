@@ -77,7 +77,10 @@ LONG DESCRIPTION
         process: the tests, lint, Project Rules, a build, Build Test against
         it, and the next release notes. It checks the commits on the branch
         are written for the release notes, says which Release choice the
-        changes need, and warns when the workflows are out of date.
+        changes need, and warns when the workflows are out of date. Its
+        Exceptions step lists the exceptions the work makes to the checks,
+        such as a new suppression or a skipped test, as the Project Rules
+        comment does on a pull request, for a reviewer to look at first.
         -FailOnError stops with an error when a check fails.
 
   COMMITS
