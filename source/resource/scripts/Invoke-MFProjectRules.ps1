@@ -17,6 +17,11 @@
             files. Custom rules belong in the rules folder.
           - A PSScriptAnalyzerSettings.psd1 sitting beside a source file is not picked up.
 
+        PSUseCompatibleSyntax, PSUseCompatibleCommands and PSUseCompatibleTypes check against the
+        MinimumPsVersion in moduleForgeConfig.xml, unless the settings give their TargetVersions or
+        TargetProfiles. PSScriptAnalyzer knows of no changes after PowerShell 7.0, so for a later
+        minimum there is nothing to check, and the report says so rather than showing it as checked.
+
         Scans source\functions, public, private, classes, enums and validationClasses, unlike the
         default lint, because a class anywhere in a module can matter as much as a function. -Path
         checks only the files it names from those folders, such as the ones a change touched.
@@ -108,6 +113,48 @@ function Get-MFFindingKey
     "$($Finding.ScriptPath)|$($Finding.Line)|$($Finding.RuleName)|$($Finding.Message)"
 }
 
+function Get-MFMinimumPsVersion
+{
+    #The project's MinimumPsVersion from moduleForgeConfig.xml, as a version, or nothing if it has none
+    PARAM([string]$ProjectPath)
+    $configFile = Get-ChildItem -LiteralPath $ProjectPath -File | Where-Object { $_.Name -ieq 'moduleForgeConfig.xml' } | Select-Object -First 1
+    if(!$configFile){ return }
+    try
+    {
+        $raw = "$((Import-Clixml -LiteralPath $configFile.FullName -ErrorAction Stop).MinimumPsVersion)"
+    }
+    catch
+    {
+        Write-Warning "Unable to read $($configFile.Name): $($_.Exception.Message)"
+        return
+    }
+    $version = $null
+    #A [version] needs a minor version, so 7 is read as 7.0
+    foreach($text in $raw, "$raw.0")
+    {
+        if([version]::TryParse($text, [ref]$version)){ return $version }
+    }
+}
+
+function Get-MFCompatibilityProfile
+{
+    #The Windows profile PSScriptAnalyzer ships for the oldest version at or above the minimum within its major
+    #version, such as 5.1 for 5.0, as a profile for a later major version would report what the minimum does have
+    PARAM([version]$Minimum)
+    $folder = Join-Path -Path (Get-Module PSScriptAnalyzer | Select-Object -First 1).ModuleBase -ChildPath 'compatibility_profiles'
+    $wanted = [version]"$($Minimum.Major).$($Minimum.Minor)"
+    Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'win-*' } | ForEach-Object {
+        #Such as win-8_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework: the fourth part is PowerShell's
+        $version = $null
+        if([version]::TryParse(($_.BaseName -split '_')[3], [ref]$version))
+        {
+            [PSCustomObject]@{ Name = $_.BaseName; Version = [version]"$($version.Major).$($version.Minor)" }
+        }
+    } | Where-Object { $_.Version.Major -eq $Minimum.Major -and $_.Version -ge $wanted } |
+        Sort-Object -Property @{ Expression = 'Version'; Ascending = $true }, @{ Expression = 'Name'; Descending = $true } |
+        Select-Object -First 1 -ExpandProperty Name
+}
+
 function Invoke-MFRuleSetScan
 {
     #Runs one rule set over every source file, and turns the outcome into a status
@@ -185,6 +232,8 @@ function New-MFReport
             ''
             "✅ All rule sets clean: $cleanNames"
             ''
+            #Such as Compatibility with nothing to check, so clean isn't read as checked
+            $RuleSet.Where{ $_.Detail }.ForEach{ "_$($_.Name): $(ConvertTo-MFTableCell $_.Detail)._"; '' }
             $footer
             ''
         ) -join "`n"
@@ -193,7 +242,7 @@ function New-MFReport
     #The sets whose findings fail the check, as projectRulesMustPass names them
     $named = @(foreach($set in $RuleSet){ if($set.Name -in $MustPass){ $set.Name } })
     $statusText = @{
-        Clean = {'✅ Clean'}
+        Clean = {param($item) if($item.Detail){ "✅ Clean: $(ConvertTo-MFTableCell $item.Detail)" }else{ '✅ Clean' }}
         Findings = {'⚠️ Findings'}
         Unconfirmed = {param($item) "⚠️ May not have run: $(ConvertTo-MFTableCell $item.Detail)"}
         NotRun = {param($item) "❌ Not run: $(ConvertTo-MFTableCell $item.Detail)"}
@@ -378,6 +427,8 @@ Write-Verbose "Source files: $($sourceFiles.Count). Test files: $($testFiles.Cou
 $filesFor = @{ Source = $sourceFiles; Tests = $testFiles }
 
 $ruleSets = [System.Collections.Generic.List[hashtable]]::new()
+#Read once, when a settings file first needs it
+$minimumPsVersion = $null
 
 foreach($entry in $settingsFiles)
 {
@@ -413,6 +464,48 @@ foreach($entry in $settingsFiles)
     #Default-off rules need Enable, and PSScriptAnalyzer can't say which rules those are, so this only flags
     #the rule set if it finds nothing
     $ruleSet.Unconfirmed = @($ruleNames.Where{ !($settings.Rules -and $settings.Rules[$_] -and $settings.Rules[$_].Enable) })
+
+    #The compatibility rules check against the project's MinimumPsVersion, unless the settings name their own targets
+    $targetKey = @{ PSUseCompatibleSyntax = 'TargetVersions'; PSUseCompatibleCommands = 'TargetProfiles'; PSUseCompatibleTypes = 'TargetProfiles' }
+    $compatible = @($ruleNames.Where{ $targetKey.ContainsKey($_) -and !($settings.Rules -and $settings.Rules[$_] -and $settings.Rules[$_][$targetKey[$_]]) })
+    if($compatible)
+    {
+        if(!$minimumPsVersion){ $minimumPsVersion = Get-MFMinimumPsVersion -ProjectPath $ProjectPath }
+        if(!$minimumPsVersion)
+        {
+            $ruleSet.Detail = 'no MinimumPsVersion in moduleForgeConfig.xml to check against'
+            continue
+        }
+        if(!$settings.Rules){ $settings.Rules = @{} }
+        #PSScriptAnalyzer knows of no syntax added after PowerShell 7.0, and has a profile only for some versions
+        $nothingToCheck = @(foreach($rule in $compatible)
+        {
+            if(!$settings.Rules[$rule]){ $settings.Rules[$rule] = @{} }
+            $target = if($rule -eq 'PSUseCompatibleSyntax')
+            {
+                if($minimumPsVersion -lt [version]'7.0'){ "$($minimumPsVersion.Major).$($minimumPsVersion.Minor)" }
+            }
+            else
+            {
+                Get-MFCompatibilityProfile -Minimum $minimumPsVersion
+            }
+            if($target){ $settings.Rules[$rule][$targetKey[$rule]] = @($target) }else{ $rule }
+        })
+        if($nothingToCheck)
+        {
+            $ruleNames = @($ruleNames.Where{ $_ -notin $nothingToCheck })
+            $ruleSet.Unconfirmed = @($ruleSet.Unconfirmed.Where{ $_ -notin $nothingToCheck })
+            foreach($rule in $nothingToCheck){ $settings.Rules.Remove($rule) }
+            Write-Verbose "$($file.Name): nothing to check for $($nothingToCheck -join ', ') against PowerShell $minimumPsVersion"
+        }
+        if($ruleNames.Count -lt 1)
+        {
+            #Said in the report, so a clean result isn't mistaken for code checked and found compatible
+            $ruleSet.Status = 'Clean'
+            $ruleSet.Detail = "nothing to check, as MinimumPsVersion is $minimumPsVersion and PSScriptAnalyzer knows of no changes after PowerShell 7.0"
+            continue
+        }
+    }
 
     #An explicit rule list is what keeps the default rules out
     #A loop, not 'a','b','c'.ForEach{}, which only acts on the last name and writes the others to the output
