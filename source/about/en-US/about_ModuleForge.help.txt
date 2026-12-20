@@ -120,6 +120,11 @@ LONG DESCRIPTION
         releases when a pull request merges, if someone with write access
         asked for it on the pull request. DetailedPullRequestTemplate and
         PullRequestTemplate switch between the long and short templates.
+    Add-MFProjectRules -RuleSet Verbosity
+        Adds a Project Rules set, or every set without -RuleSet.
+        Remove-MFProjectRules -RuleSet Verbosity takes one out again, leaving
+        alone a set the project wrote or changed, or one projectRulesMustPass
+        names, unless -Force.
 
   FOR AI ASSISTANTS
     Read CONVENTIONS.md in the project root first, if there is one. Its
