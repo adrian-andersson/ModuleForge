@@ -54,6 +54,7 @@ function Get-MFFolderItemDetails
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFDynamicCodeScriptBlock', '', Justification = "Builds the script block from ModuleForge's own resource/scriptBlocks/Get-MFFolderItemDetails.scriptblock.ps1, which ships with the module, so it can run in parallel jobs")]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Plural Details reflects multiple attributes returned and improves clarity.')]
     PARAM(
         #Path to source folder.
@@ -106,6 +107,7 @@ function Get-MFFolderItemDetails
         $job|Wait-Job|out-null
         write-verbose 'Retrieving output and returning result'
         $jobErrors = $null
+        #The job's errors are collected in jobErrors and thrown together below, rather than written one by one as they arrive
         $output = Receive-Job -Job $job -ErrorVariable jobErrors -ErrorAction SilentlyContinue
         $jobState = $job.State
         remove-job -job $job

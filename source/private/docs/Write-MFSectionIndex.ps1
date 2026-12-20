@@ -31,6 +31,7 @@ function Write-MFSectionIndex
         $ChildLinks
     )
     process{
+        Write-Verbose "Writing section index '$Title' to $FilePath"
         $lines = [System.Collections.Generic.List[string]]::new()
         $lines.Add('---')
         $lines.Add('layout: default')

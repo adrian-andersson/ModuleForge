@@ -67,7 +67,7 @@ function Get-MFLatestSemverFromBuildManifest
             {
                 throw "Unable to find config file at: $configPath"
             }
-            $config = import-clixml $configPath -erroraction stop
+            $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
             $moduleName = $config.moduleName
         }else{
             $moduleName = $ModuleNameOverride
@@ -89,7 +89,7 @@ function Get-MFLatestSemverFromBuildManifest
 
         write-verbose 'Try and import manifest as datafile'
         try{
-            $manifest = Import-PowerShellDataFile -Path $ManifestPath
+            $manifest = Import-PowerShellDataFile -Path $ManifestPath -ErrorAction Stop
         }catch{
             throw 'Manifest was found but unable to import as PSDataFile'
         }

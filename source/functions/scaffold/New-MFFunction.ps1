@@ -192,7 +192,7 @@ function New-MFFunction
         {
             throw "No moduleForgeConfig.xml in $ModulePath. Run this from the root of a ModuleForge project, or use -ModulePath"
         }
-        $config = Import-Clixml -Path $configPath
+        $config = Read-MFProjectConfig -Path $configPath
 
         #Exported functions go in the project's preferred folder. The build reads both. Configs made before the setting existed use functions
         $preferredPublic = if($config.preferredPublicFolder){ "$($config.preferredPublicFolder)" }else{ 'Functions' }

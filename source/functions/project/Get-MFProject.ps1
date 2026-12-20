@@ -128,6 +128,7 @@ function Get-MFProject
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFDynamicCodePath', '', Justification = "Runs ModuleForge's own resource/scripts/Invoke-MFModuleAudit.ps1, which ships with the module")]
     [OutputType([PSCustomObject])]
     PARAM(
         #Root path of the module. Searches upward from the current working directory if not supplied

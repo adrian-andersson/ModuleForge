@@ -95,7 +95,7 @@ function Build-MFProject
             throw "Unable to find config file at: $configPath"
         }
 
-        $config = import-clixml -LiteralPath $configPath -erroraction stop
+        $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
 
         if(!$config)
         {
@@ -112,115 +112,18 @@ function Build-MFProject
         #Reference version as a string
         $VersionString = $Version.tostring()
 
-        write-verbose 'Checking for a build and module folder'
-        $buildFolder = join-path -path $ModulePath -childPath 'build'
-        if(!(test-path -LiteralPath $buildFolder))
-        {
-            write-verbose "Build folder not found at: $($buildFolder), creating"
-            try{
-                #Save to var to lose the output
-                $null = new-item -ItemType Directory -Path $buildFolder -ErrorAction Stop
-            }catch{
-                throw 'Unable to create build folder'
-            }
-        }
+        $moduleOutputFolder = Initialize-MFBuildFolder -ModulePath $ModulePath -ModuleName $config.moduleName
 
-        $moduleOutputFolder = join-path -path $buildFolder -ChildPath $($config.moduleName)
-
-        #A last guard before anything is deleted: the module folder must sit directly inside the build folder.
-        #GetFullPath resolves any . or .. the name check missed, without needing either folder to exist
-        $fullBuildFolder = [IO.Path]::GetFullPath($buildFolder).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-        $fullModuleFolder = [IO.Path]::GetFullPath($moduleOutputFolder).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-        if([IO.Path]::GetDirectoryName($fullModuleFolder) -ne $fullBuildFolder)
-        {
-            throw "The module folder, $fullModuleFolder, isn't directly inside the build folder, $fullBuildFolder, so the build won't create or delete it"
-        }
-
-        if(!(test-path -LiteralPath $moduleOutputFolder))
-        {
-            write-verbose "Module folder not found at: $($moduleOutputFolder), creating"
-            try{
-                $null = new-item -ItemType Directory -Path $moduleOutputFolder -ErrorAction Stop
-            }catch{
-                throw 'Unable to create Module folder'
-            }
-        }else{
-            write-verbose "Module folder found at: $($moduleOutputFolder), need to replace"
-            try{
-                #-LiteralPath, so nothing in the path is read as a wildcard
-                remove-item -LiteralPath $moduleOutputFolder -force -Recurse
-                #Windows can hold a brief lock on the folder after remove-item returns. Poll until it
-                #clears (usually near-instant) rather than blindly sleeping a fixed couple of seconds.
-                $waitUntil = (get-date).AddSeconds(5)
-                while((test-path -LiteralPath $moduleOutputFolder) -and (get-date) -lt $waitUntil)
-                {
-                    start-sleep -Milliseconds 100
-                }
-                #Save to var to lose the output. More efficient than |out-null
-                $null = new-item -ItemType Directory -Path $moduleOutputFolder -ErrorAction Stop
-            }catch{
-                throw 'Unable to recreate Module folder'
-            }
-        }
-
-        #Capture the ModuleForge version (including any prerelease label) and the SHA256 of the ModuleForge
-        #psd1/psm1 used for this build. The prerelease label lives in PrivateData.PSData.Prerelease because a
-        #manifest ModuleVersion cannot hold a SemVer prerelease tag, so get-module's .Version alone drops it.
-        #The hashes provide build provenance - they match the SHA256 checksums published on the corresponding
-        #ModuleForge GitHub release, letting a consumer verify which ModuleForge build produced this module.
+        #The ModuleForge that built this, its hashes and the CI run, for the psm1 header and the manifest.
         #Suppressed entirely (header and manifest keys) when -NoBuildProvenance is set.
         if($NoBuildProvenance)
         {
             write-verbose 'NoBuildProvenance set; skipping ModuleForge build provenance'
-            $moduleHeader = $null
+            $buildProvenance = $null
         }else{
-            $moduleForgeDetails = (get-module 'ModuleForge' |Sort-Object -Property Version -Descending|select-object -First 1)
-            if($moduleForgeDetails)
-            {
-                $mfVersion = $moduleForgeDetails.version.tostring()
-                $mfPrerelease = $moduleForgeDetails.PrivateData.PSData.Prerelease
-                if($mfPrerelease)
-                {
-                    $mfVersion = "$mfVersion-$mfPrerelease"
-                }
-                #Hash the ModuleForge psd1/psm1 from the loaded module base. Guard each so a hashing failure
-                #(e.g. an unusual module layout) degrades to 'unknown' rather than failing the build.
-                $mfPsd1Path = join-path -path $moduleForgeDetails.ModuleBase -ChildPath 'ModuleForge.psd1'
-                $mfPsm1Path = join-path -path $moduleForgeDetails.ModuleBase -ChildPath 'ModuleForge.psm1'
-                $mfPsd1Hash = if(test-path $mfPsd1Path){(Get-FileHash -Path $mfPsd1Path -Algorithm SHA256).Hash.ToLower()}else{'unknown'}
-                $mfPsm1Hash = if(test-path $mfPsm1Path){(Get-FileHash -Path $mfPsm1Path -Algorithm SHA256).Hash.ToLower()}else{'unknown'}
-            }else{
-                $mfVersion = 'unknown'
-                $mfPsd1Hash = 'unknown'
-                $mfPsm1Hash = 'unknown'
-            }
-
-            #Single timestamp shared by the psm1 header and the manifest provenance block. With its UTC offset, as CI
-            #runners use UTC and local builds use local time, so the same text could otherwise mean different times
-            $mfBuildDate = get-date -format 'yyyy-MM-ddTHH:mm:sszzz'
-            #The CI run and commit this was built from, so the module can be traced back to them once installed.
-            #Nothing outside GitHub Actions or Azure Pipelines, so local builds don't record any of this.
-            #The project's sourceProvenance setting decides how much: Auto (the default, and for configs made before
-            #the setting existed), Full, Minimal or None. A private repository isn't named in the module unless it asks
-            $sourceProvenance = if($config.sourceProvenance){ "$($config.sourceProvenance)" }else{ 'Auto' }
-            if($sourceProvenance -notin 'Auto','Full','Minimal','None')
-            {
-                throw "sourceProvenance in $ConfigFile is '$sourceProvenance'. It should be Auto, Full, Minimal or None. Set it with Update-MFProject -SourceProvenance"
-            }
-            $ciProvenance = if($sourceProvenance -ne 'None'){ Get-MFCIProvenance -Detail $sourceProvenance }else{ write-verbose 'sourceProvenance is None, so no CI source is recorded' }
-            $ciHeader = if($ciProvenance){ ($ciProvenance.GetEnumerator().ForEach{ "`n`tSource $($_.Key): $($_.Value)" }) -join '' }
-            $moduleHeader = "<#`nModule built with ModuleForge`n`t ModuleForge Version: $mfVersion`n`tModuleForge psd1 SHA256: $mfPsd1Hash`n`tModuleForge psm1 SHA256: $mfPsm1Hash`n`tBuildDate: $mfBuildDate$ciHeader`n#>"
+            $buildProvenance = Get-MFBuildProvenance -Config $config -ConfigFile $ConfigFile
         }
         $sourceFolder = join-path -path $ModulePath -childPath 'source'
-
-        #What folders do we need to copy the files contents of
-        [array]$copyFolders = @('resource','bin')
-
-        $scriptsToProcess = New-Object System.Collections.Generic.List[string]
-        $functionsToExport = New-Object System.Collections.Generic.List[string]
-        $aliasesToExport = New-Object System.Collections.Generic.List[string]
-        #$DscResourcesToExport = New-Object System.Collections.Generic.List[string] #No Dsc Support presently
-
     }
     
     process{
@@ -235,22 +138,11 @@ function Build-MFProject
 
         write-verbose "Will create module in:`n`t`t$moduleOutputFolder;`n`t`tModule Filename: $moduleFileShortname ;`n`t`tManifest Filename: $manifestFileShortname "
 
-        #References for external files, if needed
-        $classesFileShortname = "$($config.moduleName).Classes.ps1"
-        $classesFile = join-path -path $moduleOutputFolder -ChildPath $classesFileShortname
-
-        $validatorsFileShortname = "$($config.moduleName).Validators.ps1"
-        $validatorsFile = join-path -path $moduleOutputFolder -ChildPath $validatorsFileShortname
-
-        $enumsFileShortname = "$($config.moduleName).Enums.ps1"
-        $enumsFile = join-path -path $moduleOutputFolder -ChildPath $enumsFileShortname
-
-        
         #Start creating the moduleFile
-        if($moduleHeader)
+        if($buildProvenance)
         {
             write-verbose 'Adding Header Comment'
-            $moduleHeader|out-file -LiteralPath $moduleFile -Force
+            $buildProvenance.Header|out-file -LiteralPath $moduleFile -Force
         }else{
             #No provenance header (-NoBuildProvenance); still need to initialise/overwrite the module file
             write-verbose 'Skipping header comment; initialising empty module file'
@@ -289,189 +181,10 @@ function Build-MFProject
         Write-Information "File Dependency Tree:`n`n$($(get-mfdependencyTree ($folderItemDetails|Select-Object relativePath,dependencies)) -join "`n")`n" -tags 'DependencyTree'
         #Start compiling the module file and associated content
         write-verbose "`n`n`n==========================================`n`n"
-        write-verbose 'Starting module Compile'
-        write-debug 'Starting module Compile'
-        foreach($item in $folderItemDetails)
-        {
-            switch($item.group)
-            {
-                'dscClasses' {
-                    Write-Information "Processing $($item.name) as a DSCClass" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as a DSCClass"
-                    throw 'DSC Classes currently not supported, sorry!'
-                }
-
-                #Exported functions, from source/functions or source/public
-                { $_ -in 'functions','public' } {
-                    Write-Information "Processing $($item.name) as a Function" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as a Function"
-
-                    $item.content|out-file -LiteralPath $moduleFile -Append
-                    
-                    $item.functionDetails.functionName.forEach{
-                        write-verbose "Adding $_ as functionToExport"
-                        $functionsToExport.add($_)
-                    }
-
-                    $item.functionDetails.aliases.forEach{
-                        write-verbose "Adding $_ as aliasToExport"
-                        $aliasesToExport.add($_)
-                    }
-
-                    #Set-Alias or New-Alias at the top of the file, which the psm1 runs at load time
-                    $item.ScriptLevelAliases.forEach{
-                        if($_.Name)
-                        {
-                            write-verbose "Adding $($_.Name) as aliasToExport, from $($_.Text)"
-                            $aliasesToExport.add($_.Name)
-                        }else{
-                            write-warning "$($item.name) creates an alias whose name is only known at runtime, so it will not be exported: $($_.Text). Use a literal name, or [Alias()] on the function"
-                        }
-                    }
-
-                }
-
-                'enums' {
-                    Write-Information "Processing $($item.name) as a Enum" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as an Enum"
-
-                    if($ExportEnums -and !$NoExternalFiles){
-                        write-verbose 'Exporting enum content to external enum file'
-                        $item.content|Out-file -LiteralPath $enumsFile -Append
-
-                        if($enumsFileShortname -notIn $scriptsToProcess)
-                        {
-                            $scriptsToProcess.Add($enumsFileShortname)
-                        }
-                    }else{
-                        write-verbose 'Exporting enum content to module file'
-                        $item.content|out-file -LiteralPath $moduleFile -Append
-
-                    }
-                }
-
-                'validationClasses' {
-                    Write-Information "Processing $($item.name) as a ValidationClass" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as ValidationClass"
-
-                    if($NoExternalFiles)
-                    {
-                        write-verbose 'No ExternalFiles flag set'
-                        write-warning 'By setting NoExternalFiles with files in the validationClasses folder, you run the risk of your validator class objects not loading correctly.'
-                        write-warning 'If your module has DSC Classes, the NoExternalFiles switch will be forced. Avoid using custom validators with DSC Modules for predictable results'
-                        write-verbose 'Exporting validator content to external module file'
-                        $item.content|out-file -LiteralPath $moduleFile -append
-                    }else{
-                        write-verbose 'Exporting validator content to external validators file'
-                        $item.content|Out-file -LiteralPath $validatorsFile -Append
-                        if($validatorsFileShortname -notIn $scriptsToProcess)
-                        {
-                            $scriptsToProcess.Add($validatorsFileShortname)
-                        }
-
-                    }
-                }
-
-                'classes' {
-                    Write-Information "Processing $($item.name) as a Class" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as Class"
-
-                    if($ExportClasses -and !$NoExternalFiles){
-                        write-verbose 'Exporting classes content to external classes file'
-                        $item.content|Out-file -LiteralPath $classesFile -Append
-
-                        if($classesFileShortname -notIn $scriptsToProcess)
-                        {
-                            $scriptsToProcess.Add($classesFileShortname)
-                        }
-
-                    }else{
-                        write-verbose 'Exporting classes content to external module file'
-                        $item.content|out-file -LiteralPath $moduleFile -append
-                    }
-
-                }
-
-                'private' {
-                    Write-Information "Processing $($item.name) as a Private (Non Exported) Function" -tags 'FilesProcessed'
-                    write-verbose "Processing $($item.name) as a Private (Non Exported) Function"
-
-                    $item.content|out-file -LiteralPath $moduleFile -Append
-                }
-
-                Default {
-                    write-warning "$($item.group) grouptype is unknown. Uncertain how to handle file: $($item.name). Will be skipped"
-                }
-
-            }
-        }
-
-        write-verbose 'Finished compiling module file'
+        $exports = Write-MFBuildModuleContent -Item $folderItemDetails -ModuleFile $moduleFile -ModuleOutputFolder $moduleOutputFolder -ModuleName $config.moduleName -ExportClasses:$ExportClasses -ExportEnums:$ExportEnums -NoExternalFiles:$NoExternalFiles
         write-verbose "`n`n`n==========================================`n`n"
 
-
-
-        foreach($folder in $copyFolders)
-        {
-
-            write-verbose "Processing folder for content copy: $folder"
-
-            $fullFolderPath = join-path -path $sourceFolder -ChildPath $folder
-            $folderItems = @(get-mfFolderItems -path $fullFolderPath)
-            if($folderItems.count -ge 1) #Now we are on PS7 we don't need to worry about measure-object
-            {
-                write-verbose "$($folderItems.Count) Files found, need to copy"
-                $destinationFolder = join-path -path $moduleOutputFolder -childPath $folder
-                write-verbose "Destination Path will be: $destinationFolder"
-                if(!(test-path -LiteralPath $destinationFolder))
-                {
-                    try{
-                        $null = new-item -ItemType Directory -Path $destinationFolder -ErrorAction Stop
-                        write-verbose 'Created Destination Folder'
-                    }catch{
-                        throw "Unable to make directory for: $destinationFolder"
-                    }
-                }
-                #Make null = to suppress the object output
-                $null = get-mfFolderItems -path $fullFolderPath -destination $destinationFolder -copy
-
-                Write-Information "Copied $folder, containing $($folderItems.Count) items, to the module" -tags 'FoldersCopied'
-            }
-        }
-
-        #About topics: each culture folder in source/about, such as en-US, goes beside the manifest, where Get-Help looks.
-        #PowerShell falls back to en-US for a culture with no folder of its own, so en-US alone serves everyone
-        $aboutFolder = join-path -path $sourceFolder -ChildPath 'about'
-        foreach($cultureFolder in @(Get-ChildItem -LiteralPath $aboutFolder -Directory -ErrorAction Ignore))
-        {
-            $culture = try{ [cultureinfo]::GetCultureInfo($cultureFolder.Name, $true) }catch{ $null }
-            #With invariant globalization, as slim Linux containers often run, .NET knows no cultures at all, so check the
-            #name's shape instead: en-US, de-DE, zh-Hans-CN, in the case Linux needs
-            if(!$culture -and $cultureFolder.Name -cmatch '^[a-z]{2,3}(-[A-Z][a-z]{3})?(-([A-Z]{2}|\d{3}))?$')
-            {
-                $culture = [PSCustomObject]@{ Name = $cultureFolder.Name }
-            }
-            if(!$culture -or !$culture.Name)
-            {
-                Write-Warning "source/about/$($cultureFolder.Name) isn't named for a culture, such as en-US, so its help isn't added to the module"
-                continue
-            }
-            #Linux and macOS match the folder name's case, so en-us would never be found there
-            if($culture.Name -cne $cultureFolder.Name)
-            {
-                Write-Warning "source/about/$($cultureFolder.Name) should be named $($culture.Name), as Linux and macOS only find help in a folder named exactly that, so its help isn't added to the module"
-                continue
-            }
-            $aboutItems = @(get-mfFolderItems -path $cultureFolder.FullName)
-            if($aboutItems.Count -lt 1){ continue }
-            $destinationFolder = join-path -path $moduleOutputFolder -childPath $cultureFolder.Name
-            if(!(test-path -LiteralPath $destinationFolder))
-            {
-                $null = new-item -ItemType Directory -Path $destinationFolder -ErrorAction Stop
-            }
-            $null = get-mfFolderItems -path $cultureFolder.FullName -destination $destinationFolder -copy
-            Write-Information "Copied $($aboutItems.Count) about topic files for $($cultureFolder.Name) to the module" -tags 'FoldersCopied'
-        }
+        Copy-MFBuildContent -SourceFolder $sourceFolder -ModuleOutputFolder $moduleOutputFolder
 
         write-verbose 'Building Manifest'
         #Manifest Base
@@ -489,7 +202,7 @@ function Build-MFProject
             #Explicit lists rather than New-ModuleManifest's '*', so the manifest names what it exports
             #New-ModuleManifest writes an empty VariablesToExport as a commented line, which exports nothing
             VariablesToExport = [string[]]@()
-            AliasesToExport = [string[]]@($aliasesToExport.ToArray() | Sort-Object -Unique)
+            AliasesToExport = [string[]]@($exports.AliasesToExport | Sort-Object -Unique)
         }
 
         if($ReleaseNotes)
@@ -548,25 +261,25 @@ function Build-MFProject
                 write-warning 'PrivateData already has a ModuleForge key in moduleForgeConfig.xml. It is replaced by the ModuleForge build provenance'
             }
             $provenance = [ordered]@{
-                Version    = $mfVersion
-                Psd1SHA256 = $mfPsd1Hash
-                Psm1SHA256 = $mfPsm1Hash
-                BuildDate  = $mfBuildDate
+                Version    = $buildProvenance.Version
+                Psd1SHA256 = $buildProvenance.Psd1SHA256
+                Psm1SHA256 = $buildProvenance.Psm1SHA256
+                BuildDate  = $buildProvenance.BuildDate
             }
-            if($ciProvenance)
+            if($buildProvenance.Source)
             {
-                $provenance.Source = $ciProvenance
+                $provenance.Source = $buildProvenance.Source
             }
             $splatManifest.PrivateData.ModuleForge = $provenancePlaceholder
         }
 
         #FunctionsToExport
-        if($functionsToExport.count -ge 1)
+        if($exports.FunctionsToExport.count -ge 1)
         {
 
-            write-verbose "Making these functions public: $($functionsToExport.ToArray() -join ',')"
+            write-verbose "Making these functions public: $($exports.FunctionsToExport -join ',')"
             #I'm not sure why, but the export of this is not an actual array. In the PSD1 it wont have the @(). I tried to force it unsuccessfully
-            [array]$splatManifest.FunctionsToExport = [array]$functionsToExport.ToArray()
+            [array]$splatManifest.FunctionsToExport = [array]$exports.FunctionsToExport
         }else{
             write-warning 'No public functions'
             [array]$splatManifest.FunctionsToExport = [array]@()
@@ -575,7 +288,7 @@ function Build-MFProject
         #Check the build against the source, read separately, so a file left out can't ship.
         #Pester has already passed by this point, so this is the last thing that can stop it
         write-verbose 'Checking every source function is in the module, and every public function is exported'
-        $missingFunctions = Get-MFMissingBuildFunction -SourcePath $sourceFolder -ModuleFile $moduleFile -FunctionsToExport $functionsToExport.ToArray()
+        $missingFunctions = Get-MFMissingBuildFunction -SourcePath $sourceFolder -ModuleFile $moduleFile -FunctionsToExport $exports.FunctionsToExport
         if($missingFunctions)
         {
             $missingText = $missingFunctions.ForEach{ "  $($_.Function) ($($_.File)): $($_.Problem)" } -join "`n"
@@ -584,10 +297,10 @@ function Build-MFProject
 
         #If we are exporting any of our enums, classes, validators into the Global Scope, we should do it here.
         # Ideally in the future a module manifest would have ClassesToExport, EnumsToExport - but I'm not gonna hold my breath for that
-        if($scriptsToProcess.count -ge 1)
+        if($exports.ScriptsToProcess.count -ge 1)
         {
-            write-verbose "Scripts to process on module load: $($scriptsToProcess.ToArray() -join ',')"
-            $splatManifest.ScriptsToProcess = [array]$scriptsToProcess.ToArray()
+            write-verbose "Scripts to process on module load: $($exports.ScriptsToProcess -join ',')"
+            $splatManifest.ScriptsToProcess = [array]$exports.ScriptsToProcess
         }else{
             write-verbose 'No scripts to process on module load'
         }
@@ -627,6 +340,7 @@ function Build-MFProject
                 New-ModuleManifest @splatManifest
                 Move-Item -LiteralPath $stagedManifest -Destination $manifestFile -Force
             }finally{
+                #Clean-up of the staging folder, which may not exist if the manifest step failed, so an error here would hide that one
                 Remove-Item -LiteralPath (Split-Path -Path $stagedManifest -Parent) -Recurse -Force -ErrorAction Ignore
             }
         }else{
@@ -635,20 +349,7 @@ function Build-MFProject
 
         if(!$NoBuildProvenance)
         {
-            write-verbose 'Writing the ModuleForge build provenance section into the manifest'
-            $manifestText = Get-Content -LiteralPath $manifestFile -Raw
-            $placeholderPattern = "(?m)^(?<indent>[ \t]*)ModuleForge = '$provenancePlaceholder'[ \t]*\r?$"
-            $placeholderMatch = [regex]::Match($manifestText, $placeholderPattern)
-            if(!$placeholderMatch.Success)
-            {
-                throw 'Unable to find where to write the ModuleForge build provenance in the manifest'
-            }
-            $newline = if($manifestText.Contains("`r`n")){ "`r`n" }else{ "`n" }
-            $section = (Format-MFManifestBlock -Name 'ModuleForge' -Data $provenance -Indent $placeholderMatch.Groups['indent'].Value) -replace "`n",$newline
-            $manifestText = $manifestText.Remove($placeholderMatch.Index, $placeholderMatch.Length).Insert($placeholderMatch.Index, $section)
-            Set-Content -LiteralPath $manifestFile -Value $manifestText -NoNewline -Encoding utf8
-            #Stop rather than publish a manifest that doesn't load
-            $null = Import-PowerShellDataFile -LiteralPath $manifestFile -ErrorAction Stop
+            Write-MFManifestProvenance -ManifestFile $manifestFile -Placeholder $provenancePlaceholder -Provenance $provenance
         }
         Write-Information 'Created Module Manifest' -tags 'CreatedModuleManifest'
     }

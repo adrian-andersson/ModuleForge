@@ -13,6 +13,8 @@ BeforeAll{
 
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
+        'Save-MFProjectConfig.ps1'
         'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'

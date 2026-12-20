@@ -117,7 +117,7 @@ function Add-MFRepositoryXmlData
 
             
 
-            $nuSpecXml = new-object -TypeName XML
+            $nuSpecXml = [xml]::new()
             $nuSpecXml.Load($nuSpec.FullName)
 
             #Repository Element
@@ -176,6 +176,7 @@ function Add-MFRepositoryXmlData
         if($removeExtractionPath)
         {
             write-verbose "Removing extraction path: $ExtractionPath"
+            #Best-effort clean-up of a temporary folder: a leftover is harmless, and an error here would hide the result
             remove-item -LiteralPath $ExtractionPath -Recurse -Force -ErrorAction SilentlyContinue
         }
 

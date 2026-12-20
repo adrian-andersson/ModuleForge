@@ -16,6 +16,8 @@ BeforeAll{
     . $fileName
     #Add-MFProjectRules makes each test project's rule sets, and Update-MFProject changes projectRulesMustPass
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
+        'Save-MFProjectConfig.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateCatalog.ps1'

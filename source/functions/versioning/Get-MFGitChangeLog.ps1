@@ -238,7 +238,7 @@ function Get-MFGitChangeLog
             if($configPath -and (Test-Path -LiteralPath $configPath))
             {
                 try{
-                    $config = Import-Clixml -LiteralPath $configPath
+                    $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
                     if(!$PSBoundParameters.ContainsKey('Attribution')){ $Attribution = [bool]($config.changelogAttribution -eq $true) }
                     if(!$PSBoundParameters.ContainsKey('ProjectUri')){ $ProjectUri = "$($config.projectUri)" }
                     $projectTypes = $config.changeLogTypes

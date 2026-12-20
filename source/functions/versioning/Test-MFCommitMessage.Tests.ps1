@@ -11,12 +11,14 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
         'Get-MFProjectRoot.ps1'
         'Get-MFChangeLogPrefix.ps1'
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFGitCommit.ps1'
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
+        'Get-MFReleasedFunctionName.ps1'
         'ConvertTo-MFJson.ps1'
     )
     $dependencies.ForEach{ . $_ }

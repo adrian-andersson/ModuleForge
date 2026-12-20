@@ -31,6 +31,7 @@ function Add-MFJtdFrontMatter
         [string]$GrandParent
     )
     process{
+        Write-Verbose "Adding front matter to $FilePath, titled '$Title'"
         $existing = Get-Content $FilePath -Raw -ErrorAction SilentlyContinue
         if(-not $existing){ return }
 

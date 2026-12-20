@@ -195,68 +195,15 @@ function Write-MFModuleDocs
             write-warning "PlatyPS generated $($generatedPages.Count) pages for the $exportedCount functions $($module.Name) exports"
         }
 
-        # Post-process every generated function page:
-        #   - merge JTD front matter with the existing PlatyPS front matter
-        #   - strip the ProgressAction parameter section (PS7 noise)
-        #   - give the default parameter set a readable heading
-        #PlatyPS front matter to drop: title clashes with the JTD title, and ms.date and Locale change with the
-        #day and the machine, which would rewrite every page on every run
-        $droppedPlatyKeys = 'title','ms.date','Locale'
+        # Turn every generated function page into a Just The Docs page
         $functionsNavTitle = ConvertTo-MFNavTitle -FolderName $FunctionsFolder
         write-verbose "Injecting JTD front matter into function pages (parent: '$functionsNavTitle')"
 
         foreach($funcFile in (Get-ChildItem $functionsFullPath -Filter '*.md' | Where-Object {$_.Name -ne 'index.md'}))
         {
+            Write-Verbose "Adding front matter to $($funcFile.Name)"
             $rawContent = Get-Content $funcFile.FullName -Raw
-
-            # Parse and normalise the existing PlatyPS front matter
-            $existingFm  = ''
-            $bodyContent = $rawContent
-            if($rawContent -match '(?s)^---\r?\n(.*?)\r?\n---\r?\n')
-            {
-                #Take both from $Matches first, as the -match in the filter below replaces it
-                $bodyContent = $rawContent.Substring($Matches[0].Length)
-                $platyFmLines = ($Matches[1] -replace '\r\n', "`n") -split "`n"
-                $existingFm  = ($platyFmLines | Where-Object {
-                    !($_ -match '^([^:]+):' -and $Matches[1].Trim() -in $droppedPlatyKeys)
-                }) -join "`n"
-            }
-
-            # Derive the page title from the H1 heading
-            $pageTitle = $funcFile.BaseName
-            if($bodyContent -match '(?m)^# (.+)')
-            {
-                $pageTitle = $Matches[1].Trim()
-            }
-
-            # Strip the ProgressAction parameter section line-by-line
-            $bodyLines        = $bodyContent -split '(?:\r?\n)'
-            $filteredLines    = [System.Collections.Generic.List[string]]::new()
-            $inProgressAction = $false
-            foreach($line in $bodyLines)
-            {
-                if($line -match '^### -ProgressAction')
-                {
-                    $inProgressAction = $true
-                    continue
-                }
-                if($inProgressAction -and $line -match '^### ')
-                {
-                    $inProgressAction = $false
-                }
-                if($line -match '^### __AllParameterSets\s*$')
-                {
-                    $line = '### All parameter sets'
-                }
-                if(-not $inProgressAction){ $filteredLines.Add($line) }
-            }
-            $cleanBody = $filteredLines -join "`n"
-
-            # Build merged front matter: JTD fields first, then original PlatyPS fields
-            $jtdFields = "layout: default`ntitle: $pageTitle`nparent: $functionsNavTitle"
-            $mergedFm  = if($existingFm){"$jtdFields`n$existingFm"}else{$jtdFields}
-
-            "---`n$mergedFm`n---`n$cleanBody" | Out-File $funcFile.FullName -Force
+            ConvertTo-MFFunctionDocPage -Content $rawContent -Parent $functionsNavTitle -FallbackTitle $funcFile.BaseName | Out-File $funcFile.FullName -Force
         }
 
         # Create the functions/index.md parent page with a full child link list
@@ -307,92 +254,14 @@ function Write-MFModuleDocs
         # inject JTD front matter + create parent index pages wherever they are missing.
         if($StampAllDocs)
         {
-            write-verbose 'StampAllDocs: scanning docs folder'
-            $otherDirs = Get-ChildItem $DocsFullPath -Directory | Where-Object {$_.Name -ne $FunctionsFolder}
+            Add-MFDocsFrontMatter -DocsPath $DocsFullPath -FunctionsFolder $FunctionsFolder
+        }
 
-            foreach($sectionDir in $otherDirs)
-            {
-                # Skip directories that contain no markdown content at any depth
-                $allMd = @(Get-ChildItem $sectionDir.FullName -Filter '*.md' -Recurse -ErrorAction SilentlyContinue)
-                if(-not $allMd -or $allMd.Count -eq 0)
-                {
-                    write-verbose "StampAllDocs: skipping '$($sectionDir.Name)'  - no markdown files"
-                    continue
-                }
-
-                $sectionTitle  = ConvertTo-MFNavTitle -FolderName $sectionDir.Name
-                write-verbose "StampAllDocs: section '$sectionTitle'"
-
-                $directMdFiles = Get-ChildItem $sectionDir.FullName -Filter '*.md' | Where-Object {$_.Name -ne 'index.md'}
-                $childSubDirs  = Get-ChildItem $sectionDir.FullName -Directory -ErrorAction SilentlyContinue |
-                                    Where-Object {@(Get-ChildItem $_.FullName -Filter '*.md' -ErrorAction SilentlyContinue).Count -gt 0}
-
-                # Non-destructively stamp direct child pages
-                foreach($mdFile in $directMdFiles)
-                {
-                    if(!(Test-MFHasJtdFrontMatter -FilePath $mdFile.FullName))
-                    {
-                        $h1    = Get-MFH1FromFile -FilePath $mdFile.FullName
-                        $title = if($h1){ $h1 }else{ $mdFile.BaseName }
-                        Add-MFJtdFrontMatter -FilePath $mdFile.FullName -Title $title -Parent $sectionTitle
-                        write-verbose "StampAllDocs: stamped '$($mdFile.Name)'"
-                    }else{
-                        write-verbose "StampAllDocs: skipping '$($mdFile.Name)'  - already has JTD front matter"
-                    }
-                }
-
-                # Create or update the section index.md (only when JTD front matter is absent)
-                $sectionIndexPath = join-path $sectionDir.FullName 'index.md'
-                if(!(test-path $sectionIndexPath) -or !(Test-MFHasJtdFrontMatter -FilePath $sectionIndexPath))
-                {
-                    $childLinks = Get-MFChildLinkList -MdFiles $directMdFiles -SubDirs $childSubDirs
-                    Write-MFSectionIndex -FilePath $sectionIndexPath -Title $sectionTitle -ChildLinks $childLinks
-                    write-verbose "StampAllDocs: wrote index for '$sectionTitle'"
-                }else{
-                    write-verbose "StampAllDocs: skipping index for '$sectionTitle'  - already has JTD front matter"
-                }
-
-                # Process depth-2 subdirectories (grandchildren in JTD terms)
-                foreach($subDir in $childSubDirs)
-                {
-                    $subSectionTitle = ConvertTo-MFNavTitle -FolderName $subDir.Name
-                    write-verbose "StampAllDocs: sub-section '$subSectionTitle' (parent: '$sectionTitle')"
-
-                    $subMdFiles = Get-ChildItem $subDir.FullName -Filter '*.md' | Where-Object {$_.Name -ne 'index.md'}
-
-                    # Warn about depth-3+ folders  - JTD renders at most 3 sidebar levels
-                    $depth3Dirs = Get-ChildItem $subDir.FullName -Directory -ErrorAction SilentlyContinue
-                    if($depth3Dirs)
-                    {
-                        write-warning "StampAllDocs: '$($subDir.Name)' has sub-folders beyond depth 2  - JTD renders at most 3 sidebar levels. These will not be auto-stamped."
-                    }
-
-                    # Non-destructively stamp grandchild pages
-                    foreach($mdFile in $subMdFiles)
-                    {
-                        if(!(Test-MFHasJtdFrontMatter -FilePath $mdFile.FullName))
-                        {
-                            $h1    = Get-MFH1FromFile -FilePath $mdFile.FullName
-                            $title = if($h1){ $h1 }else{ $mdFile.BaseName }
-                            Add-MFJtdFrontMatter -FilePath $mdFile.FullName -Title $title -Parent $subSectionTitle -GrandParent $sectionTitle
-                            write-verbose "StampAllDocs: stamped '$($mdFile.Name)' (parent: '$subSectionTitle', grand_parent: '$sectionTitle')"
-                        }else{
-                            write-verbose "StampAllDocs: skipping '$($mdFile.Name)'  - already has JTD front matter"
-                        }
-                    }
-
-                    # Create or update the sub-section index.md
-                    $subIndexPath = join-path $subDir.FullName 'index.md'
-                    if(!(test-path $subIndexPath) -or !(Test-MFHasJtdFrontMatter -FilePath $subIndexPath))
-                    {
-                        $subChildLinks = Get-MFChildLinkList -MdFiles $subMdFiles -SubDirs @()
-                        Write-MFSectionIndex -FilePath $subIndexPath -Title $subSectionTitle -Parent $sectionTitle -ChildLinks $subChildLinks
-                        write-verbose "StampAllDocs: wrote index for '$subSectionTitle'"
-                    }else{
-                        write-verbose "StampAllDocs: skipping index for '$subSectionTitle'  - already has JTD front matter"
-                    }
-                }
-            }
+        # Version string  - include prerelease label when present
+        $moduleVersion = $module.Version.ToString()
+        if($module.PrivateData.PSData.Prerelease)
+        {
+            $moduleVersion += "-$($module.PrivateData.PSData.Prerelease)"
         }
 
         # Build the homepage (index.md)  - version-stamped intro with auto-discovered sections table
@@ -401,105 +270,13 @@ function Write-MFModuleDocs
             write-verbose 'Skipping Index File'
         }else{
             write-verbose 'Creating homepage index'
-
-            # Version string  - include prerelease label when present
-            $moduleVersion = $module.Version.ToString()
-            if($module.PrivateData.PSData.Prerelease)
-            {
-                $moduleVersion += "-$($module.PrivateData.PSData.Prerelease)"
-            }
-            $moduleDescription = $module.Description
-
-            $indexLines = [System.Collections.Generic.List[string]]::new()
-            $indexLines.Add('---')
-            $indexLines.Add('layout: default')
-            $indexLines.Add('title: Home')
-            $indexLines.Add('nav_order: 1')
-            $indexLines.Add('---')
-            $indexLines.Add('')
-            $indexLines.Add("# $ModuleName")
-            $indexLines.Add('')
-            $indexLines.Add("> Module version: $moduleVersion")
-            $indexLines.Add('')
-
-            if($moduleDescription)
-            {
-                $indexLines.Add($moduleDescription)
-                $indexLines.Add('')
-            }
-
-            if($IncludeChangeLog)
-            {
-                $indexLines.Add('[Change Log](./changeLog.md)')
-                $indexLines.Add('')
-            }
-
-            # Auto-discover sections from subdirectories of the docs folder
-            $sectionDirs = Get-ChildItem $DocsFullPath -Directory | Sort-Object Name
-            if($sectionDirs)
-            {
-                $indexLines.Add('## Sections')
-                $indexLines.Add('')
-                $indexLines.Add('| Section | |')
-                $indexLines.Add('| --- | --- |')
-
-                foreach($sDir in $sectionDirs)
-                {
-                    $sDirTitle     = ConvertTo-MFNavTitle -FolderName $sDir.Name
-                    $sDirIndexPath = join-path $sDir.FullName 'index.md'
-                    $sDirDesc      = ''
-
-                    # Read the first plain-text paragraph after the H1 of the section index
-                    if(test-path $sDirIndexPath)
-                    {
-                        $sDirLines = Get-Content $sDirIndexPath
-                        $fmCount   = 0
-                        $inFm      = $false
-                        $pastH1    = $false
-                        foreach($sLine in $sDirLines)
-                        {
-                            if($sLine -match '^---')
-                            {
-                                $fmCount++
-                                $inFm = $fmCount -lt 2
-                                continue
-                            }
-                            if($inFm){ continue }
-                            if($sLine -match '^# '){ $pastH1 = $true; continue }
-                            if($pastH1 -and $sLine.Trim() -ne '' -and $sLine -notmatch '^[#\-\|]')
-                            {
-                                $sDirDesc = $sLine.Trim()
-                                break
-                            }
-                        }
-                    }
-
-                    $indexLines.Add("| [$sDirTitle](./$($sDir.Name)/) | $sDirDesc |")
-                }
-            }
-
-            $indexPath = join-path $DocsFullPath 'index.md'
-            if(Test-Path $indexPath)
-            {
-                # Homepage already exists - only update the version line to preserve the
-                # hand-crafted sections table, root-level page links, and section names.
-                $existingIndexContent = Get-Content $indexPath -Raw
-                $updatedIndexContent  = $existingIndexContent -replace '(?m)^> Module version:.*$', "> Module version: $moduleVersion"
-                $updatedIndexContent | Out-File $indexPath -Force -NoNewline
-                write-verbose 'Homepage already exists - updated version line only'
-            }else{
-                # First run - generate the homepage from scratch
-                $indexLines -join "`n" | Out-File $indexPath -Force
-                write-verbose 'Generated new homepage'
-            }
+            Write-MFDocsHomePage -DocsPath $DocsFullPath -ModuleName $ModuleName -Version $moduleVersion -Description $module.Description -IncludeChangeLog:$IncludeChangeLog
         }
 
         if($LlmsTxt)
         {
             write-verbose 'Writing llms.txt and llms-full.txt'
-            $llmsVersion = $module.Version.ToString()
-            if($module.PrivateData.PSData.Prerelease){ $llmsVersion += "-$($module.PrivateData.PSData.Prerelease)" }
-            Write-MFLlmsTxt -DocsPath $DocsFullPath -ModuleName $ModuleName -Version $llmsVersion -Description $module.Description -FunctionsFolder $FunctionsFolder
+            Write-MFLlmsTxt -DocsPath $DocsFullPath -ModuleName $ModuleName -Version $moduleVersion -Description $module.Description -FunctionsFolder $FunctionsFolder
         }
     }
 

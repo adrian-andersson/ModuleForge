@@ -56,7 +56,7 @@ function Get-MFCheckSetting
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
-        $config = Import-Clixml -LiteralPath (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
+        $config = Read-MFProjectConfig -Path (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
         #A config saved from a hashtable reads back as one, whose names are its keys
         $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
         $setting = { param($Name, $Default) if($names -contains $Name -and $null -ne $config.$Name){ $config.$Name }else{ $Default } }

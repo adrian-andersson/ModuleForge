@@ -48,7 +48,7 @@ function Get-MFCommandPrefix
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
-        $config = Import-Clixml -LiteralPath (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
+        $config = Read-MFProjectConfig -Path (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
         $setting = "$($config.DefaultCommandPrefix)".Trim()
 
         $source = Join-Path -Path $ModulePath -ChildPath 'source'

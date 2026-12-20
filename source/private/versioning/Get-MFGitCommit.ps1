@@ -62,6 +62,7 @@ function Get-MFGitCommit
             foreach($merge in $merges)
             {
                 $hash, $parents, $subject = $merge -split $fieldSeparator, 3
+                Write-Verbose "Reading merge commit $hash"
                 $pullRequest = $null
                 if($subject -match '^Merge pull request #(?<number>\d+) '){
                     $pullRequest = [PSCustomObject]@{ Number = [int]$Matches.number; Source = 'GitHub' }

@@ -9,6 +9,7 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateCatalog.ps1'
@@ -18,6 +19,7 @@ BeforeAll{
         'Get-MFCheckSetting.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'Get-MFProjectTemplate.ps1'
+        'Update-MFConventionsBlock.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

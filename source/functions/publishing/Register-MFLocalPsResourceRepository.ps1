@@ -67,7 +67,7 @@ function Register-MFLocalPsResourceRepository
             if(!(test-path $repositoryLocation))
             {
                 try{
-                    $null = New-Item -ItemType Directory -Path $repositoryLocation
+                    $null = New-Item -ItemType Directory -Path $repositoryLocation -ErrorAction Stop
                     write-verbose 'Directory Created'
                 }Catch{
                     Throw 'Error creating directory'
@@ -81,7 +81,7 @@ function Register-MFLocalPsResourceRepository
             }
             write-verbose 'Registering resource repository'
             try{
-                Register-PSResourceRepository @registerSplat
+                Register-PSResourceRepository @registerSplat -ErrorAction Stop
             }catch{
                 throw 'Error creating temporary repository'
             }

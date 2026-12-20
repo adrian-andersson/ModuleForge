@@ -112,6 +112,7 @@ function Invoke-MFChildPowerShell
             #Stopped with Ctrl+C, the process is ended too, rather than left running the tests
             if($process -and !$process.HasExited){ $process.Kill($true) }
             if($process){ $process.Dispose() }
+            #Clean-up of temporary files, which may not have been written if the process didn't start
             Remove-Item -LiteralPath $scriptFile, $resultFile -ErrorAction Ignore
         }
     }

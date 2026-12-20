@@ -110,6 +110,7 @@ function Resolve-MFModuleCase
         }
         $moduleCandidates.forEach{
             $moduleFolderBasename = $(Get-Item $_).BaseName
+            #Cleared each time round, so the last module's values can't carry over. They don't exist the first time
             Remove-Variable latestVersion,modManifest,BaseFolderRefresh -ErrorAction Ignore
             #Whilst risky, this seems a good compromise. We need to find the latest version somehow
             Write-Verbose "Checking folder $_ for latest module version"

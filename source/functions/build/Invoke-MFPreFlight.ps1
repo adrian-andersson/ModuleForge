@@ -330,7 +330,6 @@ $failedTestLines = {
         $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
         $steps = @('ModuleForge','Templates','Commits','Tests','Lint','ProjectRules','Exceptions','Audit','Build','BuildTest','NextRelease','ReleaseNotes').Where({ $_ -notin $Skip })
-        $built = $null
         $failed = [Collections.Generic.List[string]]::new()
 
         #Each result as its check finishes, with how long it took, and the failures kept for -FailOnError. Paths in a
@@ -357,55 +356,23 @@ $failedTestLines = {
             if($Result.Status -eq 'Failed'){ $failed.Add($Result.Step) }
         }
 
-        if($RemoveSnapshots)
+        #-RemoveSnapshots runs no checks. -Snapshot checks the copy it makes, or nothing when it can't make one
+        if($RemoveSnapshots -or $Snapshot)
         {
             $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-            $found = @(Remove-MFPreFlightSnapshot -ProjectRoot $root -Stale -Confirm:$false)
-            $removed = $found.Where({ $_.Status -eq 'Removed' }).Count
-            $running = $found.Where({ $_.Status -eq 'Running' }).Count
-            $notRemoved = $found.Where({ $_.Status -eq 'Failed' }).Count
-            $summary = "Removed $removed snapshot$(if($removed -ne 1){ 's' }) left by a run that ended, and left $running whose run is still going$(if($notRemoved){ ". $notRemoved couldn't be removed" })"
-            & $emit (& $newResult 'Snapshot' $(if($notRemoved){ 'Warning' }else{ 'Passed' }) $summary @($found | ForEach-Object { "$($_.Status): $($_.Path)" })) $stopwatch.Elapsed
-            $steps = @()
-        }elseif($Snapshot){
-            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
-            $progress.Step = 'Snapshot'
-            & $showProgress -Force
-            $made = $null
-            try{
-                $made = New-MFPreFlightSnapshot -ProjectRoot $root -Confirm:$false -ErrorAction Stop
-            }catch{
-                $why = $_.Exception.Message
-            }
-            if(!$made)
-            {
-                & $emit (& $newResult 'Snapshot' 'Failed' "Snapshots aren't available for this project: $why. Nothing was checked, as -Snapshot never checks the project itself instead") $stopwatch.Elapsed
-                $steps = @()
-            }else{
-                #What was checked, so a result can be matched to the work it came from
-                $detail = @(
-                    $made.Copied | ForEach-Object { "Copied: $_" }
-                    $made.Removed | ForEach-Object { "Removed: $_" }
-                    $made.Links | ForEach-Object { "Linked: $_" }
-                    $made.Refused | ForEach-Object { "Not linked: $_" }
-                )
-                $onBranch = if($made.Branch){ " on $($made.Branch)" }
-                $summary = "Checking a snapshot of $($made.ShortCommit)$onBranch, with $(@($made.Copied).Count) uncommitted files copied and $(@($made.Removed).Count) removed. The project can be changed while the checks run"
-                $status = 'Passed'
-                if($made.Refused)
-                {
-                    $status = 'Warning'
-                    $summary += ". $(@($made.Refused).Count) links point outside the repository, so they aren't in the snapshot, and checks that need them may skip"
-                }
-                & $emit (& $newResult 'Snapshot' $status $summary $detail) $stopwatch.Elapsed
-                $snapshotInfo = $made
-                $root = $made.Path
+            if(!$RemoveSnapshots){ $progress.Step = 'Snapshot'; & $showProgress -Force }
+            $prepared = Get-MFPreFlightSnapshotResult -Root $root -NewResult $newResult -RemoveSnapshots:$RemoveSnapshots
+            & $emit $prepared.Result $stopwatch.Elapsed
+            if(!$prepared.Snapshot){ $steps = @() }
+            else{
+                $snapshotInfo = $prepared.Snapshot
+                $root = $snapshotInfo.Path
                 write-verbose "Checking the snapshot at $root"
             }
         }
 
         #The project's own prefixes, from its changeLogTypes, for the Commits check
-        $projectTypes = (Import-Clixml -LiteralPath (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
+        $projectTypes = (Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile)).changeLogTypes
         $changeSplat = if($projectTypes -is [hashtable]){ @{ Change = $projectTypes } }else{ @{} }
         $knownPrefixes = @(Get-MFChangeLogPrefix @changeSplat -WarningAction SilentlyContinue | ForEach-Object { $_.Prefix })
 
@@ -426,8 +393,18 @@ $failedTestLines = {
             if($lastTag){ @{ Base = $lastTag; From = "since $lastTag" } }else{ @{ Base = $null; From = 'since the first commit' } }
         }
 
+        #The run's shared state, for the checks in their own functions. The script blocks run there read $progress and
+        #$snapshotInfo from this function, as they're called from it
+        $context = @{
+            Root = $root; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes
+            ModuleForgeVersion = $moduleForgeVersion; KnownPrefixes = $knownPrefixes; Built = $null
+            NewResult = $newResult; Quote = $quote; GetSince = $getSince; Progress = $progress
+            OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines
+        }
+
         foreach($step in $steps)
         {
+            Write-Verbose "Preflight step: $step"
             $progress.Step = $step
             $progress.Index = $steps.IndexOf($step)
             $progress.Count = $steps.Count
@@ -437,445 +414,34 @@ $failedTestLines = {
             $stopwatch = [Diagnostics.Stopwatch]::StartNew()
             $stepResult = switch($step)
             {
-                'Templates' {
-                    #A failure here, such as a config the Project facts can't be read from, is this check's result, not the run's
-                    try{
-                        $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop)
-                    }catch{
-                        & $newResult $step 'Failed' "Couldn't check the templates: $($_.Exception.Message)"
-                        continue
-                    }
-                    $outdated = $templates.Where({ $_.Status -eq 'Outdated' }).Count
-                    $missing = $templates.Where({ $_.Status -eq 'Missing' }).Count
-                    $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
-                    $current = $templates.Where({ $_.Status -eq 'Current' }).Count
-                    $leftover = $templates.Where({ $_.Status -eq 'Leftover' }).Count
-                    $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised','Leftover' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$(if($_.Note){ ". $($_.Note)" })" })
-                    #A leftover .example changes nothing CI does, but it's clutter, and can be mistaken for the real workflow
-                    $leftoverText = if($leftover){ ", $leftover .example left from an earlier ModuleForge" }
-                    if($outdated -or $missing)
-                    {
-                        & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them" $attention
-                    }elseif($leftover){
-                        & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText. The Detail says what to do with each" $attention
-                    }else{
-                        & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
-                    }
-                }
-                'Commits' {
-                    try{
-                        Push-Location -LiteralPath $root
-                        $since = & $getSince
-                        $range = if($since.Base){ "$($since.Base)..HEAD" }
-                        $from = $since.From
-                        $commits = @(Get-MFGitCommit -Range $range)
-                        #Problems lose a commit from the release notes, so they're a Warning. Notes are only advice: a long
-                        #subject reads poorly as a line in the notes, but nothing is lost, so it doesn't change the status
-                        $problems = [Collections.Generic.List[string]]::new()
-                        $notes = [Collections.Generic.List[string]]::new()
-                        foreach($commit in $commits)
-                        {
-                            $subject = "$($commit.Subject)"
-                            $body = "$($commit.Body)"
-                            $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $body
-                            #Left out on purpose, as the changelog does, so not a problem
-                            if($read.Skipped){ continue }
-                            if(!$read.HasPrefix){ $problems.Add("$($commit.ShortHash) '$subject': no prefix, so it's left out of the release notes"); continue }
-                            #A breaking change is listed under Breaking Changes whatever its prefix, as the changelog does
-                            if(!$read.Breaking -and $read.Prefix -notin $knownPrefixes){ $problems.Add("$($commit.ShortHash) '$subject': $($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes. Get-MFGitPrefixHelp lists them"); continue }
-                            if($subject.Length -gt 120){ $notes.Add("$($commit.ShortHash) '$subject': $($subject.Length) characters. 120 or fewer reads better as a line in the release notes, with the detail in the commit's body") }
-                        }
-                        $noteSummary = if($notes.Count){ ", and $($notes.Count) with a long subject" }
-                        if(!$commits)
-                        {
-                            & $newResult $step 'Passed' "No commits $from"
-                        }elseif($problems.Count){
-                            & $newResult $step 'Warning' "$($problems.Count) of $($commits.Count) commits $from would be left out of the release notes, with no prefix this project knows$noteSummary" @($problems + $notes)
-                        }else{
-                            #Not 'each in the release notes', as known prefixes such as chore: are left out on purpose
-                            & $newResult $step 'Passed' "$($commits.Count) commits $from, each with a prefix this project knows$noteSummary" @($notes)
-                        }
-                    }catch{
-                        & $newResult $step 'Skipped' "Couldn't read the commits, as git couldn't read the history: $($_.Exception.Message)"
-                    }finally{
-                        Pop-Location
-                    }
-                }
+                'Templates' { Get-MFPreFlightTemplateResult -Context $context }
+                'Commits' { Get-MFPreFlightCommitResult -Context $context }
                 'NextRelease' {
                     try{
-                        $next = Get-MFNextRelease -ModulePath $root
+                        $next = Get-MFNextRelease -ModulePath $root -ErrorAction Stop
                         & $newResult $step 'Passed' $next.Summary $next
                     }catch{
                         & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
                     }
                 }
-                'ModuleForge' {
-                    $pinFile = Join-Path -Path $root -ChildPath 'BuildDependencies.psd1'
-                    $pin = if(Test-Path -LiteralPath $pinFile){ (Import-PowerShellDataFile -LiteralPath $pinFile).ModuleForge }
-                    if(!$moduleForgeVersion)
-                    {
-                        & $newResult $step 'Skipped' 'Not run from the ModuleForge module, so its version is unknown'
-                    }else{
-                        $pinStatus = Get-MFDependencyPinStatus -Version $moduleForgeVersion -Pin $pin
-                        #And against the newest on the gallery. Offline, or a slow gallery, is a note, never a failure
-                        $galleryStatus = try{
-                            $gallery = Find-MFGalleryModuleVersion -Name 'ModuleForge' -ErrorAction Stop
-                            Get-MFGalleryVersionStatus -Version $moduleForgeVersion -Stable $gallery.Stable -Latest $gallery.Latest
-                        }catch{
-                            [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
-                        }
-                        $status = if('Warning' -in $pinStatus.Status, $galleryStatus.Status){ 'Warning' }else{ $pinStatus.Status }
-                        & $newResult $step $status "$($pinStatus.Summary). $($galleryStatus.Summary)"
-                    }
-                }
-                'Tests' {
-                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFPester.ps1'
-                    if(!(Test-Path -LiteralPath $script))
-                    {
-                        & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
-                        continue
-                    }
-                    #-TestScope Changed: only the tests for what's changed, without coverage, as it would only measure some
-                    $scopeArguments = ''
-                    $scopeNote = ''
-                    $untested = @()
-                    if($TestScope -in 'Changed','Affected')
-                    {
-                        try{
-                            Push-Location -LiteralPath $root
-                            $since = & $getSince
-                        }catch{
-                            $since = @{ Base = $null }
-                        }finally{
-                            Pop-Location
-                        }
-                        if(!$since.Base)
-                        {
-                            $scopeNote = ', every test, as there was nothing to compare the changes with'
-                        }else{
-                            $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -Affected:($TestScope -eq 'Affected')
-                            $affectedCount = @($changes.AffectedFiles | Where-Object { $_ }).Count
-                            $usedBy = if($affectedCount){ ", and $affectedCount files that use them" }
-                            $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
-                            if(!$changes.TestFiles.Count)
-                            {
-                                & $newResult $step 'Skipped' "No tests for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy" $untested
-                                continue
-                            }
-                            $scopeArguments = " -SkipCodeCoverage -TestPath $(($changes.TestFiles | ForEach-Object { & $quote (Join-Path -Path $root -ChildPath $_) }) -join ',')"
-                            $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy. Only these, so no coverage"
-                        }
-                    }
-                    $progress.Total = 0
-                    $progress.Failed = 0
-                    $progress.Files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-                    $progress.Detail = 'finding the tests'
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
-`$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
-$failedTestLines
-`$result = @{
-    Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
-    Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
-    FailedTests = @(& `$failedTestLines `$r)
-    FileCoverage = `$(if(`$r.FileCoverage){
-        `$f = `$r.FileCoverage
-        @{
-            Average = `$f.Average; BelowTarget = `$f.BelowTarget; ZeroCoverage = @(`$f.ZeroCoverage); NothingToMeasure = @(`$f.NothingToMeasure)
-            LeastCovered = @(`$f.LeastCovered | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
-            Below = @(`$f.Files | Where-Object { `$_.Percent -lt `$f.Target } | ForEach-Object { '{0} {1}%' -f `$_.File, `$_.Percent })
-        }
-    })
-}
-"@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    #Failing tests, and coverage below its targets, fail the step only where the project's settings say they
-                    #fail the Pester check, so it predicts the pull request's result. Otherwise they're a warning
-                    $testSettings = Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile
-                    $coverageFailures = [Collections.Generic.List[string]]::new()
-                    $coverageWarnings = [Collections.Generic.List[string]]::new()
-                    $coverageDetail = [Collections.Generic.List[string]]::new()
-                    $summary = "$($run.Passed) passed, $($run.Failed) failed"
-                    if($run.FailedContainers){ $summary += ", $($run.FailedContainers) test files failed outside a test" }
-                    if($run.Result -ne 'Passed' -or $run.FailedContainers)
-                    {
-                        if($testSettings.PesterCoverageTestsMustPass){ $coverageFailures.Add('tests') }else{ $coverageWarnings.Add('failing tests, which pesterCoverageTestsMustPass lets pass') }
-                    }
-                    if($null -ne $run.Coverage)
-                    {
-                        $summary += ", coverage $($run.Coverage)% against $($testSettings.CoverageTarget)%"
-                        if($run.Coverage -lt $testSettings.CoverageTarget)
-                        {
-                            if($testSettings.CoverageMustPass){ $coverageFailures.Add('coverage') }else{ $coverageWarnings.Add('coverage below its target') }
-                        }
-                    }
-                    $fileCoverage = $run.FileCoverage
-                    if($fileCoverage)
-                    {
-                        if($null -ne $fileCoverage.Average){ $summary += ". Files average $($fileCoverage.Average)%, $($fileCoverage.BelowTarget) below $($testSettings.FileCoverageTarget)%" }
-                        if(@($fileCoverage.LeastCovered).Count){ $summary += ", least covered $(@($fileCoverage.LeastCovered) -join ', ')" }
-                        if($fileCoverage.BelowTarget)
-                        {
-                            if($testSettings.FileCoverageMustPass){ $coverageFailures.Add('file coverage') }else{ $coverageWarnings.Add("$($fileCoverage.BelowTarget) files below $($testSettings.FileCoverageTarget)%") }
-                        }
-                        $zeroFiles = @($fileCoverage.ZeroCoverage | Where-Object { $_ })
-                        if($zeroFiles.Count -and $testSettings.NoFilesWithZeroCoverage){ $coverageFailures.Add("$($zeroFiles.Count) files at 0%") }
-                        foreach($line in @($fileCoverage.Below)){ $coverageDetail.Add("Below $($testSettings.FileCoverageTarget)%: $line") }
-                        foreach($file in @($fileCoverage.NothingToMeasure | Where-Object { $_ })){ $coverageDetail.Add("Nothing to measure, so tested through the code that uses it: $file") }
-                    }
-                    $summary += $scopeNote
-                    $status = 'Passed'
-                    if($coverageWarnings.Count){ $status = 'Warning'; $summary += ". Not failing the check: $($coverageWarnings -join ', ')" }
-                    if($coverageFailures.Count){ $status = 'Failed'; $summary += ". Fails the check: $($coverageFailures -join ', ')" }
-                    & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail)
-                }
-                'Lint' {
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @'
-if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ $result = @{ NotAvailable = $true }; return }
-$paths = @('functions','public','private' | ForEach-Object { Join-Path -Path 'source' -ChildPath $_ } | Where-Object { Test-Path $_ })
-$files = @(if($paths){ Get-ChildItem -Recurse -Include '*.ps1' -Exclude '*.Tests.ps1' -Path $paths })
-#The lint pipeline's settings, given explicitly, so a settings file in the project can't change them
-$settings = @{ Severity = @('Error','Warning','Information'); ExcludeRules = @('PSAvoidTrailingWhitespace') }
-$findings = @(foreach($file in $files){ Write-Host "$([array]::IndexOf($files, $file) + 1) of $($files.Count) files: $($file.Name)"; Invoke-ScriptAnalyzer -Path $file.FullName -Settings $settings })
-$result = @{
-    Files = $files.Count
-    Errors = @($findings | Where-Object Severity -eq 'Error').Count
-    Warnings = @($findings | Where-Object Severity -eq 'Warning').Count
-    Informations = @($findings | Where-Object Severity -eq 'Information').Count
-    Top = @($findings | Group-Object -Property RuleName | Sort-Object -Property Count -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Name): $($_.Count)" })
-    #Where each finding is, from the project root, so it can be found without running the analyzer again
-    Where = @($findings | Sort-Object -Property ScriptPath, Line | Select-Object -First 50 | ForEach-Object {
-        $at = if($_.ScriptPath){ [IO.Path]::GetRelativePath($PWD.ProviderPath, $_.ScriptPath).Replace('\', '/') }else{ "$($_.ScriptName)" }
-        if($_.Line){ $at += ":$($_.Line)" }
-        '{0} {1} ({2}): {3}' -f $at, $_.RuleName, $_.Severity, ("$($_.Message)" -split '\r?\n')[0]
-    })
-    More = [math]::Max(0, $findings.Count - 50)
-}
-'@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
-                    $total = $run.Errors + $run.Warnings + $run.Informations
-                    #Advisory, unless the project's lintMustPass setting makes findings fail the lint check
-                    $lintMustPass = (Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).LintMustPass
-                    $status = if(!$total){ 'Passed' }elseif($lintMustPass){ 'Failed' }else{ 'Findings' }
-                    $detail = @(@($run.Top) + @($run.Where) + @(if($run.More){ "and $($run.More) more" }))
-                    & $newResult $step $status "$($run.Errors) errors, $($run.Warnings) warnings, $($run.Informations) information, in $($run.Files) files$(if($total -and $lintMustPass){ '. Fails the check, as lintMustPass is on' })" $detail
-                }
-                'ProjectRules' {
-                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
-                    if(!(Test-Path -LiteralPath $script))
-                    {
-                        & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
-                        continue
-                    }
-                    #-TestScope Changed or Affected: only the files changed, as each rule looks at one file at a time
-                    $pathList = '$null'
-                    $since = @{ Base = $null }
-                    if($TestScope -in 'Changed','Affected')
-                    {
-                        try{
-                            Push-Location -LiteralPath $root
-                            $since = & $getSince
-                        }catch{
-                            $since = @{ Base = $null }
-                        }finally{
-                            Pop-Location
-                        }
-                        if($since.Base)
-                        {
-                            $changed = @((Get-MFChangedTest -ModulePath $root -Since $since.Base).ChangedFiles)
-                            $pathList = "@($(($changed | ForEach-Object { & $quote $_ }) -join ','))"
-                        }
-                    }
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvailable = `$true }; return }
-`$arguments = @{ ProjectPath = $(& $quote $root) }
-`$pathList = $pathList
-#A copy of the script from before -Path checks every file
-`$scoped = `$null -ne `$pathList -and (Get-Command -Name $(& $quote $script)).Parameters.ContainsKey('Path')
-if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
-`$r = & $(& $quote $script) @arguments
-#Where each finding is, from the project root: the first 20 of each rule set
-`$where = {
-    param(`$Findings)
-    @(`$Findings | Select-Object -First 20 | ForEach-Object {
-        `$at = if(`$_.ScriptPath){ [IO.Path]::GetRelativePath(`$PWD.ProviderPath, `$_.ScriptPath).Replace('\', '/') }else{ "`$(`$_.ScriptName)" }
-        if(`$_.Line){ `$at += ":`$(`$_.Line)" }
-        '{0} {1}: {2}' -f `$at, `$_.RuleName, ("`$(`$_.Message)" -split '\r?\n')[0]
-    }) + @(if(@(`$Findings).Count -gt 20){ "and `$(@(`$Findings).Count - 20) more" })
-}
-`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; Scoped = `$scoped; Files = `$r.Files; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; Where = @(& `$where `$_.Findings) } }) }
-"@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; continue }
-                    if(!$run.HasRuleSets){ & $newResult $step 'Skipped' 'The project has no Project Rules. Add-MFProjectRules adds them'; continue }
-                    $scopeNote = if($TestScope -notin 'Changed','Affected'){ '' }
-                        elseif(!$since.Base){ '. Every file, as there was nothing to compare the changes with' }
-                        elseif(!$run.Scoped){ '. Every file, as scripts/Invoke-MFProjectRules.ps1 is from before -Path. Update-MFProjectTemplate brings it up to date' }
-                        else{ ". Only the $($run.Files) $(if($run.Files -eq 1){ 'file' }else{ 'files' }) changed $($since.From)" }
-                    if($run.Scoped -and !$run.Files)
-                    {
-                        & $newResult $step 'Skipped' "No files the rules check changed $($since.From)"
-                        continue
-                    }
-                    $sets = @($run.RuleSets)
-                    #Findings are advisory, but for the sets the project's projectRulesMustPass setting names, which fail the check
-                    #unless they come back clean, as the Project Rules workflow's check does. A named set that didn't run fails too
-                    $mustPass = @((Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).ProjectRulesMustPass)
-                    $blocking = @($sets.Where({ $_.Status -ne 'Clean' -and $_.Name -in $mustPass }).Name)
-                    $missing = @($mustPass.Where({ $_ -notin $sets.Name }))
-                    $status = if($sets.Status -contains 'Failed' -or $blocking -or $missing){ 'Failed' }elseif($sets.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
-                    $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
-                    if($blocking){ $summary += ". Fails the check, as projectRulesMustPass names $($blocking -join ', ')" }
-                    if($missing){ $summary += ". Fails the check, as projectRulesMustPass names $($missing -join ', '), which didn't run" }
-                    & $newResult $step $status "$summary$scopeNote" $sets
-                }
-                'Exceptions' {
-                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Get-MFRuleException.ps1'
-                    if(!(Test-Path -LiteralPath $script))
-                    {
-                        & $newResult $step 'Skipped' 'scripts/Get-MFRuleException.ps1 is missing. Update-MFProjectTemplate adds it'
-                        continue
-                    }
-                    try{
-                        Push-Location -LiteralPath $root
-                        $since = & $getSince
-                    }catch{
-                        $since = @{ Base = $null }
-                    }finally{
-                        Pop-Location
-                    }
-                    if(!$since.Base)
-                    {
-                        & $newResult $step 'Skipped' 'Nothing to compare with, as git has no default branch this left and no release yet'
-                        continue
-                    }
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$r = & $(& $quote $script) -ProjectPath $(& $quote $root) -Base $(& $quote $since.Base)
-`$result = @{ Exceptions = @(`$r.Exceptions | ForEach-Object { @{ Kind = `$_.Kind; Where = "`$(`$_.Path)`$(if(`$_.Line){ ":`$(`$_.Line)" })"; Name = `$_.Name; Detail = `$_.Detail } }) }
-"@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    $found = @($run.Exceptions | Where-Object { $_ })
-                    $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
-                    $suppressions = @($found.Where({ $_.Kind -eq 'Suppression' })).Count
-                    $skips = @($found.Where({ $_.Kind -eq 'Skip' })).Count
-                    $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip' })).Count
-                    $summary = @(
-                        if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
-                        if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
-                        if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
-                    ) -join ', '
-                    #Each is a decision for a person to check, not a fault, so Findings, never Failed
-                    if($summary)
-                    {
-                        & $newResult $step 'Findings' "$summary $($since.From), each a decision to check" @($found | ForEach-Object { '{0} {1}: {2}: {3}' -f $_.Where, $_.Kind, $_.Name, $_.Detail })
-                    }else{
-                        & $newResult $step 'Passed' "No new suppressions, skipped tests or loosened checks $($since.From)"
-                    }
-                }
-                'Audit' {
-                    $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
-                    if(!(Test-Path -LiteralPath $script))
-                    {
-                        & $newResult $step 'Skipped' 'scripts/Invoke-MFModuleAudit.ps1 is missing. Update-MFProjectTemplate adds it'
-                        continue
-                    }
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
-#Each check's first 20 findings, by their path from the project root
-`$result = @{ Checks = @(`$r.Checks | ForEach-Object {
-    `$all = @(`$_.Findings)
-    `$where = @(`$all | Select-Object -First 20 | ForEach-Object { '{0}: {1}' -f `$_.Path, `$_.Reason }) + @(if(`$all.Count -gt 20){ "and `$(`$all.Count - 20) more" })
-    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; Where = `$where }
-}) }
-"@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    $checks = @($run.Checks)
-                    $count = @{}
-                    foreach($auditCheck in $checks){ $count[$auditCheck.Name] = [int]$auditCheck.Findings }
-                    $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
-                    $summary = @(
-                        if($count['LeftOut']){ "$(& $plural $count['LeftOut'] 'file' 'files') the build leaves out" }
-                        if($count['Untested']){ & $plural $count['Untested'] 'file with no test' 'files with no test' }
-                        if($count['Uncalled']){ "$(& $plural $count['Uncalled'] 'private function' 'private functions') nothing calls" }
-                        if($count['Undefined']){ "$(& $plural $count['Undefined'] 'command' 'commands') called that nothing provides" }
-                    ) -join ', '
-                    if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided' }
-                    $status = if($checks.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
-                    & $newResult $step $status $summary $checks
-                }
+                'ModuleForge' { Get-MFPreFlightModuleForgeResult -Context $context }
+                'Tests' { Get-MFPreFlightTestResult -Context $context }
+                'Lint' { Get-MFPreFlightLintResult -Context $context }
+                'ProjectRules' { Get-MFPreFlightProjectRuleResult -Context $context }
+                'Exceptions' { Get-MFPreFlightExceptionResult -Context $context }
+                'Audit' { Get-MFPreFlightAuditResult -Context $context }
                 'Build' {
                     $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 Import-Module $(& $quote $moduleForgeImport) -Force
 `$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile))" }
 "@
                     if($run.Error){ & $newResult $step 'Failed' "$($run.Error)"; continue }
-                    $built = $run.Version
-                    & $newResult $step 'Passed' $built
+                    #For the BuildTest check, which tests what this built
+                    $context.Built = $run.Version
+                    & $newResult $step 'Passed' $run.Version
                 }
-                'BuildTest' {
-                    $buildTestFolder = Join-Path -Path $root -ChildPath 'buildTest'
-                    if(!(Test-Path -LiteralPath $buildTestFolder))
-                    {
-                        & $newResult $step 'Skipped' 'The project has no buildTest folder'
-                        continue
-                    }
-                    if(!$built)
-                    {
-                        & $newResult $step 'Skipped' 'Needs the Build check, to test what it built'
-                        continue
-                    }
-                    #The project's own script, as Build and Release runs it, when the project has it
-                    $buildTestScript = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFBuildTest.ps1'
-                    if(Test-Path -LiteralPath $buildTestScript)
-                    {
-                        $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$r = & $(& $quote $buildTestScript) -ProjectPath $(& $quote $root) -ModuleFolder $(& $quote (Join-Path -Path $root -ChildPath 'build')) -Output None 3>`$null
-`$result = @{ Passed = `$r.Passed; Failed = `$r.Failed; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainers; FailedTests = @(`$r.FailedTests); Note = "`$(`$r.Note)" }
-"@
-                        if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                        if($run.Result -eq 'Skipped'){ & $newResult $step 'Skipped' $run.Note; continue }
-                        $status = if($run.Result -eq 'Passed'){ 'Passed' }else{ 'Failed' }
-                        $summary = if($run.Note){ $run.Note }else{ "$($run.Passed) passed, $($run.Failed) failed, against $built" }
-                        & $newResult $step $status $summary @($run.FailedTests)
-                        continue
-                    }
-                    #The build folder first in PSModulePath, so the tests find the local build as Build Test finds the release
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
-`$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
-$failedTestLines
-`$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(& `$failedTestLines `$r) }
-"@
-                    if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; continue }
-                    $status = if($run.Result -eq 'Passed' -and !$run.FailedContainers){ 'Passed' }else{ 'Failed' }
-                    & $newResult $step $status "$($run.Passed) passed, $($run.Failed) failed, against $built" @($run.FailedTests)
-                }
-                'ReleaseNotes' {
-                    try{
-                        Push-Location -LiteralPath $root
-                        $tags = @(Get-MFGitVersionTag -ErrorAction Stop)
-                        if($ReleaseNotes -eq 'Stable')
-                        {
-                            $since = $tags.Where({ !$_.Version.PreReleaseLabel }, 'First')[0].Tag
-                            $title = '# Complete Series Change Log'
-                            $range = if($since){ "_Everything since $since, the last stable release._" }else{ '_Everything so far, as there has been no stable release._' }
-                            $changeLog = Get-MFGitChangeLog -FromLastStable
-                        }else{
-                            $since = $tags[0].Tag
-                            $title = '# Prerelease Change Log'
-                            $range = if($since){ "_Changes since $since._" }else{ '_Everything so far, as there has been no release._' }
-                            $changeLog = Get-MFGitChangeLog -FromLastTag
-                        }
-                        $body = (($changeLog -join "`n") -replace '^# Change Log\s*', '' -replace '^# No relevant commit messages to convert to changelog', '_No conventional commits in this range._')
-                        $entries = @($body -split "`n" | Where-Object { $_ -match '^\s*- ' -and $_ -notmatch '^- \S+$' }).Count
-                        $notes = "$title`n$range`n`n$body"
-                        & $newResult $step 'Passed' "$($title.TrimStart('# ')) since $(if($since){ $since }else{ 'the first commit' }): $entries entries" $notes
-                    }catch{
-                        & $newResult $step 'Skipped' "No release notes, as git couldn't read the history: $($_.Exception.Message)"
-                    }finally{
-                        Pop-Location
-                    }
-                }
+                'BuildTest' { Get-MFPreFlightBuildTestResult -Context $context }
+                'ReleaseNotes' { Get-MFPreFlightReleaseNoteResult -Context $context }
             }
             & $emit $stepResult $stopwatch.Elapsed
         }

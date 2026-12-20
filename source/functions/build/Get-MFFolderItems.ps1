@@ -200,7 +200,7 @@ function Get-MFFolderItems
                     }
                     try{
                         write-verbose "Copying $($_.relativePath) to $($_.newPath)"
-                        $null = copy-item -LiteralPath ($_.fullname) -destination ($_.newPath) -force
+                        $null = copy-item -LiteralPath ($_.fullname) -destination ($_.newPath) -force -ErrorAction Stop
                         write-verbose "Copied $($_.relativePath) to $($_.newFolder)"
                     }catch{
                         throw "Error with Copy: $($_.relativePath) to $($_.newFolder)"

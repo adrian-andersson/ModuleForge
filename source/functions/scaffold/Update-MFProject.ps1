@@ -226,7 +226,7 @@ function Update-MFProject
             throw "Unable to find config file at: $configPath"
         }
 
-        $config = import-clixml $configPath -erroraction stop
+        $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
         
 
     }
@@ -467,7 +467,7 @@ function Update-MFProject
         if($PSCmdlet.ShouldProcess($configPath, 'Update ModuleForge project configuration'))
         {
             try{
-                $config|export-clixml $configPath
+                Save-MFProjectConfig -Path $configPath -Config $config -ErrorAction Stop
             }catch{
                 throw 'Error exporting config'
             }

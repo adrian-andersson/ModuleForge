@@ -67,7 +67,7 @@ function Get-MFCIProvenance
             if($Detail -eq 'Auto' -and $env:GITHUB_EVENT_PATH -and (Test-Path -LiteralPath $env:GITHUB_EVENT_PATH))
             {
                 try{
-                    $eventRepository = (Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json -ErrorAction Stop).repository
+                    $eventRepository = (Get-Content -LiteralPath $env:GITHUB_EVENT_PATH -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).repository
                     $isPublic = $eventRepository.visibility -eq 'public' -or ($null -eq $eventRepository.visibility -and $eventRepository.private -eq $false)
                 }catch{
                     write-verbose "Unable to read the GitHub event data, so treating the repository as private: $($_.Exception.Message)"

@@ -10,6 +10,7 @@ BeforeAll{
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Get-MFRuleException.ps1'
     . (join-path -path $projectRoot -childPath 'source/private/project/Get-MFCheckSetting.ps1')
+    . (join-path -path $projectRoot -childPath 'source/private/project/Read-MFProjectConfig.ps1')
 
     #A real repository, outside TestDrive, as git makes its object files read-only
     . (join-path -path $projectRoot -childPath 'tests/fixtures/GitRepoFixture.ps1')

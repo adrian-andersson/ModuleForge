@@ -104,17 +104,14 @@ function Get-MFChangedTest
                     write-warning "Couldn't work out what uses the changed files, so only their own tests are found. $($_.Exception.Message)"
                     @()
                 }
-                $usedBy = @{}
-                foreach($item in $details)
+                #Each file, with the files that use it
+                $links = foreach($item in $details)
                 {
-                    foreach($dependency in @($item.Dependencies))
-                    {
-                        $reference = & $normalise $dependency.ReferenceFile
-                        if(!$reference){ continue }
-                        if(!$usedBy.ContainsKey($reference)){ $usedBy[$reference] = [Collections.Generic.List[string]]::new() }
-                        $usedBy[$reference].Add((& $normalise $item.relativePath))
-                    }
+                    $user = & $normalise $item.relativePath
+                    foreach($dependency in @($item.Dependencies)){ [PSCustomObject]@{ Reference = & $normalise $dependency.ReferenceFile; User = $user } }
                 }
+                $usedBy = @{}
+                foreach($group in @($links | Where-Object Reference | Group-Object -Property Reference)){ $usedBy[$group.Name] = @($group.Group.User | Sort-Object -Unique) }
                 $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
                 $queue = [Collections.Generic.Queue[string]]::new()
                 foreach($file in $changed){ $file = & $normalise $file; if($seen.Add($file)){ $queue.Enqueue($file) } }
@@ -123,9 +120,12 @@ function Get-MFChangedTest
                     $file = $queue.Dequeue()
                     #Hashtable keys ignore case, as paths on Windows and macOS do
                     if(!$usedBy.ContainsKey($file)){ continue }
-                    foreach($user in $usedBy[$file])
+                    #Only the users not reached before, so each file is queued once. Each list is already unique
+                    foreach($user in @($usedBy[$file]).Where({ !$seen.Contains($_) }))
                     {
-                        if($seen.Add($user)){ $affectedFiles.Add($user); $queue.Enqueue($user) }
+                        $null = $seen.Add($user)
+                        $affectedFiles.Add($user)
+                        $queue.Enqueue($user)
                     }
                 }
                 write-verbose "$($affectedFiles.Count) files use the changed ones: $($affectedFiles -join ', ')"
@@ -136,6 +136,7 @@ function Get-MFChangedTest
             foreach($file in $changed)
             {
                 $file = $file -replace '\\', '/'
+                Write-Verbose "Finding tests for $file"
                 if($file -match '\.Tests\.ps1$')
                 {
                     if($tests.Path -contains $file){ $null = $found.Add($file) }

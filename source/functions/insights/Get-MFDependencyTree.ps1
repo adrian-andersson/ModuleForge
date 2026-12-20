@@ -50,7 +50,7 @@ function Get-MFDependencyTree
         # Return the sent variables when running debug
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
         
-        $dependencies = New-Object System.Collections.Generic.List[object]
+        $dependencies = [System.Collections.Generic.List[object]]::new()
     }
     
     process {
@@ -66,7 +66,7 @@ function Get-MFDependencyTree
             }
         }
 
-        $output = New-Object System.Collections.Generic.List[string]
+        $output = [System.Collections.Generic.List[string]]::new()
         if ($OutputType -eq 'Mermaid' -or $OutputType -eq 'MermaidMarkdown') {
             if ($OutputType -eq 'MermaidMarkdown') {
                 $output.add('```mermaid')
@@ -91,7 +91,7 @@ function Get-MFDependencyTree
                 write-verbose "In: $dep dependencyCheck"
                 if (-not $tree.ContainsKey($dep.Parent)) {
                     write-verbose "Need to add: $($dep.Parent) As ParentRef"
-                    $tree[$dep.Parent] = New-Object System.Collections.Generic.List[string]
+                    $tree[$dep.Parent] = [System.Collections.Generic.List[string]]::new()
                 }
 
                 if (-not $tree[$dep.Parent].Contains($dep.Child)) {
