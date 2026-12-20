@@ -77,12 +77,16 @@ Describe 'Get-MFFolderItems w Copy' {
 Describe 'Get-MFFolderItems throws on invalid destination' {
     It 'Should throw when the destination path does not exist' {
         $invalidDest = join-path $TestDrive 'NonExistentDestination99999'
-        { Get-MFFolderItems -Path $sourcePath -Destination $invalidDest } | Should -Throw
+        { Get-MFFolderItems -Path $sourcePath -Destination $invalidDest } | Should -Throw '*Unable to resolve destination path*'
     }
     It 'Should handle a destination path with a trailing separator' {
         $trailingDest = "$($tempCopyLocation)$([IO.Path]::DirectorySeparatorChar)"
         New-Item -ItemType Directory -Path $tempCopyLocation -Force | Out-Null
-        { Get-MFFolderItems -Path $privatePath -Destination $trailingDest } | Should -Not -Throw
+        $items = @(Get-MFFolderItems -Path $privatePath -Destination $trailingDest)
+        $items.Count | Should -BeGreaterThan 0
+        #The separator is trimmed, so no copy path doubles it
+        $items.newPath | Should -Not -Match '[\\/]{2}'
+        $items.newPath | Should -BeLike "$tempCopyLocation*"
     }
     AfterAll {
         Remove-Item $tempCopyLocation -Recurse -Force -ErrorAction Ignore -ProgressAction SilentlyContinue

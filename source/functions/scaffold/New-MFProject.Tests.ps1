@@ -84,7 +84,7 @@ Describe 'New-MFProject should throw if config already exists' {
         New-MFProject -ModuleName 'TestModule' -description 'Test description'
     }
     It 'Should throw when a config file already exists in the target path' {
-        { New-MFProject -ModuleName 'TestModule' -description 'Test description' } | Should -Throw
+        { New-MFProject -ModuleName 'TestModule' -description 'Test description' } | Should -Throw '*Config already found at*'
     }
     It 'Should refuse a module name that could point outside the build folder, before writing anything' {
         $nameCheck = Join-Path $TestDrive 'nameCheck'
@@ -194,7 +194,7 @@ Describe 'New-MFProject -Scaffold' {
         Test-Path (join-path $whatIfPath '.github') | Should -Be $false
     }
     It 'Should reject an unknown scaffold' {
-        { New-MFProject -ModuleName 'BadModule' -description 'Bad' -ModulePath $testPath -Scaffold GitLab } | Should -Throw
+        { New-MFProject -ModuleName 'BadModule' -description 'Bad' -ModulePath $testPath -Scaffold GitLab } | Should -Throw "*parameter 'Scaffold'*"
     }
     AfterAll{
         Set-Location $currentPath
@@ -340,7 +340,7 @@ Describe 'New-MFProject trims a trailing path separator' {
         join-path $badPath -ChildPath 'moduleForgeConfig.xml' | Should -Not -Exist
     }
     It 'Should reject a negative startVersion' {
-        { New-MFProject -ModuleName 'NegativeModule' -description 'Start version test' -ModulePath $testPath -StartVersion -1 } | Should -Throw
+        { New-MFProject -ModuleName 'NegativeModule' -description 'Start version test' -ModulePath $testPath -StartVersion -1 } | Should -Throw "*isn't a major version*"
     }
     It 'Should default testDependencies to Pester and PSScriptAnalyzer' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).testDependencies | Should -Be 'PesterAndScriptAnalyzer'

@@ -359,7 +359,16 @@ describe 'Add-MFRepositoryXmlData'{
     }
 
     it 'Should update the XML' {
-        {add-mfRepositoryXmlData -repositoryUri 'https://example.com' -branch 'main' -commit 'a1b2c3d' -NugetPackagePath $nuPkgRef -force} | Should -Not -Throw
+        $null = add-mfRepositoryXmlData -repositoryUri 'https://example.com' -branch 'main' -commit 'a1b2c3d' -NugetPackagePath $nuPkgRef -force
+        #The package is a zip: read its nuspec back to see the repository element went in
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($nuPkgRef)
+        try{
+            $reader = [System.IO.StreamReader]::new(($zip.Entries | Where-Object Name -like '*.nuspec').Open())
+            try{ $nuspec = [xml]$reader.ReadToEnd() }finally{ $reader.Dispose() }
+        }finally{ $zip.Dispose() }
+        $nuspec.package.metadata.repository.url | Should -BeLike 'https://example.com*'
+        $nuspec.package.metadata.repository.branch | Should -Be 'main'
+        $nuspec.package.metadata.repository.commit | Should -Be 'a1b2c3d'
     }
 }
 

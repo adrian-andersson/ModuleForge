@@ -60,6 +60,6 @@ Describe 'Limit-MFReleaseNote' {
     }
 
     It 'Should refuse a limit over what PSGallery accepts' {
-        { Limit-MFReleaseNote -ReleaseNotes $longNotes -Version '1.5.0' -MaxLength 20000 } | Should -Throw
+        { Limit-MFReleaseNote -ReleaseNotes $longNotes -Version '1.5.0' -MaxLength 20000 } | Should -Throw "*parameter 'MaxLength'*"
     }
 }

@@ -69,6 +69,6 @@ Describe 'Format-MFManifestBlock' {
 
     It 'Should refuse a key that is not letters and numbers' {
         { Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ 'Bad Key' = 'x' }) } | Should -Throw '*letters and numbers*'
-        { Format-MFManifestBlock -Name 'Bad-Name' -Data ([ordered]@{ Key = 'x' }) } | Should -Throw
+        { Format-MFManifestBlock -Name 'Bad-Name' -Data ([ordered]@{ Key = 'x' }) } | Should -Throw "*parameter 'Name'*"
     }
 }

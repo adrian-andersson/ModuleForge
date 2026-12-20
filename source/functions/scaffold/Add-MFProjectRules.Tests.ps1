@@ -118,11 +118,11 @@ Describe 'Add-MFProjectRules rule sets' {
     It 'Should throw when there is no ModuleForge config' {
         $path = Join-Path $TestDrive 'noConfig'
         $null = New-Item -ItemType Directory -Path $path
-        { Add-MFProjectRules -ModulePath $path } | Should -Throw
+        { Add-MFProjectRules -ModulePath $path } | Should -Throw '*No Moduleforge Config File found*'
     }
     It 'Should reject an unknown rule set' {
         $path = New-TestProject -Name 'unknown'
-        { Add-MFProjectRules -ModulePath $path -RuleSet Bogus } | Should -Throw
+        { Add-MFProjectRules -ModulePath $path -RuleSet Bogus } | Should -Throw "*parameter 'RuleSet'*"
     }
 }
 
@@ -166,21 +166,21 @@ Describe 'Add-MFProjectRules enables the workflow' {
 }
 
 Describe 'Add-MFProjectRules rules run with Project Rules' {
-    It 'Should find a function with no help example' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    It 'Should find a function with no help example' {
         $path = New-TestProject -Name 'endToEnd' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
         'function Get-NoExample { param() 1 }' | Set-Content (Join-Path $path 'source/functions/Get-NoExample.ps1')
         $findings = Invoke-ScriptAnalyzer -Path (Join-Path $path 'source') -Recurse -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExample'
         $findings.RuleName | Should -Contain 'Measure-MFHelpExample'
     }
-    It 'Should check functions in source/public as well' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    It 'Should check functions in source/public as well' {
         $path = New-TestProject -Name 'endToEndPublic' -Folders 'source/public'
         Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
         'function Get-NoExample { param() 1 }' | Set-Content (Join-Path $path 'source/public/Get-NoExample.ps1')
         $findings = Invoke-ScriptAnalyzer -Path (Join-Path $path 'source/public/Get-NoExample.ps1') -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples') -IncludeRule 'Measure-MFHelpExample'
         $findings.RuleName | Should -Contain 'Measure-MFHelpExample'
     }
-    It 'Should not check private functions in a project stored under a folder named functions' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    It 'Should not check private functions in a project stored under a folder named functions' {
         $path = New-TestProject -Name 'functions' -Folders 'source/private'
         Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
         'function Get-Helper { param() 1 }' | Set-Content (Join-Path $path 'source/private/Get-Helper.ps1')
@@ -189,7 +189,7 @@ Describe 'Add-MFProjectRules rules run with Project Rules' {
     }
 }
 
-Describe 'HelpExamples rule for the parameters an example uses' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'HelpExamples rule for the parameters an example uses' {
     BeforeAll {
         $path = New-TestProject -Name 'exampleParameters' -Folders 'source/private'
         Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
@@ -249,7 +249,7 @@ function Get-Gadget {
     }
 }
 
-Describe 'ArrayAddition rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'ArrayAddition rule' {
     BeforeAll {
         $path = New-TestProject -Name 'arrayAddition' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet ArrayAddition
@@ -327,7 +327,7 @@ function Get-Collected {
     }
 }
 
-Describe 'CrossPlatform rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'CrossPlatform rule' {
     BeforeAll {
         $path = New-TestProject -Name 'crossPlatform' -Folders 'source/functions','source/resource'
         'data' | Set-Content (Join-Path $path 'source/resource/data.txt')
@@ -492,7 +492,7 @@ $ab = $env:WINDIR
     }
 }
 
-Describe 'SecretsScan rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'SecretsScan rule' {
     BeforeAll {
         $path = New-TestProject -Name 'secretsScan' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet SecretsScan
@@ -602,7 +602,7 @@ function Get-Suppressed {
     }
 }
 
-Describe 'NestedFunctions rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'NestedFunctions rule' {
     BeforeAll {
         $path = New-TestProject -Name 'nestedFunctions' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet NestedFunctions
@@ -676,7 +676,7 @@ class Widget {
     }
 }
 
-Describe 'HelpExamples rules for parameter help' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'HelpExamples rules for parameter help' {
     BeforeAll {
         $path = New-TestProject -Name 'parameterHelp' -Folders 'source/functions','source/private'
         Add-MFProjectRules -ModulePath $path -RuleSet HelpExamples
@@ -751,7 +751,7 @@ function Get-Gizmo {
     }
 }
 
-Describe 'Suppressions rule' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Suppressions rule' {
     BeforeAll {
         $path = New-TestProject -Name 'suppressions' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet Suppressions
@@ -814,7 +814,7 @@ function Get-Suppressed {
     }
 }
 
-Describe 'Placeholders rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Placeholders rules' {
     BeforeAll {
         $path = New-TestProject -Name 'placeholders' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet Placeholders
@@ -906,7 +906,7 @@ function Get-Suppressed {
     }
 }
 
-Describe 'Pitfalls rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Pitfalls rules' {
     BeforeAll {
         $path = New-TestProject -Name 'pitfalls' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet Pitfalls
@@ -1046,7 +1046,7 @@ function Get-Parameter {
     }
 }
 
-Describe 'ErrorHygiene rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'ErrorHygiene rules' {
     BeforeAll {
         $path = New-TestProject -Name 'errorHygiene' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet ErrorHygiene
@@ -1136,7 +1136,7 @@ function Remove-Things {
     }
 }
 
-Describe 'Contract rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Contract rules' {
     BeforeAll {
         $path = New-TestProject -Name 'contract' -Folders 'source/functions'
         Add-MFProjectRules -ModulePath $path -RuleSet Contract
@@ -1192,7 +1192,7 @@ filter Get-Filtered { $_ }
     }
 }
 
-Describe 'PesterIntegrity rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'PesterIntegrity rules' {
     BeforeAll {
         $path = New-TestProject -Name 'pesterIntegrity' -Folders 'tests'
         Add-MFProjectRules -ModulePath $path -RuleSet PesterIntegrity
@@ -1311,7 +1311,7 @@ Describe 'sibling block' {
     }
 }
 
-Describe 'Modernize rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'Modernize rules' {
     BeforeAll {
         $fixture = @'
 function Get-Fixture
@@ -1403,7 +1403,7 @@ function Get-Fixture
     }
 }
 
-Describe 'DynamicCode rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+Describe 'DynamicCode rules' {
     BeforeAll {
         $path = New-TestProject -Name 'dynamicCode' -Folders 'source/private'
         Add-MFProjectRules -ModulePath $path -RuleSet DynamicCode

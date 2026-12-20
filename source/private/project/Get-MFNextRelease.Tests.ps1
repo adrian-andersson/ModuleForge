@@ -116,7 +116,7 @@ Describe 'Get-MFNextRelease, from a real history' {
         $null = New-Item -ItemType Directory -Path $notRepo
         $env:GIT_CEILING_DIRECTORIES = Split-Path $notRepo -Parent
         try{
-            { Get-MFNextRelease -ModulePath $notRepo } | Should -Throw
+            { Get-MFNextRelease -ModulePath $notRepo } | Should -Throw '*Unable to read the git tags*'
         }finally{
             Remove-Item env:GIT_CEILING_DIRECTORIES -ErrorAction Ignore
             Remove-Item $notRepo -Recurse -Force -ErrorAction SilentlyContinue

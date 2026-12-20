@@ -96,7 +96,7 @@ Describe 'Get-MFGitPrefixHelp -Section' {
     }
 
     It 'Should reject an unknown section' {
-        { Get-MFGitPrefixHelp -Section 'Nonsense' } | Should -Throw
+        { Get-MFGitPrefixHelp -Section 'Nonsense' } | Should -Throw "*parameter 'Section'*"
     }
 }
 
