@@ -27,6 +27,7 @@
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
     'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
     'ProjectRules.Compatibility'       = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Compatibility' }
+    'ProjectRules.Complexity'          = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Complexity' }
     'ProjectRules.Contract'            = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Contract' }
     'ProjectRules.DynamicCode'         = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'DynamicCode' }
     'ProjectRules.ErrorHygiene'        = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'ErrorHygiene' }

@@ -63,6 +63,7 @@ Describe 'Add-MFProjectRules rule sets' {
         Test-Path (Join-Path $path 'PSScriptAnalyzer/compatibility.psd1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Modernize/Modernize.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Complexity/Complexity.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1') | Should -Be $true
     }
     It 'Should add a NestedFunctions rule module that exports its rule' {
@@ -1461,5 +1462,73 @@ function Get-Fixture
     It 'Should report only what the fixture expects, all as Warnings' {
         $findings | Should -HaveCount 9
         @($findings.Severity | Sort-Object -Unique) | Should -Be 'Warning'
+    }
+}
+
+Describe 'Complexity rules' -Skip:(!(Get-Module -ListAvailable PSScriptAnalyzer)) {
+    BeforeAll {
+        $path = New-TestProject -Name 'complexity' -Folders 'source/private'
+        Add-MFProjectRules -ModulePath $path -RuleSet Complexity
+        #Built line by line, so the long functions needn't be written out, and each expected line is recorded
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $mark = @{}
+        $addLines = { param([string[]]$text) foreach($t in $text){ $lines.Add($t) } }
+        $at = { param($name) $mark[$name] = $lines.Count + 1 }
+
+        #151 lines of logic: CmdletBinding, then 150 statements. Help, comments, param, blanks and braces don't count
+        & $at 'Long'
+        & $addLines 'function Get-Long','{','    <#','        .SYNOPSIS','            Long','    #>','    [CmdletBinding()]','    param(','        [string]$Name','    )'
+        & $addLines (1..150 | ForEach-Object { '    $x = {0}' -f $_ })
+        & $addLines '}'
+        #150 lines of logic exactly, with what doesn't count around it: a here-string's lines, comments, blank lines and braces
+        & $addLines 'function Get-JustUnder','{','    [CmdletBinding()]','    param()','    #A comment','','    $text = @"'
+        & $addLines (1..60 | ForEach-Object { "    line $_" })
+        & $addLines '"@','    if($text)','    {'
+        & $addLines (1..147 | ForEach-Object { '        $x = {0}' -f $_ })
+        & $addLines '    }','}'
+
+        #5 deep: if, foreach, while, switch, try. The elseif doesn't add a level
+        & $addLines 'function Get-Deep','{','    [CmdletBinding()]','    param($Items)','    if($Items){','        foreach($i in $Items){','            while($i){','                switch($i){','                    default {'
+        & $at 'Deep'
+        & $addLines '                        try { $i-- } catch { break }','                    }','                }','            }','        }','    }elseif($null){ }','}'
+        #4 deep, with an elseif, an else, a catch and a ForEach-Object script block, none of which add a level
+        & $addLines 'function Get-Four','{','    [CmdletBinding()]','    param($Items)','    if($Items){','        foreach($i in $Items){','            $i | ForEach-Object {','                if($_){','                    try { $_ } catch { $null }','                }elseif($i){ } else { }','            }','        }','    }','}'
+        #A class method is measured too, named by its class
+        & $addLines 'class Box','{','    [void] Run([int]$n)','    {','        if($n){ foreach($i in 1..$n){ while($i){ if($i -gt 1){'
+        & $at 'Method'
+        & $addLines '            foreach($j in 1..$i){ $j }','        } $i-- } } }','    }','}'
+        #A nested function's depth and lines count toward the function it sits in, reported once, by the outer name
+        & $addLines 'function Get-Outer','{','    [CmdletBinding()]','    param()','    function Get-Inner {','        if(1){ if(2){ if(3){ if(4){'
+        & $at 'Nested'
+        & $addLines '            if(5){ 5 }','        } } } }','    }','}'
+
+        $fixturePath = Join-Path $path 'source/private/Get-Fixture.ps1'
+        $lines | Set-Content $fixturePath
+        $findings = @(Invoke-ScriptAnalyzer -Path $fixturePath -CustomRulePath (Join-Path $path 'PSScriptAnalyzer/rules/Complexity') -IncludeRule 'Measure-MFComplexity*' -ErrorVariable analyzerErrors -ErrorAction SilentlyContinue)
+        $forRule = { param($rule) @($findings | Where-Object RuleName -eq "Measure-MFComplexity$rule" | Sort-Object Line) }
+    }
+    It 'Should add a Complexity rule module, with a rule for each check' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'PSScriptAnalyzer/rules/Complexity/Complexity.psm1'), [ref]$null, [ref]$null)
+        $rules = $ast.FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true).Name | Where-Object { $_ -like 'Measure-*' }
+        $rules | Should -Be ('Length','Nesting').ForEach{ "Measure-MFComplexity$_" }
+    }
+    It 'Should run without errors' {
+        $analyzerErrors | Should -BeNullOrEmpty
+    }
+    It 'Should note a function over 150 lines of logic, counting only lines that hold code' {
+        $long = & $forRule 'Length'
+        $long.Line | Should -Be @($mark['Long'])
+        $long[0].Message | Should -Match "^'Get-Long' has 151 lines of logic"
+    }
+    It 'Should note nesting deeper than 4 at its deepest statement, in functions and class methods' {
+        $deep = & $forRule 'Nesting'
+        $deep.Line | Should -Be @($mark['Deep'], $mark['Method'], $mark['Nested'])
+        $deep[0].Message | Should -Match "^'Get-Deep' nests 5 deep here"
+        $deep[1].Message | Should -Match "^'Box::Run' nests 5 deep here"
+        $deep[2].Message | Should -Match "^'Get-Outer' nests 5 deep here"
+    }
+    It 'Should report only what the fixture expects, all as Information' {
+        $findings | Should -HaveCount 4
+        @($findings.Severity | Sort-Object -Unique) | Should -Be 'Information'
     }
 }

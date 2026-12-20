@@ -63,6 +63,11 @@ function Add-MFProjectRules
                                 compiling code that isn't written in the file, Import-Clixml and
                                 PSSerializer::Deserialize, and BinaryFormatter. Often deliberate, so suppress each
                                 with a Justification saying where the input comes from
+              - Complexity      Custom rules that note a function or class method with more than 150 lines of
+                                logic, not counting help, comments, the param block or lines holding only braces,
+                                and ifs, loops, switches and trys nested more than 4 deep, as Information. A prompt
+                                to check whether a function does more than one job, from measuring real projects,
+                                not a limit
               - PesterIntegrity Custom rules for the project's Pester tests, from PSScriptAnalyzer/testRules, which
                                 check *.Tests.ps1 files rather than source. Tests that pass without checking
                                 anything, as Warnings: no assertion, an empty test, a Should on a constant,
@@ -98,6 +103,7 @@ function Add-MFProjectRules
             PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1,
             PSScriptAnalyzer/rules/Contract/Contract.psm1, PSScriptAnalyzer/compatibility.psd1,
             PSScriptAnalyzer/rules/Modernize/Modernize.psm1, PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1,
+            PSScriptAnalyzer/rules/Complexity/Complexity.psm1,
             PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1, and an enabled projectRules.yml in
             .github/workflows or .azuredevops/pipelines.
 
@@ -123,8 +129,8 @@ function Add-MFProjectRules
     PARAM(
         #Which rule sets to add. Adds all of them by default
         [Parameter()]
-        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','PesterIntegrity')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','PesterIntegrity'),
+        [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','PesterIntegrity')]
+        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','PesterIntegrity'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -177,6 +183,7 @@ function Add-MFProjectRules
             Compatibility = @('compatibility.psd1')
             Modernize = @('rules/Modernize/Modernize.psm1')
             DynamicCode = @('rules/DynamicCode/DynamicCode.psm1')
+            Complexity = @('rules/Complexity/Complexity.psm1')
             #testRules check the project's Pester tests, not its source
             PesterIntegrity = @('testRules/PesterIntegrity/PesterIntegrity.psm1')
         }

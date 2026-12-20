@@ -75,7 +75,7 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should give each Project Rules file its rule set' {
         $rules = $catalog.Where({ $_.Kind -eq 'ProjectRule' })
-        $rules.RuleSet | Sort-Object | Should -Be @('ArrayAddition','CLM','Compatibility','Contract','CrossPlatform','DynamicCode','ErrorHygiene','HelpExamples','Modernize','NestedFunctions','PesterIntegrity','Pitfalls','Placeholders','SecretsScan','Suppressions')
+        $rules.RuleSet | Sort-Object | Should -Be @('ArrayAddition','CLM','Compatibility','Complexity','Contract','CrossPlatform','DynamicCode','ErrorHygiene','HelpExamples','Modernize','NestedFunctions','PesterIntegrity','Pitfalls','Placeholders','SecretsScan','Suppressions')
     }
 
     It 'Should leave out BuildDependencies.psd1, as its pins belong to the project' {
