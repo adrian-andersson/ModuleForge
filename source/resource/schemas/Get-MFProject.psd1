@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 4
+    Version = 5
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -117,6 +117,24 @@
                         Reason = @{ type = 'string' }
                     } } }
                 } }
+            }
+            Repositories = @{
+                type = 'object'
+                description = 'The repository policy, the repositories a build may take modules from, and whether BuildRepositories.psd1 and BuildDependencies.psd1 keep to the policy''s rules'
+                properties = @{
+                    Policy = @{ enum = 'Default', 'SemiStrict', 'Strict'; description = 'Default: everything may come from PSGallery. SemiStrict: only the build tools may. Strict: nothing does' }
+                    Declared = @{ type = 'boolean'; description = 'Whether the project has a BuildRepositories.psd1. Without one the policy is Default, with no feeds of its own' }
+                    Feeds = @{ type = 'array'; description = 'PSGallery, MAR and each feed BuildRepositories.psd1 declares, by priority, where lower wins'; items = @{ type = 'object'; properties = @{
+                        Name = @{ type = 'string'; description = 'The repository name BuildDependencies.psd1 refers to' }
+                        Uri = @{ type = 'string' }
+                        Type = @{ enum = 'NuGet', 'ContainerRegistry' }
+                        Priority = @{ type = 'integer' }
+                        Kind = @{ enum = 'PSGallery', 'MAR', 'Declared' }
+                        UsedFor = @{ enum = 'Everything', 'BuildTools', 'Nothing'; description = 'What the policy lets a build take from it' }
+                    } } }
+                    Problems = @{ type = 'array'; items = @{ type = 'string' }; description = 'Each rule the two files break, naming the feed or the dependency. A build fails on any' }
+                    Warnings = @{ type = 'array'; items = @{ type = 'string' }; description = 'Such as a dependency that names no repository under the Default policy' }
+                }
             }
             IgnoredOutputs = @{
                 type = 'object', 'null'

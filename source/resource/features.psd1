@@ -25,6 +25,7 @@
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }
+    'Project.Repositories'             = @{ Command = 'Get-MFProject'; Output = 'Repositories' }
     'Project.TestSettings'             = @{ Command = 'Get-MFProject'; Output = 'FileCoverageTarget' }
     'ProjectRules.Compatibility'       = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Compatibility' }
     'ProjectRules.Complexity'          = @{ Command = 'Add-MFProjectRules'; Parameter = 'RuleSet'; Value = 'Complexity' }

@@ -32,6 +32,10 @@ function Get-MFProject
                                        asking PSGallery for the newest. Unknown when not run from the ModuleForge module
               its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                                        runs write at the project's root. Empty when the project isn't a repository
+              its repositories         in Repositories: the repository policy, Default, SemiStrict or Strict, whether
+                                       BuildRepositories.psd1 sets it, the repositories a build may take modules from,
+                                       and anything in BuildRepositories.psd1 or BuildDependencies.psd1 that breaks the
+                                       policy's rules, from ModuleForge's own copy of scripts/Get-MFBuildRepository.ps1
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                                        private functions nothing calls, commands the code calls that nothing
                                        provides, and, as hints, tests at least 5 times as long as the code they
@@ -129,7 +133,7 @@ function Get-MFProject
     #>
 
     [CmdletBinding()]
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFDynamicCodePath', '', Justification = "Runs ModuleForge's own resource/scripts/Invoke-MFModuleAudit.ps1, which ships with the module")]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-MFDynamicCodePath', '', Justification = "Runs ModuleForge's own resource/scripts/Invoke-MFModuleAudit.ps1 and Get-MFBuildRepository.ps1, which ship with the module")]
     [OutputType([PSCustomObject])]
     PARAM(
         #Root path of the module. Searches upward from the current working directory if not supplied
@@ -246,6 +250,17 @@ function Get-MFProject
         $result.CommandPrefix = Get-MFCommandPrefix -ModulePath $root -ConfigFile $ConfigFile
         $result.ModuleForgePinStatus = $pinStatus
         $result.IgnoredOutputs = $ignoredOutputs
+        #The repository policy, and whether the project's files keep to it. ModuleForge's own copy of the script the
+        #pipelines run, so it works before the project's templates are updated. It reads two data files, so it stays fast
+        $repositoryScript = Join-Path -Path $resourceFolder -ChildPath 'scripts' -AdditionalChildPath 'Get-MFBuildRepository.ps1'
+        $repositories = & $repositoryScript -ProjectPath $root
+        $result.Repositories = [PSCustomObject][ordered]@{
+            Policy = $repositories.Policy
+            Declared = [bool]$repositories.File
+            Feeds = @($repositories.Feeds)
+            Problems = @($repositories.Problems)
+            Warnings = @($repositories.Warnings)
+        }
         #ModuleForge's own copy, so it works before the project's templates are updated. Behind a switch, as it parses the source
         $result.Audit = if($Audit)
         {
