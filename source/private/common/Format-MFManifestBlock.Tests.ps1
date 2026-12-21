@@ -61,6 +61,28 @@ Describe 'Format-MFManifestBlock' {
         $data.Block.Key | Should -Be $value
     }
 
+    It 'Should escape the typographic quote <Code>, which PowerShell also reads as a single quote' -ForEach @(
+        @{ Code = '0x2018' }
+        @{ Code = '0x2019' }
+        @{ Code = '0x201A' }
+        @{ Code = '0x201B' }
+    ) {
+        #Built from its code, as this file stays ASCII. A branch named like this once added a key of its own
+        $quote = [string][char][int]$Code
+        $value = "main$quote; Injected = $($quote)yes"
+        $data = & $readBlock (Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Ref = $value; After = 'kept' }))
+        $data.Block.Ref | Should -BeExactly $value
+        $data.Block.After | Should -Be 'kept'
+        @($data.Block.Keys | Sort-Object) | Should -Be 'After', 'Ref'
+    }
+
+    It 'Should keep a value with a line break as one value' {
+        $value = "one`ntwo'; Injected = 'yes"
+        $data = & $readBlock (Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Ref = $value }))
+        $data.Block.Ref | Should -BeExactly $value
+        @($data.Block.Keys) | Should -Be 'Ref'
+    }
+
     It 'Should leave out empty values and empty groups' {
         $block = Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Kept = 'yes'; Empty = ''; Missing = $null; Group = [ordered]@{} })
         $block | Should -Not -Match 'Empty|Missing|Group'

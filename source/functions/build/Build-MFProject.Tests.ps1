@@ -21,6 +21,7 @@ BeforeAll{
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
         'Get-MFCIProvenance.ps1'
+        'ConvertTo-MFCommentText.ps1'
         'Format-MFManifestBlock.ps1'
         'Initialize-MFBuildFolder.ps1'
         'Get-MFBuildProvenance.ps1'
@@ -589,6 +590,38 @@ describe 'Build-MFProject records the CI source and run' {
             $env:GITHUB_SHA = 'a44b41efcf2c1eac6a1f66d9c0633f8660da8eaf'
             Build-MFProject -version '1.0.0-PREv013'
             (& $getManifestData).ModuleForge.Source.Repository | Should -Be 'https://github.com/contoso/SecretProject'
+        }finally{
+            & $setSourceProvenance 'Auto'
+        }
+    }
+    it 'Should keep a branch name written to break out of the header or the manifest as data in both' {
+        & $setSourceProvenance 'Full'
+        try{
+            #Git allows both: a name that ends the header's comment, and one with a typographic quote, which PowerShell
+            #reads as ending a string. Built from pieces, so this file holds neither outside a string
+            $close = '#' + '>'
+            $quote = [string][char]0x2019
+            $branch = "a$close;Invoke-MFInjectedBranch;<" + "#$quote; Injected = $($quote)yes"
+            $env:TF_BUILD = $null
+            $env:GITHUB_ACTIONS = 'true'
+            $env:GITHUB_EVENT_PATH = $privateEvent
+            $env:GITHUB_SERVER_URL = 'https://github.com'
+            $env:GITHUB_REPOSITORY = 'contoso/TestModule'
+            $env:GITHUB_SHA = 'a44b41efcf2c1eac6a1f66d9c0633f8660da8eaf'
+            $env:GITHUB_REF_NAME = $branch
+            Build-MFProject -version '1.0.0-PREv041'
+
+            #The manifest still reads as data, with the name as it was and no key of the branch's making
+            $source = (& $getManifestData).ModuleForge.Source
+            $source.Branch | Should -BeExactly $branch
+            $source.Keys | Should -Not -Contain 'Injected'
+
+            #The module file parses, and nothing in it calls what the name tried to add
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput((& $getPsm1), [ref]$null, [ref]$errors)
+            @($errors).Count | Should -Be 0
+            $commands = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)
+            @($commands | Where-Object { $_.GetCommandName() -eq 'Invoke-MFInjectedBranch' }).Count | Should -Be 0
         }finally{
             & $setSourceProvenance 'Auto'
         }

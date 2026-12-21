@@ -11,8 +11,9 @@ function Format-MFManifestBlock
             write its build provenance as a readable section instead: a manifest key holding a hashtable, with nested
             hashtables for groups, in the order given.
 
-            Values are written as single-quoted strings, with any single quotes doubled, so the manifest stays data.
-            Empty values are left out.
+            Values are written as single-quoted strings, escaped as PowerShell escapes them, so the manifest stays data
+            whatever a value holds: the plain apostrophe and the typographic quotes PowerShell also reads as one are
+            doubled. Empty values are left out.
 
         .OUTPUTS
             [string] - The manifest text, one line per entry, indented by -Indent
@@ -59,7 +60,10 @@ function Format-MFManifestBlock
                     (Format-MFManifestBlock -Name $key -Data $value -Indent $inner) -split "`n" | ForEach-Object { $lines.Add($_) }
                 }
             }elseif(![string]::IsNullOrEmpty("$value")){
-                $lines.Add("$inner$key = '$("$value".Replace("'","''"))'")
+                #PowerShell's own escaping, as it ends a single-quoted string at four characters, not one: the plain
+                #apostrophe and three typographic quotes. Doubling only the plain one let a value with a typographic
+                #quote end its string, and write keys of its own into the manifest
+                $lines.Add("$inner$key = '$([System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent("$value"))'")
             }
         }
         $lines.Add("$Indent}")
