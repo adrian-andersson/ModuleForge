@@ -268,11 +268,13 @@ Describe 'Coverage by file in the <Name> comment' -ForEach $pipelines {
 Describe 'Test size in the <Name>' -ForEach $pipelines {
     BeforeAll{
         $block = & $getMarked $Path 'test size'
+        #Where the pipeline finds the audit, set before the shared block, as ModuleForge's own workflow differs
+        $auditPathLine = @((Get-Content -Path $Path) | Where-Object { $_ -match '^\s*\$auditScript = ' })
         #The block's test size for a project, in another process, as the audit runs there
         $measure = {
             param([string]$Project)
             $runner = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8)).ps1"
-            Set-Content -LiteralPath $runner -Value "Set-Location -LiteralPath '$Project'`n$block`n`$testSize | ConvertTo-Json -Depth 4 -Compress"
+            Set-Content -LiteralPath $runner -Value "Set-Location -LiteralPath '$Project'`n$($auditPathLine[0].Trim())`n$block`n`$testSize | ConvertTo-Json -Depth 4 -Compress"
             @(pwsh -NoProfile -File $runner 2>&1)
         }
         $newSizeProject = {
@@ -298,7 +300,9 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
 
     It 'Should read the project''s scripts/, or for ModuleForge''s own workflow the shipped copy, as its scripts/ is git-ignored' {
         $expected = if($Name -eq 'ModuleForge''s own workflow'){ "'source/resource/scripts/Invoke-MFModuleAudit.ps1'" }else{ "-ChildPath 'scripts/Invoke-MFModuleAudit.ps1'" }
-        $block.Contains($expected) | Should -BeTrue
+        $auditPathLine | Should -HaveCount 1
+        $auditPathLine[0].Contains($expected) | Should -BeTrue
+        $block | Should -Not -BeLike '*$auditScript = *' -Because 'the block is shared, so the same in every pipeline'
     }
 
     It 'Should give none, with a warning, when the project''s audit has no TestSize check, and none when there''s no audit' {

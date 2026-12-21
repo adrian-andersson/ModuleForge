@@ -279,6 +279,8 @@ jobs:
           #PR code runs in this step, so it gets no access token. The Pester comment jobs post the PR comment from other agents
           if($pesterCapture)
           {
+            #The project's audit, which the test size block below reads
+            $auditScript = Join-Path -Path (Get-Location).Path -ChildPath 'scripts/Invoke-MFModuleAudit.ps1'
             #BEGIN pester outputs
             #What the comment shows, from the run: the counts, the first few failed and skipped tests and test files that didn't
             #run, as the log has them all, and coverage from the coverage runner
@@ -331,7 +333,6 @@ jobs:
               #BEGIN test size
               #Tests many times longer than the code they test, from the project's audit, as a hint. Nothing when the project's
               #audit has no TestSize check yet, or there's no audit
-              $auditScript = Join-Path -Path (Get-Location).Path -ChildPath 'scripts/Invoke-MFModuleAudit.ps1'
               $longTests = @(try{ if(Test-Path -LiteralPath $auditScript){ (& $auditScript -Check TestSize -ErrorAction Stop).Checks.Findings } }catch{ Write-Warning "Couldn't measure the tests' size: $($_.Exception.Message)" })
               $testSize = [ordered]@{
                 count = $longTests.Count
