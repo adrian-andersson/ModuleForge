@@ -91,7 +91,7 @@ Released on 10 December 2026, after twenty prereleases. It's about the day-to-da
 - **CrossPlatform** flags code that only works on some platforms: `\` in paths, Windows-only, or Linux and macOS-only, environment variables, commands and tools, registry paths, `.exe`, and paths whose case doesn't match your files.
 - **SecretsScan** flags tokens, API keys, private keys and passwords written into your code, without showing the secret in the report.
 - **HelpExamples** also flags a help example that uses a parameter its function doesn't have, such as one renamed since the example was written.
-- See [Project Rules](./Concepts/ProjectRules.md#crossplatform).
+- See [Project Rule Sets](./Concepts/ProjectRuleSets.md#crossplatform).
 
 **Builds you can trace back to their source**
 - The manifest records the commit, branch and CI run a module was built from, for builds in GitHub Actions or Azure Pipelines, in one `PrivateData.ModuleForge` section with the ModuleForge version, hashes and build date.
