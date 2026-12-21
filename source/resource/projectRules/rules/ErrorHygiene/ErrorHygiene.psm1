@@ -148,7 +148,7 @@ function Measure-MFErrorHygieneTryWithoutStop
             $names = @($unstopped | ForEach-Object { $_.GetCommandName() } | Select-Object -Unique)
             $listed = if($names.Count -gt 3){ ($names[0..2] -join ', ') + " and $($names.Count - 3) more" }else{ $names -join ', ' }
             [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message  = "This try has no -ErrorAction Stop on $listed, so their errors, which are usually non-terminating, are written and skipped past rather than caught. Add -ErrorAction Stop to each, or set `$ErrorActionPreference = 'Stop' in the function"
+                Message  = "This try has no -ErrorAction Stop on $listed, so their errors, which are usually non-terminating, are written and skipped past rather than caught. Add -ErrorAction Stop to each, or set `$ErrorActionPreference = 'Stop' in the function. Then check the catch does what's meant, now that it runs, and change any test that expected the error to be skipped past"
                 Extent   = $unstopped[0].Extent
                 RuleName = 'Measure-MFErrorHygieneTryWithoutStop'
                 Severity = 'Warning'

@@ -50,7 +50,7 @@ function Measure-MFSuppressionJustification
             if(!$problem){ continue }
 
             [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message  = "The suppression of $ruleText$where $problem. Say why the rule doesn't apply here, with Justification = '...', so the reason stays with the exception and shows wherever it's reported"
+                Message  = "The suppression of $ruleText$where $problem. First check whether the code can follow the rule instead: if it can, change the code and take the suppression out. If the exception is right, say why the rule doesn't apply here, with Justification = '...', so the reason stays with the exception and shows wherever it's reported"
                 Extent   = $attribute.Extent
                 RuleName = 'Measure-MFSuppressionJustification'
                 Severity = 'Warning'

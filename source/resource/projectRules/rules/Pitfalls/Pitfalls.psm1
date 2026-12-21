@@ -252,7 +252,7 @@ function Measure-MFPitfallPipelineReturn
             $user = Get-MFPitfallPerItemBlock -ScriptBlock $parent
             if($user -notin 'ForEach-Object','.ForEach()'){ continue }
             [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message  = "return in a $user script block ends only this item: its value is output, and the next item runs, so the function doesn't return here. To return from the function, use a foreach loop"
+                Message  = "return in a $user script block ends only this item: its value is output, and the next item runs, so the function doesn't return here. To return from the function, use a foreach loop. To take only the first item, use Select-Object -First 1"
                 Extent   = $statement.Extent
                 RuleName = 'Measure-MFPitfallPipelineReturn'
                 Severity = 'Information'

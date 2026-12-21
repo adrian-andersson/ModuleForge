@@ -459,6 +459,7 @@ $ab = $env:WINDIR
     }
     It 'Should warn about registry paths, .exe, and tools only one platform has' {
         & $reportFor 'HKLM:' | Should -Be 'Registry:Warning'
+        (& $findingFor 'HKLM:').Message | Should -Match 'Keep it inside an \$IsWindows check, or keep the setting in a file'
         & $reportFor 'git.exe status' | Should -Be 'Exe:Warning'
         & $reportFor 'cmd /c dir' | Should -Be 'Exe:Warning'
         & $reportFor "grep 'launch'" | Should -Be 'Exe:Warning'
@@ -474,6 +475,7 @@ $ab = $env:WINDIR
         & $reportFor '$aa = ' | Should -Be 'EnvironmentVariable:Warning'
         & $reportFor '$ab = ' | Should -Be 'EnvironmentVariable:Warning' -Because 'a check that throws inside another function does not guard the file'
         (& $findingFor '$q = ').Message | Should -Match 'might only run on some platforms'
+        (& $findingFor '$q = ').Message | Should -Match 'nothing needs changing: this is listed for review$'
     }
     It 'Should warn about a path whose case does not match the project' {
         & $reportFor "'Resource'" | Should -Be 'FileNameCase:Warning'
@@ -794,7 +796,7 @@ function Get-Suppressed {
         $finding = @($findings | Where-Object { $_.Message.Contains("in 'Get-NoReason'") })
         $finding | Should -HaveCount 1
         "$($finding.Severity)" | Should -Be 'Warning'
-        $finding.Message | Should -Match "^The suppression of 'PSAvoidUsingWriteHost' in 'Get-NoReason' has no Justification\. Say why"
+        $finding.Message | Should -Match "^The suppression of 'PSAvoidUsingWriteHost' in 'Get-NoReason' has no Justification\. First check whether the code can follow the rule instead"
     }
     It 'Should warn about one in the script itself, without naming a function' {
         (& $findingFor 'PSUseDeclaredVarsMoreThanAssignments').Message | Should -Match "^The suppression of 'PSUseDeclaredVarsMoreThanAssignments' has no Justification"
@@ -802,6 +804,7 @@ function Get-Suppressed {
     It 'Should warn about an empty Justification, and one that gives no reason' {
         (& $findingFor "Justification = '  '").Message | Should -Match 'has an empty Justification'
         (& $findingFor "Justification = 'TODO'").Message | Should -Match "gives no reason, 'TODO'"
+        (& $findingFor "Justification = 'TODO'").Message | Should -Match 'take the suppression out\. If the exception is right, say why'
     }
     It 'Should accept a Justification that gives a reason' {
         & $findingFor 'for a person watching' | Should -BeNullOrEmpty
@@ -883,9 +886,11 @@ function Get-Suppressed {
         & $reportFor 'NotImplementedException' | Should -Be 'NotImplemented:Warning'
         & $reportFor 'Name is required' | Should -BeNullOrEmpty
         (& $rule 'NotImplemented')[0].Message | Should -Match "^'Get-Stub' throws that it isn't implemented"
+        (& $rule 'NotImplemented')[0].Message | Should -Match 'find out rather than make it up'
     }
     It 'Should warn about functions that do nothing yet, including New-MFFunction''s starting body' {
         (& $rule 'Body').Message | ForEach-Object { ($_ -split "'")[1] } | Should -Be @('Get-Template','Get-Empty','Get-Dots')
+        (& $rule 'Body')[0].Message | Should -Match 'find out rather than make it up'
     }
     It 'Should warn about New-MFFunction''s help text, and its parameter comment' {
         & $rule 'Help' | Should -HaveCount 2
@@ -1024,6 +1029,7 @@ function Get-Parameter {
     It 'Should note a return with a value in ForEach-Object, but not a bare return, or one in Where-Object' {
         & $reportFor '{ return $_ }' | Should -Be 'PipelineReturn:Information'
         & $rule 'PipelineReturn' | Should -HaveCount 1
+        (& $rule 'PipelineReturn')[0].Message | Should -Match 'use a foreach loop\. To take only the first item, use Select-Object -First 1$'
     }
     It 'Should warn about brackets that look meant as text, and an unclosed one' {
         & $reportFor "'*[#12]*'" | Should -Be 'WildcardBracket:Warning'
@@ -1120,6 +1126,7 @@ function Remove-Things {
         $try | Should -HaveCount 1
         $lines[$try[0].Line - 1] | Should -Match "Copy-Item -Path 'a'"
         $try[0].Message | Should -Match 'on Copy-Item, Remove-Item, so'
+        $try[0].Message | Should -Match 'check the catch does what''s meant'
     }
     It 'Should leave alone a try with Stop, with only Push-Location and .NET calls, with no catch, or where the function sets $ErrorActionPreference' {
         foreach($text in "'stopped'","Push-Location 'x'","'no catch'","'preference'"){ & $reportFor $text | Should -BeNullOrEmpty -Because $text }
@@ -1448,10 +1455,12 @@ function Get-Fixture
     }
     It 'Should warn about a script block made from text that isn''t literal' {
         & $linesFor 'ScriptBlock' | Should -Be @(5, 6)
+        ($findings | Where-Object Line -eq 5).Message | Should -Match 'taking a \[scriptblock\] parameter in place of text is usually all it takes'
     }
     It 'Should warn about & or . on a path built at runtime, and not on a script block' {
         & $linesFor 'Path' | Should -Be @(7, 9)
         ($findings | Where-Object Line -eq 9).Message | Should -Match '^Dot-sources'
+        ($findings | Where-Object Line -eq 9).Message | Should -Match 'suppress Measure-MFDynamicCodePath with a Justification saying so and who controls the folder$'
     }
     It 'Should warn about Add-Type compiling code that isn''t literal' {
         & $linesFor 'AddType' | Should -Be @(10)
