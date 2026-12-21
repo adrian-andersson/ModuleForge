@@ -14,7 +14,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 
 1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules. [Samples](#samples) of a function and its test are below, for more help.
 2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused.
-3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go. See [Tests](#tests), and the [test sample](#a-test). Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
+3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go, testing what a caller relies on: see [What deserves a test](#what-deserves-a-test), and the [test sample](#a-test). Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
 4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
 5. **Integration and dependency tests go in `buildTest/`.** They run against the built package, installed as a user would install it, with the modules it depends on, so they can call it for real. See [Testing the published module](#testing-the-published-module).
 6. **Every public function has comment-based help with at least one `.EXAMPLE`.** The docs are generated from it.
@@ -116,6 +116,24 @@ Start from the [test sample](#a-test). What it shows, and why:
   - **Write functions to take their input as parameters**, with prompting, if any, only as a fallback when one isn't given. They're then easy to test, and to script.
 
 Pester runs in two phases: **discovery** reads your `Describe` and `It` blocks, and **run** runs them. Keep setup in `BeforeAll`, and use `BeforeDiscovery` only for data that decides which tests exist.
+
+### What deserves a test
+
+Test what a caller relies on, so a test fails when something a caller would notice changes, and only then:
+
+- **Behaviour:** what the function returns, writes or changes, for the input it's meant to take.
+- **Edge cases:** no input, `$null`, one item and many, and a name or path with spaces or brackets.
+- **Error paths:** what happens when something it needs is missing or fails: the error it throws, or the warning it writes and the fallback it takes.
+- **A bug that was fixed:** a test that fails without the fix, so it can't come back.
+
+These aren't worth a test, as each re-states the code or tests something else. The PesterIntegrity [Project Rules](#lint-and-project-rules) find most of them:
+
+- **The declaration:** that a parameter is mandatory, or its type or `ValidateSet`. A behaviour test catches a wrong one anyway.
+- **That a command or its file exists**, which every other test shows.
+- **The mocks:** an assertion only on what a mocked command returns, so the function never really runs.
+- **PowerShell itself**, such as that a cmdlet does what its help says.
+
+Coverage shows which code no test runs, not whether the tests are good, so don't add tests only to raise the number. A test many times longer than its function is often doing one of the things above: `Invoke-MFPreFlight`'s Audit and the Pester comment list one as a hint.
 
 ### Testing on more platforms
 

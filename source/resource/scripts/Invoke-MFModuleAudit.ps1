@@ -1,7 +1,7 @@
 <#
     .SYNOPSIS
         Checks a ModuleForge project across its files: what the build leaves out, what has no test, private functions
-        nothing calls, and commands it calls that nothing provides.
+        nothing calls, commands it calls that nothing provides, and tests many times longer than their code.
 
     .DESCRIPTION
         Checks a PSScriptAnalyzer rule can't make, as a rule sees one script block at a time. Each check reports what it
@@ -23,6 +23,10 @@
                       from. A command whose name is built at runtime, such as & "Get-$Kind", can't be checked, so it's
                       listed as unknown. What PowerShell and the system provide is read on the machine running this, so
                       a Windows-only command is found on Windows and not elsewhere
+          TestSize    tests many times longer than the code they test: 5 times its code lines or more, and at least 50.
+                      Only a hint, as a long test can be right, such as one with many cases, so it reports Hints, never
+                      Findings. A test far longer than its function often re-states the code, or tests mocks or
+                      PowerShell itself. Code lines leave out blank lines and comments, help included
 
         Reads only, and needs nothing but PowerShell, so CI can run it without ModuleForge.
 
@@ -37,8 +41,8 @@
         Lists the private functions nothing calls, with why each is listed.
 
     .OUTPUTS
-        [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings) and Findings, each
-        with its Path from the project root, Name and Reason
+        [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize)
+        and Findings, each with its Path from the project root, Name and Reason
 
     .NOTES
         Author: Adrian Andersson
@@ -51,8 +55,8 @@ PARAM(
     [string]$ProjectPath,
     #The checks to run. Every one by default
     [Parameter()]
-    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined')]
-    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined')
+    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')]
+    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')
 )
 
 if(!$ProjectPath)
@@ -120,25 +124,70 @@ $readBuilt = {
     $cache.Read
 }
 
+#Each test file by the name it tests. A test anywhere in source or tests counts, as projects keep them beside the code or
+#in tests. The first found wins when two share a name
+$findTests = {
+    if(!$cache.ContainsKey('Tests'))
+    {
+        $tests = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($folder in $source, (Join-Path -Path $ProjectPath -ChildPath 'tests'))
+        {
+            if(!(Test-Path -LiteralPath $folder)){ continue }
+            foreach($test in Get-ChildItem -LiteralPath $folder -Recurse -File -Filter '*.Tests.ps1')
+            {
+                $testedName = $test.Name -ireplace '\.tests\.ps1$'
+                if(!$tests.ContainsKey($testedName)){ $tests[$testedName] = $test.FullName }
+            }
+        }
+        $cache.Tests = $tests
+    }
+    $cache.Tests
+}
+#Lines holding code: any token but a comment, so blank lines, comments and help don't count
+$codeLines = {
+    param([string]$Path)
+    $tokens = $errors = $null
+    $null = [Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    $lines = [Collections.Generic.HashSet[int]]::new()
+    foreach($token in $tokens)
+    {
+        if($token.Kind -in 'Comment', 'NewLine', 'LineContinuation', 'EndOfInput'){ continue }
+        for($line = $token.Extent.StartLineNumber; $line -le $token.Extent.EndLineNumber; $line++){ $null = $lines.Add($line) }
+    }
+    $lines.Count
+}
+#A test this many times its code's lines, and at least this long, is listed as a hint. Measured on 2026-12-21 over
+#ModuleForge, Test.Private, DemoTime23 and PSDnsClient: most tests are 1 to 3 times their code, and three are over 5
+$testSizeRatio = 5
+$testSizeLines = 50
+
 $checks = foreach($name in $Check)
 {
     $findings = switch($name)
     {
         'LeftOut' { $leftOut.ToArray() }
         'Untested' {
-            #A test anywhere in source or tests counts, as projects keep them beside the code or in tests
-            $tested = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-            foreach($folder in $source, (Join-Path -Path $ProjectPath -ChildPath 'tests'))
-            {
-                if(!(Test-Path -LiteralPath $folder)){ continue }
-                foreach($test in Get-ChildItem -LiteralPath $folder -Recurse -File -Filter '*.Tests.ps1'){ $null = $tested.Add($test.Name -ireplace '\.tests\.ps1$') }
-            }
+            $tests = & $findTests
             foreach($item in $built)
             {
-                if(!$tested.Contains($item.File.BaseName))
+                if(!$tests.ContainsKey($item.File.BaseName))
                 {
                     & $newFinding (& $relative $item.File.FullName) $item.File.BaseName "No $($item.File.BaseName).Tests.ps1 in source or tests"
                 }
+            }
+        }
+        'TestSize' {
+            $tests = & $findTests
+            foreach($item in $built)
+            {
+                $testPath = $null
+                if(!$tests.TryGetValue($item.File.BaseName, [ref]$testPath)){ continue }
+                $testLines = & $codeLines $testPath
+                if($testLines -lt $testSizeLines){ continue }
+                $sourceLines = [Math]::Max((& $codeLines $item.File.FullName), 1)
+                $ratio = [Math]::Round($testLines / $sourceLines, 1)
+                if($ratio -lt $testSizeRatio){ continue }
+                & $newFinding (& $relative $testPath) $item.File.BaseName "$testLines code lines, $ratio times the $sourceLines in $(& $relative $item.File.FullName). Only a hint, as a long test can be right, such as one with many cases. Check it tests what a caller relies on, rather than re-stating the code, or testing mocks or PowerShell itself"
             }
         }
         'Uncalled' {
@@ -282,7 +331,7 @@ $checks = foreach($name in $Check)
     Write-Verbose "${name}: $($findings.Count) findings"
     [PSCustomObject][ordered]@{
         Name     = $name
-        Status   = $(if($findings.Count){ 'Findings' }else{ 'Clean' })
+        Status   = $(if(!$findings.Count){ 'Clean' }elseif($name -eq 'TestSize'){ 'Hints' }else{ 'Findings' })
         Findings = $findings
     }
 }

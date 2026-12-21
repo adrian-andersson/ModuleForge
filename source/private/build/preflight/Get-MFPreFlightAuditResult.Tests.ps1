@@ -53,6 +53,18 @@ Describe 'Get-MFPreFlightAuditResult' {
         $result.Summary | Should -BeLike 'Nothing left out of the build, every file has a test*'
     }
 
+    It 'Should add long tests to the summary as a hint, without changing the status' {
+        $hint = [PSCustomObject]@{ Name = 'TestSize'; Status = 'Hints'; Findings = 2; Where = @() }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 0), $hint) } }
+        $result = Get-MFPreFlightAuditResult -Context (& $newContext)
+        $result.Status | Should -Be 'Passed'
+        $result.Summary | Should -BeLike 'Nothing left out of the build*. A hint: 2 tests are at least 5 times as long as the code tested'
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'Untested' 1), $hint) } }
+        $result = Get-MFPreFlightAuditResult -Context (& $newContext)
+        $result.Status | Should -Be 'Findings'
+        $result.Summary | Should -Be '1 file with no test. A hint: 2 tests are at least 5 times as long as the code tested'
+    }
+
     It 'Should fail when the run itself fails' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Error = 'crashed' } }
         (Get-MFPreFlightAuditResult -Context (& $newContext)).Status | Should -Be 'Failed'

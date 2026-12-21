@@ -109,8 +109,8 @@
                 type = 'array', 'null'
                 description = 'With -Audit, each check of scripts/Invoke-MFModuleAudit.ps1, with its findings. Null without -Audit'
                 items = @{ type = 'object'; properties = @{
-                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides' }
-                    Status = @{ enum = 'Clean', 'Findings' }
+                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint' }
+                    Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize, which never gives findings' }
                     Findings = @{ type = 'array'; items = @{ type = 'object'; properties = @{
                         Path = @{ type = 'string'; description = 'From the project root' }
                         Name = @{ type = 'string'; description = 'The file or function' }

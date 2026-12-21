@@ -65,7 +65,9 @@ function Get-MFPreFlightAuditResult
             if($count['Undefined']){ "$(& $plural $count['Undefined'] 'command' 'commands') called that nothing provides" }
         ) -join ', '
         if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided' }
-        $status = if($checks.Where({ $_.Status -ne 'Clean' })){ 'Findings' }else{ 'Passed' }
+        #TestSize gives hints, never findings, so it's added to the summary without changing the status
+        if($count['TestSize']){ $summary += ". A hint: $(& $plural $count['TestSize'] 'test is' 'tests are') at least 5 times as long as the code tested" }
+        $status = if($checks.Where({ $_.Status -eq 'Findings' })){ 'Findings' }else{ 'Passed' }
         & $newResult $step $status $summary $checks
     }
 }
