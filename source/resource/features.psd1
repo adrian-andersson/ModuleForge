@@ -9,6 +9,7 @@
     'CommitMessage.Check'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Message' }
     'CommitMessage.Range'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Range' }
     'Conventions'                      = @{ Command = 'Add-MFConventions' }
+    'Dependencies.Install'             = @{ Command = 'Install-MFProjectDependency' }
     'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
     'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
@@ -22,6 +23,7 @@
     'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
     'PreFlight.Exceptions'             = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Exceptions' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
+    'Project.Dependencies'             = @{ Command = 'Get-MFProject'; Output = 'Dependencies' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
     'Project.ModuleForgePinStatus'     = @{ Command = 'Get-MFProject'; Output = 'ModuleForgePinStatus' }

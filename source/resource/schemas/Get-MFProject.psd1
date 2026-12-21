@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 5
+    Version = 6
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -135,6 +135,20 @@
                     Problems = @{ type = 'array'; items = @{ type = 'string' }; description = 'Each rule the two files break, naming the feed or the dependency. A build fails on any' }
                     Warnings = @{ type = 'array'; items = @{ type = 'string' }; description = 'Such as a dependency that names no repository under the Default policy' }
                 }
+            }
+            Dependencies = @{
+                type = 'array'
+                description = 'Each module BuildDependencies.psd1 lists, and whether this machine has it at a version its pin allows, on PSModulePath or where Install-MFProjectDependency saves this project''s'
+                items = @{ type = 'object'; properties = @{
+                    Name = @{ type = 'string' }
+                    Version = @{ type = 'string', 'null'; description = 'The pin: a version or a NuGet range. Null when the entry pins none' }
+                    Prerelease = @{ type = 'boolean'; description = 'Whether the entry has prerelease = ''true'', so a range allows prereleases' }
+                    Repository = @{ type = 'string', 'null'; description = 'The repository the entry names. Null when it names none' }
+                    Feed = @{ enum = 'PSGallery', 'MAR', 'Declared', 'Undeclared', 'Unnamed'; description = 'What that repository is: PSGallery, MAR, a feed BuildRepositories.psd1 declares, one it doesn''t, or none named' }
+                    BuildTool = @{ type = 'boolean'; description = 'Whether it builds or tests the project, such as Pester, not something the module depends on' }
+                    Status = @{ enum = 'Installed', 'OutsideRange', 'Missing', 'Unknown'; description = 'Installed: a version the pin allows is there. OutsideRange: it is there, at no version the pin allows. Missing: it isn''t there. Unknown: the pin can''t be read' }
+                    Installed = @{ type = 'string', 'null'; description = 'The newest version there that the pin allows, or the newest of any when none is allowed. Null when Missing' }
+                } }
             }
             IgnoredOutputs = @{
                 type = 'object', 'null'

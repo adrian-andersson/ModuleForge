@@ -36,6 +36,11 @@ function Get-MFProject
                                        BuildRepositories.psd1 sets it, the repositories a build may take modules from,
                                        and anything in BuildRepositories.psd1 or BuildDependencies.psd1 that breaks the
                                        policy's rules, from ModuleForge's own copy of scripts/Get-MFBuildRepository.ps1
+              its dependencies         in Dependencies: each module BuildDependencies.psd1 lists, with its pin, the
+                                       repository it comes from, whether it's a build tool, and whether this machine has
+                                       it: Installed, at a version the pin allows, OutsideRange, Missing, or Unknown when
+                                       the pin can't be read. Install-MFProjectDependency saves the ones that aren't
+                                       build tools
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                                        private functions nothing calls, commands the code calls that nothing
                                        provides, and, as hints, tests at least 5 times as long as the code they
@@ -261,6 +266,10 @@ function Get-MFProject
             Problems = @($repositories.Problems)
             Warnings = @($repositories.Warnings)
         }
+        #Whether each module BuildDependencies.psd1 lists is on this machine at a version its pin allows: on PSModulePath,
+        #or in the folder Install-MFProjectDependency saves this project's in, which a new session hasn't on its path
+        $searchPath = @(Get-MFProjectDependencyPath -ModulePath $root) + @($env:PSModulePath -split [IO.Path]::PathSeparator)
+        $result.Dependencies = @(Get-MFDependencyStatus -Dependency @($repositories.Dependencies) -SearchPath $searchPath)
         #ModuleForge's own copy, so it works before the project's templates are updated. Behind a switch, as it parses the source
         $result.Audit = if($Audit)
         {

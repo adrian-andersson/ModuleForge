@@ -33,6 +33,8 @@ BeforeAll{
         'Get-MFCommandPrefix.ps1'
         'Test-MFVersionInRange.ps1'
         'Get-MFDependencyPinStatus.ps1'
+        'Get-MFProjectDependencyPath.ps1'
+        'Get-MFDependencyStatus.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -215,7 +217,9 @@ Describe 'Get-MFProject git state and agent files' {
         Mock Get-MFGitState { [PSCustomObject]@{ Branch = 'main'; DefaultBranch = 'main'; OnDefaultBranch = $true; Upstream = 'origin/main'; Ahead = 0; Behind = 0; Staged = 0; Unstaged = 0; Untracked = 0 } }
         Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $true; Coverage = $true } }
         $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Get-MFProject.psd1')).Schema
-        $read = Get-MFProject -ModulePath (& $newProject 'schema') -AsJson | ConvertFrom-Json
+        $root = & $newProject 'schema'
+        Set-Content -LiteralPath (Join-Path $root 'BuildDependencies.psd1') -Value "@{ 'MFNotOnThisMachine' = @{ version = '1.0.0'; repository = 'PSGallery' } }"
+        $read = Get-MFProject -ModulePath $root -AsJson | ConvertFrom-Json
         $because = 'a change to the output''s fields needs its schema updated, and its Version raised'
         @($read.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Keys | Sort-Object) -Because $because
         @($read.Git.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Git.properties.Keys | Sort-Object) -Because $because
@@ -226,6 +230,7 @@ Describe 'Get-MFProject git state and agent files' {
             @($read.$field.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.$field.properties.Keys | Sort-Object) -Because $because
         }
         @($read.Repositories.Feeds[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Repositories.properties.Feeds.items.properties.Keys | Sort-Object) -Because $because
+        @($read.Dependencies[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Dependencies.items.properties.Keys | Sort-Object) -Because $because
     }
 }
 
@@ -271,6 +276,29 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
         ($repositories.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'BuildTools'
         $repositories.Problems | Should -HaveCount 1
         $repositories.Problems[0] | Should -BeLike 'ImportExcel in BuildDependencies.psd1 comes from PSGallery*'
+    }
+    It 'Should give no dependencies for a project with no BuildDependencies.psd1' {
+        (Get-MFProject -ModulePath (& $newProject 'noDependencies')).Dependencies | Should -HaveCount 0
+    }
+    It 'Should say which dependencies this machine has, counting the folder Install-MFProjectDependency saves to' {
+        $root = & $newProject 'dependencies'
+        $saved = Join-Path $TestDrive 'savedDependencies'
+        foreach($version in '1.2.0', '3.0.0')
+        {
+            $folder = Join-Path $saved "MFSavedOnly/$version"
+            $null = New-Item -ItemType Directory -Path $folder -Force
+            Set-Content -LiteralPath (Join-Path $folder 'MFSavedOnly.psd1') -Value "@{ ModuleVersion = '$version' }"
+        }
+        Mock Get-MFProjectDependencyPath { $saved }
+        Set-Content -LiteralPath (Join-Path $root 'BuildDependencies.psd1') -Value "@{ 'MFSavedOnly' = @{ version = '[1.0.0, 2.0.0)'; repository = 'PSGallery' }; 'MFNotOnThisMachine' = @{ version = '1.0.0'; repository = 'PSGallery' } }"
+        $dependencies = (Get-MFProject -ModulePath $root).Dependencies
+        $dependencies.Name | Should -Be @('MFNotOnThisMachine', 'MFSavedOnly')
+        $dependencies[0].Status | Should -Be 'Missing'
+        $dependencies[0].Installed | Should -BeNullOrEmpty
+        $dependencies[1].Status | Should -Be 'Installed'
+        $dependencies[1].Installed | Should -Be '1.2.0'
+        $dependencies[1].Version | Should -Be '[1.0.0, 2.0.0)'
+        $dependencies[1].BuildTool | Should -BeFalse
     }
     It 'Should audit the source only with -Audit' {
         $root = & $newProject 'audit'
