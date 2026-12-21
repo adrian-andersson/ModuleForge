@@ -261,7 +261,7 @@ function Get-MFCrossPlatformAnalysis
             if(!$reported.Add("$Check|$($Node.Extent.StartOffset)")){ return }
             $guarded = Test-MFCrossPlatformGuard -Node $Node
             $findings.Add([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message           = if($guarded){ "$Message. This might only run on some platforms, as it's near a platform check such as `$IsWindows" }else{ $Message }
+                Message           = if($guarded){ "$Message. This might only run on some platforms, as it's near a platform check such as `$IsWindows. If that check keeps it to the platforms it works on, nothing needs changing: this is listed for review" }else{ $Message }
                 Extent            = $Node.Extent
                 RuleName          = "Measure-MFCrossPlatform$Check"
                 Severity          = if($guarded){ 'Information' }else{ 'Warning' }
@@ -292,7 +292,7 @@ function Get-MFCrossPlatformAnalysis
             {
                 if($value -match '^(HKLM|HKCU|HKCR|HKU|HKCC):|^Registry::|^HKEY_')
                 {
-                    & $addFinding $string 'Registry' "'$value' is a registry path, and only Windows has a registry"
+                    & $addFinding $string 'Registry' "'$value' is a registry path, and only Windows has a registry. Keep it inside an `$IsWindows check, or keep the setting in a file that works everywhere"
                 }elseif($value -cmatch $script:MFUnixRootPath){
                     & $addFinding $string 'Path' "'$value' is a Linux or macOS folder, and Windows doesn't have it. Build the path from `$HOME, [IO.Path]::GetTempPath() or the module's folder with Join-Path"
                 }elseif($value -match '\\'){
@@ -440,7 +440,7 @@ function Get-MFCrossPlatformAnalysis
         #The registry classes
         foreach($type in $ScriptBlockAst.FindAll({ param($item) $item -is [TypeExpressionAst] -and $item.TypeName.FullName -match '^(Microsoft\.Win32\.)?Registry(Key)?$' }, $true))
         {
-            & $addFinding $type 'Registry' "$($type.Extent.Text) uses the registry, and only Windows has a registry"
+            & $addFinding $type 'Registry' "$($type.Extent.Text) uses the registry, and only Windows has a registry. Keep it inside an `$IsWindows check, or keep the setting in a file that works everywhere"
         }
 
         $findings.ToArray()

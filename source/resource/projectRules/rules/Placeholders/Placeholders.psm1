@@ -68,7 +68,7 @@ function Measure-MFPlaceholderNotImplemented
             $name = Get-MFPlaceholderFunctionName -Ast $throw
             $where = if($name){ "'$name'" }else{ 'This script' }
             [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message  = "$where throws that it isn't implemented. It fails only when called, so finish it, or take it out until it's ready. Rewording the error leaves it unfinished"
+                Message  = "$where throws that it isn't implemented. It fails only when called, so finish it from what the project says it should do, or take it out until it's ready. If nothing says what it should do, find out rather than make it up. Rewording the error leaves it unfinished"
                 Extent   = $throw.Extent
                 RuleName = 'Measure-MFPlaceholderNotImplemented'
                 Severity = 'Warning'
@@ -142,7 +142,7 @@ function Measure-MFPlaceholderBody
             })
             if($working.Count -gt 0){ continue }
             [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{
-                Message  = "'$($function.Name)' does nothing yet: its body is empty, or only writes verbose or debug messages. Write it, or take it out until it's ready. A placeholder return value leaves it unfinished"
+                Message  = "'$($function.Name)' does nothing yet: its body is empty, or only writes verbose or debug messages. Write it from what the project says it should do, or take it out until it's ready. If nothing says what it should do, find out rather than make it up: made-up behaviour, like a placeholder return value, leaves it unfinished"
                 Extent   = $function.Extent
                 RuleName = 'Measure-MFPlaceholderBody'
                 Severity = 'Warning'
