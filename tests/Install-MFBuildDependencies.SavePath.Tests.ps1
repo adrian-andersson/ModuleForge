@@ -28,12 +28,15 @@ BeforeAll{
     }
     $newFolder = { join-path -path $work -childPath "saved-$([guid]::NewGuid().Guid.Substring(0,8))" }
 
-    #Every awkward case, as a project would list it. Pester is a build tool, so it is never saved
+    #Every awkward case, as a project would list it. Pester is a build tool, so it is never saved. The two modules that
+    #need each other are each listed, and saved alone: PSResourceGet 1.2.1, which comes with PowerShell 7.6, never
+    #finishes working out what such a pair needs, and ends in a stack overflow
     $everything = @"
 @{
     'MFFxTop' = @{ version = '1.0.0'; repository = '$main' }
     'MFFxBase' = @{ version = '2.0.0'; repository = '$main' }
-    'MFFxCycleA' = @{ version = '1.0.0'; repository = '$main' }
+    'MFFxCycleA' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
+    'MFFxCycleB' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
     'MFFxLoader' = @{ version = '[1.0.0, 2.0.0)'; repository = '$main' }
     'MFFxCompiled' = @{ version = '1.0.0'; repository = '$main' }
     'MFFxNeedy' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
@@ -67,7 +70,7 @@ Describe 'Install-MFBuildDependencies -SavePath against the awkward fixture' {
     }
 
     It 'Should report each module asked for, with the version saved and its pin' {
-        $rows.Name | Sort-Object | Should -Be @('MFFxBase', 'MFFxCompiled', 'MFFxCycleA', 'MFFxLoader', 'MFFxNeedy', 'MFFxPre', 'MFFxTop')
+        $rows.Name | Sort-Object | Should -Be @('MFFxBase', 'MFFxCompiled', 'MFFxCycleA', 'MFFxCycleB', 'MFFxLoader', 'MFFxNeedy', 'MFFxPre', 'MFFxTop')
         ($rows | Where-Object Name -eq 'MFFxPre').Version | Should -Be '1.0.0-prev001'
         ($rows | Where-Object Name -eq 'MFFxPre').ModuleVersion | Should -Be '1.0.0'
         ($rows | Where-Object Name -eq 'MFFxBase').Version | Should -Be '2.0.0'
