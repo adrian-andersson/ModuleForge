@@ -4,7 +4,7 @@
     The templates, scripts, rule sets and template history there are what most commands work from, but the unit
     tests read them from source/, so they can't see a file the build leaves out. Only the package can.
 
-    Runs with Module.Build.Tests.ps1, in Build and Release's build-test job, against the package before it's
+    Runs with Module.Build.Tests.ps1, in Build and Release's test job, against the package before it's
     released, and in Invoke-MFPreFlight's BuildTest step. To run it locally, see that file's header.
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]

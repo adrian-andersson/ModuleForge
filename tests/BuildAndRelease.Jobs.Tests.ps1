@@ -1,0 +1,360 @@
+# NOTE: This lives in the dedicated /tests folder as what it checks is the Build and Release template
+# (source/resource), and ModuleForge's own copy, which are not discovered alongside functions. The steps are
+# read out of the workflows, so these tests run exactly what ships.
+
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeDiscovery{
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $pipelines = @(
+        @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml'; ScriptPath = './scripts/' }
+        #ModuleForge has no scripts/ folder in CI, so its own workflow runs the scripts it ships
+        @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/buildandrelease.yml'; ScriptPath = './source/resource/scripts/' }
+    )
+}
+
+Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
+    BeforeAll{
+        $text = (Get-Content -Path $Path -Raw) -replace '\r\n', "`n"
+        $jobsText = $text.Substring($text.IndexOf("`njobs:`n"))
+        $jobNames = @([regex]::Matches($jobsText, '(?m)^  ([a-z][a-z-]*):$').ForEach{ $_.Groups[1].Value })
+        $jobs = @{}
+        foreach($job in $jobNames){ $jobs[$job] = [regex]::Match($jobsText, "(?ms)^  $($job):`$.*?(?=^  [a-z][a-z-]*:`$|\z)").Value }
+        #What comes before a job's steps: what it needs, where it runs and what it may do
+        $header = @{}
+        foreach($job in $jobNames){ $header[$job] = $jobs[$job].Substring(0, $jobs[$job].IndexOf("`n    steps:")) }
+
+        #A step's script, from the job it is in, ready to run
+        $getStep = {
+            param([string]$Job, [string]$Step)
+            $lines = $jobs[$Job] -split '\n'
+            $start = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.TrimStart().StartsWith("- name: $Step") })
+            if($start -lt 0){ throw "The $Job job has no step named $Step" }
+            $first = [array]::FindIndex($lines, $start, [Predicate[string]]{ param($l) $l.Trim() -eq 'run: |' }) + 1
+            $next = [array]::FindIndex($lines, $first, [Predicate[string]]{ param($l) $l.TrimStart().StartsWith('- name: ') })
+            if($next -lt 0){ $next = $lines.Count }
+            $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
+            [scriptblock]::Create((($lines[$first..($next - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"))
+        }
+
+        $project = Join-Path ([IO.Path]::GetTempPath()) "mfJobs-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $runnerTemp = Join-Path $project 'runnerTemp'
+        $null = New-Item -ItemType Directory -Path $runnerTemp
+        $outputPath = Join-Path $project 'output.txt'
+        $envPath = Join-Path $project 'env.txt'
+        $summaryPath = Join-Path $project 'summary.md'
+
+        #Runs a step from the project, as the workflow does, and gives back what it wrote. An error in the step is thrown on
+        $runStep = {
+            param([scriptblock]$Code, [hashtable]$Environment = @{})
+            Remove-Item -Path $outputPath, $envPath, $summaryPath -ErrorAction SilentlyContinue
+            $stepEnv = @{
+                GITHUB_OUTPUT = $outputPath
+                GITHUB_ENV = $envPath
+                GITHUB_STEP_SUMMARY = $summaryPath
+                RUNNER_TEMP = $runnerTemp
+            }
+            foreach($name in $Environment.Keys){ $stepEnv[$name] = $Environment[$name] }
+            #Put back what was there after. In CI these tests run inside a workflow step, whose own GITHUB_OUTPUT, GITHUB_ENV
+            #and GITHUB_STEP_SUMMARY must survive them
+            $saved = @{}
+            foreach($name in $stepEnv.Keys){ $saved[$name] = [Environment]::GetEnvironmentVariable($name); [Environment]::SetEnvironmentVariable($name, $stepEnv[$name]) }
+            Push-Location $project
+            try{
+                $log = & $Code *>&1 | Out-String
+            }finally{
+                Pop-Location
+                foreach($name in $saved.Keys){ [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+            }
+            $read = {
+                param([string]$File)
+                $values = @{}
+                if(Test-Path $File){ Get-Content -Path $File | ForEach-Object { $k, $v = $_ -split '=', 2; $values[$k] = $v } }
+                $values
+            }
+            [PSCustomObject]@{
+                Outputs = & $read $outputPath
+                Environment = & $read $envPath
+                Summary = if(Test-Path $summaryPath){ Get-Content -Path $summaryPath -Raw }else{ '' }
+                Log = $log
+            }
+        }
+
+        #A package with the two files the release notes give hashes for. Not a real one: these steps only read it as a zip
+        $newPackage = {
+            param([string]$PackagePath, [hashtable]$File)
+            $null = New-Item -ItemType Directory -Path (Split-Path -Path $PackagePath -Parent) -Force
+            Remove-Item -Path $PackagePath -ErrorAction SilentlyContinue
+            $zip = [IO.Compression.ZipFile]::Open($PackagePath, 'Create')
+            try{
+                foreach($name in $File.Keys)
+                {
+                    $stream = $zip.CreateEntry($name).Open()
+                    try{
+                        $bytes = [Text.Encoding]::UTF8.GetBytes($File[$name])
+                        $stream.Write($bytes, 0, $bytes.Length)
+                    }finally{
+                        $stream.Dispose()
+                    }
+                }
+            }finally{
+                $zip.Dispose()
+            }
+        }
+        $hashOf = { param([string]$Value) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Value))).ToLower() }
+    }
+
+    AfterAll{
+        #git makes its object files read-only, so -Force
+        Remove-Item -Path $project -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    Context 'The jobs' {
+        It 'Should build, then test, then release' {
+            $jobNames | Should -Be 'build', 'test', 'release'
+        }
+
+        It 'Should test what the build job handed over, and release only once that has passed' {
+            $header.test | Should -Match '(?m)^    needs: build$'
+            $header.release | Should -Match ([regex]::Escape('needs: [build, test]'))
+        }
+
+        It 'Should give only the release job write access' {
+            $header.build | Should -Not -Match ': write'
+            $header.test | Should -Not -Match ': write'
+            $header.release | Should -Match 'contents: write'
+            $header.release | Should -Match 'packages: write'
+        }
+
+        It 'Should skip only the release job in a dry run' {
+            $header.release | Should -Match ([regex]::Escape('if: ${{ !inputs.dry_run }}'))
+            $header.test | Should -Not -Match 'dry_run'
+        }
+
+        It 'Should call the scripts from <ScriptPath>' {
+            $calls = @([regex]::Matches($jobsText, '(\./\S*?)(Install-MFBuildDependencies|Test-MFDependencyRecord|Invoke-MFBuildTest)\.ps1'))
+            $calls.Count | Should -BeGreaterThan 4
+            @($calls.ForEach{ $_.Groups[1].Value } | Sort-Object -Unique) | Should -Be $ScriptPath
+        }
+    }
+
+    Context 'The build job' {
+        It 'Should install the build tools, then save the dependencies, then build' {
+            $bootstrap = $jobs.build.IndexOf('Install-MFBuildDependencies.ps1 -Bootstrap')
+            $save = $jobs.build.IndexOf('Install-MFBuildDependencies.ps1 -SavePath')
+            $bootstrap | Should -BeGreaterThan $jobs.build.IndexOf('- name: Check Promote to Stable')
+            $save | Should -BeGreaterThan $bootstrap
+            $jobs.build.IndexOf('- name: Get next version and build') | Should -BeGreaterThan $save
+        }
+
+        It 'Should put the saved dependencies first on PSModulePath in the steps that load the module' -ForEach @(
+            @{ Step = 'Get next version and build' }
+            @{ Step = 'Publish to Local' }
+        ) {
+            (& $getStep 'build' $Step).ToString() | Should -Match ([regex]::Escape('$env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"'))
+        }
+
+        It 'Should record what it was built with once the package is made, and before it is handed over' {
+            $record = $jobs.build.IndexOf('- name: Record what it was built with')
+            $record | Should -BeGreaterThan $jobs.build.IndexOf('- name: Publish to Local')
+            $jobs.build.IndexOf('- name: Hand over the package') | Should -BeGreaterThan $record
+            $code = (& $getStep 'build' 'Record what it was built with').ToString()
+            $code | Should -Match 'Add-MFDependencyRecord @recordSplat'
+            $code | Should -Match ([regex]::Escape("SetupFile = Join-Path -Path `$env:MF_DEPENDENCY_PATH -ChildPath 'mfBuildSetup.json'"))
+            $code | Should -Match 'BuildPath = '
+        }
+
+        It 'Should leave the build test to the test job' {
+            $jobs.build | Should -Not -Match 'Invoke-MFBuildTest'
+            $jobs.build | Should -Not -Match '-ForBuildTest'
+        }
+    }
+
+    Context 'Hand over the package' {
+        BeforeAll{
+            $handover = & $getStep 'build' 'Hand over the package'
+            [PSCustomObject]@{ moduleName = 'HandoverModule' } | Export-Clixml -Path (Join-Path $project 'moduleForgeConfig.xml')
+            #The step names the commit it built
+            git -C $project init --quiet
+            git -C $project -c user.name=Test -c user.email=test@example.invalid commit --quiet --allow-empty -m 'chore: start'
+            $commit = git -C $project rev-parse HEAD
+            #The build folder holds the manifest as it was before the record went into the package's copy
+            $null = New-Item -ItemType Directory -Path (Join-Path $project 'build/HandoverModule') -Force
+            Set-Content -Path (Join-Path $project 'build/HandoverModule/HandoverModule.psd1') -Value '@{ ModuleVersion = ''1.2.0'' }' -NoNewline
+            $packagePath = Join-Path $project 'LocalRepository/HandoverModule.1.2.0.nupkg'
+            $manifest = '@{ ModuleVersion = ''1.2.0''; PrivateData = @{ ModuleForge = @{ Dependencies = @() } } }'
+            $script = 'function Get-Thing { ''thing'' }'
+        }
+
+        BeforeEach{
+            & $newPackage $packagePath @{ 'HandoverModule.psd1' = $manifest; 'HandoverModule.psm1' = $script; 'HandoverModule.nuspec' = '<package />' }
+            Remove-Item -Path (Join-Path $runnerTemp 'handover') -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should give the manifest and module script hashes of the files in the package, not of the build folder' {
+            $result = & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }
+            $result.Outputs.psd1_sha256 | Should -Be (& $hashOf $manifest)
+            $result.Outputs.psm1_sha256 | Should -Be (& $hashOf $script)
+            $result.Outputs.psd1_sha256 | Should -Not -Be (Get-FileHash -Path (Join-Path $project 'build/HandoverModule/HandoverModule.psd1') -Algorithm SHA256).Hash.ToLower()
+        }
+
+        It 'Should hand over the package and the change log, with their hashes, the module and the commit' {
+            $result = & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }
+            $handedOver = Join-Path $runnerTemp 'handover'
+            $result.Environment.HANDOVER_PATH | Should -Be $handedOver
+            $result.Outputs.module_name | Should -Be 'HandoverModule'
+            $result.Outputs.commit | Should -Be $commit
+            $result.Outputs.package_name | Should -Be 'HandoverModule.1.2.0.nupkg'
+            $result.Outputs.package_sha256 | Should -Be (Get-FileHash -Path $packagePath -Algorithm SHA256).Hash.ToLower()
+            (Get-FileHash -Path (Join-Path $handedOver 'HandoverModule.1.2.0.nupkg') -Algorithm SHA256).Hash.ToLower() | Should -Be $result.Outputs.package_sha256
+            $result.Outputs.changelog_sha256 | Should -Be (& $hashOf '# Changes')
+            Get-Content -Path (Join-Path $handedOver 'changelog.md') -Raw | Should -Be '# Changes'
+        }
+
+        It 'Should say the test job tests it, and that the release job is skipped in a dry run' {
+            (& $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }).Summary | Should -Match 'The test job checks it against this hash and tests it, and the release job checks it again'
+            (& $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'true' }).Summary | Should -Match 'The test job tests it\. This is a dry run, so the release job is skipped'
+        }
+
+        It 'Should stop when the package has no manifest' {
+            & $newPackage $packagePath @{ 'HandoverModule.psm1' = $script }
+            { & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' } } | Should -Throw '*HandoverModule.1.2.0.nupkg has no HandoverModule.psd1*'
+        }
+
+        It 'Should stop when there is more than one package' {
+            & $newPackage (Join-Path $project 'LocalRepository/HandoverModule.1.1.0.nupkg') @{ 'HandoverModule.psd1' = $manifest }
+            try{
+                { & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' } } | Should -Throw '*Expected one package in the local repository, found 2*'
+            }finally{
+                Remove-Item -Path (Join-Path $project 'LocalRepository/HandoverModule.1.1.0.nupkg')
+            }
+        }
+    }
+
+    Context 'The test job' {
+        It 'Should check out the commit that was built, and keep the token off disk' {
+            $jobs.test | Should -Match ([regex]::Escape('ref: ${{ needs.build.outputs.commit }}'))
+            $jobs.test | Should -Match 'persist-credentials: false'
+        }
+
+        It 'Should check the package before anything is installed, and test it last' {
+            $check = $jobs.test.IndexOf('- name: Check the package')
+            $install = $jobs.test.IndexOf('Install-MFBuildDependencies.ps1 -Bootstrap')
+            $record = $jobs.test.IndexOf('Test-MFDependencyRecord.ps1')
+            $check | Should -BeGreaterThan 0
+            $install | Should -BeGreaterThan $check
+            $record | Should -BeGreaterThan $install
+            $jobs.test.IndexOf('Invoke-MFBuildTest.ps1') | Should -BeGreaterThan $record
+        }
+
+        It 'Should build nothing, and load no ModuleForge' {
+            $jobs.test | Should -Not -Match 'Build-MFProject'
+            $jobs.test | Should -Not -Match 'import-module ModuleForge'
+        }
+
+        It 'Should test the package that was handed over, with the saved dependencies ahead of the runner''s own' {
+            $code = (& $getStep 'test' 'Build test').ToString()
+            $code | Should -Match ([regex]::Escape('$env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"'))
+            $code | Should -Match ([regex]::Escape('Copy-Item -Path $env:NUPKG_PATH -Destination $repositoryPath'))
+            $code | Should -Match ([regex]::Escape('Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION'))
+        }
+    }
+
+    Context 'Check the package, in the test job' {
+        BeforeAll{
+            $checkPackage = & $getStep 'test' 'Check the package'
+            $handedOver = Join-Path $runnerTemp 'handover'
+        }
+
+        BeforeEach{
+            Remove-Item -Path $handedOver -Recurse -Force -ErrorAction SilentlyContinue
+            $handedPackage = Join-Path $handedOver 'CheckModule.1.2.0.nupkg'
+            & $newPackage $handedPackage @{ 'CheckModule.psd1' = '@{}' }
+            Set-Content -Path (Join-Path $handedOver 'changelog.md') -Value '# Changes'
+            $handedHash = (Get-FileHash -Path $handedPackage -Algorithm SHA256).Hash.ToLower()
+        }
+
+        It 'Should pass the package on to the later steps when it is the one the build job handed over' {
+            $result = & $runStep $checkPackage @{ PACKAGE_NAME = 'CheckModule.1.2.0.nupkg'; PACKAGE_SHA256 = $handedHash }
+            $result.Environment.NUPKG_PATH | Should -Be $handedPackage
+        }
+
+        It 'Should stop when the package isn''t the one that was built' {
+            { & $runStep $checkPackage @{ PACKAGE_NAME = 'CheckModule.1.2.0.nupkg'; PACKAGE_SHA256 = ('0' * 64) } } | Should -Throw '*but the build job handed over 0000*Nothing was tested or released*'
+        }
+
+        It 'Should stop when the artifact holds another package' {
+            { & $runStep $checkPackage @{ PACKAGE_NAME = 'CheckModule.1.3.0.nupkg'; PACKAGE_SHA256 = $handedHash } } | Should -Throw '*Expected one package, CheckModule.1.3.0.nupkg, but the artifact holds*'
+        }
+
+        It 'Should stop when the artifact holds two packages' {
+            & $newPackage (Join-Path $handedOver 'Other.1.0.0.nupkg') @{ 'Other.psd1' = '@{}' }
+            { & $runStep $checkPackage @{ PACKAGE_NAME = 'CheckModule.1.2.0.nupkg'; PACKAGE_SHA256 = $handedHash } } | Should -Throw '*Expected one package, CheckModule.1.2.0.nupkg*'
+        }
+    }
+
+    Context 'Save dependencies, in the test job' {
+        BeforeAll{
+            $saveDependencies = & $getStep 'test' 'Save dependencies'
+            #Stand-ins for the two scripts the step runs, where the step looks for them. Each has tests of its own. The
+            #check gives back whatever check.json holds, and both note what they were asked
+            $scriptFolder = Join-Path $project $ScriptPath
+            $null = New-Item -ItemType Directory -Path $scriptFolder -Force
+            Set-Content -Path (Join-Path $scriptFolder 'Install-MFBuildDependencies.ps1') -Value @'
+param([string]$SavePath)
+Set-Content -Path (Join-Path $PSScriptRoot 'asked-install.txt') -Value $SavePath -NoNewline
+[PSCustomObject]@{ Name = 'SomeDependency'; Version = '2.1.0' }
+'@
+            Set-Content -Path (Join-Path $scriptFolder 'Test-MFDependencyRecord.ps1') -Value @'
+param([string]$PackagePath, [string]$SetupFile)
+Set-Content -Path (Join-Path $PSScriptRoot 'asked-check.txt') -Value "$PackagePath|$SetupFile" -NoNewline
+Get-Content -Path (Join-Path $PSScriptRoot 'check.json') -Raw | ConvertFrom-Json
+'@
+            $setCheck = { param([hashtable]$Check) $Check | ConvertTo-Json | Set-Content -Path (Join-Path $scriptFolder 'check.json') }
+            $stepEnvironment = @{ NUPKG_PATH = (Join-Path $runnerTemp 'handover/SaveModule.1.2.0.nupkg'); NEXT_VERSION = '1.2.0' }
+            $savePath = Join-Path $runnerTemp 'mfModules'
+        }
+
+        It 'Should save into the run''s own folder, and check that against the package''s record' {
+            & $setCheck @{ Recorded = $true; Compared = 2; Matched = 2; Problems = @(); Warnings = @() }
+            $result = & $runStep $saveDependencies $stepEnvironment
+            Get-Content -Path (Join-Path $scriptFolder 'asked-install.txt') -Raw | Should -Be $savePath
+            Get-Content -Path (Join-Path $scriptFolder 'asked-check.txt') -Raw | Should -Be "$($stepEnvironment.NUPKG_PATH)|$(Join-Path $savePath 'mfBuildSetup.json')"
+            $result.Environment.MF_DEPENDENCY_PATH | Should -Be $savePath
+        }
+
+        It 'Should say so when every recorded module is the same here' {
+            & $setCheck @{ Recorded = $true; Compared = 2; Matched = 2; Problems = @(); Warnings = @() }
+            $result = & $runStep $saveDependencies $stepEnvironment
+            $result.Summary | Should -Match '### ✅ Dependencies, against the record'
+            $result.Summary | Should -Match '2 of 2 recorded modules are the same here'
+        }
+
+        It 'Should stop, naming each difference, when a dependency isn''t the one the package was built with' {
+            & $setCheck @{ Recorded = $true; Compared = 2; Matched = 1; Problems = @('SomeDependency 2.1.0 has different content here'); Warnings = @() }
+            { & $runStep $saveDependencies $stepEnvironment } | Should -Throw '*isn''t what 1.2.0 was built with. Nothing was released*SomeDependency 2.1.0 has different content here*'
+            $summary = Get-Content -Path $summaryPath -Raw
+            $summary | Should -Match '### ❌ Dependencies'
+            $summary | Should -Match '- SomeDependency 2\.1\.0 has different content here'
+        }
+
+        It 'Should carry on, with a warning, when only a build tool differs' {
+            & $setCheck @{ Recorded = $true; Compared = 3; Matched = 2; Problems = @(); Warnings = @('Pester 6.3.0 was 6.2.0 when the package was built') }
+            $result = & $runStep $saveDependencies $stepEnvironment
+            $result.Summary | Should -Match '### ✅ Dependencies'
+            $result.Summary | Should -Match '- Build tool: Pester 6\.3\.0 was 6\.2\.0'
+            $result.Log | Should -Match 'Pester 6\.3\.0 was 6\.2\.0'
+        }
+
+        It 'Should carry on, saying nothing on the summary page, when the package has no record' {
+            & $setCheck @{ Recorded = $false; Compared = 0; Matched = 0; Problems = @(); Warnings = @('The manifest has no record of what it was built with') }
+            $result = & $runStep $saveDependencies $stepEnvironment
+            $result.Summary | Should -BeNullOrEmpty
+            $result.Log | Should -Match 'has no record of what it was built with'
+            $result.Environment.MF_DEPENDENCY_PATH | Should -Be $savePath
+        }
+    }
+}
