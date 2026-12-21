@@ -278,11 +278,12 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
         $newSizeProject = {
             param([string]$Audit)
             $project = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8))"
-            $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'scripts') -Force
+            $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'scripts'), (Join-Path $project 'source/resource/scripts') -Force
             @{ moduleName = 'size' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
             "function Get-Thing {`n1`n}" | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
             (1..60 | ForEach-Object { "Get-Thing | Should -Be $_" }) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
-            if($Audit){ Set-Content -LiteralPath (Join-Path $project 'scripts/Invoke-MFModuleAudit.ps1') -Value $Audit }
+            #Where a project keeps it, and where ModuleForge's own workflow reads it, as its scripts/ is git-ignored
+            if($Audit){ foreach($folder in 'scripts', 'source/resource/scripts'){ Set-Content -LiteralPath (Join-Path $project "$folder/Invoke-MFModuleAudit.ps1") -Value $Audit } }
             $project
         }
         $auditScript = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'source/resource/scripts/Invoke-MFModuleAudit.ps1')
@@ -293,6 +294,11 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
         $testSize.count | Should -Be 1
         $testSize.tests[0].file | Should -Be 'source/public/Get-Thing.Tests.ps1'
         $testSize.tests[0].reason | Should -BeLike '60 code lines, 20 times the 3 in source/public/Get-Thing.ps1*'
+    }
+
+    It 'Should read the project''s scripts/, or for ModuleForge''s own workflow the shipped copy, as its scripts/ is git-ignored' {
+        $expected = if($Name -eq 'ModuleForge''s own workflow'){ "'source/resource/scripts/Invoke-MFModuleAudit.ps1'" }else{ "-ChildPath 'scripts/Invoke-MFModuleAudit.ps1'" }
+        $block.Contains($expected) | Should -BeTrue
     }
 
     It 'Should give none, with a warning, when the project''s audit has no TestSize check, and none when there''s no audit' {
