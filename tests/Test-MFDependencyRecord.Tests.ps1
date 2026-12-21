@@ -191,7 +191,8 @@ Describe 'The record, from the install to the check, against the awkward fixture
 @{
     'MFFxTop' = @{ version = '1.0.0'; repository = '$main' }
     'MFFxBase' = @{ version = '2.0.0'; repository = '$main' }
-    'MFFxCycleA' = @{ version = '1.0.0'; repository = '$main' }
+    'MFFxCycleA' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
+    'MFFxCycleB' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
     'MFFxLoader' = @{ version = '[1.0.0, 2.0.0)'; repository = '$main' }
     'MFFxCompiled' = @{ version = '1.0.0'; repository = '$main' }
     'MFFxNeedy' = @{ version = '1.0.0'; repository = '$main'; skipDependencyCheck = `$true }
