@@ -6,7 +6,8 @@
 #   MFFxLoader 1.0.0     a .psm1 that loads another file, so the .psm1's hash alone doesn't cover its code
 #   MFFxTop 1.0.0        the top of a diamond: it needs MFFxLeft and MFFxRight, which both need MFFxShared 1.0.0
 #   MFFxBase 1.0.0, 2.0.0  two versions of one module: MFFxLeft needs exactly 1.0.0, MFFxRight 2.0.0 or newer
-#   MFFxCycleA, MFFxCycleB 1.0.0  a cycle: each needs the other
+#   MFFxCycleA, MFFxCycleB 1.0.0  a cycle: each needs the other. Save each alone, with -SkipDependencyCheck: PSResourceGet
+#                        1.2.1, which comes with PowerShell 7.6, never finishes working out what they need
 #   MFFxNeedy 1.0.0      needs MFFxAbsent, which is in no repository: declared, but missing
 #   MFFxPre 1.0.0-prev001  a prerelease
 #
