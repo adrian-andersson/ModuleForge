@@ -84,7 +84,7 @@ function Measure-MFDynamicCodeScriptBlock
         {
             $arguments = @($create.Arguments | Where-Object { $_ })
             if($arguments.Count -eq 1 -and (Test-MFDynamicLiteral -Ast $arguments[0])){ continue }
-            New-MFDynamicRecord -Extent $create.Extent -RuleName 'Measure-MFDynamicCodeScriptBlock' -Message "'$(($create.Extent.Text -split "`n")[0].Trim())' makes code from text at runtime, so whatever the text holds runs, and it can't be read, linted or tested where it's written. Pass a script block or call a function instead, or, if the text is the module's own, say so in a suppression's Justification"
+            New-MFDynamicRecord -Extent $create.Extent -RuleName 'Measure-MFDynamicCodeScriptBlock' -Message "'$(($create.Extent.Text -split "`n")[0].Trim())' makes code from text at runtime, so whatever the text holds runs, and it can't be read, linted or tested where it's written. Pass a script block or call a function instead: taking a [scriptblock] parameter in place of text is usually all it takes. If the text is the module's own, say so in a suppression's Justification"
         }
     }
 }
@@ -100,8 +100,7 @@ function Measure-MFDynamicCodePath
             variable holding one, runs whatever file is at that path when it runs, with the caller's rights, and
             dot-sourcing it puts its variables and functions into the caller's scope. If that isn't the point, call a
             function from the module instead. If running the file is the point, as with a plugin or the project's own
-            script, suppress it with a Justification saying so and who controls the folder, rather than changing the
-            function's interface only to clear the finding.
+            script, suppress it with a Justification saying so and who controls the folder.
             A variable is only counted when it's assigned a path, such as from Join-Path or .FullName, in the same
             function, and never a script block, so & $scriptBlock is left alone.
     #>
@@ -136,7 +135,7 @@ function Measure-MFDynamicCodePath
             }
             if(!$built){ continue }
             $how = if("$($command.InvocationOperator)" -eq 'Dot'){ 'Dot-sources' }else{ 'Runs' }
-            New-MFDynamicRecord -Extent $command.Extent -RuleName 'Measure-MFDynamicCodePath' -Message "$how '$($target.Extent.Text)', a path built at runtime, so whatever file is there when it runs is what runs, with the caller's rights. If that isn't the point, call a function from the module instead. If running the file is the point, as with a plugin or the project's own script, suppress Measure-MFDynamicCodePath with a Justification saying so and who controls the folder, rather than changing the function's interface only to clear this"
+            New-MFDynamicRecord -Extent $command.Extent -RuleName 'Measure-MFDynamicCodePath' -Message "$how '$($target.Extent.Text)', a path built at runtime, so whatever file is there when it runs is what runs, with the caller's rights. If that isn't the point, call a function from the module instead. If running the file is the point, as with a plugin or the project's own script, suppress Measure-MFDynamicCodePath with a Justification saying so and who controls the folder"
         }
     }
 }

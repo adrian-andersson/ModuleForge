@@ -1455,11 +1455,12 @@ function Get-Fixture
     }
     It 'Should warn about a script block made from text that isn''t literal' {
         & $linesFor 'ScriptBlock' | Should -Be @(5, 6)
+        ($findings | Where-Object Line -eq 5).Message | Should -Match 'taking a \[scriptblock\] parameter in place of text is usually all it takes'
     }
     It 'Should warn about & or . on a path built at runtime, and not on a script block' {
         & $linesFor 'Path' | Should -Be @(7, 9)
         ($findings | Where-Object Line -eq 9).Message | Should -Match '^Dot-sources'
-        ($findings | Where-Object Line -eq 9).Message | Should -Match 'suppress Measure-MFDynamicCodePath with a Justification saying so and who controls the folder'
+        ($findings | Where-Object Line -eq 9).Message | Should -Match 'suppress Measure-MFDynamicCodePath with a Justification saying so and who controls the folder$'
     }
     It 'Should warn about Add-Type compiling code that isn''t literal' {
         & $linesFor 'AddType' | Should -Be @(10)
