@@ -152,15 +152,16 @@ function Add-MFRepositoryXmlData
             remove-variable nuSpecXml
 
             write-verbose 'Repacking the nuPkg'
-            $repackPath = join-path $ExtractionPath -ChildPath '*'
-            write-verbose "Repack Path:$repackPath"
+            write-verbose "Repack Path:$ExtractionPath"
             #Something else, such as a virus scanner, can hold a file just written for a moment, so try again a few
             #times, waiting longer each time, before giving up with the error
             foreach($wait in 0,1,2,4)
             {
                 if($wait){ Start-Sleep -Seconds $wait }
                 try{
-                    compress-archive -Path $repackPath -DestinationPath $nuPackage.FullName -Force -ErrorAction Stop
+                    #Not Compress-Archive, which on Linux and macOS leaves out every file whose name starts with a dot,
+                    #the package's own _rels/.rels included
+                    Compress-MFPackageFolder -Path $ExtractionPath -DestinationPath $nuPackage.FullName -ErrorAction Stop
                     break
                 }catch{
                     if($wait -eq 4){ throw }
