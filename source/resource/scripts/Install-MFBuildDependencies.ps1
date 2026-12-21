@@ -33,6 +33,20 @@
         PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS and Microsoft.PowerShell.SecretManagement. With -Name,
         only those of them. On a runner it then applies the project's repository policy, below.
 
+        Pass -SavePath, after -Bootstrap, to save what the module depends on, as Build and Release does before it
+        builds. Every module the file lists that isn't a build tool is saved into that folder, with
+        Save-PSResource, at the version it pins and from the repository it names, so nothing already installed
+        can stand in for it. Then:
+          - where each module came from is checked, by Get-MFDependencyRecord.ps1, beside this script. A listed
+            module that came from another repository than its entry names, a dependency that came from another
+            repository than the module that needs it, or a module nothing lists or needs, stops the run, naming it
+          - the build setup file is written, mfBuildSetup.json in the folder unless -SetupFile says otherwise: each
+            saved module's version, repository and hashes, and what it depends on, in Dependencies for what the
+            module needs when it runs, from requiredModules and ExternalModuleDependencies in
+            moduleForgeConfig.xml, and in BuildToolDependencies for the build tools and anything else the file
+            lists. With the repository policy, and the PowerShell and OS used
+        Put the folder first on PSModulePath afterwards, so later steps import what was saved.
+
         The repository policy comes from BuildRepositories.psd1, read by Get-MFBuildRepository.ps1, beside this
         script. A project without that file has the Default policy, and installs as it always has. Anything in
         the two files that breaks the policy's rules stops the install, naming it.
@@ -87,6 +101,12 @@
         Install the build tools BuildDependencies.psd1 lists, then, on a runner, apply the repository policy.
 
     .EXAMPLE
+        .\scripts\Install-MFBuildDependencies.ps1 -SavePath $env:RUNNER_TEMP/mfModules
+
+        Save what the module depends on into the run's folder, check where each came from, and write
+        mfBuildSetup.json there.
+
+    .EXAMPLE
         .\scripts\Install-MFBuildDependencies.ps1 -Source PSGalleryPrerelease -Name ModuleForge
 
         Install the newest ModuleForge from PSGallery, prereleases included, ignoring the version pinned in the file.
@@ -115,6 +135,12 @@ PARAM(
     #Install the build tools, as the first step of a job, then apply the repository policy when on a runner
     [Parameter()]
     [switch]$Bootstrap,
+    #Save what the module depends on into this folder, not install it, then check where each came from and write the build setup file
+    [Parameter()]
+    [string]$SavePath,
+    #Where to write the build setup file, with -SavePath. mfBuildSetup.json in that folder by default
+    [Parameter()]
+    [string]$SetupFile,
     #Root path of the project. Walks up from this script's directory to moduleForgeConfig.xml by default
     [Parameter()]
     [string]$ProjectPath,
@@ -223,6 +249,10 @@ if($Bootstrap)
         throw "-Bootstrap installs build tools only, and $($notTools -join ', ') $(if($notTools.Count -eq 1){ "isn't one" }else{ "aren't" }). The build tools are $($buildTools -join ', ')"
     }
 }
+if($SavePath -and ($Bootstrap -or $ForTests -or $ForBuildTest))
+{
+    throw '-SavePath can not be used with -Bootstrap, -ForTests or -ForBuildTest. It saves what the module depends on, after the bootstrap'
+}
 if($ForBuildTest)
 {
     if($Name -or $ForTests)
@@ -310,6 +340,8 @@ if($dependencyPath)
 $wanted = if($Name){ $Name }
     #The build tools the file lists, and the three every project needs. PSResourceGet is doing the installing, so it isn't one to install
     elseif($Bootstrap){ @($essentialModules + @($dependencies.Keys | Where-Object { $_ -in $buildTools }) | Where-Object { $_ -ne 'Microsoft.PowerShell.PSResourceGet' } | Sort-Object -Unique) }
+    #What the module depends on, and anything else the file lists that isn't a build tool. Nothing, when it lists none
+    elseif($SavePath){ @($dependencies.Keys | Where-Object { $_ -notin $buildTools }) }
     elseif($dependencies.Count){ @($dependencies.Keys) }
     else{ $essentialModules }
 if($testsAll)
@@ -442,6 +474,140 @@ if($policy -ne 'Default' -and !$galleryRegistered)
         Write-Verbose "$moduleName is already installed, and PSGallery is unregistered, so it is used as it is"
         $fromFile.Remove($moduleName)
     }
+}
+
+if($SavePath)
+{
+    $recordScript = Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFDependencyRecord.ps1'
+    if(!(Test-Path -LiteralPath $recordScript -PathType Leaf))
+    {
+        throw '-SavePath needs scripts/Get-MFDependencyRecord.ps1, to check where each module came from. Update-MFProjectTemplate adds it'
+    }
+    #A full path, as PSResourceGet and .NET resolve a relative one from different folders
+    $SavePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SavePath)
+    if(!(Test-Path -LiteralPath $SavePath)){ $null = New-Item -ItemType Directory -Path $SavePath -Force }
+    $SetupFile = if($SetupFile){ $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($SetupFile) }else{ Join-Path -Path $SavePath -ChildPath 'mfBuildSetup.json' }
+
+    #One save for each entry, in name order, so a run is the same each time. Each names its repository, so nothing falls through to another
+    foreach($moduleName in @($fromFile.Keys | Sort-Object))
+    {
+        $entry = $fromFile[$moduleName]
+        if($entry -isnot [System.Collections.IDictionary]){ $entry = @{ version = $entry } }
+        $saveSplat = @{ Name = $moduleName; Path = $SavePath; IncludeXml = $true; TrustRepository = $true; AcceptLicense = $true; Quiet = $true; ErrorAction = 'Stop' }
+        if($entry.version){ $saveSplat.Version = "$($entry.version)" }
+        if($entry.repository){ $saveSplat.Repository = "$($entry.repository)" }
+        if("$($entry.prerelease)" -eq 'true'){ $saveSplat.Prerelease = $true }
+        if("$($entry.skipDependencyCheck)" -eq 'true'){ $saveSplat.SkipDependencyCheck = $true }
+        Write-Verbose "Saving $moduleName$(if($entry.repository){ " from $($entry.repository)" })"
+        Invoke-MFInstallWithRetry -What $moduleName -Install { Save-PSResource @saveSplat }
+    }
+    foreach($moduleName in $fromGallery)
+    {
+        $saveSplat = @{ Name = $moduleName; Repository = 'PSGallery'; Path = $SavePath; IncludeXml = $true; TrustRepository = $true; AcceptLicense = $true; Quiet = $true; ErrorAction = 'Stop' }
+        if($Source -eq 'PSGalleryPrerelease'){ $saveSplat.Prerelease = $true }
+        Write-Verbose "Saving $moduleName from PSGallery"
+        Invoke-MFInstallWithRetry -What $moduleName -Install { Save-PSResource @saveSplat }
+    }
+
+    #Where each listed module should have come from: the repository its entry names, at that repository's address.
+    #PSGallery and MAR are at their own addresses under SemiStrict and Strict, and wherever this machine has them under Default
+    $registered = @(Get-PSResourceRepository -ErrorAction SilentlyContinue)
+    $expected = @{}
+    foreach($moduleName in @($dependencies.Keys) + @($fromGallery) | Sort-Object -Unique)
+    {
+        $entry = $dependencies[$moduleName]
+        $repository = if($moduleName -in $fromGallery){ 'PSGallery' }elseif($entry -is [System.Collections.IDictionary]){ "$($entry.repository)" }
+        $known = if($repository){ @{ PSGallery = $psGalleryUri; MAR = $marUri }[$repository] }
+        $declaredFeed = $declaredFeeds | Where-Object { $_.Name -eq $repository } | Select-Object -First 1
+        $found = $registered | Where-Object { $_.Name -eq $repository } | Select-Object -First 1
+        $uri = if(!$repository){ $null }
+            elseif($known -and $policy -ne 'Default'){ $known }
+            elseif($declaredFeed){ $declaredFeed.Uri }
+            elseif($found){ ConvertTo-MFFeedUri -Uri $found.Uri }
+            else{ $known }
+        $expected[$moduleName] = @{ Repository = $repository; Uri = $uri }
+    }
+
+    #What the module needs when it runs, from the project's settings. The rest of what was saved is there for the build and its tests
+    $configFile = Get-ChildItem -LiteralPath $ProjectPath -File | Where-Object { $_.Name -ieq 'moduleForgeConfig.xml' } | Select-Object -First 1
+    $config = if($configFile){ try{ Import-Clixml -LiteralPath $configFile.FullName -ErrorAction Stop }catch{ Write-Warning 'Unable to read moduleForgeConfig.xml, so every saved module is recorded as a build tool dependency' } }
+    $runtime = @(@($config.requiredModules) + @($config.ExternalModuleDependencies) | ForEach-Object { if($_ -is [System.Collections.IDictionary]){ "$($_.ModuleName)" }else{ "$_" } } | Where-Object { $_ })
+    #The build tools are never in the folder, so they are not looked for there
+    $direct = @($runtime + @($dependencies.Keys | Where-Object { $_ -notin $buildTools }) | Sort-Object -Unique)
+
+    $record = & $recordScript -Path $SavePath -Direct $direct -Expected $expected
+    if($record.Problems)
+    {
+        throw "$($record.Problems.Count) module$(if($record.Problems.Count -ne 1){ 's' }) in $SavePath didn't come from where the project says, so nothing is built with them:`n - $($record.Problems -join "`n - ")"
+    }
+
+    #Everything the runtime modules need, walked to the end. An entry is visited once, so modules that need each other end the walk
+    $byKey = @{}
+    foreach($entry in $record.Entries){ $byKey["$($entry.Name)@$($entry.Version)"] = $entry }
+    $runtimeKeys = [System.Collections.Generic.HashSet[string]]::new()
+    $queue = [System.Collections.Generic.Queue[object]]::new()
+    foreach($entry in $record.Entries | Where-Object { $_.Name -in $runtime }){ $queue.Enqueue($entry) }
+    while($queue.Count)
+    {
+        $entry = $queue.Dequeue()
+        if(!$runtimeKeys.Add("$($entry.Name)@$($entry.Version)")){ continue }
+        foreach($key in $entry.DependsOn){ if($byKey[$key]){ $queue.Enqueue($byKey[$key]) } }
+    }
+
+    #The build tools as they are installed: the ones every project uses, and any other the file lists. ModuleForge
+    #is left out, as the manifest already records the one that built the module
+    $toolBases = @(
+        foreach($tool in $buildTools | Where-Object { $_ -ne 'ModuleForge' })
+        {
+            if($tool -eq 'Microsoft.PowerShell.PSResourceGet')
+            {
+                (Get-Module -Name $tool | Select-Object -First 1).ModuleBase
+                continue
+            }
+            $fileName = $fileNames[$tool.ToLower()]
+            if($tool -notin $essentialModules -and !$fileName){ continue }
+            $installedSplat = @{ Name = $tool; ErrorAction = 'SilentlyContinue' }
+            if($fileName -and $dependencies[$fileName].version){ $installedSplat.Version = $dependencies[$fileName].version }
+            $installed = Get-InstalledPSResource @installedSplat | Sort-Object -Property Version -Descending | Select-Object -First 1
+            $base = if($installed){ Join-Path -Path $installed.InstalledLocation -ChildPath $tool -AdditionalChildPath "$($installed.Version)" }
+            if($base -and (Test-Path -LiteralPath $base))
+            {
+                $base
+            }else{
+                #Not installed by PSResourceGet, such as a copy that came with the runner
+                (Get-Module -ListAvailable -Name $tool | Sort-Object -Property Version -Descending | Select-Object -First 1).ModuleBase
+            }
+        }
+    ) | Where-Object { $_ }
+    $toolEntries = @(if($toolBases){ (& $recordScript -ModuleBase $toolBases).Entries })
+    foreach($entry in $toolEntries){ $entry.Direct = [bool]$fileNames[$entry.Name.ToLower()] }
+
+    $setup = [ordered]@{
+        SchemaVersion = 1
+        Policy = $policy
+        Dependencies = @($record.Entries | Where-Object { $runtimeKeys.Contains("$($_.Name)@$($_.Version)") })
+        BuildToolDependencies = @($toolEntries) + @($record.Entries | Where-Object { !$runtimeKeys.Contains("$($_.Name)@$($_.Version)") })
+        Environment = [ordered]@{
+            PSVersion = "$($PSVersionTable.PSVersion)"
+            PSEdition = "$($PSVersionTable.PSEdition)"
+            OS = "$($PSVersionTable.OS)"
+            Platform = "$($PSVersionTable.Platform)"
+            Architecture = "$([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture)"
+            #The hosted runner's image, where the runner says
+            RunnerImage = "$env:ImageOS $env:ImageVersion".Trim()
+        }
+    }
+    $setup | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $SetupFile -Encoding utf8
+    Write-Verbose "Wrote $SetupFile"
+
+    foreach($moduleName in $moduleSources.Keys)
+    {
+        #The newest saved version of each module asked for
+        $saved = $record.Entries | Where-Object { $_.Installed -and $_.Name -eq $moduleName } | Sort-Object -Property { [version](($_.Version -split '-')[0]) } -Descending | Select-Object -First 1
+        $label = @(if($saved){ $saved.Version -split '-', 2 })
+        Get-MFModuleReport -ModuleName $moduleName -From $moduleSources[$moduleName] -Pin $pins[$moduleName] -Version $label[0] -Prerelease $label[1]
+    }
+    return
 }
 
 if($fromFile.Count)
