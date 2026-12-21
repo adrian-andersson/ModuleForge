@@ -120,7 +120,7 @@ runs-on: windows-latest
 
 On Azure DevOps, it's `vmImage: 'windows-latest'` in each pipeline in `.azuredevops/pipelines`. The changed files then show as changed by you in `Get-MFProjectTemplate`. See [I want to add extra steps to the CI pipeline](#i-want-to-add-extra-steps-to-the-ci-pipeline).
 
-The **CrossPlatform** Project Rules flag code that works on one platform but not another, before it reaches a runner. See [Project Rules](./Concepts/ProjectRules.md#crossplatform).
+The **CrossPlatform** Project Rules flag code that works on one platform but not another, before it reaches a runner. See [Project Rule Sets](./Concepts/ProjectRuleSets.md#crossplatform).
 
 For guidance on writing cross-platform PowerShell, see the [PowerShell cross-platform considerations](https://learn.microsoft.com/en-us/powershell/scripting/dev-cross-plat/writing-portable-modules) documentation.
 
