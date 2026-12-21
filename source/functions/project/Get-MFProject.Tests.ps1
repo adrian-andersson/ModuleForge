@@ -258,7 +258,7 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
         Set-Content -LiteralPath (Join-Path $root 'source/functions/Get-ABCReport.txt') -Value 'notes'
         (Get-MFProject -ModulePath $root).Audit | Should -BeNullOrEmpty
         $audit = (Get-MFProject -ModulePath $root -Audit).Audit
-        $audit.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined')
+        $audit.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')
         ($audit | Where-Object Name -eq 'LeftOut').Findings.Path | Should -Be 'source/functions/Get-ABCReport.txt'
         ($audit | Where-Object Name -eq 'Untested').Findings.Name | Should -Be 'Get-ABCReport'
         ($audit | Where-Object Name -eq 'Uncalled').Status | Should -Be 'Clean'

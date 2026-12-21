@@ -328,6 +328,17 @@ jobs:
               }
               #END coverage by file
               $outputs.fileCoverage = $fileCoverage
+              #BEGIN test size
+              #Tests many times longer than the code they test, from the project's audit, as a hint. Nothing when the project's
+              #audit has no TestSize check yet, or there's no audit
+              $auditScript = Join-Path -Path (Get-Location).Path -ChildPath 'scripts/Invoke-MFModuleAudit.ps1'
+              $longTests = @(try{ if(Test-Path -LiteralPath $auditScript){ (& $auditScript -Check TestSize -ErrorAction Stop).Checks.Findings } }catch{ Write-Warning "Couldn't measure the tests' size: $($_.Exception.Message)" })
+              $testSize = [ordered]@{
+                count = $longTests.Count
+                tests = @($longTests | Select-Object -First 10 | ForEach-Object { [ordered]@{ file = "$($_.Path)"; reason = "$($_.Reason)" } })
+              }
+              #END test size
+              $outputs.testSize = $testSize
             }
             #END pester outputs
             #All of it for the comment, and the coverage figures on their own for the coverage check
@@ -528,6 +539,27 @@ jobs:
                 )
                 #END coverage by file comment
                 $fileLines
+                #BEGIN test size comment
+                #A hint, never a fault, so it's folded away and changes no badge. PR code wrote the paths, so each is escaped
+                $testSize = $Results.testSize
+                $testSizeLines = @(
+                  if($testSize -is [Collections.IDictionary] -and [int](& $number $testSize.count))
+                  {
+                    $longCount = [int](& $number $testSize.count)
+                    $longTests = @($testSize.tests | Where-Object { $_ -and $_.file })
+                    ''
+                    "<details><summary>📏 $longCount $(if($longCount -eq 1){ 'test is' }else{ 'tests are' }) at least 5 times as long as the code tested, a hint</summary>"
+                    ''
+                    'A long test can be right, such as one with many cases. Check each tests what a caller relies on, rather than re-stating the code, or testing mocks or PowerShell itself.'
+                    ''
+                    $longTests.ForEach{ "- $(& $cell $_.file 120): $(& $cell ("$($_.reason)" -split '\. ')[0])" }
+                    if($longCount -gt $longTests.Count){ "- _And $($longCount - $longTests.Count) more, in the audit._" }
+                    ''
+                    '</details>'
+                  }
+                )
+                #END test size comment
+                $testSizeLines
               }
             )
             @(

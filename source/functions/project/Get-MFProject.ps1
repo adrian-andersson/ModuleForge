@@ -33,8 +33,9 @@ function Get-MFProject
               its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                                        runs write at the project's root. Empty when the project isn't a repository
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
-                                       private functions nothing calls, and commands the code calls that nothing
-                                       provides, from ModuleForge's own copy of
+                                       private functions nothing calls, commands the code calls that nothing
+                                       provides, and, as hints, tests at least 5 times as long as the code they
+                                       test, from ModuleForge's own copy of
                                        scripts/Invoke-MFModuleAudit.ps1. Empty without -Audit, so an ordinary call
                                        stays fast
 

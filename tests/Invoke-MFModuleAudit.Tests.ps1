@@ -202,6 +202,35 @@ function Get-Thing
         }
     }
 
+    Context 'TestSize' {
+        BeforeAll{
+            #A function of 2 code lines, and tests of 60 and 40, as one assertion a line, with help and blank lines that don't count
+            $assertions = { param([int]$Count) (1..$Count | ForEach-Object { "Get-Thing | Should -Be $_" }) -join "`n" }
+            $help = "<#`n.SYNOPSIS`n    Help, which isn't code`n#>`n`n"
+            $root = & $newProject 'testSize' @{
+                'source/functions/Get-Long.ps1'        = "${help}function Get-Long {`n'long'`n}"
+                'tests/Get-Long.Tests.ps1'             = "#A comment`n`n$(& $assertions 60)"
+                'source/functions/Get-Short.ps1'       = "function Get-Short {`n'short'`n}"
+                'source/functions/Get-Short.Tests.ps1' = & $assertions 40
+                'source/functions/Get-Big.ps1'         = "function Get-Big {`n$(& $assertions 20)`n}"
+                'source/functions/Get-Big.Tests.ps1'   = & $assertions 60
+                'source/private/Get-None.ps1'          = 'function Get-None {}'
+            }
+            $check = & $checkOf (& $scriptPath -ProjectPath $root -Check TestSize) 'TestSize'
+        }
+        It 'Should list a test at least 5 times its code and 50 lines long, counting neither comments, help nor blank lines, as a hint' {
+            $check.Status | Should -Be 'Hints'
+            $check.Findings.Name | Should -Be 'Get-Long'
+            $check.Findings[0].Path | Should -Be 'tests/Get-Long.Tests.ps1'
+            $check.Findings[0].Reason | Should -BeLike '60 code lines, 20 times the 3 in source/functions/Get-Long.ps1. Only a hint*'
+        }
+        It 'Should leave out a short test, a test near its code''s size, and code with no test' {
+            $check.Findings.Name | Should -Not -Contain 'Get-Short'
+            $check.Findings.Name | Should -Not -Contain 'Get-Big'
+            $check.Findings.Name | Should -Not -Contain 'Get-None'
+        }
+    }
+
     It 'Should report every check as Clean for a project with nothing to find' {
         $root = & $newProject 'clean' @{
             'source/functions/Get-Thing.ps1'       = 'function Get-Thing { Get-Helper }'
@@ -211,8 +240,8 @@ function Get-Thing
         }
         $result = & $scriptPath -ProjectPath $root
         $result.ProjectPath | Should -Be (Resolve-Path -LiteralPath $root).ProviderPath
-        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined')
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean')
+        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')
+        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean', 'Clean')
     }
 
     It 'Should find the project from its own folder, as scripts/ in a project' {
@@ -226,6 +255,6 @@ function Get-Thing
 
     It 'Should report nothing for a project with no source folder' {
         $result = & $scriptPath -ProjectPath (& $newProject 'empty' @{})
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean')
+        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean', 'Clean')
     }
 }

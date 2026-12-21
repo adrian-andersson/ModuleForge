@@ -48,7 +48,8 @@ function Invoke-MFPreFlight
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, private functions nothing calls, and commands the code calls that nothing
                              provides. The Detail gives each check, with its first 20 findings. Findings, never Failed,
-                             as each is for a person to decide on
+                             as each is for a person to decide on. Tests at least 5 times as long as the code they
+                             test are a hint in the summary, which never changes the status
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable

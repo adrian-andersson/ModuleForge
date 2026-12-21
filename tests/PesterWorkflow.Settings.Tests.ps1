@@ -265,6 +265,74 @@ Describe 'Coverage by file in the <Name> comment' -ForEach $pipelines {
     }
 }
 
+Describe 'Test size in the <Name>' -ForEach $pipelines {
+    BeforeAll{
+        $block = & $getMarked $Path 'test size'
+        #The block's test size for a project, in another process, as the audit runs there
+        $measure = {
+            param([string]$Project)
+            $runner = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8)).ps1"
+            Set-Content -LiteralPath $runner -Value "Set-Location -LiteralPath '$Project'`n$block`n`$testSize | ConvertTo-Json -Depth 4 -Compress"
+            @(pwsh -NoProfile -File $runner 2>&1)
+        }
+        $newSizeProject = {
+            param([string]$Audit)
+            $project = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8))"
+            $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'scripts') -Force
+            @{ moduleName = 'size' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
+            "function Get-Thing {`n1`n}" | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
+            (1..60 | ForEach-Object { "Get-Thing | Should -Be $_" }) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
+            if($Audit){ Set-Content -LiteralPath (Join-Path $project 'scripts/Invoke-MFModuleAudit.ps1') -Value $Audit }
+            $project
+        }
+        $auditScript = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'source/resource/scripts/Invoke-MFModuleAudit.ps1')
+    }
+
+    It 'Should list the tests the project''s audit finds many times longer than their code' {
+        $testSize = @(& $measure (& $newSizeProject $auditScript))[-1] | ConvertFrom-Json
+        $testSize.count | Should -Be 1
+        $testSize.tests[0].file | Should -Be 'source/public/Get-Thing.Tests.ps1'
+        $testSize.tests[0].reason | Should -BeLike '60 code lines, 20 times the 3 in source/public/Get-Thing.ps1*'
+    }
+
+    It 'Should give none, with a warning, when the project''s audit has no TestSize check, and none when there''s no audit' {
+        $older = "param([ValidateSet('LeftOut')][string[]]`$Check)`n'never reached'"
+        $output = & $measure (& $newSizeProject $older)
+        ($output[-1] | ConvertFrom-Json).count | Should -Be 0
+        ($output -join "`n") | Should -BeLike "*Couldn't measure the tests' size*"
+        (@(& $measure (& $newSizeProject ''))[-1] | ConvertFrom-Json).count | Should -Be 0
+    }
+}
+
+Describe 'Test size in the <Name> comment' -ForEach $pipelines {
+    BeforeAll{
+        . ([scriptblock]::Create((& $getBlock $Path '$cell = {')))
+        . ([scriptblock]::Create((((Get-Content -Path $Path) | Where-Object { $_.TrimStart().StartsWith('$number = ') } | Select-Object -First 1).Trim())))
+        $render = [scriptblock]::Create((& $getMarked $Path 'test size comment'))
+        $comment = {
+            param($TestSize)
+            $Results = @{ testSize = $(if($null -eq $TestSize){ $null }else{ $TestSize | ConvertTo-Json -Depth 4 -Compress | ConvertFrom-Json -AsHashtable }) }
+            . $render
+            $testSizeLines -join "`n"
+        }
+    }
+
+    It 'Should fold the long tests away as a hint, each with its first sentence, escaped' {
+        $text = & $comment ([ordered]@{ count = 2; tests = @(
+            [ordered]@{ file = 'tests/Get-|Long.Tests.ps1'; reason = '60 code lines, 20 times the 3 in source/public/Get-Long.ps1. Only a hint, as a long test can be right' }
+        ) })
+        $text.Contains('<details><summary>📏 2 tests are at least 5 times as long as the code tested, a hint</summary>') | Should -BeTrue
+        $text.Contains('- tests/Get-\|Long.Tests.ps1: 60 code lines, 20 times the 3 in source/public/Get-Long.ps1') | Should -BeTrue
+        $text | Should -Not -BeLike '*Only a hint, as*'
+        $text.Contains('- _And 1 more, in the audit._') | Should -BeTrue
+    }
+
+    It 'Should show nothing when no test is long, or there''s no test size' {
+        & $comment ([ordered]@{ count = 0; tests = @() }) | Should -BeNullOrEmpty
+        & $comment $null | Should -BeNullOrEmpty
+    }
+}
+
 Describe 'The coverage check in the <Name>' -ForEach $pipelines {
     BeforeAll{
         $block = [scriptblock]::Create((& $getMarked $Path 'coverage check'))
