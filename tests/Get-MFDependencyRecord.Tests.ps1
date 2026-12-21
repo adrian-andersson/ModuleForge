@@ -27,13 +27,16 @@ BeforeAll{
     }
     & $save MFFxTop
     & $save MFFxBase '2.0.0'
-    & $save MFFxCycleA
+    #Each alone, as PSResourceGet 1.2.1, which comes with PowerShell 7.6, never finishes working out what two modules
+    #that need each other need, and ends in a stack overflow
+    & $save MFFxCycleA -Alone
+    & $save MFFxCycleB -Alone
     & $save MFFxLoader
     & $save MFFxCompiled
     & $save MFFxNeedy -Alone
     & $save MFFxPre '1.0.0-prev001'
 
-    $listed = 'MFFxTop', 'MFFxBase', 'MFFxCycleA', 'MFFxLoader', 'MFFxCompiled', 'MFFxNeedy', 'MFFxPre'
+    $listed = 'MFFxTop', 'MFFxBase', 'MFFxCycleA', 'MFFxCycleB', 'MFFxLoader', 'MFFxCompiled', 'MFFxNeedy', 'MFFxPre'
     $expected = @{}
     foreach($name in $listed){ $expected[$name] = @{ Repository = $main; Uri = $fixture.RepositoryUri } }
     $record = & $scriptPath -Path $saved -Direct 'MFFxTop', 'MFFxNeedy' -Expected $expected
