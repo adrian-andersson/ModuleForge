@@ -396,20 +396,21 @@ jobs:
       #The modules the manifest requires, as saved for this run, so publishing finds them
       $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
-      write-verbose 'Step1: Getting Feed URI'
-      #STEP 1 - Get all our Params in order and figure out our Repository URI to inject into the NUSPEC
-      #NOTE: This is very different to Github Actions. Something like https://dev.azure.com/<organization>/<project>/_git/<repository>
-      $repName = $env:BUILD_REPOSITORY_NAME
-      $CollectionUri = $env:SYSTEM_COLLECTIONURI
-      $FullGitUri = "$($CollectionUri)_git/$($repName)"
-      if($FullGitUri)
+      write-verbose 'Step1: Getting the repository URI'
+      #STEP 1 - The repository's address, for the NUSPEC. Build.Repository.Uri is the one Azure DevOps gives, with the
+      #project in it: https://dev.azure.com/<organization>/<project>/_git/<repository>. The same one goes in release.json.
+      #The collection's address and the repository's name alone leave the project out, which opens nothing
+      $repositoryUri = $null
+      if(![uri]::TryCreate("$($env:BUILD_REPOSITORY_URI)".Trim(), [UriKind]::Absolute, [ref]$repositoryUri))
       {
-        $uri = [uri]::new($FullGitUri)
-        $escapedUri = $($uri.AbsoluteUri)
-        write-verbose "FullUriEscaped: $escapedUri"
-      }else{
-        throw 'Something went wrong with parsing the Feed URI'
+        throw "❌ Unable to read the repository's address from Build.Repository.Uri: '$($env:BUILD_REPOSITORY_URI)'"
       }
+      #It can start with the organization as a user name, https://<organization>@dev.azure.com/..., which is left out
+      $builder = [UriBuilder]::new($repositoryUri)
+      $builder.UserName = ''
+      $builder.Password = ''
+      $escapedUri = $builder.Uri.AbsoluteUri
+      write-verbose "Repository URI: $escapedUri"
       write-verbose 'Step2: Creating Local Repo'
       $currentPath = get-location
       #Find the item from the build
