@@ -177,4 +177,15 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         $psgallery | Should -Not -Match 'latest-release'
         $psgallery | Should -Match ([regex]::Escape('$_.tagName -ceq $env:TAG'))
     }
+
+    It 'publishes only the copy Test-MFReleaseChecksum matched to the release''s checksums, after it checks' {
+        $psgallery = (Get-Content -Path $PSGalleryPath -Raw) -replace '\r\n', "`n"
+        $check = $psgallery.IndexOf('Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version')
+        $publish = $psgallery.IndexOf('Publish-PSResource @publishSplat')
+        $check | Should -BeGreaterThan 0
+        $publish | Should -BeGreaterThan $check
+        $psgallery.Substring($check, $publish - $check) | Should -Match ([regex]::Escape('-FailOnProblem'))
+        $psgallery | Should -Match 'Path\s+= \$check\.ModuleBase'
+        $psgallery | Should -Not -Match 'moduleFound'
+    }
 }
