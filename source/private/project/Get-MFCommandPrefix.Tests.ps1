@@ -36,6 +36,10 @@ Describe 'Get-MFCommandPrefix' {
         @{ Functions = 'Get-ABCReport', 'Set-ABCOwner'; Expected = 'ABC' }
         @{ Functions = 'Get-ABCReport', 'Set-ABXOwner'; Expected = 'AB' }
         @{ Functions = 'Get-DNSRecord', 'Resolve-DNSName'; Expected = 'DNS' }
+        @{ Functions = 'Get-Jnl', 'Open-Jnl', 'Get-JnlEntry', 'Get-JnlEditor', 'Set-JnlConfig'; Expected = 'Jnl' }
+        @{ Functions = 'Get-JnlEntry', 'Get-JnlEditor'; Expected = 'Jnl' }
+        @{ Functions = 'Get-PsDnsName', 'Resolve-PsDnsName'; Expected = 'PsDns' }
+        @{ Functions = 'Get-MFProject', 'Set-MFProject'; Expected = 'MF' }
     ) {
         $prefix = Get-MFCommandPrefix -ModulePath (& $newProject "shared$($Expected)$($Functions.Count)" $Functions)
         $prefix.Shared | Should -BeExactly $Expected
@@ -48,6 +52,9 @@ Describe 'Get-MFCommandPrefix' {
         @{ Case = 'one function without one'; Functions = 'Get-MFProject', 'Get-Report' }
         @{ Case = 'different prefixes'; Functions = 'Get-MFProject', 'Get-HWGreeting' }
         @{ Case = 'one capital in common'; Functions = 'Get-MReport', 'Get-MXOwner' }
+        @{ Case = 'the same whole noun'; Functions = 'Get-Thing', 'Set-Thing', 'Remove-Thing' }
+        @{ Case = 'a shared word longer than a prefix'; Functions = 'Get-ReportItem', 'Set-ReportOwner' }
+        @{ Case = 'a start that isn''t a word'; Functions = 'Get-Reports', 'Get-Reporter' }
         @{ Case = 'a single function'; Functions = @('Get-MFProject') }
         @{ Case = 'no functions'; Functions = @() }
     ) {
