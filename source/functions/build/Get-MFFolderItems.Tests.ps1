@@ -93,6 +93,50 @@ Describe 'Get-MFFolderItems throws on invalid destination' {
     }
 }
 
+Describe 'Get-MFFolderItems with names that start with a dot' {
+    #Linux and macOS count these as hidden, so the same checkout used to build with them on Windows and without elsewhere
+    BeforeAll {
+        $dotPath = join-path $TestDrive 'DotNames'
+        $null = new-item -ItemType Directory -Path (join-path $dotPath 'settings'), (join-path $dotPath '.config')
+        'a dotfile' | Out-File (join-path $dotPath 'settings/.demoSettings')
+        'a plain file' | Out-File (join-path $dotPath 'settings/demoSettings.txt')
+        'in a folder named with a dot' | Out-File (join-path $dotPath '.config/inside.txt')
+        'function Get-DotThing {}' | Out-File (join-path $dotPath '.dotThing.ps1')
+        'build' | Out-File (join-path $dotPath 'settings/.gitignore')
+        'Finder made this' | Out-File (join-path $dotPath 'settings/.DS_Store')
+        $dotItems = @(Get-MFFolderItems -Path $dotPath)
+    }
+    It 'Should list a file whose name starts with a dot, on every platform' {
+        $dotItems.Name | Should -Contain '.demoSettings'
+        $dotItems.Name | Should -Contain 'demoSettings.txt'
+    }
+    It 'Should list a file in a folder whose name starts with a dot' {
+        $dotItems.Name | Should -Contain 'inside.txt'
+    }
+    It 'Should list a script whose name starts with a dot, with -PSScriptsOnly' {
+        (Get-MFFolderItems -Path $dotPath -PSScriptsOnly).Name | Should -Be '.dotThing.ps1'
+    }
+    It 'Should still leave out the ignore files, and macOS''s .DS_Store' {
+        $dotItems.Name | Should -Not -Contain '.gitignore'
+        $dotItems.Name | Should -Not -Contain '.DS_Store'
+    }
+    It 'Should copy them with the rest' {
+        $dotDestination = join-path $TestDrive 'DotNamesCopy'
+        $null = new-item -ItemType Directory -Path $dotDestination
+        $null = Get-MFFolderItems -Path $dotPath -Destination $dotDestination -Copy
+        $copied = @(Get-ChildItem -Path $dotDestination -Recurse -File -Force | ForEach-Object { [IO.Path]::GetRelativePath($dotDestination, $_.FullName).Replace('\', '/') } | Sort-Object)
+        $copied | Should -Be (@('.config/inside.txt', '.dotThing.ps1', 'settings/.demoSettings', 'settings/demoSettings.txt') | Sort-Object)
+    }
+    It 'Should leave out a file Windows marks as hidden, as before' -Skip:(!$IsWindows) {
+        $hidden = New-Item -ItemType File -Path (join-path $dotPath 'settings/hiddenOnWindows.txt') -Value 'hidden'
+        $hidden.Attributes = $hidden.Attributes -bor [IO.FileAttributes]::Hidden
+        (Get-MFFolderItems -Path $dotPath).Name | Should -Not -Contain 'hiddenOnWindows.txt'
+    }
+    AfterAll {
+        Remove-Item $dotPath -Recurse -Force -ErrorAction Ignore -ProgressAction SilentlyContinue
+    }
+}
+
 Describe 'Get-MFFolderItems respects .mfignore' {
     BeforeAll {
         $ignorePath = join-path $TestDrive 'MFIgnoreTest'

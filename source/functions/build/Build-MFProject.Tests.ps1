@@ -37,6 +37,7 @@ BeforeAll{
         'Register-MFLocalPsResourceRepository.ps1'
         'Remove-MFLocalPsResourceRepository.ps1'
         'Add-MFRepositoryXmlData.ps1'
+        'Compress-MFPackageFolder.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
         'Limit-MFReleaseNote.ps1'

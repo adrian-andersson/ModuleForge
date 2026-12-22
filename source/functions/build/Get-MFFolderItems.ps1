@@ -11,6 +11,9 @@ function Get-MFFolderItems
             - Excluding test-related files (`*.test.ps1`, `*.tests.ps1`, `*.skip.ps1`).
             - Handling optional file copying (`-destination` and `-copy` parameters).
 
+            A file whose name starts with a dot is listed on every platform, apart from the ignore files themselves
+            and macOS's .DS_Store. A file Windows marks as hidden is left out there.
+
             The function ensures all returned paths are fully qualified.
             This function is primarily used to assist the get-mfFolderItemDetails as well as build-mfProject.
             The -copy switch is added to cleanly copy resources and binaries with build-mfProject
@@ -129,7 +132,8 @@ function Get-MFFolderItems
 
 
         #Include the older bartender bits so we have backwards compatibility
-        [System.Collections.Generic.List[string]]$excludeList = '.gitignore','.mfignore','.btorderEnd','.btorderStart','.btignore'
+        #And .DS_Store, which macOS leaves in any folder opened in Finder, and no module means to ship
+        [System.Collections.Generic.List[string]]$excludeList = '.gitignore','.mfignore','.btorderEnd','.btorderStart','.btignore','.ds_store'
 
         if($Destination)
         {
@@ -163,13 +167,17 @@ function Get-MFFolderItems
         #Actual processing
         
         write-verbose 'Getting Folder files'
+        #On Linux and macOS a name starting with a dot counts as hidden, and Get-ChildItem leaves hidden files out, so a
+        #dotfile, or anything in a folder named with a dot, was built on Windows and left out elsewhere. Windows keeps
+        #leaving out what it marks hidden there, which git doesn't carry, so a checkout builds the same on each
+        $includeDotNames = !$IsWindows
         if($PSScriptsOnly)
         {
             write-verbose 'Getting PS1 Files'
-            $fileList = get-childitem -LiteralPath $folder -recurse -filter *.ps1|where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
+            $fileList = get-childitem -LiteralPath $folder -recurse -Force:$includeDotNames -filter *.ps1|where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
         }else{
             write-verbose 'Getting Folder files'
-            $fileList = get-childitem -LiteralPath $folder -recurse |where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
+            $fileList = get-childitem -LiteralPath $folder -recurse -Force:$includeDotNames |where-object{$_.psIsContainer -eq $false -and $_.name.tolower() -notlike '*.test.ps1' -and $_.name.tolower() -notlike '*.tests.ps1' -and $_.name.tolower() -notlike '*.skip.ps1' -and $_.Name.tolower() -notin $excludeList}
         }
 
         write-verbose 'Add custom member values'
