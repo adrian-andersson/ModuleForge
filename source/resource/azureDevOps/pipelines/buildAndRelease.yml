@@ -54,18 +54,23 @@ parameters:
     default: ''
 
 
-# Two jobs, so the machine that tags and publishes never runs the module's code.
-#   build_test  works out the version, installs the build tools, saves what the module depends on, builds and
-#               packages. It writes what it was built with into the package's manifest, and checks the package holds
-#               what was built. Then it runs buildTest/ against the package, with the saved dependencies, which are
-#               third-party code. It hands the package over as a pipeline artifact, with its SHA-256 as an output.
-#   release     on a fresh agent. It checks the package against that hash, then tags and publishes it. It checks out
-#               nothing and installs nothing, so none of the repository's code runs there. A dry run skips it.
-# Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so build_test can't be made
-# read-only. What the split gives is the build test before anything is released, and a release agent that never ran it.
+# Three jobs, so the package is tested on a machine that didn't build it, and the machine that tags and publishes
+# never runs the module's code.
+#   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
+#            It writes what it was built with into the package's manifest, and checks the package holds what was
+#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output.
+#   test     on a fresh agent. It checks the package against that hash, saves the dependencies again, checks they
+#            are the ones the package's manifest records, and runs buildTest/ against the package. The tests run the
+#            module and its dependencies, which are third-party code, and code that has run on a machine can change
+#            anything later steps there use. So the package was hashed before any of it ran, and nothing here releases.
+#   release  on a fresh agent, once test has passed. It checks the package against the same hash, then tags and
+#            publishes it. It checks out nothing and installs nothing, so none of the repository's code runs there.
+#            A dry run skips it, and the artifact shows what would have been released.
+# Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so build and test can't be made
+# read-only. What the split gives is the package: built and hashed on one agent, tested on another, released by a third.
 jobs:
-- job: build_test
-  displayName: 'Build and test'
+- job: build
+  displayName: 'Build'
   pool:
     name: 'Azure Pipelines'
     vmImage: 'ubuntu-latest'
@@ -177,7 +182,6 @@ jobs:
       #Each step is a new session, so later steps import this exact version, in case a self-hosted agent has others
       $moduleForgeVersion = $installed.Version -replace '-.*$',''
       Write-Output "##vso[task.setvariable variable=MODULEFORGE_VERSION]$moduleForgeVersion"
-      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)"
       import-module Microsoft.PowerShell.PSResourceGet
       import-module ModuleForge -RequiredVersion $moduleForgeVersion
       $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
@@ -508,38 +512,8 @@ jobs:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
 
   - pwsh: |
-      #The tests run the module and its dependencies, third-party code. Each step is a new process, so nothing from the
-      #build is loaded here. The package comes from the local repository Publish to Local made, so the package tested is the one released
-      $VerbosePreference = 'Continue'
-      #What the module depends on, as saved for this run, ahead of anything else on the agent
-      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
-      $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
-      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'buildTest.md'
-      if($result.Result -eq 'Skipped')
-      {
-        "### ⚠️ Build test skipped`n$($result.Note)`n" | Out-File -FilePath $summaryPath -Encoding UTF8
-        Write-Output "##vso[task.uploadsummary]$summaryPath"
-        return
-      }
-      $passed = $result.Result -eq 'Passed'
-      @(
-        "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
-        ''
-        '|Passed|Failed|Skipped|Test files that failed|'
-        '|---|---|---|---|'
-        "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
-        ''
-        if($result.Note){ $result.Note; '' }
-        foreach($line in $result.FailedTests){ "- $line" }
-      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
-      Write-Output "##vso[task.uploadsummary]$summaryPath"
-      if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
-    displayName: 'Build test'
-    env:
-      NEXT_VERSION: $(next_version)
-
-  - pwsh: |
-      #The package, as a pipeline artifact, with the hash the release job checks it against
+      #The package, as a pipeline artifact, with the hash the test and release jobs check it against. It's taken here,
+      #before the build test runs the module's dependencies, which happens in the test job, on another agent
       $VerbosePreference = 'Continue'
       $nuRef = $env:NUGET_PACKAGE_PATH
       if(!$nuRef -or !(Test-Path -LiteralPath $nuRef)){ throw "❌ No package at '$nuRef' to hand over" }
@@ -593,7 +567,7 @@ jobs:
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
       Write-Output "##vso[task.setvariable variable=package_sha256;isOutput=true]$sha"
-      $next = if($env:DRY_RUN -eq 'True'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The release job checks it against this hash before it tags and publishes.' }
+      $next = if($env:DRY_RUN -eq 'True'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags and publishes.' }
       Write-Host "Handed over $($package.Name), SHA-256 $sha, built from $commit. $next"
     name: handover
     displayName: 'Hand over the package'
@@ -606,21 +580,139 @@ jobs:
     artifact: release-package
     displayName: 'Upload the package'
 
+- job: test
+  displayName: 'Test'
+  dependsOn: build
+  pool:
+    name: 'Azure Pipelines'
+    vmImage: 'ubuntu-latest'
+  variables:
+    NEXT_VERSION: $[ dependencies.build.outputs['handover.next_version'] ]
+    COMMIT: $[ dependencies.build.outputs['handover.commit'] ]
+    PACKAGE_NAME: $[ dependencies.build.outputs['handover.package_name'] ]
+    PACKAGE_SHA256: $[ dependencies.build.outputs['handover.package_sha256'] ]
+  steps:
+  #The run's commit, which is the one the build job built, for buildTest/, the scripts and BuildDependencies.psd1. Nothing is built here
+  - checkout: self
+    displayName: 'Checkout repository'
+    persistCredentials: false #The tests run repository code, so keep the token off disk
+
+  - download: current
+    artifact: release-package
+    displayName: 'Download the package'
+
+  - pwsh: |
+      #Against the hash the build job gave, so what's tested is what was built
+      $VerbosePreference = 'Continue'
+      $handoverPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package'
+      $files = @(Get-ChildItem -LiteralPath $handoverPath -File -Recurse)
+      Write-Verbose "Handed over: $($files.Name -join ', ')"
+      $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
+      if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
+      $packageHash = (Get-FileHash -LiteralPath $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
+      if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was tested or released" }
+      #buildTest/ and the scripts come from this checkout, so it has to be the commit the package was built from
+      $head = git rev-parse HEAD
+      if($head -ne $env:COMMIT){ throw "❌ This job checked out $head, but the build job built $($env:COMMIT). Nothing was tested or released" }
+      Write-Host "✅ $($env:PACKAGE_NAME) is the package the build job handed over, built from $head"
+      Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$($nupkgs[0].FullName)"
+    displayName: 'Check the package'
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      #Installing runs none of their code. Only the build test does
+      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+      $tools|Format-Table
+      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)"
+    #The bootstrap, as in the build job: Pester and the other build tools, at their pins. Then the repository policy in BuildRepositories.psd1 applies
+    displayName: 'Install the build tools'
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      #The build test imports the module, so it needs every module it depends on. Saved as the build job saved them:
+      #each at the version BuildDependencies.psd1 pins, from the repository it names
+      $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
+      $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+      $saved|Format-Table
+      Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
+      #Each one's content, against the record the build job wrote into the manifest. A module that isn't the one the
+      #package was built with stops the run, such as a newer version in a range, or a file changed in its repository
+      $check = ./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+      foreach($warning in $check.Warnings){ write-warning $warning }
+      if(!$check.Recorded){ return }
+      $same = !$check.Problems
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'dependencyCheck.md'
+      @(
+        "### $(if($same){ '✅' }else{ '❌' }) Dependencies, against the record in the package's manifest"
+        ''
+        "$($check.Matched) of $($check.Compared) recorded modules are the same here as when the package was built, by the SHA-256 of their content."
+        ''
+        foreach($line in $check.Problems){ "- $line" }
+        foreach($line in $check.Warnings){ "- Build tool: $line" }
+        ''
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+      if(!$same){ throw "❌ What was saved here isn't what $($env:NEXT_VERSION) was built with. Nothing was released:`n$($check.Problems -join "`n")" }
+    #Again, on this agent, and check they are the ones the package's manifest says it was built with
+    displayName: 'Save dependencies'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+
+  - pwsh: |
+      #The tests run the module and its dependencies, third-party code, which is why the release job runs on another
+      #agent. Nothing from the build is here: only the package it handed over
+      $VerbosePreference = 'Continue'
+      #What the module depends on, as saved for this run, ahead of anything else on the agent
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+      #A local repository holding only that package, so the package tested is the one released
+      $repositoryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'LocalRepository'
+      New-Item -ItemType Directory -Path $repositoryPath -Force | Out-Null
+      Copy-Item -LiteralPath $env:NUGET_PACKAGE_PATH -Destination $repositoryPath
+      if(Get-PSResourceRepository -Name LocalTestRepository -ErrorAction SilentlyContinue){ Unregister-PSResourceRepository -Name LocalTestRepository }
+      Register-PSResourceRepository -Name LocalTestRepository -Uri $repositoryPath -Trusted
+      $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'buildTest.md'
+      if($result.Result -eq 'Skipped')
+      {
+        "### ⚠️ Build test skipped`n$($result.Note)`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+        Write-Output "##vso[task.uploadsummary]$summaryPath"
+        return
+      }
+      $passed = $result.Result -eq 'Passed'
+      @(
+        "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
+        ''
+        '|Passed|Failed|Skipped|Test files that failed|'
+        '|---|---|---|---|'
+        "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
+        ''
+        if($result.Note){ $result.Note; '' }
+        foreach($line in $result.FailedTests){ "- $line" }
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+      if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+    #Installs the finished package as a user would, then runs buildTest/ against it, before anything is tagged or published
+    displayName: 'Build test'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+
 # A dry run stops here, before anything is tagged or published
 - ${{ if eq(parameters.dry_run, false) }}:
   - job: release
     displayName: 'Release'
-    dependsOn: build_test
+    dependsOn:
+    - build
+    - test
     condition: succeeded()
     pool:
       name: 'Azure Pipelines'
       vmImage: 'ubuntu-latest'
     variables:
-      NEXT_VERSION: $[ dependencies.build_test.outputs['handover.next_version'] ]
-      COMMIT: $[ dependencies.build_test.outputs['handover.commit'] ]
-      PACKAGE_NAME: $[ dependencies.build_test.outputs['handover.package_name'] ]
-      PACKAGE_SHA256: $[ dependencies.build_test.outputs['handover.package_sha256'] ]
-      publishFeed: $[ dependencies.build_test.outputs['feed.publishFeed'] ]
+      NEXT_VERSION: $[ dependencies.build.outputs['handover.next_version'] ]
+      COMMIT: $[ dependencies.build.outputs['handover.commit'] ]
+      PACKAGE_NAME: $[ dependencies.build.outputs['handover.package_name'] ]
+      PACKAGE_SHA256: $[ dependencies.build.outputs['handover.package_sha256'] ]
+      publishFeed: $[ dependencies.build.outputs['feed.publishFeed'] ]
     steps:
     - checkout: none #Nothing from the repository runs here
 
@@ -629,7 +721,7 @@ jobs:
       displayName: 'Download the package'
 
     - pwsh: |
-        #Against the hash the build_test job gave, so what's released is what was tested
+        #Against the hash the build job gave, the same one the test job checked, so what's released is what was tested
         $VerbosePreference = 'Continue'
         $handoverPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package'
         $files = @(Get-ChildItem -LiteralPath $handoverPath -File -Recurse)
@@ -637,16 +729,16 @@ jobs:
         $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
         if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
         $packageHash = (Get-FileHash -LiteralPath $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
-        if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but build_test handed over $($env:PACKAGE_SHA256). Nothing was released" }
-        Write-Host "✅ $($env:PACKAGE_NAME) matches what build_test tested and handed over"
+        if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was released" }
+        Write-Host "✅ $($env:PACKAGE_NAME) is the package the build job handed over and the test job tested"
         Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$($nupkgs[0].FullName)"
       displayName: 'Check the package'
 
     - pwsh: |
-        #On the commit build_test built, through the REST API, as nothing is checked out here
+        #On the commit the build job built, through the REST API, as nothing is checked out here
         $VerbosePreference = 'Continue'
         $ver = "v$($env:NEXT_VERSION)"
-        if(!$env:NEXT_VERSION -or $ver.Length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from build_test: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
+        if(!$env:NEXT_VERSION -or $ver.Length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from the build job: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
         $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
         $refs = "$($env:COLLECTION_URI.TrimEnd('/'))/$([uri]::EscapeDataString($env:PROJECT))/_apis/git/repositories/$($env:REPOSITORY_ID)/refs"
         #On a rerun the tag is already there, on this same commit, so it's left as it is
@@ -675,12 +767,12 @@ jobs:
         command: 'push'
         packagesToPush: '$(nuget_Package_Path)'
         nuGetFeedType: 'internal'
-        publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in build_test
+        publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in the build job
 
     - pwsh: |
-        #release.json from build_test, against what it reported, before the pipelines after this one rely on it
+        #release.json from the build job, against what it reported, before the pipelines after this one rely on it
         $path = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/release.json'
-        if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but build_test handed over no release.json, so the pipelines after this one can't tell which release this run made" }
+        if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but the build job handed over no release.json, so the pipelines after this one can't tell which release this run made" }
         $identity = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
         $expected = [ordered]@{
           Tag = "v$($env:NEXT_VERSION)"
@@ -691,13 +783,13 @@ jobs:
         $problems = foreach($key in $expected.Keys)
         {
           $actual = if($key -like 'Package.*'){ $identity.Package[$key.Split('.')[1]] }else{ $identity[$key] }
-          if("$actual" -cne $expected[$key]){ "$key is '$actual', but build_test reported '$($expected[$key])'" }
+          if("$actual" -cne $expected[$key]){ "$key is '$actual', but the build job reported '$($expected[$key])'" }
         }
-        if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what build_test reported:`n$($problems -join "`n")" }
+        if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what the build job reported:`n$($problems -join "`n")" }
         $folder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
         $null = New-Item -ItemType Directory -Path $folder -Force
         Copy-Item -LiteralPath $path -Destination $folder
-        Write-Host "✅ release.json is v$($env:NEXT_VERSION), as build_test reported. The pipelines after this one read it from this run's release-identity artifact"
+        Write-Host "✅ release.json is v$($env:NEXT_VERSION), as the build job reported. The pipelines after this one read it from this run's release-identity artifact"
       displayName: 'Check the release identity'
 
     - publish: $(Agent.TempDirectory)/release-identity
