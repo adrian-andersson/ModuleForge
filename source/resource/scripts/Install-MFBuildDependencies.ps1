@@ -21,9 +21,9 @@
                                      ModuleForge, which tests never need as they load from source. Mock anything
                                      else your code depends on where you can
 
-        Pass -ForBuildTest before Invoke-MFBuildTest.ps1, as Build and Release does. It installs what All
-        installs, whatever the setting, as the build test imports the built module, which needs every module
-        it depends on.
+        Pass -ForBuildTest before Invoke-MFBuildTest.ps1, in a job that saves nothing with -SavePath. It installs
+        what All installs, whatever the setting, as the build test imports the built module, which needs every
+        module it depends on. Build and Release uses -Bootstrap and -SavePath instead.
 
         Pester and PSScriptAnalyzer are always installed for -ForTests unless the setting is None. If the file
         does not pin them, the latest comes from PSGallery with a warning.
