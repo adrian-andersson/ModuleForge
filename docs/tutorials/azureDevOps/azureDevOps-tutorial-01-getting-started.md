@@ -18,10 +18,10 @@ This tutorial will demonstrate how to create a simple, single-function module us
         - If you use an IDE other than VSCode, you will need to correct the instructions in this tutorial accordingly
     - GIT commandline
 3. Install PowerShell module dependencies. You will need the following modules from the PSGallery:
-    - `Pester` 6.0+
+    - `Pester` 6.3+
     - `PSScriptAnalyzer` 1.25+
     - `Microsoft.PowerShell.PSResourceGet` 1.1.1+ (included with PowerShell 7.6)
-    - `ModuleForge` 1.5.0+
+    - `ModuleForge` 1.6.0+
 
 > Note: All the required modules are cross-platform compatible. Your OS of choice does not matter.
 
@@ -56,7 +56,7 @@ Set-Location PSHelloWorld
    New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World module' -Scaffold AzureDevOps
    ```
 
-2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders
+2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders. Beside them are `BuildDependencies.psd1`, the versions your pipelines install, and `BuildRepositories.psd1`, where they may install from
 3. Check the `.azuredevops/pipelines` directory was created. It has three pipelines, for Pester testing, linting, and Build and Release. Optional pipelines, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
 4. Commit the new files straight to `main`, and push them. The pipelines need to be on `main` before you can create them in Part 3. It's the only time you commit to `main` directly: everything after this goes through a pull request
 
@@ -70,7 +70,7 @@ Set-Location PSHelloWorld
 
 > Adding ModuleForge to an existing project, or already ran `New-MFProject` without `-Scaffold`? Run `Add-MFAzureDevOpsScaffold` to add the pipelines on their own.
 
-> **Optional: Project Rules and CONVENTIONS.md.** Add `-ProjectRules` to `New-MFProject`, or run `Add-MFProjectRules` later, to add six ready-made rule sets and enable the Project Rules pipeline (`projectRules.yml`). It checks your code for Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform problems and secrets, and posts its findings as an advisory PR comment. `-AddConventions` adds `CONVENTIONS.md`, the project's rules for contributors and AI assistants. See [Working with AI](../../working-with-ai.md). If you enable it, add it alongside the others in Part 3, as an _Optional_ build policy. See [Project Rules](../../Concepts/ProjectRules.md).
+> **Optional: Project Rules and CONVENTIONS.md.** Add `-ProjectRules` to `New-MFProject`, or run `Add-MFProjectRules` later, to add ModuleForge's ready-made rule sets and enable the Project Rules pipeline (`projectRules.yml`). It checks your code for likely bugs, errors that go unseen, secrets, cross-platform problems, tests that can't fail and more, and posts its findings as an advisory PR comment. `Add-MFProjectRules -RuleSet` adds only the ones you name, and [Project Rule Sets](../../Concepts/ProjectRuleSets.md) says when each is worth adding. `-AddConventions` adds `CONVENTIONS.md`, the project's rules for contributors and AI assistants. See [Working with AI](../../working-with-ai.md). If you enable it, add it alongside the others in Part 3, as an _Optional_ build policy. See [Project Rules](../../Concepts/ProjectRules.md).
 
 ## Part 3 - Add our Azure Pipelines and Build Policies
 
@@ -129,7 +129,7 @@ Set-Location PSHelloWorld
 1. Return to VSCode (or other IDE)
 2. Create a branch called `feature/hello-world-function`. 
     - You can deviate from this naming convention if you like. The objective is to be consistent.
-3. Create a new file in the `functions` sub-directory of the `source` directory
+3. Create a new file in the `public` sub-directory of the `source` directory, where exported functions go
    - Call the file `Get-HelloWorld.ps1`
 4. Code up your PowerShell function code.
    - An example is provided below
@@ -185,7 +185,7 @@ function Get-HelloWorld
 
 ### Creating our Pester Test
 
-1. Create a new file in the `functions` sub-directory of the `source` directory
+1. Create a new file in the `public` sub-directory of the `source` directory, beside the function
    - Call the file `Get-HelloWorld.Tests.ps1`
    - It is important that `Tests` is in the correct, capital-case format for `invoke-pester` to work.
 2. Code up your Pester Test. You can use the example below
@@ -235,12 +235,12 @@ Describe "Get-HelloWorld Custom Name" {
     - If everything is working as intended, you should have passed the 4 tests (represented in our Pester test as 'It' blocks)
 
 ```powershell
-Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
+Invoke-Pester '.\source\public\Get-HelloWorld.Tests.ps1'
 ```
 
 ![Pester test results showing 4 passed tests](./img/invokePester.png)
 
-> Optional: `Invoke-MFPreFlight` runs everything the pull request and release pipelines will, locally: the tests, lint, a build, and a preview of the release notes. It's worth running before every pull request. See [Getting Started](../../getting-started.md#writing-your-first-function).
+> Optional: `Invoke-MFPreFlight` runs everything the pull request and release pipelines will, locally: the tests, lint, a build, the build tests, and a preview of the release notes. It's worth running before every pull request. See [Checking Your Work with Preflight](../preflight.md).
 
 ## Part 5 - Pull Request and Build and Release
 
@@ -263,13 +263,14 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 2. Click the option to create a Pull Request
 3. Fill in the Pull Request template
    - Add notes for reviewers: anything your commits don't say
-   - Tick every type of change the pull request includes. The highest-impact one guides the Release choice
-   - Tick the Build and Release choice to run after it merges. Most pull requests are **Next Prerelease**. The ticks stay on the pull request as a record, and tell whoever runs Build and Release which choice to pick
-   - ![Pull request template with notes for reviewers, a checklist, the types of change and the Release choice](./img/tut_newPrForm.png)
+   - Tick every type of change the pull request includes. Here that's **Feature**
+   - That's the whole template. Since ModuleForge 1.5.2 it has no checklist or Release section, as the comments in the next step say more than a tick can
+   - ![Pull request template with notes for reviewers and the types of change](./img/tut_newPrForm.png)
 4. Once you have completed the PR template, create the Pull Request
-5. On submission of a Pull Request to the Main branch, the Pester and ScriptAnalyzer workflows will automatically be invoked. The results will be added as comments to the PR
+5. On submission of a Pull Request to the Main branch, the Pester and ScriptAnalyzer pipelines will automatically be invoked. The results will be added as comments to the PR: the test results and code coverage, any lint findings, and a **Commit Summary**, which says which Release choice your commits call for and previews their release notes
    - ![Automated Pester and PSScriptAnalyzer results posted as pull request comments](./img/tut_prComments.png)
 6. If everything is tracking well, our tests passed, there are no merge conflicts, and we should be ok to proceed to `Merge Pull Request`
+   - A new project starts with a coverage target of 75%, which fails the check when it's missed. Our two tests cover the whole function, so it passes. [Deciding What a Pull Request Must Pass](../pull-request-checks.md) shows how to change the target, test on Windows and macOS too, or make lint findings fail the check
 
 > If you want to explore your Pester results in more detail before a merge, you can click on `checks` and review the pipeline results in details. You can also check out the Code-Coverage results that get added as part of the Pester Test step.
 
@@ -282,11 +283,12 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
    - Leave **Release** at **Next Prerelease**. With no versions yet, this builds `1.0.0-prev001`
    - Leave the **Advanced** options at their defaults
    - The feed name should match what you set in the Prerequisites
-        - If you changed the feedname, recommend you also update this form to reflect that change by editing the _buildAndRelease.yml_ file. `Get-MFProjectTemplate` then shows it as changed by you, and `Update-MFProjectTemplate` writes later versions beside it as a `.new` file, rather than overwriting your change
+        - If you changed the feedname, recommend you also update this form to reflect that change by editing the _buildAndRelease.yml_ file. `Get-MFProjectTemplate` then shows it as changed by you, and `Update-MFProjectTemplate` keeps it as it is rather than overwriting your change. `Update-MFProjectTemplate -WriteNew` writes later versions beside it as a `.new` file, to compare
    - ![Azure DevOps Run Pipeline form for Build and Release](./img/tut_runPipeline.png)
-4. Wait for our pipeline to finish. The run's **Extensions** tab shows a build summary: the version, what the module exports, and SHA256 checksums of the built files
+4. Wait for our pipeline to finish. It runs three jobs in turn: **Build** makes the package, **Test** installs it as a user would and checks it, and **Release** tags and publishes it, only if the test passed. [How a Release Is Built](../../Concepts/HowAReleaseIsBuilt.md) explains why
+5. Open the run's **Extensions** tab. It shows a build summary: the version, what the module exports, and SHA256 checksums of the built files, which anyone can use to check a copy they've installed. See [Verifying a Release](../../Concepts/VerifyingARelease.md)
    - ![Azure DevOps Extensions tab showing the build summary with version, exports and SHA256 checksums](./img/tut_buildSummary.png)
-5. Browse to _Artifacts_ and your Package Feed, where you can see your new module
+6. Browse to _Artifacts_ and your Package Feed, where you can see your new module
 
 >If you want to `manually` download and install your new module, you can download the nupkg from the package feed, rename the extension to `.zip` and uncompress to find your module.
 
@@ -311,5 +313,14 @@ Install-PSResource -Name psGetHelloWorld -Prerelease -Repository myAzureDevopsFe
 
 In this tutorial, we created a new repository, added our ModuleForge scaffolding, created a new PowerShell function + test, performed a review and unit test, and released it as a PreRelease into our private Azure DevOps Packages feed for consumption. We effectively made a CI/CD PowerShell Pipeline using Azure DevOps Pipelines + ModuleForge, and published a single-function module.
 
-Next, [Making the Most of Releases](../releases.md) explains which Build and Release options to pick as your module grows.
+Ready to go further?
+
+| Goal | Where to go |
+| --- | --- |
+| Which Build and Release option to pick, and when | [Making the Most of Releases](../releases.md) |
+| Check everything locally before a pull request | [Checking Your Work with Preflight](../preflight.md) |
+| Choose what a pull request must pass | [Deciding What a Pull Request Must Pass](../pull-request-checks.md) |
+| Test the published module after each release | [Testing the Published Module](../build-test.md) |
+| Release from a pull request, rather than from the Pipelines page | [Releasing from a Pull Request](../release-handover.md#on-azure-devops) |
+| How Azure DevOps and GitHub differ | [GitHub and Azure DevOps](../../Concepts/GitHubAndAzureDevOps.md) |
 

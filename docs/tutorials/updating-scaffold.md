@@ -6,15 +6,16 @@ nav_order: 6
 ---
 # Updating Your Workflows and Templates
 
-New ModuleForge versions often improve the files it gave your project: the workflows or pipelines, the pull request template, the `scripts/` they run, Build Test, and Project Rules. Your project keeps its copies until you update them. ModuleForge 1.5 does most of this for you, and only asks you to look at the files you've changed yourself.
+New ModuleForge versions often improve the files it gave your project: the workflows or pipelines, the pull request template, the `scripts/` they run, Build Test, and Project Rules. Your project keeps its copies until you update them. ModuleForge does most of this for you, and only asks you to look at the files you've changed yourself.
 
-**The short version:** update ModuleForge, make a branch, run `Update-MFProjectTemplate`, look at any `.new` files it writes, move the ModuleForge pin, and open a pull request.
+**The short version:** update ModuleForge, make a branch, run `Update-MFProjectTemplate`, compare any file you've changed with ModuleForge's new one, move the ModuleForge pin, and open a pull request.
 
 **What `Update-MFProjectTemplate` never changes:**
 
 - **The pins in `BuildDependencies.psd1`**, including the ModuleForge pin's lower bound. CI keeps building with the version the pin allows until you move it, in [step 6](#6-move-the-moduleforge-pin).
+- **`BuildRepositories.psd1`**, the project's [repository policy](../Concepts/RepositoryPolicy.md). A project without one has the `Default` policy, and the update doesn't add one.
 - **`CONVENTIONS.md`, outside its Project facts markers.** It brings the facts between the markers up to date, and leaves your own rules and samples as they are. So a project started on an older ModuleForge can name an older command outside the markers: bring those up to date by hand.
-- **A file you've changed.** It writes ModuleForge's new version beside it as a `.new` file, for you to compare, in [step 5](#5-bring-across-what-you-need-from-each-new-file).
+- **A file you've changed.** It's kept as it is. With `-WriteNew`, ModuleForge's new version is written beside it as a `.new` file, for you to compare, in [step 5](#5-compare-the-files-youve-changed).
 - **Your code, tests and settings:** `source/`, `tests/` and `moduleForgeConfig.xml`.
 
 > **Why copy the workflows into your project at all?** GitHub can share workflows between repositories, which would avoid updating them like this. ModuleForge doesn't use that, so it works the same way on GitHub and Azure DevOps, and on any other platform it might support in future.
@@ -39,8 +40,10 @@ Add `-Prerelease` for a prerelease. If you installed it with `Install-Module`, u
 
 ```powershell
 Import-Module ModuleForge
-(Get-Module ModuleForge).Version
+(Get-MFVersion).Version
 ```
+
+`Get-MFVersion` came with ModuleForge 1.6, and gives the prerelease label too. If it isn't found, you're on an older version: `(Get-Module ModuleForge).Version` shows which.
 
 ## 2. Create a branch
 
@@ -60,10 +63,10 @@ Get-MFProjectTemplate | Where-Object Status -ne 'Current'
 Path                                   Status     Version
 ----                                   ------     -------
 .github/workflows/buildandrelease.yml  Customised
-.github/workflows/pesterTest.yml       Outdated   1.4.1
+.github/workflows/pesterTest.yml       Outdated   1.5.2
 .github/workflows/docsUpdate.yml       NotEnabled
-scripts/Invoke-MFPester.ps1            Outdated   1.4.1
-scripts/Get-MFTestDependency.ps1       Missing
+scripts/Invoke-MFPester.ps1            Outdated   1.5.2
+scripts/Invoke-MFBuildTest.ps1         Missing
 .github/workflows/buildTest.yml.example Leftover
 ```
 
@@ -73,7 +76,7 @@ It checks every file ModuleForge gives a project, for the platforms you use and 
 | --- | --- | --- |
 | **Current** | The same as this ModuleForge's template | Leaves it alone |
 | **Outdated** | The same as an earlier ModuleForge's, named in Version, so you haven't changed it | Replaces it |
-| **Customised** | The same as no ModuleForge template, so you, or someone, changed it | Writes the new template beside it, as `<file>.new` |
+| **Customised** | The same as no ModuleForge template, so you, or someone, changed it | Keeps it as it is. With `-WriteNew`, writes the new template beside it, as `<file>.new` |
 | **Missing** | Not there, though the project should have it | Adds it |
 | **NotEnabled** | An optional workflow you haven't turned on | Leaves it alone |
 | **Leftover** | A `.example` file from an earlier ModuleForge, when optional workflows were turned on by renaming them. Its Note says what to do | Leaves it alone, with a warning saying what to do |
@@ -90,23 +93,35 @@ Update-MFProjectTemplate
 ```
 
 ```text
-WARNING: .github/workflows/buildandrelease.yml has your changes, so ModuleForge's template is beside it as buildandrelease.yml.new. Bring across what you need, then delete the .new file
-
-Path                                   Action   Was
-----                                   ------   ---
-.github/workflows/buildandrelease.yml  WroteNew Customised
-.github/workflows/pesterTest.yml       Updated  Outdated (1.4.1)
-scripts/Invoke-MFPester.ps1            Updated  Outdated (1.4.1)
-scripts/Get-MFTestDependency.ps1       Added    Missing
+Path                                   Action  Was
+----                                   ------  ---
+.github/workflows/buildandrelease.yml  Kept    Customised
+.github/workflows/pesterTest.yml       Updated Outdated (1.5.2)
+scripts/Invoke-MFPester.ps1            Updated Outdated (1.5.2)
+scripts/Invoke-MFBuildTest.ps1         Added   Missing
 ```
+
+**Kept** is a file with your changes, left as it is.
 
 If the project has a [CONVENTIONS.md](../working-with-ai.md), it also brings its Project facts up to date, leaving the rest of that file alone.
 
-## 5. Bring across what you need from each `.new` file
+## 5. Compare the files you've changed
 
-> **Never changed these files?** Then there are no `.new` files, and you can skip this step.
+> **Nothing was Kept?** Then you've changed none of these files, and you can skip this step.
 
-A `.new` file is ModuleForge's new template, beside your changed copy. Compare them:
+A file you've changed is kept, so it has none of the new version's improvements, and it may not work with the scripts that were just updated around it. Ask for ModuleForge's new template beside each one:
+
+```powershell
+Update-MFProjectTemplate -WriteNew
+```
+
+```text
+Path                                   Action         Was
+----                                   ------         ---
+.github/workflows/buildandrelease.yml  WroteNewBeside Customised
+```
+
+Then compare the two:
 
 ```powershell
 git diff --no-index .github/workflows/buildandrelease.yml .github/workflows/buildandrelease.yml.new
@@ -114,19 +129,25 @@ git diff --no-index .github/workflows/buildandrelease.yml .github/workflows/buil
 
 Lines marked `+` are in the new template, and `-` in yours. **What you're looking for is ModuleForge's improvements you want, without losing what you added.** Either:
 
-- **bring the improvements into your file**, if you changed a lot, or
-- **copy the `.new` file over yours**, then put your own changes back, if you changed a little.
+- **copy the `.new` file over yours**, then put your own changes back. This is the safer way when the template has changed a lot, as Build and Release did in 1.6, or when you changed a little.
+- **bring the improvements into your file**, when the template changed a little and you changed a lot.
 
-Then delete the `.new` file. Common changes worth keeping:
+Then delete the `.new` file.
+
+> **Build and Release changed shape in ModuleForge 1.6**, from one job to [three](../Concepts/HowAReleaseIsBuilt.md), which hand a package from one to the next and check its hash each time. Start from the new file and put your changes back, rather than moving three jobs into an old workflow a piece at a time. [If you change the workflow](../Concepts/HowAReleaseIsBuilt.md#if-you-change-the-workflow) lists what to keep.
+
+Common changes worth keeping:
 
 | File | Changes you may have made |
 | --- | --- |
 | Build and Release | Feed name, branch names, runner image, extra steps |
-| Pester and lint workflows | Runner OS, such as Windows and macOS, and the Pester or PSScriptAnalyzer settings |
-| Pull request template | Your own sections or checklist items |
+| Pester and lint workflows | The PSScriptAnalyzer settings, or steps of your own |
+| Pull request template | Your own sections |
 | Project Rules files | Edits to the rule files |
 
-A file stays Customised once you've changed it, so each update writes a `.new` file for it. If you didn't mean to keep a change, copy the `.new` file over it, and it's Current again.
+Some changes no longer need a changed file. Since ModuleForge 1.6, the runners the tests use, the coverage targets and whether a finding fails a check are [settings](./pull-request-checks.md). If that's all you changed in the Pester or lint workflow, copy the `.new` file over yours and set them with `Update-MFProject` instead.
+
+A file stays Customised once you've changed it, so it's kept at each update. If you didn't mean to keep a change, copy the `.new` file over it, and it's Current again.
 
 ## 6. Move the ModuleForge pin
 
@@ -134,12 +155,14 @@ A file stays Customised once you've changed it, so each update writes a `.new` f
 
 ```powershell
 'ModuleForge' = @{
-    version = '[1.5.0, 2.0.0)'
+    version = '[1.6.0, 2.0.0)'
     repository = 'PSGallery'
 }
 ```
 
-Add `prerelease = 'true'` to build with a prerelease, with a range that starts at one, such as `[1.5.0-prev011, 2.0.0)`. [Prereleases](../Concepts/BuildDependencies.md#prereleases) explains why both are needed. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ.
+Add `prerelease = 'true'` to build with a prerelease, with a range that starts at one, such as `[1.6.0-prev011, 2.0.0)`. [Prereleases](../Concepts/BuildDependencies.md#prereleases) explains why both are needed. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ, and `(Get-MFProject).ModuleForgePinStatus` says the same in a second.
+
+New workflows can call commands an older ModuleForge doesn't have. Where they can, they warn and carry on: with a pin below 1.6.0, the new Build and Release still releases, but the manifest has no [record of what it was built with](../Concepts/DependencyRecord.md).
 
 ## 7. Add anything new you want
 
@@ -151,9 +174,14 @@ Add-MFProjectRules -RuleSet SecretsScan
 
 # An optional workflow, such as Build Test
 Add-MFProjectWorkflow -Name BuildTest
+
+# A setting, such as testing on Windows and macOS as well
+Update-MFProject -PesterAdditionalRunners Windows, macOS
 ```
 
 `Get-MFProjectTemplate` lists the optional workflows as NotEnabled. On Azure DevOps, create a pipeline for each new pipeline file.
+
+A project from before ModuleForge 1.6 keeps the checks it had: tests on Linux, with coverage and findings as advice. [Deciding What a Pull Request Must Pass](./pull-request-checks.md) shows what you can now turn on. Make a settings change in a pull request of its own, as pull requests are checked with the settings of the branch they merge into.
 
 ## 8. Check, commit and open a pull request
 
@@ -172,7 +200,7 @@ git push -u origin ci/update-templates
 In the pull request:
 
 - **Type of change:** Non-module change
-- **Release:** No build yet. Nothing in the module itself has changed, so there's nothing to release
+- **The Commit Summary** will say nothing in the branch reaches the release notes, as `ci:` commits are left out by default. Nothing in the module itself has changed, so there's nothing to release
 
 The checks on the pull request run with the updated Pester and lint workflows, so a passing pull request shows they work. Changes to Build and Release show up once the pull request is merged.
 
@@ -180,7 +208,7 @@ The checks on the pull request run with the updated Pester and lint workflows, s
 
 ## Projects from before ModuleForge 1.5
 
-- **The first update may show more files as Customised than you expect**, such as a file you updated by hand from an unreleased template. Check each `.new` file as above. Once a file matches a released template again, it's Current from then on.
+- **The first update may show more files as Customised than you expect**, such as a file you updated by hand from an unreleased template. Compare each with `-WriteNew`, as above. Once a file matches a released template again, it's Current from then on.
 - **Optional workflows used to be `.example` files**, enabled by renaming them. They're no longer added. `Add-MFProjectWorkflow` turns an optional workflow on, and renames a leftover `.example` file of it if there is one, keeping your changes. A leftover `.example` of a workflow you've already turned on can be deleted. `Get-MFProjectTemplate` lists each one as Leftover, with a Note saying which.
 - **Your project may be missing files** that were added since, such as `scripts/Get-MFTestDependency.ps1`. The update adds them.
 
