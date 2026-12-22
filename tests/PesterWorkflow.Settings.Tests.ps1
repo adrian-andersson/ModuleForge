@@ -43,29 +43,10 @@ BeforeAll{
     $null = New-Item -ItemType Directory -Path $folder -Force
 
     #Starting pwsh takes far longer than any case here, so each kind of check runs its cases, for every pipeline, in one
-    #process, the first time a test needs one, and each test reads its own result from $shared. A case still runs from
-    #its own folder, in a scope of its own, as a step would, so nothing one case sets reaches the next
+    #process, the first time a test needs one, and each test reads its own result from $shared
+    . (Join-Path $PSScriptRoot 'fixtures/CaseBatchFixture.ps1')
     $shared = @{}
     $quote = { param([string]$Text) "'$($Text.Replace("'", "''"))'" }
-    #Each case is a Key, the Location it runs from, and its Script, whose last output is its value. Gives, by key,
-    #the value and the warnings written before it, or the error the case stopped with. -Before runs once, ahead of them
-    $runCases = {
-        param([string]$Name, [object[]]$Case, [string]$Before = '')
-        $lines = [System.Collections.Generic.List[string]]::new()
-        $lines.Add($Before)
-        $lines.Add('$results = [ordered]@{}')
-        foreach($item in $Case)
-        {
-            $lines.Add("Set-Location -LiteralPath $(& $quote $item.Location)")
-            $lines.Add("`$results[$(& $quote $item.Key)] = try{ `$written = @(& {`n$($item.Script)`n} 3>&1); @{ value = `$written[-1]; messages = @(`$written | Select-Object -SkipLast 1 | ForEach-Object { `"`$_`" }) } }catch{ @{ error = `"`$(`$_.Exception.Message)`" } }")
-        }
-        $lines.Add('$results | ConvertTo-Json -Depth 8 -Compress')
-        $runner = Join-Path $folder "$Name.ps1"
-        Set-Content -LiteralPath $runner -Value ($lines -join "`n")
-        $output = @(pwsh -NoProfile -File $runner 2>&1)
-        if($LASTEXITCODE){ throw "The $Name cases stopped: $($output -join ' ')" }
-        $output[-1] | ConvertFrom-Json
-    }
 }
 
 AfterAll{
@@ -91,7 +72,7 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
                 badRunner = [PSCustomObject]@{ moduleName = 'Bad'; pesterAdditionalRunners = [string[]]@('FreeBSD') }
                 badTarget = [PSCustomObject]@{ moduleName = 'Bad'; coverageTarget = 101 }
             }
-            $shared.settings = & $runCases 'settings' @(foreach($at in 0..($AllPaths.Count - 1))
+            $shared.settings = Invoke-MFTestCaseBatch -Folder $folder -Name 'settings' -Case @(foreach($at in 0..($AllPaths.Count - 1))
             {
                 $settingsBlock = & $getMarked $AllPaths[$at] 'test settings'
                 foreach($config in $configs.Keys)
@@ -217,7 +198,7 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
                 "`$pesterCapture = Invoke-Pester -Configuration (New-PesterConfiguration -Hashtable `$pesterConfigHash)"
                 "`$fileTarget = 75"
             ) -join "`n"
-            $shared.fileCoverage = & $runCases 'fileCoverage' -Before $pesterRun -Case @(foreach($at in 0..($AllPaths.Count - 1))
+            $shared.fileCoverage = Invoke-MFTestCaseBatch -Folder $folder -Name 'fileCoverage' -Before $pesterRun -Case @(foreach($at in 0..($AllPaths.Count - 1))
             {
                 $relative = "$((Get-Content -Path $AllPaths[$at]) | Where-Object { $_.TrimStart().StartsWith('$relative = ') } | Select-Object -First 1)".Trim()
                 @{ Key = "$at"; Location = $project; Script = "$relative`n$(& $getMarked $AllPaths[$at] 'coverage by file')`n`$fileCoverage" }
@@ -341,7 +322,7 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
                 none = ''
             }
             #In another process, as the audit runs there
-            $shared.testSize = & $runCases 'testSize' @(foreach($at in 0..($AllPaths.Count - 1))
+            $shared.testSize = Invoke-MFTestCaseBatch -Folder $folder -Name 'testSize' -Case @(foreach($at in 0..($AllPaths.Count - 1))
             {
                 $auditLine = "$(@((Get-Content -Path $AllPaths[$at]) | Where-Object { $_ -match '^\s*\$auditScript = ' })[0])".Trim()
                 foreach($audit in $audits.Keys)
