@@ -34,15 +34,42 @@ try{
     $blobHashes = @{}
     $blobFile = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfTemplateBlob-$([guid]::NewGuid().Guid)"
     try{
+        #Each release's templates first, so every version's content can then be read in one git call
+        $releaseFiles = @{}
         foreach($release in $releases)
         {
             #Each line: <mode> blob <object>`t<path>
-            $files = @(foreach($line in git ls-tree -r $release.Tag -- source/resource)
+            $releaseFiles[$release.Tag] = @(foreach($line in git ls-tree -r $release.Tag -- source/resource)
             {
                 if($line -notmatch '^\d+ blob (?<object>[0-9a-f]+)\t(?<path>.+)$'){ continue }
                 $mapped = ConvertTo-MFTemplateProjectPath -ResourcePath ($Matches.path -replace '^source/resource/', '')
                 if($mapped){ [PSCustomObject]@{ Object = $Matches.object; ProjectPath = $mapped.ProjectPath; Optional = $mapped.Optional } }
             })
+        }
+
+        #The same file at many releases is one object, so each is hashed once. One git call gives them all, as a call
+        #for each takes most of the time: for each object, a line of <object> blob <size>, its content, then a line feed.
+        #PowerShell 7.4 and newer keep a native command's bytes when redirecting to a file
+        $objects = @($releaseFiles.Values | ForEach-Object { $_.Object } | Sort-Object -Unique)
+        $batchFile = "$blobFile.batch"
+        $objects | git cat-file --batch > $batchFile
+        $bytes = [IO.File]::ReadAllBytes($batchFile)
+        $at = 0
+        while($at -lt $bytes.Length)
+        {
+            $lineEnd = [Array]::IndexOf($bytes, [byte]10, $at)
+            $header = [Text.Encoding]::ASCII.GetString($bytes, $at, $lineEnd - $at)
+            $object, $type, $size = $header -split ' '
+            if($type -ne 'blob'){ throw "git gave '$header' where a template's content was expected" }
+            $stream = [IO.File]::Create($blobFile)
+            try{ $stream.Write($bytes, $lineEnd + 1, [int]$size) }finally{ $stream.Dispose() }
+            $blobHashes[$object] = Get-MFTemplateHash -Path $blobFile
+            $at = $lineEnd + 1 + [int]$size + 1
+        }
+
+        foreach($release in $releases)
+        {
+            $files = $releaseFiles[$release.Tag]
             foreach($file in $files)
             {
                 $object = $file.Object
@@ -52,13 +79,7 @@ try{
                 if($file.Optional -and $files.Where({ $_.ProjectPath -eq $file.ProjectPath -and !$_.Optional }, 'First')){ $key = "$key|alternative" }
                 $mapped = [PSCustomObject]@{ ProjectPath = $key }
 
-                #The same file at many releases is one object, so hash each once
-                if(!$blobHashes.ContainsKey($object))
-                {
-                    #PowerShell 7.4 and newer keep a native command's bytes when redirecting to a file
-                    git cat-file blob $object > $blobFile
-                    $blobHashes[$object] = Get-MFTemplateHash -Path $blobFile
-                }
+                if(!$blobHashes.ContainsKey($object)){ throw "git gave no content for $object, a template in $($release.Tag)" }
                 $hash = $blobHashes[$object]
                 if(!$history.ContainsKey($mapped.ProjectPath)){ $history[$mapped.ProjectPath] = @{} }
                 #The first and last releases that had this version of the template. Releases are oldest first, so the
@@ -72,7 +93,7 @@ try{
             }
         }
     }finally{
-        Remove-Item -LiteralPath $blobFile -ErrorAction Ignore
+        Remove-Item -LiteralPath $blobFile, "$blobFile.batch" -ErrorAction Ignore
     }
 }finally{
     Pop-Location
