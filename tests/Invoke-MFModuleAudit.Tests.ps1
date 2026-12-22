@@ -109,6 +109,7 @@ function Get-Thing {
                 'source/private/Get-Unused.ps1'   = 'function Get-Unused { function Get-Inner {}; Get-Inner; Get-Unused }'
                 'source/private/Get-Tested.ps1'   = 'function Get-Tested {}'
                 'source/private/Get-Tested.Tests.ps1' = 'Describe x { It y { Get-Tested } }'
+                'source/private/Register-Thing.ps1' = "function Register-Thing {}`nRegister-Thing"
             }
             $check = & $checkOf (& $scriptPath -ProjectPath $root -Check Uncalled) 'Uncalled'
             $reasons = @{}
@@ -119,6 +120,9 @@ function Get-Thing {
             $reasons.Keys | Should -Not -Contain 'Get-Nested'
             $reasons.Keys | Should -Not -Contain 'Get-FromClass'
             $reasons.Keys | Should -Not -Contain 'Get-Completion'
+        }
+        It 'Should count a call in its own file outside the function, which runs when the module is imported' {
+            $reasons.Keys | Should -Not -Contain 'Register-Thing'
         }
         It 'Should list a private function nothing calls, not counting itself, its own nested functions or its tests' {
             $reasons['Get-Unused'] | Should -Be 'Nothing in the module calls it'
@@ -153,6 +157,10 @@ function Get-Thing
     ./tool.ps1
     mf-no-such-program-here
     nosuchprogramhere
+    if(Get-Command -Name 'Get-Optional' -ErrorAction SilentlyContinue){ Get-Optional }
+    if(gcm Get-Later){ Get-Later }
+    Get-Later
+    if(Get-Command -Name 'Get-Other'){ Get-Unchecked }
 }
 '@
             $root = & $newProject 'undefined' @{
@@ -187,11 +195,17 @@ function Get-Thing
             $reasons['nosuchprogramhere'] | Should -BeLike "Called at line 19, but there's no program by that name on this machine's PATH*which platforms have it"
             $reasons['mf-no-such-program-here'] | Should -BeLike 'Called at line 18, but nothing provides it*'
         }
-        It 'Should name a dependency that isn''t installed as where a command may come from' {
+        It 'Should leave out a call inside a check that the same command exists, and list one outside it or after another command''s check' {
+            $reasons.Keys | Should -Not -Contain 'Get-Optional'
+            $reasons['Get-Later'] | Should -BeLike 'Called at line 22, but nothing provides it*'
+            $reasons['Get-Unchecked'] | Should -BeLike 'Called at line 23, but nothing provides it*'
+        }
+        It 'Should name a dependency that isn''t installed as not checked, not as where the command comes from' {
             $root = & $newProject 'undefinedRequired' @{ 'source/functions/Get-Thing.ps1' = 'function Get-Thing { Get-Missing }' }
             @{ moduleName = 'undefinedRequired'; RequiredModules = @('Not.Installed.Anywhere', @{ ModuleName = 'Also.Not.Installed'; ModuleVersion = '1.0.0' }) } | Export-Clixml (Join-Path $root 'moduleForgeConfig.xml')
             $finding = (& $checkOf (& $scriptPath -ProjectPath $root -Check Undefined) 'Undefined').Findings
-            $finding.Reason | Should -BeLike '*(Not.Installed.Anywhere, Also.Not.Installed). It may come from Not.Installed.Anywhere, which isn''t installed here; Also.Not.Installed, which isn''t installed here.*'
+            $finding.Reason | Should -BeLike '*(Not.Installed.Anywhere, Also.Not.Installed). Not checked against Not.Installed.Anywhere, which isn''t installed here; Also.Not.Installed, which isn''t installed here.*'
+            $finding.Reason | Should -Not -BeLike '*may come from*'
         }
         It 'Should count a command a listed dependency exports, from the copy installed here' {
             $root = & $newProject 'undefinedExported' @{

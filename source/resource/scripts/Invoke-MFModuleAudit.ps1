@@ -13,16 +13,20 @@
                       expected, so they're not listed
           Untested    built files with no <Name>.Tests.ps1 anywhere in source or tests. Coverage then shows how well the
                       ones with tests are covered
-          Uncalled    private functions that no other built file calls as a command. One whose name appears elsewhere,
-                      but not as a command, such as in a string, may be called by a name built at runtime, so it says so
+          Uncalled    private functions nothing calls as a command: not another built file, and not their own file outside
+                      the function, such as a call at its end that runs when the module is imported. One whose name
+                      appears elsewhere, but not as a command, such as in a string, may be called by a name built at
+                      runtime, so it says so
           Undefined   commands the built files call that nothing provides: not a function or alias the project defines,
                       not part of PowerShell or a module the system ships, not a program on the PATH, and not exported
                       by a module in RequiredModules or BuildDependencies.psd1. Code brought in from elsewhere often calls
-                      a helper that stayed behind, which otherwise only shows when it runs. A dependency whose exports
-                      can't be read, as it isn't installed here or exports everything, is named as where it may come
-                      from. A command whose name is built at runtime, such as & "Get-$Kind", can't be checked, so it's
-                      listed as unknown. What PowerShell and the system provide is read on the machine running this, so
-                      a Windows-only command is found on Windows and not elsewhere
+                      a helper that stayed behind, which otherwise only shows when it runs. A call inside
+                      if(Get-Command <the same name>) is optional, so it isn't listed. A dependency whose exports can't
+                      be read, as it isn't installed here or exports everything, is named as not checked, not as where
+                      the command comes from, as nothing says it does. A command whose name is built at runtime, such
+                      as & "Get-$Kind", can't be checked, so it's listed as unknown. What PowerShell and the system
+                      provide is read on the machine running this, so a Windows-only command is found on Windows and
+                      not elsewhere
           TestSize    tests many times longer than the code they test: 5 times its code lines or more, and at least 50.
                       Only a hint, as a long test can be right, such as one with many cases, so it reports Hints, never
                       Findings. A test far longer than its function often re-states the code, or tests mocks or
@@ -156,6 +160,31 @@ $codeLines = {
     }
     $lines.Count
 }
+#Whether a piece of syntax is inside another, such as a call inside a function
+$isInside = {
+    param($Ast, $Container)
+    for($parent = $Ast.Parent; $parent; $parent = $parent.Parent){ if([object]::ReferenceEquals($parent, $Container)){ return $true } }
+    $false
+}
+#Whether a call is inside if(Get-Command <the same name>), so the code runs it only where the command is there
+$isGuarded = {
+    param($Call, [string]$Name)
+    for($child = $Call; $child.Parent; $child = $child.Parent)
+    {
+        if($child.Parent -isnot [Management.Automation.Language.IfStatementAst]){ continue }
+        foreach($clause in $child.Parent.Clauses.Where({ [object]::ReferenceEquals($_.Item2, $child) }))
+        {
+            foreach($lookup in $clause.Item1.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] -and $args[0].GetCommandName() -in 'Get-Command', 'gcm' }, $true))
+            {
+                foreach($element in @($lookup.CommandElements | Select-Object -Skip 1))
+                {
+                    if($element -is [Management.Automation.Language.StringConstantExpressionAst] -and ($element.Value -replace '^[^\\]+\\(?=[^\\]+$)', '') -eq $Name){ return $true }
+                }
+            }
+        }
+    }
+    $false
+}
 #A test this many times its code's lines, and at least this long, is listed as a hint. Measured on 2026-12-21 over
 #ModuleForge, Test.Private, DemoTime23 and PSDnsClient: most tests are 1 to 3 times their code, and three are over 5
 $testSizeRatio = 5
@@ -192,13 +221,15 @@ $checks = foreach($name in $Check)
         }
         'Uncalled' {
             #A private function counts as called when another file calls it as a command, including from a class method
-            #or an argument completer
+            #or an argument completer, or its own file does outside the function, such as a call at the end of the file
+            #that runs when the module is imported
             $read = & $readBuilt
             foreach($file in $read.Where({ $_.Item.Folder -eq 'private' }))
             {
                 #Only the file's own functions, not those nested inside them
                 foreach($function in $file.Ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $false))
                 {
+                    if($file.Calls.Where({ $_.GetCommandName() -eq $function.Name -and !(& $isInside $_ $function) }, 'First')){ continue }
                     $others = $read.Where({ $_ -ne $file })
                     if($others.Where({ $_.Commands.Contains($function.Name) }, 'First')){ continue }
                     $named = @($others.Where({ $_.Text.IndexOf($function.Name, [StringComparison]::OrdinalIgnoreCase) -ge 0 }))
@@ -238,7 +269,8 @@ $checks = foreach($name in $Check)
             }
 
             #The modules the project says it needs, and what each exports, from the newest copy installed here. One that
-            #isn't installed, or whose exports can't be read, is named as where a command may come from
+            #isn't installed, or whose exports can't be read, is named as not checked. It isn't named as where a command
+            #may come from, as nothing says it exports it, and naming it sent readers to the wrong module
             $dependencyNames = [Collections.Generic.List[string]]::new()
             $configFile = Join-Path -Path $ProjectPath -ChildPath 'moduleForgeConfig.xml'
             try{
@@ -308,7 +340,10 @@ $checks = foreach($name in $Check)
                     if($commandName -match '[/]|^\.|^[A-Za-z]:|^\\\\'){ continue }
                     #Module\Command names its module, which makes no difference to whether the command exists
                     $bare = $commandName -replace '^[^\\]+\\(?=[^\\]+$)', ''
-                    if($defined.Contains($bare) -or $exported.ContainsKey($bare) -or !$seen.Add($bare)){ continue }
+                    if($defined.Contains($bare) -or $exported.ContainsKey($bare) -or $seen.Contains($bare)){ continue }
+                    #Checked before it counts as seen, so a later call to it without the check is still listed
+                    if(& $isGuarded $call $bare){ continue }
+                    $null = $seen.Add($bare)
                     $where = & $resolve $bare
                     if($where -eq 'System'){ continue }
                     $reason = if($where)
@@ -319,7 +354,7 @@ $checks = foreach($name in $Check)
                         "Called at line $line, but there's no program by that name on this machine's PATH, and the project doesn't define it. If it's a program the module needs, say so in its help, and check which platforms have it"
                     }else{
                         $text = "Called at line $line, but nothing provides it: the project doesn't define it, and it isn't part of PowerShell, a program on the PATH, or exported by $dependencyText"
-                        if($unreadable.Count){ $text += ". It may come from $($unreadable -join '; ')" }
+                        if($unreadable.Count){ $text += ". Not checked against $($unreadable -join '; ')" }
                         "$text. Code brought in from elsewhere often calls a helper that stayed behind"
                     }
                     & $newFinding $path $bare $reason
