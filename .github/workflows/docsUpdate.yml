@@ -31,6 +31,7 @@ jobs:
     permissions:
       contents: read #Checkout, and gh release list with GITHUB_TOKEN
       statuses: write #Report the docs update on the release's commit, for its Downstream testing table
+      actions: read #release.json, from the Build and Release run that started this
     outputs:
       tag_name: ${{ steps.get_release.outputs.tag_name }}
 
@@ -47,11 +48,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_SELECTOR: ${{ inputs.release_selector }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
 
-          # Auto-trigger documents the latest release (prerelease or stable); manual trigger respects the selector input
+          #Started by Build and Release: the release that run made, from its release.json, rather than the newest in the list,
+          #which can be another release when two runs are close together
+          if($env:EVENT_NAME -eq 'workflow_run')
+          {
+            $identityPath = if(Test-Path -LiteralPath ./source/resource/scripts/Get-MFReleaseIdentity.ps1){
+              ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+            }else{
+              write-warning './source/resource/scripts/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+            }
+            if($identityPath)
+            {
+              $identity = ./source/resource/scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem
+              write-host "Documenting $($identity.Identity.Tag), which Build and Release run $($env:RUN_ID) released"
+              "tag_name=$($identity.Identity.Tag)" | Out-File $env:GITHUB_OUTPUT -Append
+              "RELEASE_IDENTITY=$identityPath" >> $env:GITHUB_ENV
+              return
+            }
+            write-warning "No release.json from Build and Release run $($env:RUN_ID), so this documents the newest release"
+          }
+
+          #Otherwise the newest release, prerelease or stable, or when run by hand, the one release_selector names
           $releaseSelector = if($env:EVENT_NAME -eq 'workflow_dispatch'){ $env:RELEASE_SELECTOR }else{ 'latest-release' }
           write-verbose "Release selector: $releaseSelector"
 
@@ -95,6 +117,7 @@ jobs:
     permissions:
       contents: read #Checkout. A private repository refuses it without this
       packages: read
+      actions: read #release.json, from the Build and Release run that started this, to check the module against
     outputs:
       changes: ${{ steps.handover.outputs.changes }}
 
@@ -138,6 +161,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           tagName: ${{ needs.release.outputs.tag_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           #Shortened version of Resolve-MFModuleCase from the ModuleForge source, to attempt to resolve
           #any case issues with the module folder after installation from GitHub Packages.
@@ -256,6 +281,16 @@ jobs:
           if($moduleFound)
           {
             write-verbose "Module found at: $($moduleFound.moduleBase)"
+            if($env:EVENT_NAME -eq 'workflow_run')
+            {
+              #The module installed is the release as it was released, checked before any of its code runs
+              $identityPath = ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+              if($identityPath)
+              {
+                $check = ./source/resource/scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase @($moduleFound)[0].ModuleBase -FailOnProblem
+                write-host "✅ $moduleName $($env:tagName) matches its release.json: checked $($check.Checked -join ', ')"
+              }
+            }
             Import-Module $moduleName
             write-verbose "Imported: $(Get-Module $moduleName | Select-Object Name,Version | Out-String)"
           }else{

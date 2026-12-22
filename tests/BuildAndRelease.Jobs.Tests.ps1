@@ -10,9 +10,9 @@ BeforeDiscovery{
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $pipelines = @(
-        @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml'; ScriptPath = './scripts/' }
+        @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml'; ScriptPath = './scripts/'; Root = $projectRoot }
         #ModuleForge has no scripts/ folder in CI, so its own workflow runs the scripts it ships
-        @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/buildandrelease.yml'; ScriptPath = './source/resource/scripts/' }
+        @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/buildandrelease.yml'; ScriptPath = './source/resource/scripts/'; Root = $projectRoot }
     )
 }
 
@@ -187,6 +187,22 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $packagePath = Join-Path $project 'LocalRepository/HandoverModule.1.2.0.nupkg'
             $manifest = '@{ ModuleVersion = ''1.2.0''; PrivateData = @{ ModuleForge = @{ Dependencies = @() } } }'
             $script = 'function Get-Thing { ''thing'' }'
+            #The step writes release.json with the script the project ships, where the step looks for it
+            $scriptFolder = Join-Path $project $ScriptPath
+            $null = New-Item -ItemType Directory -Path $scriptFolder -Force
+            Copy-Item -Path (Join-Path $Root 'source/resource/scripts/New-MFReleaseIdentity.ps1') -Destination $scriptFolder
+            #What the step reads from the run, as GitHub sets it
+            $handoverEnvironment = @{
+                CHANGE_LOG = '# Changes'
+                DRY_RUN = 'false'
+                NEXT_VERSION = '1.2.0'
+                GITHUB_SERVER_URL = 'https://github.com'
+                GITHUB_REPOSITORY = 'owner/HandoverModule'
+                GITHUB_RUN_ID = '51056645104'
+                GITHUB_RUN_ATTEMPT = '2'
+            }
+            $dryRunEnvironment = $handoverEnvironment.Clone()
+            $dryRunEnvironment.DRY_RUN = 'true'
         }
 
         BeforeEach{
@@ -195,14 +211,14 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
         }
 
         It 'Should give the manifest and module script hashes of the files in the package, not of the build folder' {
-            $result = & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }
+            $result = & $runStep $handover $handoverEnvironment
             $result.Outputs.psd1_sha256 | Should -Be (& $hashOf $manifest)
             $result.Outputs.psm1_sha256 | Should -Be (& $hashOf $script)
             $result.Outputs.psd1_sha256 | Should -Not -Be (Get-FileHash -Path (Join-Path $project 'build/HandoverModule/HandoverModule.psd1') -Algorithm SHA256).Hash.ToLower()
         }
 
         It 'Should hand over the package and the change log, with their hashes, the module and the commit' {
-            $result = & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }
+            $result = & $runStep $handover $handoverEnvironment
             $handedOver = Join-Path $runnerTemp 'handover'
             $result.Environment.HANDOVER_PATH | Should -Be $handedOver
             $result.Outputs.module_name | Should -Be 'HandoverModule'
@@ -215,22 +231,109 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
         }
 
         It 'Should say the test job tests it, and that the release job is skipped in a dry run' {
-            (& $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' }).Summary | Should -Match 'The test job checks it against this hash and tests it, and the release job checks it again'
-            (& $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'true' }).Summary | Should -Match 'The test job tests it\. This is a dry run, so the release job is skipped'
+            (& $runStep $handover $handoverEnvironment).Summary | Should -Match 'The test job checks it against this hash and tests it, and the release job checks it again'
+            (& $runStep $handover $dryRunEnvironment).Summary | Should -Match 'The test job tests it\. This is a dry run, so the release job is skipped'
+        }
+
+        It 'Should write release.json beside the package, for the release job to check and hand on' {
+            $result = & $runStep $handover $handoverEnvironment
+            $identity = Get-Content -Path (Join-Path $runnerTemp 'handover/release.json') -Raw | ConvertFrom-Json
+            $identity.Tag | Should -BeExactly 'v1.2.0'
+            $identity.ModuleName | Should -Be 'HandoverModule'
+            $identity.Commit | Should -Be $commit
+            $identity.Package.Name | Should -Be $result.Outputs.package_name
+            $identity.Package.SHA256 | Should -Be $result.Outputs.package_sha256
+            $identity.Psd1SHA256 | Should -Be $result.Outputs.psd1_sha256
+            $identity.Psm1SHA256 | Should -Be $result.Outputs.psm1_sha256
+            $identity.ChangeLogSHA256 | Should -Be $result.Outputs.changelog_sha256
+            $identity.Repository | Should -Be 'https://github.com/owner/HandoverModule'
+            $identity.RunId | Should -Be '51056645104'
+            $identity.RunAttempt | Should -Be '2'
         }
 
         It 'Should stop when the package has no manifest' {
             & $newPackage $packagePath @{ 'HandoverModule.psm1' = $script }
-            { & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' } } | Should -Throw '*HandoverModule.1.2.0.nupkg has no HandoverModule.psd1*'
+            { & $runStep $handover $handoverEnvironment } | Should -Throw '*HandoverModule.1.2.0.nupkg has no HandoverModule.psd1*'
         }
 
         It 'Should stop when there is more than one package' {
             & $newPackage (Join-Path $project 'LocalRepository/HandoverModule.1.1.0.nupkg') @{ 'HandoverModule.psd1' = $manifest }
             try{
-                { & $runStep $handover @{ CHANGE_LOG = '# Changes'; DRY_RUN = 'false' } } | Should -Throw '*Expected one package in the local repository, found 2*'
+                { & $runStep $handover $handoverEnvironment } | Should -Throw '*Expected one package in the local repository, found 2*'
             }finally{
                 Remove-Item -Path (Join-Path $project 'LocalRepository/HandoverModule.1.1.0.nupkg')
             }
+        }
+    }
+
+    Context 'The release identity, in the release job' {
+        BeforeAll{
+            $checkIdentity = & $getStep 'release' 'Check the release identity'
+            $handedOver = Join-Path $runnerTemp 'handover'
+            $reported = @{
+                NEXT_VERSION = '1.2.0'
+                COMMIT = 'ab' * 20
+                MODULE_NAME = 'IdentityModule'
+                PACKAGE_NAME = 'IdentityModule.1.2.0.nupkg'
+                PACKAGE_SHA256 = 'c1' * 32
+                PSD1_SHA256 = 'd1' * 32
+                PSM1_SHA256 = 'e1' * 32
+                CHANGELOG_SHA256 = 'f1' * 32
+            }
+            $writeIdentity = {
+                param([hashtable]$Change = @{})
+                $values = @{
+                    Path = Join-Path $handedOver 'release.json'
+                    ModuleName = $reported.MODULE_NAME
+                    Version = $reported.NEXT_VERSION
+                    Commit = $reported.COMMIT
+                    PackageName = $reported.PACKAGE_NAME
+                    PackageSHA256 = $reported.PACKAGE_SHA256
+                    Psd1SHA256 = $reported.PSD1_SHA256
+                    Psm1SHA256 = $reported.PSM1_SHA256
+                    ChangeLogSHA256 = $reported.CHANGELOG_SHA256
+                    Repository = 'https://github.com/owner/IdentityModule'
+                    RunId = '42'
+                    RunAttempt = '1'
+                }
+                foreach($key in $Change.Keys){ $values[$key] = $Change[$key] }
+                $null = & (Join-Path $Root 'source/resource/scripts/New-MFReleaseIdentity.ps1') @values
+            }
+        }
+
+        BeforeEach{
+            Remove-Item -Path $handedOver -Recurse -Force -ErrorAction SilentlyContinue
+        }
+
+        It 'Should check it once the release is published, upload it, and only then start the PSGallery publish' {
+            $published = $jobs.release.IndexOf('- name: Publish to GitHub Packages')
+            $check = $jobs.release.IndexOf('- name: Check the release identity')
+            $upload = $jobs.release.IndexOf('- name: Upload the release identity')
+            $check | Should -BeGreaterThan $published
+            $upload | Should -BeGreaterThan $check
+            $jobs.release.IndexOf('- name: Start the PSGallery publish') | Should -BeGreaterThan $upload
+            $jobs.release.Substring($upload) | Should -Match ([regex]::Escape('name: release-identity'))
+            $jobs.release.Substring($upload) | Should -Match ([regex]::Escape('path: ${{ runner.temp }}/handover/release.json'))
+        }
+
+        It 'Should pass release.json that is what the build job reported' {
+            & $writeIdentity
+            (& $runStep $checkIdentity $reported).Log | Should -Match 'release\.json is v1\.2\.0, as the build job reported'
+        }
+
+        It 'Should stop, naming each difference, when release.json isn''t what the build job reported' {
+            & $writeIdentity @{ PackageSHA256 = '00' * 32; Psm1SHA256 = '11' * 32 }
+            { & $runStep $checkIdentity $reported } | Should -Throw '*isn''t what the build job reported*Package.SHA256 is ''0000*Psm1SHA256 is ''1111*'
+        }
+
+        It 'Should stop when the build job handed over no release.json' {
+            { & $runStep $checkIdentity $reported } | Should -Throw '*handed over no release.json*'
+        }
+
+        It 'Should give the PSGallery publish this run, and start an older copy that refuses it with the tag alone' {
+            $code = (& $getStep 'release' 'Start the PSGallery publish').ToString()
+            $code | Should -Match ([regex]::Escape('-f "tag=$ver" -f "run_id=$($env:GITHUB_RUN_ID)"'))
+            $code.IndexOf('gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"' + "`n") | Should -BeGreaterThan $code.IndexOf('run_id=')
         }
     }
 

@@ -1,0 +1,169 @@
+# NOTE: This lives in the dedicated /tests folder as the script under test is a resource template,
+# and neither source/resource nor its tests are discovered alongside functions.
+
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
+param()
+
+BeforeAll{
+    #Walk up from this test to the project root, so it runs the same from any working directory
+    $projectRoot = $PSScriptRoot
+    while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Test-MFReleaseIdentity.ps1'
+    $newScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/New-MFReleaseIdentity.ps1'
+
+    #Made up, in the shapes a release has
+    $commit = 'ab' * 20
+    $repository = 'https://github.com/owner/TestModule'
+    $hashOf = { param([string]$Path) (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
+
+    #A module as the build makes it: the manifest records its source, and so does the .psm1's header
+    $module = {
+        param([string]$Folder, [string]$Version = '1.2.0-prev003', [string]$RunId = '42', [switch]$NoSource)
+        $semver = [semver]$Version
+        $null = New-Item -ItemType Directory -Path $Folder -Force
+        $prerelease = if($semver.PreReleaseLabel){ "Prerelease = '$($semver.PreReleaseLabel)'" }
+        $source = if(!$NoSource){ "ModuleForge = @{ Version = '1.6.0'; Source = @{ Platform = 'GitHub Actions'; Commit = '$commit'; RunId = '$RunId'; RunAttempt = '1'; Repository = '$repository' } }" }
+        Set-Content -LiteralPath (Join-Path $Folder 'TestModule.psd1') -NoNewline -Value "@{`n    ModuleVersion = '$($semver.Major).$($semver.Minor).$($semver.Patch)'`n    RootModule = 'TestModule.psm1'`n    PrivateData = @{`n        PSData = @{ $prerelease }`n        $source`n    }`n}"
+        $header = @(
+            '<#'
+            'Module built with ModuleForge'
+            "`t ModuleForge Version: 1.6.0"
+            "`tBuildDate: 2026-12-23T01:00:00+00:00"
+            if(!$NoSource)
+            {
+                "`tSource Platform: GitHub Actions"
+                "`tSource Repository: $repository"
+                "`tSource Commit: $commit"
+                "`tSource RunId: $RunId"
+                "`tSource RunAttempt: 1"
+            }
+            '#>'
+            'function Get-Thing {}'
+        )
+        Set-Content -LiteralPath (Join-Path $Folder 'TestModule.psm1') -Value $header
+    }
+
+    #release.json for that module, as Build and Release writes it
+    $identityFor = {
+        param([string]$Folder, [string]$Version = '1.2.0-prev003', [string]$RunId = '42', [hashtable]$Change = @{})
+        $values = @{
+            Path = Join-Path -Path $Folder -ChildPath 'identity/release.json'
+            ModuleName = 'TestModule'
+            Version = $Version
+            Commit = $commit
+            PackageName = "TestModule.$Version.nupkg"
+            PackageSHA256 = 'c1' * 32
+            Psd1SHA256 = & $hashOf (Join-Path $Folder 'module/TestModule.psd1')
+            Psm1SHA256 = & $hashOf (Join-Path $Folder 'module/TestModule.psm1')
+            ChangeLogSHA256 = 'f1' * 32
+            Repository = $repository
+            RunId = $RunId
+            RunAttempt = '1'
+        }
+        $null = & $newScriptPath @values
+        if($Change.Count)
+        {
+            $json = Get-Content -LiteralPath $values.Path -Raw | ConvertFrom-Json -AsHashtable
+            foreach($key in $Change.Keys){ $json[$key] = $Change[$key] }
+            $json | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $values.Path
+        }
+        $values.Path
+    }
+}
+
+Describe 'Test-MFReleaseIdentity' {
+    BeforeEach{
+        $folder = Join-Path -Path $TestDrive -ChildPath ([guid]::NewGuid().ToString('n'))
+        $moduleBase = Join-Path -Path $folder -ChildPath 'module'
+        & $module $moduleBase
+    }
+
+    It 'passes a release identity on its own, and says nothing else was checked' {
+        $result = & $scriptPath -Path (& $identityFor $folder)
+        $result.Passed | Should -BeTrue
+        $result.Identity.Tag | Should -BeExactly 'v1.2.0-prev003'
+        $result.Checked | Should -BeNullOrEmpty
+    }
+
+    It 'checks it''s the release the reader expected' {
+        $path = & $identityFor $folder
+        (& $scriptPath -Path $path -Tag 'v1.2.0-prev003').Checked | Should -Be @('Tag')
+        $result = & $scriptPath -Path $path -Tag 'v1.2.0'
+        $result.Passed | Should -BeFalse
+        $result.Problems | Should -Be @('The release is v1.2.0-prev003, not v1.2.0, the tag expected')
+    }
+
+    It 'refuses a file that isn''t a release identity it reads' {
+        $path = Join-Path -Path $folder -ChildPath 'other.json'
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        '{ "SchemaVersion": 2, "Tag": "v1.2.0" }' | Set-Content -LiteralPath $path
+        { & $scriptPath -Path $path } | Should -Throw -ExpectedMessage '*SchemaVersion should be 1*'
+    }
+
+    It 'finds a tag, version and prerelease that don''t agree, and values in the wrong shape' {
+        $path = & $identityFor $folder -Change @{ Tag = 'v1.2.0'; Prerelease = $false; Commit = 'main'; RunId = 'latest' }
+        $result = & $scriptPath -Path $path
+        $result.Passed | Should -BeFalse
+        $result.Problems | Should -Contain 'Tag v1.2.0 isn''t v1.2.0-prev003, its version'
+        $result.Problems | Should -Contain 'Prerelease is False, but version 1.2.0-prev003 is a prerelease'
+        $result.Problems | Should -Contain 'Commit is ''main'', which isn''t what a release identity holds'
+        $result.Problems | Should -Contain 'RunId is ''latest'', which isn''t what a release identity holds'
+    }
+
+    It 'passes a release without a change log''s hash, as Azure DevOps writes it' {
+        $path = & $identityFor $folder -Change @{ ChangeLogSHA256 = $null }
+        (& $scriptPath -Path $path).Passed | Should -BeTrue
+    }
+
+    It 'checks the module against all three records of the release, and passes when they agree' {
+        $result = & $scriptPath -Path (& $identityFor $folder) -Tag 'v1.2.0-prev003' -ModuleBase $moduleBase
+        $result.Problems | Should -BeNullOrEmpty
+        $result.Passed | Should -BeTrue
+        $result.Checked | Should -Be @('Tag', 'Files', 'Manifest', 'ManifestSource', 'Header')
+    }
+
+    It 'finds a file changed since the release' {
+        $path = & $identityFor $folder
+        Add-Content -LiteralPath (Join-Path $moduleBase 'TestModule.psm1') -Value 'function Get-Other {}'
+        $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+        $result.Passed | Should -BeFalse
+        $result.Problems | Should -HaveCount 1
+        $result.Problems[0] | Should -BeLike 'TestModule.psm1 has SHA256 *, but release.json has *'
+    }
+
+    It 'finds a module that records another run than release.json' {
+        #The module is from run 42. This release.json says run 43 made it, with the module's own hashes
+        $path = & $identityFor $folder -RunId '43'
+        $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+        $result.Passed | Should -BeFalse
+        $result.Problems | Should -Be @(
+            'The manifest records RunId 42, but release.json has 43'
+            'The .psm1 header records RunId 42, but release.json has 43'
+        )
+    }
+
+    It 'finds a module of another version' {
+        $path = & $identityFor $folder -Version '1.2.0-prev003'
+        & $module $moduleBase -Version '1.2.0'
+        $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+        $result.Problems | Should -Contain 'The manifest is version 1.2.0, but release.json has 1.2.0-prev003'
+    }
+
+    It 'compares only the files and version for a project that doesn''t record its source' {
+        & $module $moduleBase -NoSource
+        $result = & $scriptPath -Path (& $identityFor $folder) -ModuleBase $moduleBase
+        $result.Passed | Should -BeTrue
+        $result.Checked | Should -Be @('Files', 'Manifest')
+    }
+
+    It 'says which file is missing' {
+        $path = & $identityFor $folder
+        Remove-Item -LiteralPath (Join-Path $moduleBase 'TestModule.psm1')
+        (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -Contain "TestModule.psm1 isn't in $moduleBase"
+    }
+
+    It 'throws with -FailOnProblem, naming each problem' {
+        $path = & $identityFor $folder -RunId '43'
+        { & $scriptPath -Path $path -Tag 'v1.2.0' -ModuleBase $moduleBase -FailOnProblem } | Should -Throw -ExpectedMessage "Release v1.2.0-prev003 doesn't check out against*v1.2.0, the tag expected*RunId 42*"
+    }
+}

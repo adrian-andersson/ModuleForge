@@ -6,8 +6,9 @@
 # Unit tests load your functions from source/, so they can't see what the build
 # changes: the manifest's export lists, the compiled .psm1, and how the package
 # installs. When the Build and Release pipeline succeeds, this installs the
-# newest version from the Azure Artifacts feed it publishes to, and runs every
-# *.Tests.ps1 in the buildTest folder against it.
+# version that run released from the Azure Artifacts feed it publishes to,
+# checks it against the run's release.json, and runs every *.Tests.ps1 in the
+# buildTest folder against it. Run by hand, it tests the newest version.
 #
 # buildTest/Module.Build.Tests.ps1 checks every public function and alias in
 # source/functions or source/public is exported, and nothing else. Add your own black-box tests
@@ -112,17 +113,43 @@ jobs:
       $moduleName = (Import-Clixml ./moduleForgeConfig.xml).moduleName
       Write-Verbose "Module under test: $moduleName"
 
+      #Started by Build and Release: the version that run released, from its release.json, rather than the newest in the
+      #feed, which can be another release when two runs are close together. Run by hand, or without a release.json: the newest
+      $identityPath = $null
+      if($env:BUILD_REASON -eq 'ResourceTrigger')
+      {
+        $runId = $env:RESOURCES_PIPELINE_BUILDANDRELEASE_RUNID
+        if(Test-Path -LiteralPath ./scripts/Test-MFReleaseIdentity.ps1)
+        {
+          try{
+            $artifact = Invoke-RestMethod -Uri "$collectionUri/$projectSegment/_apis/build/builds/$([uri]::EscapeDataString($runId))/artifacts?artifactName=release-identity&api-version=7.1" -Headers $headers -ErrorAction Stop
+            $zipPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity.zip'
+            Invoke-WebRequest -Uri $artifact.resource.downloadUrl -Headers $headers -OutFile $zipPath -ErrorAction Stop
+            $identityFolder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
+            Expand-Archive -LiteralPath $zipPath -DestinationPath $identityFolder -Force
+            $identityPath = Get-ChildItem -LiteralPath $identityFolder -Recurse -Filter 'release.json' | Select-Object -First 1 -ExpandProperty FullName
+          }catch{
+            Write-Verbose "No release-identity artifact in run $($runId): $($_.Exception.Message)"
+          }
+        }else{
+          Write-Warning 'scripts/Test-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+        }
+        if(-not $identityPath){ Write-Warning "No release.json from Build and Release run $runId, so this tests the newest $moduleName" }
+      }
+      $identity = if($identityPath){ (./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem).Identity }
+      $findSplat = @{ Repository = 'buildTestFeed'; Name = $moduleName; Credential = $credential; Prerelease = $true; ErrorAction = 'SilentlyContinue' }
+      if($identity){ $findSplat.Version = $identity.Version }
+
       #The feed can lag a few seconds behind the push, so retry the lookup
       $selectedRelease = $null
       for($attempt = 1; $attempt -le 6 -and -not $selectedRelease; $attempt++){
-        Write-Verbose "Find attempt $attempt for latest $moduleName"
-        $selectedRelease = Find-PSResource -Repository buildTestFeed -Name $moduleName -Credential $credential -Prerelease -ErrorAction SilentlyContinue |
-          Sort-Object -Property Version -Descending | Select-Object -First 1
+        Write-Verbose "Find attempt $attempt for $moduleName $(if($identity){ $identity.Version }else{ '(newest)' })"
+        $selectedRelease = Find-PSResource @findSplat | Sort-Object -Property Version -Descending | Select-Object -First 1
         if(-not $selectedRelease){ Start-Sleep -Seconds 10 }
       }
       if(-not $selectedRelease){ throw "No published $moduleName found in feed $feedName. If this is a 401 or 403, see the setup notes at the top of this file" }
       $moduleVersion = if($selectedRelease.Prerelease){ "$($selectedRelease.Version)-$($selectedRelease.Prerelease)" } else { "$($selectedRelease.Version)" }
-      Write-Verbose "Latest published ${moduleName}: $moduleVersion"
+      Write-Verbose "Testing ${moduleName}: $moduleVersion"
       #For the summary step. Set as soon as each is known, so a run that fails part way still reports what it got
       Write-Output "##vso[task.setvariable variable=BUILDTEST_MODULE_VERSION]$moduleVersion"
       $selectedRelease | Install-PSResource -Credential $credential -TrustRepository -Quiet -ErrorAction Stop
@@ -137,6 +164,11 @@ jobs:
       $moduleFound = Get-Module -ListAvailable -Name $moduleName | Sort-Object Version -Descending | Select-Object -First 1
       if(-not $moduleFound){ throw "Module $moduleName not found after install" }
       Write-Verbose "Installed at: $($moduleFound.ModuleBase)"
+      if($identity){
+        #The module installed is the release as it was released, checked before any of its code runs
+        $check = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase $moduleFound.ModuleBase -FailOnProblem
+        Write-Host "✅ $moduleName $moduleVersion matches its release.json from run $($runId): checked $($check.Checked -join ', ')"
+      }
 
       #ModuleForge stamps the version it built with into the compiled .psm1 header
       $mfBuiltVersion = 'unknown'

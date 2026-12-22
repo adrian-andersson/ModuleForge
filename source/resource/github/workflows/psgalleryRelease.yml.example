@@ -30,6 +30,11 @@ on:
         required: false
         default: ''
         type: string
+      run_id:
+        description: 'Set by Build and Release: the run that made the release, whose release.json the module is checked against. Leave empty to find it from the tag'
+        required: false
+        default: ''
+        type: string
       release_selector:
         description: 'Which release to publish to PSGallery, when tag is empty'
         required: true
@@ -54,6 +59,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      actions: read #release.json, from the Build and Release run that made the release
 
     steps:
 
@@ -155,6 +161,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PSGalleryToken: ${{ secrets.PSGALLERY }}
           tagName: ${{ steps.get_release.outputs.tag_name }}
+          RUN_ID: ${{ inputs.run_id }}
         if: success()
         run: |
           $VerbosePreference = 'Continue'
@@ -195,15 +202,25 @@ jobs:
           Resolve-MFModuleCase -ModuleName $moduleName
           #A publish to PSGallery can't be taken back, so publish only the copy at this exact version, and only when its
           #.psd1 and .psm1 are the ones Build and Release recorded in this release's notes when it built the package
-          if(!(Test-Path ./scripts/Test-MFReleaseChecksum.ps1))
+          foreach($script in 'Test-MFReleaseChecksum.ps1', 'Get-MFReleaseIdentity.ps1', 'Test-MFReleaseIdentity.ps1')
           {
-            throw 'scripts/Test-MFReleaseChecksum.ps1 is missing, so the module cannot be checked against its release before it is published. Run Update-MFProjectTemplate'
+            if(!(Test-Path "./scripts/$script")){ throw "scripts/$script is missing, so the module cannot be checked against its release before it is published. Run Update-MFProjectTemplate" }
           }
           $releaseNotes = gh release view $env:tagName --json body --jq .body
           if($LASTEXITCODE -ne 0){ throw "Unable to read the release notes of $($env:tagName)" }
           $check = ./scripts/Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
           $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
           write-host "✅ $moduleName $semver at $($check.ModuleBase) matches the checksums in the release notes of $($env:tagName)"
+          #And against release.json, the release's own record of itself, from the run that made it, or found from the tag
+          #when this is run by hand. Once that run's artifact has expired, the release notes' checksums are the check
+          $identityPath = ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+          if($identityPath)
+          {
+            $identity = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase $check.ModuleBase -FailOnProblem
+            write-host "✅ $moduleName $semver matches release.json from run $($identity.Identity.RunId): checked $($identity.Checked -join ', ')"
+          }else{
+            write-warning "There's no release.json for $($env:tagName), so $moduleName $semver is checked against its release notes alone"
+          }
           write-verbose 'Checking if version already exists on PSGallery'
           $galleryCheckSplat = @{
             Name       = $moduleName
