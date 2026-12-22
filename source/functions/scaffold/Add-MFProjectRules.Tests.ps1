@@ -110,6 +110,19 @@ Describe 'Add-MFProjectRules rule sets' {
         Add-MFProjectRules -ModulePath $path -RuleSet CLM -Force
         Get-Content (Join-Path $path 'PSScriptAnalyzer/clm.psd1') -Raw | Should -Match 'PSUseConstrainedLanguageMode'
     }
+    It 'Should name each set it added, with no -RuleSet, when the project already had rule sets' {
+        $path = New-TestProject -Name 'cameBack'
+        Add-MFProjectRules -ModulePath $path -WarningAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/clm.psd1'), (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -Recurse
+        Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: CLM, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
+    }
+    It 'Should not name the sets it added to a project that had none, or that -RuleSet asked for' {
+        $path = New-TestProject -Name 'firstSets'
+        Add-MFProjectRules -ModulePath $path -WarningVariable first -WarningAction SilentlyContinue
+        Add-MFProjectRules -ModulePath $path -RuleSet CLM -Force -WarningVariable asked -WarningAction SilentlyContinue
+        @(@($first) + @($asked)).Where({ "$_" -like 'Added the rule sets*' }) | Should -BeNullOrEmpty
+    }
     It 'Should add the project scripts the workflow calls' {
         $path = New-TestProject -Name 'scripts'
         Add-MFProjectRules -ModulePath $path
