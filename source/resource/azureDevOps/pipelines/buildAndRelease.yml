@@ -497,6 +497,46 @@ jobs:
       $package = Copy-Item -LiteralPath $nuRef -Destination $handoverPath -PassThru
       $sha = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLower()
       $commit = git rev-parse HEAD
+      #release.json, the release's exact identity, beside the package. The release job checks it, and publishes it once the
+      #package is pushed, for the pipelines after this one, such as Build Test, to read from this run. The .psd1 and .psm1
+      #hashes come from the package, as it's the one that gets released and installed
+      $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+      try{
+        $packageHashes = @{}
+        foreach($file in "$moduleName.psd1", "$moduleName.psm1")
+        {
+          $entry = $zip.GetEntry($file)
+          if(!$entry){ throw "❌ $($package.Name) has no $file" }
+          $stream = $entry.Open()
+          $sha256 = [Security.Cryptography.SHA256]::Create()
+          try{
+            $packageHashes[$file] = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLower()
+          }finally{
+            $sha256.Dispose()
+            $stream.Dispose()
+          }
+        }
+      }finally{
+        $zip.Dispose()
+      }
+      if(!(Test-Path -LiteralPath ./scripts/New-MFReleaseIdentity.ps1)){ throw '❌ scripts/New-MFReleaseIdentity.ps1 is missing, so this release has no identity for the pipelines after it. Run Update-MFProjectTemplate' }
+      #Azure DevOps sets each of these as an environment variable too, so nothing is written into this script
+      $identitySplat = @{
+        Path = Join-Path -Path $handoverPath -ChildPath 'release.json'
+        ModuleName = $moduleName
+        Version = $env:NEXT_VERSION
+        Commit = $commit
+        PackageName = $package.Name
+        PackageSHA256 = $sha
+        Psd1SHA256 = $packageHashes["$moduleName.psd1"]
+        Psm1SHA256 = $packageHashes["$moduleName.psm1"]
+        Repository = $env:BUILD_REPOSITORY_URI
+        RunId = $env:BUILD_BUILDID
+        RunAttempt = $env:SYSTEM_JOBATTEMPT
+      }
+      $null = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
       Write-Output "##vso[task.setvariable variable=next_version;isOutput=true]$($env:NEXT_VERSION)"
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
@@ -584,3 +624,30 @@ jobs:
         packagesToPush: '$(nuget_Package_Path)'
         nuGetFeedType: 'internal'
         publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in build_test
+
+    - pwsh: |
+        #release.json from build_test, against what it reported, before the pipelines after this one rely on it
+        $path = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/release.json'
+        if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but build_test handed over no release.json, so the pipelines after this one can't tell which release this run made" }
+        $identity = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $expected = [ordered]@{
+          Tag = "v$($env:NEXT_VERSION)"
+          Commit = $env:COMMIT
+          'Package.Name' = $env:PACKAGE_NAME
+          'Package.SHA256' = $env:PACKAGE_SHA256
+        }
+        $problems = foreach($key in $expected.Keys)
+        {
+          $actual = if($key -like 'Package.*'){ $identity.Package[$key.Split('.')[1]] }else{ $identity[$key] }
+          if("$actual" -cne $expected[$key]){ "$key is '$actual', but build_test reported '$($expected[$key])'" }
+        }
+        if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what build_test reported:`n$($problems -join "`n")" }
+        $folder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        Copy-Item -LiteralPath $path -Destination $folder
+        Write-Host "✅ release.json is v$($env:NEXT_VERSION), as build_test reported. The pipelines after this one read it from this run's release-identity artifact"
+      displayName: 'Check the release identity'
+
+    - publish: $(Agent.TempDirectory)/release-identity
+      artifact: release-identity
+      displayName: 'Publish the release identity'

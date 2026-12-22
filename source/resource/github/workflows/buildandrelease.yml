@@ -531,6 +531,7 @@ jobs:
         env:
           CHANGE_LOG: ${{ steps.generate_tag.outputs.change_log }}
           DRY_RUN: ${{ inputs.dry_run }}
+          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
         run: |
           $VerbosePreference = 'Continue'
           $nuRefs = @(Get-ChildItem -Path (Join-Path -Path (Get-Location) -ChildPath 'LocalRepository') -Recurse -Filter *.nupkg)
@@ -574,6 +575,24 @@ jobs:
             psm1_sha256 = $packageHashes["$moduleName.psm1"]
           }
           $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
+          #release.json, the release's exact identity, beside the package. The release job checks it, and uploads it once the
+          #release exists, for the workflows after this one to read from this run
+          if(!(Test-Path -LiteralPath ./scripts/New-MFReleaseIdentity.ps1)){ throw '❌ scripts/New-MFReleaseIdentity.ps1 is missing, so this release has no identity for the workflows after it. Run Update-MFProjectTemplate' }
+          $identitySplat = @{
+            Path = Join-Path -Path $handoverPath -ChildPath 'release.json'
+            ModuleName = $moduleName
+            Version = $env:NEXT_VERSION
+            Commit = $hashes.commit
+            PackageName = $hashes.package_name
+            PackageSHA256 = $hashes.package_sha256
+            Psd1SHA256 = $hashes.psd1_sha256
+            Psm1SHA256 = $hashes.psm1_sha256
+            ChangeLogSHA256 = $hashes.changelog_sha256
+            Repository = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)"
+            RunId = $env:GITHUB_RUN_ID
+            RunAttempt = $env:GITHUB_RUN_ATTEMPT
+          }
+          $null = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
           "HANDOVER_PATH=$handoverPath" >> $env:GITHUB_ENV
           $next = if($env:DRY_RUN -eq 'true'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags, releases and publishes.' }
           "Handed over $($package.Name), SHA-256 ``$($hashes.package_sha256)``, built from $($hashes.commit). $next`n" >> $env:GITHUB_STEP_SUMMARY
@@ -816,6 +835,45 @@ jobs:
           if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
           "### 🚀 Released v$($env:NEXT_VERSION)`nTagged on $($env:COMMIT), released on GitHub and published to GitHub Packages.`n" >> $env:GITHUB_STEP_SUMMARY
 
+      - name: Check the release identity #release.json from the build job, against what it reported, before the workflows after this one rely on it
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ needs.build.outputs.module_name }}
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.build.outputs.package_sha256 }}
+          CHANGELOG_SHA256: ${{ needs.build.outputs.changelog_sha256 }}
+          PSD1_SHA256: ${{ needs.build.outputs.psd1_sha256 }}
+          PSM1_SHA256: ${{ needs.build.outputs.psm1_sha256 }}
+        run: |
+          $path = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/release.json'
+          if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but the build job handed over no release.json, so the workflows after this one can't tell which release this run made" }
+          $identity = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+          $expected = [ordered]@{
+            Tag = "v$($env:NEXT_VERSION)"
+            ModuleName = $env:MODULE_NAME
+            Commit = $env:COMMIT
+            'Package.Name' = $env:PACKAGE_NAME
+            'Package.SHA256' = $env:PACKAGE_SHA256
+            Psd1SHA256 = $env:PSD1_SHA256
+            Psm1SHA256 = $env:PSM1_SHA256
+            ChangeLogSHA256 = $env:CHANGELOG_SHA256
+          }
+          $problems = foreach($key in $expected.Keys)
+          {
+            $actual = if($key -like 'Package.*'){ $identity.Package[$key.Split('.')[1]] }else{ $identity[$key] }
+            if("$actual" -cne $expected[$key]){ "$key is '$actual', but the build job reported '$($expected[$key])'" }
+          }
+          if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what the build job reported:`n$($problems -join "`n")" }
+          write-host "✅ release.json is v$($env:NEXT_VERSION), as the build job reported. The workflows after this one read it from this run's release-identity artifact"
+
+      - name: Upload the release identity #For Build Test, Docs Update and the PSGallery release, kept as long as the repository keeps artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-identity
+          path: ${{ runner.temp }}/handover/release.json
+          if-no-files-found: error
+          overwrite: true #A rerun of this job replaces what an earlier attempt uploaded, which is the same release
+
       - name: Start the PSGallery publish #When the build job decided this release goes to PSGallery. Only a Promote to Stable does
         if: needs.build.outputs.psgallery == 'true'
         shell: pwsh
@@ -827,6 +885,13 @@ jobs:
           $ver = "v$($env:NEXT_VERSION)"
           #With the tag, so it publishes this release, whatever is newest by the time it runs. A rerun of this job starts
           #it again, and PSGallery refuses a version it already has, so nothing is published twice
-          gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"
+          #With this run's id too, so it checks the module against this run's release.json
+          gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver" -f "run_id=$($env:GITHUB_RUN_ID)"
+          if($LASTEXITCODE -ne 0)
+          {
+            #A copy from before run_id refuses it, so start it the way it knows
+            write-warning "$($env:PSGALLERY_WORKFLOW) didn't take run_id, so it's started with the tag alone. Run Update-MFProjectTemplate to bring it up to date"
+            gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"
+          }
           if($LASTEXITCODE -ne 0){ throw "❌ $ver is released, but $($env:PSGALLERY_WORKFLOW) didn't start. Run it by hand, with tag $ver" }
           "Started $($env:PSGALLERY_WORKFLOW) to publish $ver to PSGallery. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
