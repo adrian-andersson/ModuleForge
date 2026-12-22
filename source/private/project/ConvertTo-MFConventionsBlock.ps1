@@ -57,6 +57,9 @@ function ConvertTo-MFConventionsBlock
         $ci = if($Facts.Platforms){ ($Facts.Platforms | ForEach-Object { $platformNames[$_] }) -join ' and ' }else{ 'None yet. `Add-MFGithubScaffold` or `Add-MFAzureDevOpsScaffold` adds it' }
         $workflows = if($Facts.OptionalWorkflows){ "Pester, lint and Build and Release, with $(& $code $Facts.OptionalWorkflows)" }else{ 'Pester, lint and Build and Release' }
         $rules = if($Facts.RuleSets){ & $code $Facts.RuleSets }else{ 'None. `Add-MFProjectRules` adds them' }
+        #Only when there are some, so a project that has removed none keeps the block it has
+        $removedRules = @($Facts.RemovedProjectRules).Where({ $_ })
+        if($removedRules){ $rules = "$rules. Taken out with ``Remove-MFProjectRules``, and left out unless asked for by name: $(& $code $removedRules)" }
         $pin = if($Facts.ModuleForgePin){ "ModuleForge ``$($Facts.ModuleForgePin)``$(if($Facts.ModuleForgePinPrerelease){ ', prereleases included' }), from ``BuildDependencies.psd1``" }else{ 'The latest ModuleForge, as `BuildDependencies.psd1` doesn''t pin it' }
 
         $lines = [Collections.Generic.List[string]]::new()

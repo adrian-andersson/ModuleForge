@@ -16,6 +16,8 @@ BeforeAll{
     . $fileName
     #It calls Add-MFProjectScripts, and Add-MFProjectWorkflow to turn on the workflow, so load them and theirs
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
+        'Save-MFProjectConfig.ps1'
         'Add-MFProjectScripts.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
@@ -115,7 +117,28 @@ Describe 'Add-MFProjectRules rule sets' {
         Add-MFProjectRules -ModulePath $path -WarningAction SilentlyContinue
         Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/compatibility.psd1'), (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -Recurse
         Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
-        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: Compatibility, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
+        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: Compatibility, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again, and keeps it out"
+    }
+    It 'Should leave out a set the project''s settings record as removed, naming it, and add it when it''s named' {
+        $path = New-TestProject -Name 'recorded'
+        [PSCustomObject]@{ moduleName = 'Recorded'; removedProjectRules = [string[]]@('Verbosity') } | Export-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')
+        Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Left out*' }) | Should -Be 'Left out Verbosity, as Remove-MFProjectRules took it out of this project. Add-MFProjectRules -RuleSet Verbosity adds it back'
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') | Should -Be $false
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Complexity/Complexity.psm1') | Should -Be $true
+
+        Add-MFProjectRules -ModulePath $path -RuleSet Verbosity
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1') | Should -Be $true
+        $config = Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')
+        $config.removedProjectRules | Should -BeNullOrEmpty
+        $config.moduleName | Should -Be 'Recorded'
+    }
+    It 'Should not say CLM was left out when it''s recorded as removed, as it''s only added by name' {
+        $path = New-TestProject -Name 'recordedClm'
+        [PSCustomObject]@{ moduleName = 'Recorded'; removedProjectRules = [string[]]@('CLM') } | Export-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')
+        Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Left out*' }) | Should -BeNullOrEmpty
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/clm.psd1') | Should -Be $false
     }
     It 'Should not name the sets it added to a project that had none, or that -RuleSet asked for' {
         $path = New-TestProject -Name 'firstSets'

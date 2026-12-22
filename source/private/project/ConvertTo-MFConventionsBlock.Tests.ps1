@@ -83,6 +83,11 @@ Describe 'ConvertTo-MFConventionsBlock' {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith $Change)).Contains($Expected) | Should -BeTrue
     }
 
+    It 'Should name the rule sets taken out only when there are some, so other projects keep the block they have' {
+        $block.Contains('Taken out with') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ RemovedProjectRules = @('Complexity', 'Verbosity') })).Contains('| Project Rules | `CLM`, `HelpExamples`. Taken out with `Remove-MFProjectRules`, and left out unless asked for by name: `Complexity`, `Verbosity` |') | Should -BeTrue
+    }
+
     It 'Should give the PowerShell the module runs on, and that building it needs 7.6' {
         $block.Contains('| Runs on | PowerShell 5.1 or newer, the manifest''s `PowerShellVersion`. Building and working on it needs PowerShell 7.6 or newer |') | Should -BeTrue
     }
