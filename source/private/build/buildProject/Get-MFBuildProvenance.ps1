@@ -70,14 +70,18 @@ function Get-MFBuildProvenance
             throw "sourceProvenance in $ConfigFile is '$sourceProvenance'. It should be Auto, Full, Minimal or None. Set it with Update-MFProject -SourceProvenance"
         }
         $ciProvenance = if($sourceProvenance -ne 'None'){ Get-MFCIProvenance -Detail $sourceProvenance }else{ write-verbose 'sourceProvenance is None, so no CI source is recorded' }
-        $ciHeader = if($ciProvenance){ ($ciProvenance.GetEnumerator().ForEach{ "`n`tSource $($_.Key): $($_.Value)" }) -join '' }
+        #Every value goes through ConvertTo-MFCommentText, as the header is a comment in the built module, and a value
+        #that ended the comment, which a branch name can, would leave the rest of it as code. Source keeps each value as
+        #it was, for the manifest, which holds it as an escaped string
+        $ciHeader = if($ciProvenance){ ($ciProvenance.GetEnumerator().ForEach{ "`n`tSource $($_.Key): $(ConvertTo-MFCommentText -Text $_.Value)" }) -join '' }
+        $headerValues = foreach($value in $mfVersion, $mfPsd1Hash, $mfPsm1Hash, $mfBuildDate){ ConvertTo-MFCommentText -Text $value }
         [PSCustomObject]@{
             Version    = $mfVersion
             Psd1SHA256 = $mfPsd1Hash
             Psm1SHA256 = $mfPsm1Hash
             BuildDate  = $mfBuildDate
             Source     = $ciProvenance
-            Header     = "<#`nModule built with ModuleForge`n`t ModuleForge Version: $mfVersion`n`tModuleForge psd1 SHA256: $mfPsd1Hash`n`tModuleForge psm1 SHA256: $mfPsm1Hash`n`tBuildDate: $mfBuildDate$ciHeader`n#>"
+            Header     = "<#`nModule built with ModuleForge`n`t ModuleForge Version: $($headerValues[0])`n`tModuleForge psd1 SHA256: $($headerValues[1])`n`tModuleForge psm1 SHA256: $($headerValues[2])`n`tBuildDate: $($headerValues[3])$ciHeader`n#>"
         }
     }
 }

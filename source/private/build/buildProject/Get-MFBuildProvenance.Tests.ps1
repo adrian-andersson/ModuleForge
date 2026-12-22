@@ -11,6 +11,7 @@ BeforeAll{
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFCIProvenance.ps1'
+        'ConvertTo-MFCommentText.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Outside CI, as a local build is, so the tests don't depend on where they run
@@ -81,6 +82,25 @@ Describe 'Get-MFBuildProvenance' {
             $result.Source.Commit | Should -Be 'abc123'
             $result.Header | Should -BeLike "*`n`tSource Commit: abc123`n`tSource RunId: 42`n#>"
             Should -Invoke Get-MFCIProvenance -Times 1 -Exactly -ParameterFilter { $Detail -eq 'Minimal' }
+        }
+
+        It 'Keeps a branch name that ends a comment inside the header, and unchanged in the source' {
+            #Git allows this name. Built from pieces, so this file never holds the comment's closing mark outside a string
+            $close = '#' + '>'
+            $branch = "a$close;Write-Output(1);<" + '#'
+            Mock Get-MFCIProvenance { [ordered]@{ Commit = 'abc123'; Branch = $branch } } -ParameterFilter { $Detail -eq 'Full' }
+            $result = Get-MFBuildProvenance -Config ([PSCustomObject]@{ sourceProvenance = 'Full' })
+
+            #The manifest gets the name as it is, where it's written as an escaped string
+            $result.Source.Branch | Should -BeExactly $branch
+
+            #The header is still one comment: it parses, and holds no statement to run on import
+            $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput($result.Header, [ref]$null, [ref]$errors)
+            @($errors).Count | Should -Be 0
+            @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.StatementAst] }, $true)).Count | Should -Be 0
+            $result.Header | Should -BeLike "*`n`tSource Branch: a# >;Write-Output(1);*"
+            $result.Header.Substring(0, $result.Header.Length - 2).Contains($close) | Should -BeFalse
         }
 
         It 'Uses Auto when the config has no sourceProvenance' {
