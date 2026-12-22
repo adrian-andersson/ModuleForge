@@ -32,12 +32,15 @@ function Invoke-MFPreFlight
                              -TestScope Affected finds those too: the tests for every source file that uses a changed one,
                              directly or through others, from Get-MFDependencyTree's reading of the source
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
-                             rules, then each finding's file and line, up to 50. Findings are advisory, as there,
-                             unless the project's lintMustPass setting is on, when they're Failed
+                             rules, then each finding's file and line, up to 50, and when there are more, the file that
+                             holds them all. Findings are advisory, as there, unless the project's lintMustPass setting
+                             is on, when they're Failed
               ProjectRules   the project's own scripts/Invoke-MFProjectRules.ps1. The Detail gives each rule set, with
-                             the file and line of its first 20 findings. Findings are advisory, as there, except in
-                             the sets the project's projectRulesMustPass setting names, such as SecretsScan: one of
-                             those that isn't clean, or didn't run, is Failed, as the pipeline's check is.
+                             the file and line of its first 20 findings, and when a set has more, the file that holds
+                             every finding, so they can be read without running the rules again. Findings are
+                             advisory, as there, except in the sets the project's projectRulesMustPass setting names,
+                             such as SecretsScan: one of those that isn't clean, or didn't run, is Failed, as the
+                             pipeline's check is.
                              -TestScope Changed or Affected checks only the files changed, source or tests, as each rule looks at
                              one file at a time. The Project Rules pipeline still checks every file
               Exceptions     the project's own scripts/Get-MFRuleException.ps1: the exceptions the work makes to the
@@ -47,9 +50,10 @@ function Invoke-MFPreFlight
                              each. Findings, never Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, private functions nothing calls, and commands the code calls that nothing
-                             provides. The Detail gives each check, with its first 20 findings. Findings, never Failed,
-                             as each is for a person to decide on. Tests at least 5 times as long as the code they
-                             test are a hint in the summary, which never changes the status
+                             provides. The Detail gives each check, with its first 20 findings, and when a check has
+                             more, the file that holds them all. Findings, never Failed, as each is for a person to
+                             decide on. Tests at least 5 times as long as the code they test are a hint in the
+                             summary, which never changes the status
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
@@ -327,6 +331,8 @@ $failedTestLines = {
         $getRootSplat = @{ConfigFile = $ConfigFile}
         if($ModulePath){$getRootSplat.ModulePath = $ModulePath}
         $root = Get-MFProjectRoot @getRootSplat
+        #The project's own root, kept when the checks run in a snapshot, to name the files that hold every finding
+        $projectRoot = $root
         #With -AsJson, the results are returned together at the end
         $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
@@ -397,7 +403,7 @@ $failedTestLines = {
         #The run's shared state, for the checks in their own functions. The script blocks run there read $progress and
         #$snapshotInfo from this function, as they're called from it
         $context = @{
-            Root = $root; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes
+            Root = $root; ProjectRoot = $projectRoot; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes
             ModuleForgeVersion = $moduleForgeVersion; KnownPrefixes = $knownPrefixes; Built = $null
             NewResult = $newResult; Quote = $quote; GetSince = $getSince; Progress = $progress
             OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines

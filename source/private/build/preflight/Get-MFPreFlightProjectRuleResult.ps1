@@ -16,6 +16,9 @@ function Get-MFPreFlightProjectRuleResult
                 - GetSince, the script block that finds where the work began
                 - Quote, the script block that quotes text for a script
                 - OnOutput, the script block that shows a check's last line
+                - ProjectRoot, the project's own root, even when Root is a snapshot. Root when it's missing
+            The Detail gives each rule set's first 20 findings. When a set has more, every finding is saved with
+            Save-MFPreFlightDetail, and the Detail names the file.
 
         .EXAMPLE
             Get-MFPreFlightProjectRuleResult -Context $context
@@ -43,6 +46,8 @@ function Get-MFPreFlightProjectRuleResult
         $getSince = $Context.GetSince
         $quote = $Context.Quote
         $onOutput = $Context.OnOutput
+        #The project's own root, not a snapshot's, names the file every finding is saved to
+        $detailRoot = if($Context.ProjectRoot){ $Context.ProjectRoot }else{ $root }
         Write-Verbose "Running the Project Rules in $root, scope $TestScope"
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
         if(!(Test-Path -LiteralPath $script))
@@ -77,16 +82,13 @@ if(!(Get-Module -ListAvailable -Name PSScriptAnalyzer)){ `$result = @{ NotAvaila
 `$scoped = `$null -ne `$pathList -and (Get-Command -Name $(& $quote $script)).Parameters.ContainsKey('Path')
 if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
 `$r = & $(& $quote $script) @arguments
-#Where each finding is, from the project root: the first 20 of each rule set
-`$where = {
-    param(`$Findings)
-    @(`$Findings | Select-Object -First 20 | ForEach-Object {
-        `$at = if(`$_.ScriptPath){ [IO.Path]::GetRelativePath(`$PWD.ProviderPath, `$_.ScriptPath).Replace('\', '/') }else{ "`$(`$_.ScriptName)" }
-        if(`$_.Line){ `$at += ":`$(`$_.Line)" }
-        '{0} {1}: {2}' -f `$at, `$_.RuleName, ("`$(`$_.Message)" -split '\r?\n')[0]
-    }) + @(if(@(`$Findings).Count -gt 20){ "and `$(@(`$Findings).Count - 20) more" })
+#Every finding, with its path from the project root
+`$entry = {
+    param(`$Finding)
+    `$at = if(`$Finding.ScriptPath){ [IO.Path]::GetRelativePath(`$PWD.ProviderPath, `$Finding.ScriptPath).Replace('\', '/') }else{ "`$(`$Finding.ScriptName)" }
+    @{ Path = `$at; Line = `$Finding.Line; RuleName = "`$(`$Finding.RuleName)"; Severity = "`$(`$Finding.Severity)"; Message = "`$(`$Finding.Message)" }
 }
-`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; Scoped = `$scoped; Files = `$r.Files; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; Where = @(& `$where `$_.Findings) } }) }
+`$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; Scoped = `$scoped; Files = `$r.Files; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; All = @(`$_.Findings | ForEach-Object { & `$entry `$_ }) } }) }
 "@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
         if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; return }
@@ -100,7 +102,20 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
             & $newResult $step 'Skipped' "No files the rules check changed $($since.From)"
             return
         }
-        $sets = @($run.RuleSets)
+        #Each rule set's first 20 findings. When a set has more, every finding is saved to a file the Detail names, so
+        #they can be read without running the rules again
+        $shown = 20
+        $all = @(foreach($set in @($run.RuleSets)){ foreach($finding in @($set.All)){ [PSCustomObject][ordered]@{ RuleSet = $set.Name; Path = $finding.Path; Line = $finding.Line; RuleName = $finding.RuleName; Severity = $finding.Severity; Message = $finding.Message } } })
+        $cut = @($run.RuleSets).Where({ @($_.All).Count -gt $shown })
+        $savedTo = Save-MFPreFlightDetail -ProjectRoot $detailRoot -Step $step -Finding $(if($cut){ $all })
+        $sets = @(foreach($set in @($run.RuleSets))
+        {
+            $findings = @($set.All)
+            $where = @($findings | Select-Object -First $shown | ForEach-Object {
+                '{0}{1} {2}: {3}' -f $_.Path, $(if($_.Line){ ":$($_.Line)" }), $_.RuleName, ("$($_.Message)" -split '\r?\n')[0]
+            }) + @(if($findings.Count -gt $shown){ "and $($findings.Count - $shown) more, with every finding in $savedTo" })
+            [PSCustomObject]@{ Name = $set.Name; Status = $set.Status; Findings = $set.Findings; Where = $where }
+        })
         #Findings are advisory, but for the sets the project's projectRulesMustPass setting names, which fail the check
         #unless they come back clean, as the Project Rules workflow's check does. A named set that didn't run fails too
         $mustPass = @((Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).ProjectRulesMustPass)

@@ -11,8 +11,10 @@ BeforeAll{
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Invoke-MFChildPowerShell.ps1'
+        'Save-MFPreFlightDetail.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    Mock Save-MFPreFlightDetail { if($Finding){ 'C:/temp/ModuleForge/preflight/MyModule-1a2b3c4d/Audit.json' } }
 
     $withScript = Join-Path $TestDrive 'withScript'
     $null = New-Item -ItemType Directory -Path (Join-Path $withScript 'scripts') -Force
@@ -63,6 +65,26 @@ Describe 'Get-MFPreFlightAuditResult' {
         $result = Get-MFPreFlightAuditResult -Context (& $newContext)
         $result.Status | Should -Be 'Findings'
         $result.Summary | Should -Be '1 file with no test. A hint: 2 tests are at least 5 times as long as the code tested'
+    }
+
+    It 'Should list each check''s first 20 findings, and save every finding to the file it names when there are more' {
+        $untested = [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 22; All = @(1..22 | ForEach-Object { [PSCustomObject]@{ Path = "source/f$_.ps1"; Name = "Get-F$_"; Reason = 'No test' } }) }
+        $uncalled = [PSCustomObject]@{ Name = 'Uncalled'; Status = 'Findings'; Findings = 1; All = @([PSCustomObject]@{ Path = 'source/private/Get-U.ps1'; Name = 'Get-U'; Reason = 'Nothing in the module calls it' }) }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @($untested, $uncalled) } }
+        $result = Get-MFPreFlightAuditResult -Context ((& $newContext) + @{ ProjectRoot = 'C:/Projects/MyModule' })
+        $where = $result.Detail.Where({ $_.Name -eq 'Untested' })[0].Where
+        $where.Count | Should -Be 21
+        $where[0] | Should -Be 'source/f1.ps1: No test'
+        $where[20] | Should -Be 'and 2 more, with every finding in C:/temp/ModuleForge/preflight/MyModule-1a2b3c4d/Audit.json'
+        $result.Detail.Where({ $_.Name -eq 'Uncalled' })[0].Where | Should -Be 'source/private/Get-U.ps1: Nothing in the module calls it'
+        $result.Detail[0].PSObject.Properties.Name | Should -Not -Contain 'All'
+        Should -Invoke Save-MFPreFlightDetail -Times 1 -Exactly -ParameterFilter { $ProjectRoot -eq 'C:/Projects/MyModule' -and @($Finding).Count -eq 23 -and $Finding[22].Check -eq 'Uncalled' }
+    }
+
+    It 'Should save nothing when every finding is listed' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'Untested' 2)) } }
+        $null = Get-MFPreFlightAuditResult -Context (& $newContext)
+        Should -Invoke Save-MFPreFlightDetail -Times 1 -Exactly -ParameterFilter { !$Finding -and $Step -eq 'Audit' }
     }
 
     It 'Should fail when the run itself fails' {

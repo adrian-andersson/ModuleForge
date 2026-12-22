@@ -13,6 +13,9 @@ function Get-MFPreFlightAuditResult
                 - NewResult, the script block that makes a result
                 - Quote, the script block that quotes text for a script
                 - OnOutput, the script block that shows a check's last line
+                - ProjectRoot, the project's own root, even when Root is a snapshot. Root when it's missing
+            The Detail gives each check's first 20 findings. When a check has more, every finding is saved with
+            Save-MFPreFlightDetail, and the Detail names the file.
 
         .EXAMPLE
             Get-MFPreFlightAuditResult -Context $context
@@ -37,6 +40,8 @@ function Get-MFPreFlightAuditResult
         $newResult = $Context.NewResult
         $quote = $Context.Quote
         $onOutput = $Context.OnOutput
+        #The project's own root, not a snapshot's, names the file every finding is saved to
+        $detailRoot = if($Context.ProjectRoot){ $Context.ProjectRoot }else{ $root }
         Write-Verbose "Auditing the module in $root"
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
         if(!(Test-Path -LiteralPath $script))
@@ -46,15 +51,24 @@ function Get-MFPreFlightAuditResult
         }
         $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
 `$r = & $(& $quote $script) -ProjectPath $(& $quote $root)
-#Each check's first 20 findings, by their path from the project root
+#Every check's findings, by their path from the project root
 `$result = @{ Checks = @(`$r.Checks | ForEach-Object {
     `$all = @(`$_.Findings)
-    `$where = @(`$all | Select-Object -First 20 | ForEach-Object { '{0}: {1}' -f `$_.Path, `$_.Reason }) + @(if(`$all.Count -gt 20){ "and `$(`$all.Count - 20) more" })
-    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; Where = `$where }
+    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; All = @(`$all | ForEach-Object { @{ Path = `$_.Path; Name = `$_.Name; Reason = `$_.Reason } }) }
 }) }
 "@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
-        $checks = @($run.Checks)
+        #Each check's first 20 findings. When a check has more, every finding is saved to a file the Detail names
+        $shown = 20
+        $all = @(foreach($auditCheck in @($run.Checks)){ foreach($finding in @($auditCheck.All)){ [PSCustomObject][ordered]@{ Check = $auditCheck.Name; Path = $finding.Path; Name = $finding.Name; Reason = $finding.Reason } } })
+        $cut = @($run.Checks).Where({ @($_.All).Count -gt $shown })
+        $savedTo = Save-MFPreFlightDetail -ProjectRoot $detailRoot -Step $step -Finding $(if($cut){ $all })
+        $checks = @(foreach($auditCheck in @($run.Checks))
+        {
+            $findings = @($auditCheck.All)
+            $where = @($findings | Select-Object -First $shown | ForEach-Object { '{0}: {1}' -f $_.Path, $_.Reason }) + @(if($findings.Count -gt $shown){ "and $($findings.Count - $shown) more, with every finding in $savedTo" })
+            [PSCustomObject]@{ Name = $auditCheck.Name; Status = $auditCheck.Status; Findings = $auditCheck.Findings; Where = $where }
+        })
         $count = @{}
         foreach($auditCheck in $checks){ $count[$auditCheck.Name] = [int]$auditCheck.Findings }
         $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
