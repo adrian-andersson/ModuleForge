@@ -18,7 +18,9 @@
           Lint         a rule newly excluded, or a severity no longer checked, in the lint workflow
 
         Suppressions and skips are read from each changed file's syntax, on both sides, so reformatting one isn't listed.
-        Only files changed since -Base are read, so it's quick on a large project.
+        One that was in a deleted file isn't listed either, wherever it is now, so moving files, committed or not, or
+        under Invoke-MFPreFlight -Snapshot, which copies uncommitted work in as new files, lists nothing. Only files
+        changed since -Base are read, so it's quick on a large project.
 
         Standalone, so CI can run it without installing ModuleForge. It keeps its own copy of the defaults
         Get-MFCheckSetting gives a setting the config hasn't got, and a test checks the two agree. Advisory only: it never
@@ -249,6 +251,19 @@ try
         }
     }
 
+    #What the deleted files held, so a suppression or skip that moved to another file isn't new. git sees a move only once
+    #the new file is tracked, so one not yet committed, or under preflight's -Snapshot, which copies uncommitted work in
+    #as new files, is a deleted file and a new one
+    $movedSuppressions = [Collections.Generic.HashSet[string]]::new()
+    $movedSkips = [Collections.Generic.HashSet[string]]::new()
+    foreach($file in $changed.Where({ $_.Status -eq 'D' -and $_.BasePath -match '\.(ps1|psm1)$' }))
+    {
+        $deletedAst = & $parse (& $baseText $file.BasePath)
+        foreach($suppression in @(& $suppressionsIn $deletedAst)){ $null = $movedSuppressions.Add("$($suppression.Key)|$($suppression.Justification)") }
+        if($file.BasePath -match '\.Tests\.ps1$'){ foreach($skip in @(& $skipsIn $deletedAst)){ $null = $movedSkips.Add($skip.Key) } }
+    }
+    Write-Verbose "$($movedSuppressions.Count) suppressions and $($movedSkips.Count) skips in deleted files"
+
     foreach($file in $changed.Where({ $_.Status -ne 'D' -and $_.Path -match '\.(ps1|psm1)$' }))
     {
         $headAst = & $parse (& $headText $file.Path)
@@ -260,6 +275,7 @@ try
         {
             $was = $before[$suppression.Key]
             if($was -and $was.Justification -eq $suppression.Justification){ continue }
+            if(!$was -and $movedSuppressions.Contains("$($suppression.Key)|$($suppression.Justification)")){ continue }
             $detail = if($was){ "Justification changed from '$($was.Justification)' to '$($suppression.Justification)'" }
                 elseif($suppression.Justification){ "Justification: $($suppression.Justification)" }
                 else{ 'No Justification' }
@@ -271,7 +287,7 @@ try
         $skippedBefore = [Collections.Generic.HashSet[string]]::new([string[]]@(@(& $skipsIn $baseAst) | ForEach-Object { $_.Key }))
         foreach($skip in @(& $skipsIn $headAst))
         {
-            if($skippedBefore.Contains($skip.Key)){ continue }
+            if($skippedBefore.Contains($skip.Key) -or $movedSkips.Contains($skip.Key)){ continue }
             & $newException 'Skip' $file.Path $skip.Line $skip.Name $skip.How
         }
     }

@@ -221,6 +221,39 @@ Describe 'Get-Thing' {
         }
     }
 
+    Context 'Moved files' {
+
+        BeforeAll{
+            $skipping = $tests.Replace("It 'Gets the thing'", "It 'Gets the thing' -Skip")
+            #A function and its test moved into a subfolder without git mv, so git sees each as deleted and new, as it
+            #does under preflight's -Snapshot
+            $newMovedRepo = {
+                $root = New-ExceptionRepo -Files @{ 'source/functions/Get-Thing.ps1' = $suppressed; 'source/functions/Get-Thing.Tests.ps1' = $skipping }
+                foreach($name in 'Get-Thing.ps1', 'Get-Thing.Tests.ps1')
+                {
+                    $null = New-Item -ItemType Directory -Path (Join-Path -Path $root -ChildPath 'source/functions/things') -Force
+                    Move-Item -LiteralPath (Join-Path -Path $root -ChildPath "source/functions/$name") -Destination (Join-Path -Path $root -ChildPath "source/functions/things/$name")
+                }
+                $root
+            }
+        }
+
+        It 'leaves a suppression and a skip alone when their file moved, and git sees it as deleted and new' {
+            $root = & $newMovedRepo
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
+        }
+
+        It 'still lists a new suppression, a new skip, and a changed Justification in a moved file' {
+            $root = & $newMovedRepo
+            $moved = $suppressed.Replace('Writes to the console on purpose', 'TODO').Replace('[CmdletBinding()]', "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidGlobalVars', '', Justification = 'Shared')]`n    [CmdletBinding()]")
+            Set-RepoFile $root 'source/functions/things/Get-Thing.ps1' $moved
+            Set-RepoFile $root 'source/functions/things/Get-Thing.Tests.ps1' ($skipping + "`nDescribe 'More' { It 'Later' -Skip { 1 } }`n")
+            $exceptions = @((Get-Exception $root).Exceptions)
+            $exceptions.Name | Sort-Object | Should -Be @('More > Later', 'PSAvoidGlobalVars in Get-Thing', 'PSAvoidUsingWriteHost in Get-Thing')
+            $exceptions.Where({ $_.Name -eq 'PSAvoidUsingWriteHost in Get-Thing' }).Detail | Should -Be 'Justification: TODO'
+        }
+    }
+
     Context 'Settings' {
 
         It 'lists a coverage target lowered, a must-pass setting turned off, a rule set dropped and a runner dropped' {
