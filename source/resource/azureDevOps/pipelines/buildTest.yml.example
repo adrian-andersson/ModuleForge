@@ -73,8 +73,9 @@ jobs:
   - pwsh: |
       $VerbosePreference = 'Continue'
       #The feed can be scoped to this project or to the organization, as in Build and Release, so find which
-      $feedName = '${{ parameters.feed_name }}'
-      $collectionUri = "$(System.CollectionUri)".TrimEnd('/')
+      #feed_name reaches the script through env:, never written into it, as text written into a script runs as code
+      $feedName = $env:FEED_NAME
+      $collectionUri = $env:SYSTEM_COLLECTIONURI.TrimEnd('/')
       if($collectionUri -match '^https://dev\.azure\.com/([^/]+)$'){
         $feedsBase = "https://feeds.dev.azure.com/$($Matches[1])"
         $packagesBase = "https://pkgs.dev.azure.com/$($Matches[1])"
@@ -84,7 +85,7 @@ jobs:
       }else{
         throw "Unable to work out the Azure Artifacts address from collection URI $collectionUri"
       }
-      $projectSegment = [uri]::EscapeDataString("$(System.TeamProject)")
+      $projectSegment = [uri]::EscapeDataString($env:SYSTEM_TEAMPROJECT)
       $feedSegment = [uri]::EscapeDataString($feedName)
       $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
       $feedUrl = $null
@@ -119,7 +120,7 @@ jobs:
           Sort-Object -Property Version -Descending | Select-Object -First 1
         if(-not $selectedRelease){ Start-Sleep -Seconds 10 }
       }
-      if(-not $selectedRelease){ throw "No published $moduleName found in feed ${{ parameters.feed_name }}. If this is a 401 or 403, see the setup notes at the top of this file" }
+      if(-not $selectedRelease){ throw "No published $moduleName found in feed $feedName. If this is a 401 or 403, see the setup notes at the top of this file" }
       $moduleVersion = if($selectedRelease.Prerelease){ "$($selectedRelease.Version)-$($selectedRelease.Prerelease)" } else { "$($selectedRelease.Version)" }
       Write-Verbose "Latest published ${moduleName}: $moduleVersion"
       #For the summary step. Set as soon as each is known, so a run that fails part way still reports what it got
@@ -171,6 +172,7 @@ jobs:
     displayName: 'Install published module and run build tests'
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      FEED_NAME: ${{ parameters.feed_name }}
 
   - pwsh: |
       $ErrorActionPreference = 'Stop'

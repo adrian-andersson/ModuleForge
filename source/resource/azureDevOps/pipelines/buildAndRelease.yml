@@ -118,8 +118,8 @@ jobs:
       $gitFolder = git rev-parse --is-inside-work-tree
       write-verbose "GitVersion: $gitVer"
       write-verbose "IsGitWorkingDirectory: $gitFolder"
-      $repoName = "$(Build.Repository.Name)"
-      $repoUri = "$(Build.Repository.Uri)"
+      $repoName = $env:BUILD_REPOSITORY_NAME
+      $repoUri = $env:BUILD_REPOSITORY_URI
       Write-Host "Repo Name: $repoName"
       Write-Host "Repo URI: $repoUri"
     displayName: 'Git Check'
@@ -159,7 +159,7 @@ jobs:
 
   - pwsh: |
       $VerbosePreference = 'Continue'
-      $source = switch('${{ parameters.dependency_source }}')
+      $source = switch($env:DEPENDENCY_SOURCE)
       {
         'psgallery-latest' { 'PSGallery' }
         'psgallery-prerelease' { Write-Verbose '********WARNING: Will use the latest ModuleForge, even if it is a prerelease ********'; 'PSGalleryPrerelease' }
@@ -180,13 +180,17 @@ jobs:
       $forBuildTest|Format-Table
       Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($forBuildTest | Where-Object Name -eq 'Pester').ModuleVersion)"
     displayName: 'Install Dependencies'
+    env:
+      DEPENDENCY_SOURCE: ${{ parameters.dependency_source }}
 
   - pwsh: |
       $VerbosePreference = 'Continue'
       #Find the feed before building, so a missing feed stops the run before it tags a version
-      $feedName = '${{ parameters.feed_name }}'
-      $project = "$(System.TeamProject)"
-      $collectionUri = "$(System.CollectionUri)".TrimEnd('/')
+      #Every parameter reaches a script through env:, never written into it, as feed_name is free text anyone who
+      #can queue the pipeline sets, and text written into a script runs as code, with the build service's token
+      $feedName = $env:FEED_NAME
+      $project = $env:SYSTEM_TEAMPROJECT
+      $collectionUri = $env:SYSTEM_COLLECTIONURI.TrimEnd('/')
       $feedsBase = if($collectionUri -match '^https://dev\.azure\.com/([^/]+)$'){
         "https://feeds.dev.azure.com/$($Matches[1])"
       }elseif($collectionUri -match '^https://([^.]+)\.visualstudio\.com$'){
@@ -223,6 +227,7 @@ jobs:
     displayName: 'Find the Azure Artifacts feed'
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      FEED_NAME: ${{ parameters.feed_name }}
 
   - pwsh: |
       $VerbosePreference = 'Continue'
@@ -328,7 +333,7 @@ jobs:
       $changeLog = "$title`n$range`n`n" + (($changeLog -join "`n") -replace '^# Change Log\s*', '' -replace '^# No relevant commit messages to convert to changelog', '_No conventional commits in this range._')
       Write-Verbose "NEXT VERSION SHOULD BE: $nextVersion"
       #Say what this run will do before building, at the top of the run's summary page, and name the run after the version
-      $dryRun = '${{ parameters.dry_run }}' -eq 'True'
+      $dryRun = $env:DRY_RUN -eq 'True'
       $planTitle = if($dryRun){ '## 🧪 Release plan - DRY RUN, nothing is tagged or published' }else{ '## 🚀 Release plan' }
       $planPath = join-path -path $env:AGENT_TEMPDIRECTORY -childPath 'releasePlan.md'
       @(
@@ -360,15 +365,16 @@ jobs:
     env:
       RELEASE: ${{ parameters.release }}
       ALLOW_UNRELEASED_CHANGES: ${{ parameters.allow_unreleased_changes }}
+      DRY_RUN: ${{ parameters.dry_run }}
 
   - pwsh: |
       $verbosePreference = 'continue'
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
       write-verbose 'Step1: Getting Feed URI'
       #STEP 1 - Get all our Params in order and figure out our Repository URI to inject into the NUSPEC
-      #NOTE: This is very different to Github Actions. Something like "https://dev.azure.com/$(System.TeamProject)/_git/$(Build.Repository.Name)"
-      $repName = "$(Build.Repository.Name)"
-      $CollectionUri = "$(System.CollectionUri)"
+      #NOTE: This is very different to Github Actions. Something like https://dev.azure.com/<organization>/<project>/_git/<repository>
+      $repName = $env:BUILD_REPOSITORY_NAME
+      $CollectionUri = $env:SYSTEM_COLLECTIONURI
       $FullGitUri = "$($CollectionUri)_git/$($repName)"
       if($FullGitUri)
       {
@@ -425,7 +431,7 @@ jobs:
         nugetPackagePath = $nuRef
         force = $true
       }
-      if('${{ parameters.include_source_metadata }}' -eq 'True')
+      if($env:INCLUDE_SOURCE_METADATA -eq 'True')
       {
         write-verbose "Adding source metadata: branch $($env:BUILD_SOURCEBRANCHNAME), commit $($env:BUILD_SOURCEVERSION)"
         $repositoryXmlSplat.Branch = $env:BUILD_SOURCEBRANCHNAME
@@ -434,6 +440,8 @@ jobs:
       add-mfRepositoryXmlData @repositoryXmlSplat
       Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$nuRef"
     displayName: 'Publish to Local'
+    env:
+      INCLUDE_SOURCE_METADATA: ${{ parameters.include_source_metadata }}
 
   - pwsh: |
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
@@ -493,13 +501,14 @@ jobs:
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
       Write-Output "##vso[task.setvariable variable=package_sha256;isOutput=true]$sha"
-      $next = if('${{ parameters.dry_run }}' -eq 'True'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The release job checks it against this hash before it tags and publishes.' }
+      $next = if($env:DRY_RUN -eq 'True'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The release job checks it against this hash before it tags and publishes.' }
       Write-Host "Handed over $($package.Name), SHA-256 $sha, built from $commit. $next"
     name: handover
     displayName: 'Hand over the package'
     env:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
       NEXT_VERSION: $(next_version)
+      DRY_RUN: ${{ parameters.dry_run }}
 
   - publish: $(Agent.TempDirectory)/handover
     artifact: release-package
