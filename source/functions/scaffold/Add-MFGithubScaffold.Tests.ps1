@@ -163,7 +163,47 @@ Describe 'Add-MFGithubScaffold should copy if files exist and -force is used' {
 
 }
 
-
+Describe 'Add-MFGithubScaffold turns on the Release Handover' {
+    BeforeAll{
+        #A project of its own for each test, with the empty config the scaffold checks for
+        $newHandoverProject = {
+            param([string]$Name)
+            $path = Join-Path $TestDrive $Name
+            $null = New-Item -ItemType Directory -Path (Join-Path $path '.github' -AdditionalChildPath 'workflows') -Force
+            $null = New-Item -ItemType File -Path (Join-Path $path 'moduleForgeConfig.xml')
+            $path
+        }
+        $handoverTemplate = Join-Path $sourcePath 'resource' -AdditionalChildPath 'github','workflows','releaseHandover.yml.example'
+    }
+    It 'Should turn it on in a project''s first scaffold, as ModuleForge''s template, and say so' {
+        $path = & $newHandoverProject 'handoverFirst'
+        Add-MFGithubScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        $handover = Join-Path $path '.github' -AdditionalChildPath 'workflows','releaseHandover.yml'
+        $handover | Should -Exist
+        "$handover.example" | Should -Not -Exist
+        Get-MFTemplateHash -Path $handover | Should -Be (Get-MFTemplateHash -Path $handoverTemplate)
+        @($warned).Where({ "$_".Contains('The Release Handover is turned on') -and "$_".Contains('delete .github/workflows/releaseHandover.yml') }) | Should -HaveCount 1
+    }
+    It 'Should leave a project that has Build and Release as it is, so one that went without it isn''t given it again' {
+        $path = & $newHandoverProject 'handoverAgain'
+        Add-MFGithubScaffold -ModulePath $path
+        $handover = Join-Path $path '.github' -AdditionalChildPath 'workflows','releaseHandover.yml'
+        Remove-Item -LiteralPath $handover
+        Add-MFGithubScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        $handover | Should -Not -Exist
+        @($warned).Where({ "$_".Contains('Release Handover') }) | Should -BeNullOrEmpty
+        Add-MFGithubScaffold -ModulePath $path -Force -WarningAction SilentlyContinue
+        $handover | Should -Not -Exist
+    }
+    It 'Should keep a releaseHandover.yml the project already has, and not say it turned one on' {
+        $path = & $newHandoverProject 'handoverOwn'
+        $handover = Join-Path $path '.github' -AdditionalChildPath 'workflows','releaseHandover.yml'
+        Set-Content -LiteralPath $handover -Value 'name: Our own handover'
+        Add-MFGithubScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        Get-Content -LiteralPath $handover | Should -Be 'name: Our own handover'
+        @($warned).Where({ "$_".Contains('The Release Handover is turned on') }) | Should -BeNullOrEmpty
+    }
+}
 
 AfterAll{
     Remove-Variable mockPsScriptRoot -ErrorAction Ignore

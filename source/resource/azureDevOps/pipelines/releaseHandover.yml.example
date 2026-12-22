@@ -5,7 +5,11 @@
 # Release Handover: decide on the pull request to release, and Build and Release runs when it merges
 # =============================================================================
 #
-# BEFORE ENABLING:
+# A new project's scaffold adds this file, so steps 1 and 2 are done there. It does nothing until steps 3 and 4 are
+# done, and then releases nothing until someone with Contribute asks for it on a pull request. To go without it,
+# create no pipeline for it, or delete this file.
+#
+# BEFORE ENABLING, in a project whose scaffold didn't add it:
 #   1. Run Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps, which adds this file as releaseHandover.yml
 #   2. Bring Build and Release and scripts/ up to date with Update-MFProjectTemplate, as this needs Build and
 #      Release's handover parameter, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1

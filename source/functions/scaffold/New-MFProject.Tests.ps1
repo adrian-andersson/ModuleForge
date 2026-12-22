@@ -247,6 +247,9 @@ Describe 'New-MFProject -ProjectRules' {
         Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','projectRules.yml') | Should -Be $true
         Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','projectRules.yml.example') | Should -Be $false
         Test-Path (join-path $allPath '.azuredevops' -AdditionalChildPath 'pipelines','projectRules.yml') | Should -Be $true
+        #A new project's scaffold has the Release Handover, which releases nothing until someone asks on a pull request
+        Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','releaseHandover.yml') | Should -Be $true
+        Test-Path (join-path $allPath '.azuredevops' -AdditionalChildPath 'pipelines','releaseHandover.yml') | Should -Be $true
     }
     It 'Should add the rules without a CI scaffold' {
         $rulesOnlyPath = join-path $testPath -ChildPath 'rulesOnly'

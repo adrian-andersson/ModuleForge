@@ -11,7 +11,9 @@ function Add-MFProjectWorkflow
               PSGalleryRelease              publishes a release to PSGallery, on GitHub
               ProjectRules                  runs the project's own PSScriptAnalyzer rules on pull requests. See Add-MFProjectRules
               ReleaseHandover               beta, and testing on Azure DevOps: releases when a pull request merges, if someone with write access asked
-                                            for it on the pull request, on GitHub. See the workflow's header
+                                            for it on the pull request, on GitHub. See the workflow's header. A new project's
+                                            scaffold already has it, so this is for a project made before that, or one
+                                            that deleted it
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
               PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
 

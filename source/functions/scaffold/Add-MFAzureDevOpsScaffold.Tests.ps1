@@ -230,6 +230,48 @@ Describe 'Add-MFAzureDevOpsScaffold should copy if files exist and -force is use
 
 }
 
+Describe 'Add-MFAzureDevOpsScaffold adds the Release Handover' {
+    BeforeAll{
+        #A project of its own for each test, with the empty config the scaffold checks for
+        $newHandoverProject = {
+            param([string]$Name)
+            $path = Join-Path $TestDrive $Name
+            $null = New-Item -ItemType Directory -Path (Join-Path $path '.azuredevops' -AdditionalChildPath 'pipelines') -Force
+            $null = New-Item -ItemType File -Path (Join-Path $path 'moduleForgeConfig.xml')
+            $path
+        }
+        $handoverTemplate = Join-Path $sourcePath 'resource' -AdditionalChildPath 'azureDevOps','pipelines','releaseHandover.yml.example'
+    }
+    It 'Should add it in a project''s first scaffold, as ModuleForge''s template, and say what it still needs' {
+        $path = & $newHandoverProject 'handoverFirst'
+        Add-MFAzureDevOpsScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        $handover = Join-Path $path '.azuredevops' -AdditionalChildPath 'pipelines','releaseHandover.yml'
+        $handover | Should -Exist
+        "$handover.example" | Should -Not -Exist
+        Get-MFTemplateHash -Path $handover | Should -Be (Get-MFTemplateHash -Path $handoverTemplate)
+        @($warned).Where({ "$_".Contains('The Release Handover pipeline, releaseHandover.yml, is there too') -and "$_".Contains('It does nothing until it has a pipeline') }) | Should -HaveCount 1
+    }
+    It 'Should leave a project that has Build and Release as it is, so one that went without it isn''t given it again' {
+        $path = & $newHandoverProject 'handoverAgain'
+        Add-MFAzureDevOpsScaffold -ModulePath $path
+        $handover = Join-Path $path '.azuredevops' -AdditionalChildPath 'pipelines','releaseHandover.yml'
+        Remove-Item -LiteralPath $handover
+        Add-MFAzureDevOpsScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        $handover | Should -Not -Exist
+        @($warned).Where({ "$_".Contains('Release Handover') }) | Should -BeNullOrEmpty
+        Add-MFAzureDevOpsScaffold -ModulePath $path -Force -WarningAction SilentlyContinue
+        $handover | Should -Not -Exist
+    }
+    It 'Should keep a releaseHandover.yml the project already has, and not say it added one' {
+        $path = & $newHandoverProject 'handoverOwn'
+        $handover = Join-Path $path '.azuredevops' -AdditionalChildPath 'pipelines','releaseHandover.yml'
+        Set-Content -LiteralPath $handover -Value 'trigger: none'
+        Add-MFAzureDevOpsScaffold -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        Get-Content -LiteralPath $handover | Should -Be 'trigger: none'
+        @($warned).Where({ "$_".Contains('The Release Handover pipeline') }) | Should -BeNullOrEmpty
+    }
+}
+
 AfterAll{
     Remove-Variable mockPsScriptRoot -ErrorAction Ignore
     Set-Location $currentPath
