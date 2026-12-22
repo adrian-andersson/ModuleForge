@@ -193,15 +193,17 @@ jobs:
           }
           write-verbose 'Resolving module case for PSGallery compatibility'
           Resolve-MFModuleCase -ModuleName $moduleName
-          $moduleFound = $(Get-Module -ListAvailable).where{ $_.Name -ieq $moduleName }
-          if($moduleFound)
+          #A publish to PSGallery can't be taken back, so publish only the copy at this exact version, and only when its
+          #.psd1 and .psm1 are the ones Build and Release recorded in this release's notes when it built the package
+          if(!(Test-Path ./scripts/Test-MFReleaseChecksum.ps1))
           {
-            write-verbose "Module found at: $($moduleFound.moduleBase)"
+            throw 'scripts/Test-MFReleaseChecksum.ps1 is missing, so the module cannot be checked against its release before it is published. Run Update-MFProjectTemplate'
           }
-          else
-          {
-            throw 'Module not found after install — case resolution may have failed'
-          }
+          $releaseNotes = gh release view $env:tagName --json body --jq .body
+          if($LASTEXITCODE -ne 0){ throw "Unable to read the release notes of $($env:tagName)" }
+          $check = ./scripts/Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
+          $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
+          write-host "✅ $moduleName $semver at $($check.ModuleBase) matches the checksums in the release notes of $($env:tagName)"
           write-verbose 'Checking if version already exists on PSGallery'
           $galleryCheckSplat = @{
             Name       = $moduleName
@@ -223,7 +225,7 @@ jobs:
           $publishSplat = @{
             Repository = 'PSGallery'
             APIKey     = $env:PSGalleryToken
-            Path       = $moduleFound.moduleBase
+            Path       = $check.ModuleBase
           }
           Publish-PSResource @publishSplat
 
