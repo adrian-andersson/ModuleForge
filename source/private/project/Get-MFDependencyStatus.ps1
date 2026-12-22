@@ -13,6 +13,8 @@ function Get-MFDependencyStatus
               Missing       the module isn't there
               Unknown       the module is there, but its pin isn't a version or range ModuleForge can read
 
+            A folder that isn't there, or that this user isn't allowed to read, is left out.
+
             A range allows prereleases only when the entry has prerelease = 'true', as PSResourceGet reads it. A pin
             that is one exact prerelease, such as '1.5.0-prev011', allows that version.
 
@@ -50,14 +52,17 @@ function Get-MFDependencyStatus
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
-        $folders = @($SearchPath | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | Select-Object -Unique)
+        #A folder this user isn't allowed to read counts as not there. On Linux, Test-Path fails on one rather than
+        #saying no, and a hosted runner has one on PSModulePath: root's own module folder
+        $isFolder = { PARAM([string]$Path) try{ Test-Path -LiteralPath $Path -PathType Container -ErrorAction Stop }catch{ write-verbose "Can't read $Path, so it's left out: $($_.Exception.Message)"; $false } }
+        $folders = @($SearchPath | Where-Object { $_ } | Select-Object -Unique | Where-Object { & $isFolder $_ })
         foreach($entry in $Dependency)
         {
             #Each copy of the module: a version folder holding its manifest, or the module's own folder when it has none
             $manifests = foreach($folder in $folders)
             {
                 $moduleFolder = Join-Path -Path $folder -ChildPath $entry.Name
-                if(!(Test-Path -LiteralPath $moduleFolder -PathType Container)){ continue }
+                if(!(& $isFolder $moduleFolder)){ continue }
                 Get-ChildItem -LiteralPath $moduleFolder -Filter "$($entry.Name).psd1" -File -Depth 1 -ErrorAction Ignore
             }
             $found = foreach($manifest in $manifests)
