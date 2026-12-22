@@ -47,11 +47,12 @@ parameters:
     default: false
 
   # Set by the Release Handover, from Add-MFProjectWorkflow -Name ReleaseHandover, which starts this pipeline when a pull
-  # request asked for a release merges. Its runs are started by the build service, so this says who asked
+  # request asked for a release merges. Its runs are started by the build service, so this says who asked.
+  # The default is a word, as the run form makes a text parameter with an empty default required, and won't start without it
   - name: handover
-    displayName: 'Set by the Release Handover: the pull request and who asked for this release. Leave empty when running by hand'
+    displayName: 'Set by the Release Handover: the pull request and who asked for this release. Leave as none when running by hand'
     type: string
-    default: ''
+    default: 'none'
 
 
 # Three jobs, so the package is tested on a machine that didn't build it, and the machine that tags and publishes
@@ -82,7 +83,7 @@ jobs:
     fetchTags: true #Versioning reads the tags, so do not rely on the Sync tags pipeline setting
 
   # The run shows the build service as who started it, so the log, a tag and the summary say who asked
-  - ${{ if ne(parameters.handover, '') }}:
+  - ${{ if and(ne(parameters.handover, 'none'), ne(parameters.handover, '')) }}:
     - pwsh: |
         $planPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover.md'
         "## 🚀 Started by the Release Handover`n`nFor $($env:HANDOVER).`n" | Out-File -FilePath $planPath -Encoding utf8

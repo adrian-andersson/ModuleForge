@@ -92,6 +92,21 @@ Describe 'Azure DevOps Build and Release: three jobs' {
     }
 }
 
+Describe 'Azure DevOps pipelines: started by hand' {
+    #The run form marks a text parameter with an empty default as required, and won't start the run until it's filled in
+    It 'gives no parameter an empty default in <Name>, so the run form never asks for one' -ForEach @(
+        Get-ChildItem -Path (Join-Path $PSScriptRoot '../source/resource/azureDevOps/pipelines') -File | ForEach-Object { @{ Name = $_.Name; Path = $_.FullName } }
+    ) {
+        #Quoted and empty. A default: with nothing after it starts a list or an object, such as pesterAgents
+        Get-Content -LiteralPath $Path -Raw | Should -Not -Match '(?m)^\s+default:\s*(''''|"")\s*(#.*)?\r?$'
+    }
+
+    It 'shows the Release Handover step only when handover names who asked, not for a run started by hand' {
+        $text | Should -Match "\n  - name: handover\n    displayName: '[^\n]*Leave as none when running by hand'\n    type: string\n    default: 'none'\n"
+        $jobs.build | Should -Match ([regex]::Escape("- `${{ if and(ne(parameters.handover, 'none'), ne(parameters.handover, '')) }}:`n    - pwsh: |"))
+    }
+}
+
 Describe 'Azure DevOps Build and Release: the build job''s tools, dependencies and record' {
     It 'installs the build tools with the bootstrap, then saves the dependencies, then builds' {
         $bootstrap = $jobs.build.IndexOf('Install-MFBuildDependencies.ps1 -Bootstrap')
