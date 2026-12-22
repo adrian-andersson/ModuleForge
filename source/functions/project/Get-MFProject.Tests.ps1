@@ -221,10 +221,11 @@ Describe 'Get-MFProject git state and agent files' {
         @($read.Git.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Git.properties.Keys | Sort-Object) -Because $because
         @($read.AgentFiles.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.AgentFiles.properties.Keys | Sort-Object) -Because $because
         @($read.NextReleaseDetail.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.NextReleaseDetail.properties.Keys | Sort-Object) -Because $because
-        foreach($field in 'CommandPrefix', 'ModuleForgePinStatus', 'IgnoredOutputs')
+        foreach($field in 'CommandPrefix', 'ModuleForgePinStatus', 'IgnoredOutputs', 'Repositories')
         {
             @($read.$field.PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.$field.properties.Keys | Sort-Object) -Because $because
         }
+        @($read.Repositories.Feeds[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.properties.Repositories.properties.Feeds.items.properties.Keys | Sort-Object) -Because $because
     }
 }
 
@@ -251,6 +252,25 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
         $ignored = (Get-MFProject -ModulePath (& $newProject 'ignored')).IgnoredOutputs
         $ignored.Build | Should -BeTrue
         $ignored.Coverage | Should -BeFalse
+    }
+    It 'Should give the Default policy, with PSGallery and MAR, for a project with no BuildRepositories.psd1' {
+        $repositories = (Get-MFProject -ModulePath (& $newProject 'noRepositories')).Repositories
+        $repositories.Policy | Should -Be 'Default'
+        $repositories.Declared | Should -BeFalse
+        $repositories.Feeds.Name | Should -Be @('MAR', 'PSGallery')
+        $repositories.Problems | Should -HaveCount 0
+    }
+    It 'Should give the policy, the feeds and what breaks the policy from the project''s files' {
+        $root = & $newProject 'repositories'
+        Set-Content -LiteralPath (Join-Path $root 'BuildRepositories.psd1') -Value "@{ Policy = 'SemiStrict'; Feeds = @( @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry' } ) }"
+        Set-Content -LiteralPath (Join-Path $root 'BuildDependencies.psd1') -Value "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' } }"
+        $repositories = (Get-MFProject -ModulePath $root).Repositories
+        $repositories.Policy | Should -Be 'SemiStrict'
+        $repositories.Declared | Should -BeTrue
+        $repositories.Feeds.Name | Should -Be @('Vetted', 'MAR', 'PSGallery')
+        ($repositories.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'BuildTools'
+        $repositories.Problems | Should -HaveCount 1
+        $repositories.Problems[0] | Should -BeLike 'ImportExcel in BuildDependencies.psd1 comes from PSGallery*'
     }
     It 'Should audit the source only with -Audit' {
         $root = & $newProject 'audit'

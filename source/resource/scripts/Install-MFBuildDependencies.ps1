@@ -28,6 +28,26 @@
         Pester and PSScriptAnalyzer are always installed for -ForTests unless the setting is None. If the file
         does not pin them, the latest comes from PSGallery with a warning.
 
+        Pass -Bootstrap as the first step of a job. It installs the build tools the file lists, at their pins,
+        with ModuleForge, Pester and PSScriptAnalyzer whether it lists them or not: ModuleForge, Pester,
+        PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS and Microsoft.PowerShell.SecretManagement. With -Name,
+        only those of them. On a runner it then applies the project's repository policy, below.
+
+        The repository policy comes from BuildRepositories.psd1, read by Get-MFBuildRepository.ps1, beside this
+        script. A project without that file has the Default policy, and installs as it always has. Anything in
+        the two files that breaks the policy's rules stops the install, naming it.
+          - Default     everything may come from PSGallery
+          - SemiStrict  only the build tools may come from PSGallery. Nothing else falls back to it, and after
+                        -Bootstrap on a runner PSGallery is unregistered, so nothing later in the job can
+          - Strict      nothing comes from PSGallery, which -Bootstrap unregisters on a runner before it installs
+                        anything. A build tool the file doesn't list must already be on the runner
+
+        On a runner, GitHub Actions or Azure Pipelines, the feeds BuildRepositories.psd1 declares are registered
+        when they are missing, and MAR is when the policy isn't Default or the file names it. Anywhere else,
+        nothing is registered or unregistered. A feed already registered under the same name at another address
+        stops the install. So does a repository called PSGallery or MAR that isn't the real one, under SemiStrict
+        or Strict. Under Default that is a warning.
+
         If the file is missing, or does not list a module named in -Name, that module is installed from
         PSGallery with a warning, so a project without the file still builds.
 
@@ -62,6 +82,11 @@
         the build test.
 
     .EXAMPLE
+        .\scripts\Install-MFBuildDependencies.ps1 -Bootstrap
+
+        Install the build tools BuildDependencies.psd1 lists, then, on a runner, apply the repository policy.
+
+    .EXAMPLE
         .\scripts\Install-MFBuildDependencies.ps1 -Source PSGalleryPrerelease -Name ModuleForge
 
         Install the newest ModuleForge from PSGallery, prereleases included, ignoring the version pinned in the file.
@@ -87,16 +112,35 @@ PARAM(
     #Install everything the build test needs, before Invoke-MFBuildTest.ps1: what testDependencies All installs, whatever the setting
     [Parameter()]
     [switch]$ForBuildTest,
+    #Install the build tools, as the first step of a job, then apply the repository policy when on a runner
+    [Parameter()]
+    [switch]$Bootstrap,
     #Root path of the project. Walks up from this script's directory to moduleForgeConfig.xml by default
     [Parameter()]
     [string]$ProjectPath,
     #Name of the dependency file in the project root
     [Parameter(DontShow)]
-    [string]$DependencyFile = 'BuildDependencies.psd1'
+    [string]$DependencyFile = 'BuildDependencies.psd1',
+    #Whether this is a CI runner, whose repositories the policy may change. GitHub Actions and Azure Pipelines by default
+    [Parameter(DontShow)]
+    [bool]$OnRunner = ($env:GITHUB_ACTIONS -eq 'true' -or $env:TF_BUILD -eq 'True')
 )
 
 #Modules every ModuleForge project needs, used when the file is missing
 $essentialModules = 'ModuleForge','Pester','PSScriptAnalyzer'
+#The modules that build and test a project, not ones it depends on. The repository policy treats them apart
+$buildTools = 'ModuleForge','Pester','PSScriptAnalyzer','Microsoft.PowerShell.PlatyPS','Microsoft.PowerShell.SecretManagement','Microsoft.PowerShell.PSResourceGet'
+$psGalleryUri = 'https://www.powershellgallery.com/api/v2'
+$psGalleryHosts = 'www.powershellgallery.com','powershellgallery.com'
+$marUri = 'https://mcr.microsoft.com'
+
+function ConvertTo-MFFeedUri
+{
+    #Lowercase scheme and host, and no trailing slash, so the same feed always reads the same
+    PARAM([object]$Uri)
+    $parsed = $null
+    if([uri]::TryCreate("$Uri", [System.UriKind]::Absolute, [ref]$parsed)){ $parsed.GetLeftPart([System.UriPartial]::Path).TrimEnd('/') }else{ "$Uri" }
+}
 
 function Invoke-MFInstallWithRetry
 {
@@ -154,18 +198,31 @@ function Get-MFModuleReport
         'PSGallery' { 'latest from PSGallery' }
         'PSGalleryPrerelease' { 'latest from PSGallery, prereleases included' }
         'Runner' { "the runner's own copy, as testDependencies is None" }
+        'RunnerStrict' { "the runner's own copy, as the repository policy is Strict and $DependencyFile doesn't list it" }
     }
     [PSCustomObject]@{
         Name = $ModuleName
         #Import-Module -RequiredVersion takes the version without any prerelease label
         ModuleVersion = if($Version){ "$Version" }else{ $null }
         Version = if($Version){ "$Version$(if($Prerelease){"-$Prerelease"})" }else{ 'not found' }
-        Source = $From
+        Source = if($From -eq 'RunnerStrict'){ 'Runner' }else{ $From }
         Description = $description
     }
 }
 
 $testsAll = $false
+if($Bootstrap)
+{
+    if($ForTests -or $ForBuildTest)
+    {
+        throw '-Bootstrap can not be used with -ForTests or -ForBuildTest. It installs the build tools, as the first step of a job'
+    }
+    $notTools = @($Name | Where-Object { $_ -and $_ -notin $buildTools })
+    if($notTools)
+    {
+        throw "-Bootstrap installs build tools only, and $($notTools -join ', ') $(if($notTools.Count -eq 1){ "isn't one" }else{ "aren't" }). The build tools are $($buildTools -join ', ')"
+    }
+}
 if($ForBuildTest)
 {
     if($Name -or $ForTests)
@@ -213,10 +270,28 @@ if($ForTests)
     }
 }
 
+#The repository policy and feeds, and anything in the two files that breaks the policy's rules, before anything installs
+$policyScript = Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFBuildRepository.ps1'
+$plan = $null
+if(Test-Path -LiteralPath $policyScript -PathType Leaf)
+{
+    $plan = & $policyScript -ProjectPath $ProjectPath -DependencyFile $DependencyFile -FailOnProblem
+    foreach($warning in $plan.Warnings){ Write-Warning $warning }
+}elseif(Get-ChildItem -LiteralPath $ProjectPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq 'BuildRepositories.psd1' }){
+    #Never install as if there were no policy when the project has set one
+    throw "The project has a BuildRepositories.psd1, but no scripts/Get-MFBuildRepository.ps1 to read it with. Update-MFProjectTemplate adds it"
+}
+$policy = if($plan){ $plan.Policy }else{ 'Default' }
+Write-Verbose "Repository policy: $policy"
+
 #PSResourceGet installs everything else, so it is bootstrapped with the older PowerShellGet
 $resourceGet = Get-Module -ListAvailable -Name Microsoft.PowerShell.PSResourceGet | Sort-Object -Property Version -Descending | Select-Object -First 1
 if(!$resourceGet -or $resourceGet.Version -lt [version]'1.0.0')
 {
+    if($policy -eq 'Strict')
+    {
+        throw 'Microsoft.PowerShell.PSResourceGet 1.0.0 or newer not found, and under the Strict policy it is not installed from PSGallery. PowerShell 7.4 and newer include it'
+    }
     Write-Warning 'Microsoft.PowerShell.PSResourceGet 1.0.0 or newer not found. Installing it from PSGallery'
     Install-Module -Name Microsoft.PowerShell.PSResourceGet -Repository PSGallery -Force -SkipPublisherCheck -Scope CurrentUser
 }
@@ -232,7 +307,11 @@ if($dependencyPath)
     Write-Warning "No $DependencyFile found in $ProjectPath. Installing from PSGallery without version pinning"
 }
 
-$wanted = if($Name){ $Name }elseif($dependencies.Count){ @($dependencies.Keys) }else{ $essentialModules }
+$wanted = if($Name){ $Name }
+    #The build tools the file lists, and the three every project needs. PSResourceGet is doing the installing, so it isn't one to install
+    elseif($Bootstrap){ @($essentialModules + @($dependencies.Keys | Where-Object { $_ -in $buildTools }) | Where-Object { $_ -ne 'Microsoft.PowerShell.PSResourceGet' } | Sort-Object -Unique) }
+    elseif($dependencies.Count){ @($dependencies.Keys) }
+    else{ $essentialModules }
 if($testsAll)
 {
     #Tests can't run without Pester, so never leave it to the file to remember it. Tests load from source,
@@ -248,6 +327,8 @@ $fromFile = @{}
 $fromGallery = [System.Collections.Generic.List[string]]::new()
 #Why each module comes from where it does, in the order asked for
 $moduleSources = [ordered]@{}
+#Each pinned module's version range, kept when an entry leaves $fromFile as it is already installed
+$pins = @{}
 foreach($moduleName in $wanted)
 {
     $fileName = $fileNames[$moduleName.ToLower()]
@@ -255,16 +336,111 @@ foreach($moduleName in $wanted)
     {
         $fromFile[$fileName] = $dependencies[$fileName]
         $moduleSources[$fileName] = 'Pinned'
+        $pins[$fileName] = $dependencies[$fileName].version
     }
     else
     {
+        $galleryName = if($fileName){ $fileName }else{ $moduleName }
+        #Only what the policy lets come from PSGallery may fall back to it
+        $isTool = $moduleName -in $buildTools
+        if($policy -eq 'Strict' -or ($policy -eq 'SemiStrict' -and !$isTool))
+        {
+            if($Source -ne 'RequiredResourceFile')
+            {
+                throw "-Source $Source takes $moduleName from PSGallery, which the $policy policy doesn't allow$(if($policy -eq 'SemiStrict'){ ' for anything but a build tool' })"
+            }
+            if(!$isTool)
+            {
+                throw "$moduleName is not pinned in $DependencyFile, and under the $policy policy it can't come from PSGallery. Add it there, with the repository it comes from"
+            }
+            #Strict, and a build tool the file doesn't list: the maintainer supplies it on the runner
+            $moduleSources[$galleryName] = 'RunnerStrict'
+            continue
+        }
         if($Source -eq 'RequiredResourceFile')
         {
             Write-Warning "$moduleName is not pinned in $DependencyFile. Installing the latest from PSGallery"
         }
-        $galleryName = if($fileName){ $fileName }else{ $moduleName }
         $fromGallery.Add($galleryName)
         $moduleSources[$galleryName] = if($Source -ne 'RequiredResourceFile'){ $Source }elseif($dependencyPath){ 'NotPinned' }else{ 'NoFile' }
+    }
+}
+
+#The repositories this install will use, by the names the file gives them
+$usedRepositories = @(
+    foreach($entry in $fromFile.Values){ if($entry -is [System.Collections.IDictionary] -and $entry.repository){ "$($entry.repository)" } }
+    if($fromGallery.Count){ 'PSGallery' }
+) | Sort-Object -Unique
+$registered = @(Get-PSResourceRepository -ErrorAction SilentlyContinue)
+
+#A repository counts as PSGallery or MAR by where it is, never by its name: another feed registered under the name
+#would serve its own copy of any module asked for from the real one
+foreach($known in @{ Name = 'PSGallery'; Uri = $psGalleryUri }, @{ Name = 'MAR'; Uri = $marUri })
+{
+    $found = $registered | Where-Object { $_.Name -eq $known.Name } | Select-Object -First 1
+    if($found -and $known.Name -in $usedRepositories -and (ConvertTo-MFFeedUri -Uri $found.Uri) -ne $known.Uri)
+    {
+        $message = "The repository registered as $($known.Name) is at $(ConvertTo-MFFeedUri -Uri $found.Uri), not $($known.Uri). A feed of your own needs a name of its own, declared in BuildRepositories.psd1"
+        if($policy -eq 'Default'){ Write-Warning $message }else{ throw $message }
+    }
+}
+
+$declaredFeeds = @($plan.Feeds | Where-Object { $_.Kind -eq 'Declared' })
+foreach($feed in $declaredFeeds)
+{
+    $found = $registered | Where-Object { $_.Name -eq $feed.Name } | Select-Object -First 1
+    if($found)
+    {
+        #Never overwritten, as the registration belongs to the runner's account, and something else may rely on it
+        if((ConvertTo-MFFeedUri -Uri $found.Uri) -ne $feed.Uri)
+        {
+            throw "The feed $($feed.Name) is already registered, at $(ConvertTo-MFFeedUri -Uri $found.Uri), not the $($feed.Uri) BuildRepositories.psd1 declares. Unregister it, or give the feed another name"
+        }
+    }elseif($OnRunner){
+        $registerSplat = @{ Name = $feed.Name; Uri = $feed.Uri; Priority = $feed.Priority; ErrorAction = 'Stop' }
+        if($feed.Type -eq 'ContainerRegistry'){ $registerSplat.ApiVersion = 'ContainerRegistry' }
+        Write-Verbose "Registering the feed $($feed.Name)"
+        Register-PSResourceRepository @registerSplat
+    }
+}
+#Microsoft's own modules. PSResourceGet 1.3 registers it, and a repository store an older one made hasn't got it
+if($OnRunner -and !($registered | Where-Object { $_.Name -eq 'MAR' }) -and ($policy -ne 'Default' -or 'MAR' -in $usedRepositories))
+{
+    Write-Verbose 'Registering MAR'
+    Register-PSResourceRepository -Name 'MAR' -Uri $marUri -ApiVersion 'ContainerRegistry' -Trusted -Priority 40 -ErrorAction Stop
+}
+
+function Remove-MFGalleryRepository
+{
+    #Every repository at PSGallery's address, whatever its name, for the rest of the job. On a self-hosted runner
+    #that is a lasting change to the runner's account, which a strict environment intends
+    foreach($repository in @(Get-PSResourceRepository -ErrorAction SilentlyContinue | Where-Object { ([uri]"$($_.Uri)").Host -in $psGalleryHosts }))
+    {
+        Write-Information "Unregistering $($repository.Name), as the repository policy is $policy" -InformationAction Continue
+        Unregister-PSResourceRepository -Name $repository.Name -ErrorAction Stop
+    }
+}
+$galleryRegistered = [bool]($registered | Where-Object { ([uri]"$($_.Uri)").Host -in $psGalleryHosts })
+if($Bootstrap -and $OnRunner -and $policy -eq 'Strict' -and $galleryRegistered)
+{
+    Remove-MFGalleryRepository
+    $galleryRegistered = $false
+}
+
+#Under SemiStrict, PSGallery is gone once the bootstrap has run, so a build tool pinned to it must already be
+#installed, and is used as it is
+if($policy -ne 'Default' -and !$galleryRegistered)
+{
+    foreach($moduleName in @($fromFile.Keys))
+    {
+        if("$($fromFile[$moduleName].repository)" -ne 'PSGallery'){ continue }
+        $present = Get-InstalledPSResource -Name $moduleName -Version $fromFile[$moduleName].version -ErrorAction SilentlyContinue
+        if(!$present)
+        {
+            throw "$moduleName comes from PSGallery, which isn't registered, as the repository policy is $policy, and no installed copy matches $($fromFile[$moduleName].version). Run this script with -Bootstrap first, as the first step of the job"
+        }
+        Write-Verbose "$moduleName is already installed, and PSGallery is unregistered, so it is used as it is"
+        $fromFile.Remove($moduleName)
     }
 }
 
@@ -307,10 +483,26 @@ foreach($moduleName in $fromGallery)
 
 #Report the version each module resolved to. For a pinned module that is the newest installed copy the pin
 #allows, which may not be the newest installed copy, so workflows import it by exact version
+if($Bootstrap -and $OnRunner -and $policy -eq 'SemiStrict')
+{
+    #The build tools are in, so nothing else in the job can come from PSGallery
+    Remove-MFGalleryRepository
+}
+
 foreach($moduleName in $moduleSources.Keys)
 {
     $from = $moduleSources[$moduleName]
-    $pin = if($from -eq 'Pinned'){ $fromFile[$moduleName].version }
+    if($from -eq 'RunnerStrict')
+    {
+        $found = Get-Module -ListAvailable -Name $moduleName | Sort-Object -Property Version -Descending | Select-Object -First 1
+        if(!$found)
+        {
+            throw "$moduleName isn't on the runner, and $DependencyFile doesn't list it. Under the Strict policy nothing comes from PSGallery: add it to the runner, or list it with a feed BuildRepositories.psd1 declares"
+        }
+        Get-MFModuleReport -ModuleName $moduleName -From $from -Version $found.Version -Prerelease $found.PrivateData.PSData.Prerelease
+        continue
+    }
+    $pin = if($from -eq 'Pinned'){ $pins[$moduleName] }
     $installedSplat = @{ Name = $moduleName; ErrorAction = 'SilentlyContinue' }
     if($pin){ $installedSplat.Version = $pin }
     $installed = Get-InstalledPSResource @installedSplat | Sort-Object -Property Version -Descending | Select-Object -First 1
