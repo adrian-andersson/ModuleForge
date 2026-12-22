@@ -8,13 +8,17 @@ function Get-MFCommandPrefix
             Two places a prefix can come from, both needed before naming a new function:
               Setting    DefaultCommandPrefix in the settings, which the manifest adds to every exported name when the
                          module is imported, so Get-Thing in source/ is Get-ABCThing to callers. Null when it isn't set
-              Shared     the run of capitals the exported functions' nouns all start with, such as MF in Get-MFProject and
-                         Set-MFThing, written into each name by hand. Null when there are fewer than two exported
-                         functions, or they don't all share one
+              Shared     the start the exported functions' nouns all share, such as MF in Get-MFProject and Set-MFThing,
+                         or Jnl in Get-JnlEntry and Get-Jnl, written into each name by hand. Null when there are fewer
+                         than two exported functions, or they don't all share one
 
-            A prefix is the capitals before the noun's first word: MF in MFProject, ABC in ABCReport. A noun with no
-            such run, such as Report, means the functions share no prefix. Exported functions are read from the file
-            names in source/functions and source/public, as each file is named for its function.
+            A prefix is the longest start every noun shares that ends where a word does: at the end of the noun, or
+            before a capital. So Get-JnlEntry and Get-JnlEditor share Jnl, not JnlE, and a run of capitals can end
+            anywhere, so ABCReport and ABXOwner share AB. It's at least 2 characters and starts with a capital, and
+            more than half the nouns carry on past it, so Get-Thing and Set-Thing share no prefix, as Thing is the
+            whole noun. One with lower-case letters is at most 5 characters, so a word the nouns share, such as Report
+            in ReportItem and ReportOwner, isn't taken for one. Exported functions are read from the file names in
+            source/functions and source/public, as each file is named for its function.
 
         .EXAMPLE
             Get-MFCommandPrefix -ModulePath C:\Projects\MyModule
@@ -64,21 +68,28 @@ function Get-MFCommandPrefix
         )
         write-verbose "$($names.Count) exported functions"
 
-        #Each noun's capitals before its first word. One noun without them means there's no shared prefix
-        $candidates = @(foreach($name in $names)
-        {
-            if($name -cmatch '^[A-Za-z]+-([A-Z0-9]+)(?=[A-Z][a-z])'){ $Matches[1] }
-        })
+        #Each name's noun. One name without a Verb-Noun shape means there's no shared prefix
+        $nouns = @(foreach($name in $names){ if($name -match '^[A-Za-z]+-(?<noun>.+)$'){ $Matches.noun } })
         $shared = $null
-        if($names.Count -ge 2 -and $candidates.Count -eq $names.Count)
+        if($names.Count -ge 2 -and $nouns.Count -eq $names.Count)
         {
-            $shared = $candidates[0]
-            foreach($candidate in $candidates)
+            #The start every noun shares
+            $common = $nouns[0]
+            foreach($noun in $nouns)
             {
-                while($shared -and !$candidate.StartsWith($shared, [StringComparison]::Ordinal)){ $shared = $shared.Substring(0, $shared.Length - 1) }
+                while($common -and !$noun.StartsWith($common, [StringComparison]::Ordinal)){ $common = $common.Substring(0, $common.Length - 1) }
             }
-            #One capital in common is more likely chance than a prefix
-            if($shared.Length -lt 2){ $shared = $null }
+            #The longest part of it that ends a word in every noun, and passes for a prefix. One capital in common is
+            #more likely chance than a prefix, as is a start most nouns end at, or a word longer than a prefix
+            for($length = $common.Length; $length -ge 2 -and !$shared; $length--)
+            {
+                $start = $common.Substring(0, $length)
+                if($nouns.Where({ $_.Length -gt $length -and $_[$length] -cnotmatch '[A-Z]' }, 'First')){ continue }
+                if($start -cnotmatch '^[A-Z]'){ continue }
+                if($start -cmatch '[a-z]' -and $length -gt 5){ continue }
+                if(@($nouns.Where({ $_.Length -gt $length })).Count * 2 -le $nouns.Count){ continue }
+                $shared = $start
+            }
         }
         write-verbose "Shared prefix: $(if($shared){ $shared }else{ 'none' }). Setting: $(if($setting){ $setting }else{ 'not set' })"
 
