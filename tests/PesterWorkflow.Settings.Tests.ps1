@@ -13,6 +13,9 @@ BeforeDiscovery{
         @{ Name = 'Azure DevOps template'; Path = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines/pesterTest.yml'; WarningPrefix = '##vso[task.logissue type=warning]'; ErrorPrefix = '##vso[task.logissue type=error]' }
         @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/pesterTest.yml'; WarningPrefix = '::warning title=Coverage::'; ErrorPrefix = '::error title=Coverage::' }
     )
+    #Every pipeline's path with each, as the first test to need a result runs the cases for all of them at once
+    $allPaths = @($pipelines.Path)
+    foreach($pipeline in $pipelines){ $pipeline.AllPaths = $allPaths }
 }
 
 BeforeAll{
@@ -38,6 +41,31 @@ BeforeAll{
     }
     $folder = Join-Path ([IO.Path]::GetTempPath()) "mfPesterSettings-$([guid]::NewGuid().Guid.Substring(0,8))"
     $null = New-Item -ItemType Directory -Path $folder -Force
+
+    #Starting pwsh takes far longer than any case here, so each kind of check runs its cases, for every pipeline, in one
+    #process, the first time a test needs one, and each test reads its own result from $shared. A case still runs from
+    #its own folder, in a scope of its own, as a step would, so nothing one case sets reaches the next
+    $shared = @{}
+    $quote = { param([string]$Text) "'$($Text.Replace("'", "''"))'" }
+    #Each case is a Key, the Location it runs from, and its Script, whose last output is its value. Gives, by key,
+    #the value and the warnings written before it, or the error the case stopped with. -Before runs once, ahead of them
+    $runCases = {
+        param([string]$Name, [object[]]$Case, [string]$Before = '')
+        $lines = [System.Collections.Generic.List[string]]::new()
+        $lines.Add($Before)
+        $lines.Add('$results = [ordered]@{}')
+        foreach($item in $Case)
+        {
+            $lines.Add("Set-Location -LiteralPath $(& $quote $item.Location)")
+            $lines.Add("`$results[$(& $quote $item.Key)] = try{ `$written = @(& {`n$($item.Script)`n} 3>&1); @{ value = `$written[-1]; messages = @(`$written | Select-Object -SkipLast 1 | ForEach-Object { `"`$_`" }) } }catch{ @{ error = `"`$(`$_.Exception.Message)`" } }")
+        }
+        $lines.Add('$results | ConvertTo-Json -Depth 8 -Compress')
+        $runner = Join-Path $folder "$Name.ps1"
+        Set-Content -LiteralPath $runner -Value ($lines -join "`n")
+        $output = @(pwsh -NoProfile -File $runner 2>&1)
+        if($LASTEXITCODE){ throw "The $Name cases stopped: $($output -join ' ')" }
+        $output[-1] | ConvertFrom-Json
+    }
 }
 
 AfterAll{
@@ -46,19 +74,38 @@ AfterAll{
 
 Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     BeforeAll{
-        $block = & $getMarked $Path 'test settings'
-        $runner = Join-Path $folder "plan-$([guid]::NewGuid().Guid.Substring(0,8)).ps1"
-        Set-Content -LiteralPath $runner -Value "param(`$Dir)`nSet-Location -LiteralPath `$Dir`n$block`n`$settings | ConvertTo-Json -Compress"
-        #The settings the block gives for a config, or the error it stops with
-        $plan = {
-            param($Config, [string]$Name)
-            $dir = Join-Path $folder $Name
-            $null = New-Item -ItemType Directory -Path $dir -Force
-            $Config | Export-Clixml -LiteralPath (Join-Path $dir 'moduleForgeConfig.xml')
-            $output = @(pwsh -NoProfile -File $runner $dir 2>&1)
-            if($LASTEXITCODE){ throw ($output -join ' ') }
-            $output[-1] | ConvertFrom-Json
+        if(!$shared.settings)
+        {
+            #The configs the tests below read the settings for, by name
+            $configs = [ordered]@{
+                defaults = [PSCustomObject]@{ moduleName = 'Defaults' }
+                set = [PSCustomObject]@{
+                    moduleName = 'Set'; pesterCoverageRunner = 'windows'; pesterAdditionalRunners = [string[]]@('MACOS', 'Linux', 'macOS')
+                    pesterCoverageTestsMustPass = $false; pesterAdditionalMustPass = $false; coverageTarget = 85; coverageMustPass = $true
+                    fileCoverageTarget = 0; fileCoverageMustPass = $true; noFilesWithZeroCoverage = $true
+                }
+                none = [PSCustomObject]@{ moduleName = 'None'; pesterCoverageRunner = 'None'; pesterAdditionalRunners = [string[]]@('Windows') }
+                twice = [PSCustomObject]@{ moduleName = 'Twice'; pesterCoverageRunner = 'Linux'; pesterAdditionalRunners = [string[]]@('linux', 'Windows') }
+                nothing = [PSCustomObject]@{ moduleName = 'Nothing'; pesterCoverageRunner = 'None' }
+                hashtable = @{ moduleName = 'Hashtable'; coverageTarget = 90; coverageMustPass = $true }
+                badRunner = [PSCustomObject]@{ moduleName = 'Bad'; pesterAdditionalRunners = [string[]]@('FreeBSD') }
+                badTarget = [PSCustomObject]@{ moduleName = 'Bad'; coverageTarget = 101 }
+            }
+            $shared.settings = & $runCases 'settings' @(foreach($at in 0..($AllPaths.Count - 1))
+            {
+                $settingsBlock = & $getMarked $AllPaths[$at] 'test settings'
+                foreach($config in $configs.Keys)
+                {
+                    $dir = Join-Path $folder "settings/$at/$config"
+                    $null = New-Item -ItemType Directory -Path $dir -Force
+                    $configs[$config] | Export-Clixml -LiteralPath (Join-Path $dir 'moduleForgeConfig.xml')
+                    @{ Key = "$at/$config"; Location = $dir; Script = "$settingsBlock`n`$settings" }
+                }
+            })
         }
+        $index = [array]::IndexOf($AllPaths, $Path)
+        #What this pipeline's block gives for a config above: the settings in value, or the error it stops with
+        $plan = { param([string]$Config) $shared.settings."$index/$Config" }
     }
 
     It 'Should read the settings from the branch a pull request merges into, not the pull request' {
@@ -70,7 +117,7 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     }
 
     It 'Should give what the template did before the settings, for a config without them' {
-        $settings = & $plan ([PSCustomObject]@{ moduleName = 'Defaults' }) 'defaults'
+        $settings = (& $plan 'defaults').value
         $settings.coverageOS | Should -Be 'Linux'
         $settings.additionalOS | Should -BeNullOrEmpty
         $settings.runners | Should -Be 'Linux'
@@ -87,11 +134,7 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     }
 
     It 'Should read the settings, with runner names in any case, once each' {
-        $settings = & $plan ([PSCustomObject]@{
-            moduleName = 'Set'; pesterCoverageRunner = 'windows'; pesterAdditionalRunners = [string[]]@('MACOS', 'Linux', 'macOS')
-            pesterCoverageTestsMustPass = $false; pesterAdditionalMustPass = $false; coverageTarget = 85; coverageMustPass = $true
-            fileCoverageTarget = 0; fileCoverageMustPass = $true; noFilesWithZeroCoverage = $true
-        }) 'set'
+        $settings = (& $plan 'set').value
         $settings.coverageOS | Should -BeExactly 'Windows'
         $settings.additionalOS | Should -BeExactly 'macOS,Linux'
         $settings.runners | Should -BeExactly 'Windows,macOS,Linux'
@@ -108,7 +151,7 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     }
 
     It 'Should give no coverage runner for None, and one additional runner' {
-        $settings = & $plan ([PSCustomObject]@{ moduleName = 'None'; pesterCoverageRunner = 'None'; pesterAdditionalRunners = [string[]]@('Windows') }) 'none'
+        $settings = (& $plan 'none').value
         $settings.coverageOS | Should -BeNullOrEmpty
         $settings.additionalOS | Should -Be 'Windows'
         $settings.runners | Should -Be 'Windows'
@@ -117,25 +160,31 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
     }
 
     It 'Should leave the coverage runner out of the other runners, as it already runs every test' {
-        $settings = & $plan ([PSCustomObject]@{ moduleName = 'Twice'; pesterCoverageRunner = 'Linux'; pesterAdditionalRunners = [string[]]@('linux', 'Windows') }) 'twice'
+        $settings = (& $plan 'twice').value
         $settings.additionalOS | Should -Be 'Windows'
         $settings.runners | Should -Be 'Linux,Windows'
         $settings.LinuxRole | Should -Be 'coverage'
     }
 
     It 'Should give no runners when coverage is None and there are no others' {
-        $settings = & $plan ([PSCustomObject]@{ moduleName = 'Nothing'; pesterCoverageRunner = 'None' }) 'nothing'
+        $settings = (& $plan 'nothing').value
         $settings.runners | Should -BeNullOrEmpty
         @($settings.LinuxRole, $settings.WindowsRole, $settings.macOSRole) | Should -Be @('none', 'none', 'none')
     }
 
     It 'Should read a config saved from a hashtable' {
-        (& $plan @{ moduleName = 'Hashtable'; coverageTarget = 90; coverageMustPass = $true } 'hashtable').coverageMustPass | Should -Be 'true'
+        $settings = (& $plan 'hashtable').value
+        $settings.coverageTarget | Should -Be 90
+        $settings.coverageMustPass | Should -Be 'true'
     }
 
     It 'Should stop, naming the setting, for a runner it doesn''t know or a target that isn''t a percent' {
-        { & $plan ([PSCustomObject]@{ moduleName = 'Bad'; pesterAdditionalRunners = [string[]]@('FreeBSD') }) 'badRunner' } | Should -Throw "*pesterAdditionalRunners names 'FreeBSD'*"
-        { & $plan ([PSCustomObject]@{ moduleName = 'Bad'; coverageTarget = 101 }) 'badTarget' } | Should -Throw "*coverageTarget is '101'*"
+        $badRunner = & $plan 'badRunner'
+        $badRunner.error | Should -BeLike "*pesterAdditionalRunners names 'FreeBSD'*"
+        $badRunner.value | Should -BeNullOrEmpty
+        $badTarget = & $plan 'badTarget'
+        $badTarget.error | Should -BeLike "*coverageTarget is '101'*"
+        $badTarget.value | Should -BeNullOrEmpty
     }
 }
 
@@ -148,32 +197,34 @@ Describe 'The settings block' -ForEach @{ Paths = @($pipelines.Path) } {
 
 Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
     BeforeAll{
-        #Get-Thing fully covered, Get-Half partly, Get-Unused never run, and Data with no commands at all
-        $project = Join-Path $folder "files-$([guid]::NewGuid().Guid.Substring(0,8))"
-        $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'source/private') -Force
-        'function Get-Thing { 1 }' | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
-        'function Get-Half { param($Two) if($Two){ 2 }else{ 1 } }' | Set-Content (Join-Path $project 'source/public/Get-Half.ps1')
-        'function Get-Unused { 3 }' | Set-Content (Join-Path $project 'source/private/Get-Unused.ps1')
-        '#Only a comment, so nothing to measure' | Set-Content (Join-Path $project 'source/private/Data.ps1')
-        @(
-            "BeforeAll{ . (Join-Path `$PSScriptRoot 'Get-Thing.ps1'); . (Join-Path `$PSScriptRoot 'Get-Half.ps1') }"
-            "Describe 'Things' { It 'Should run' { Get-Thing | Should -Be 1; Get-Half | Should -Be 1 } }"
-        ) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
-        $relative = ((Get-Content -Path $Path) | Where-Object { $_.TrimStart().StartsWith('$relative = ') } | Select-Object -First 1).Trim()
+        if(!$shared.fileCoverage)
+        {
+            #Get-Thing fully covered, Get-Half partly, Get-Unused never run, and Data with no commands at all
+            $project = Join-Path $folder 'files'
+            $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'source/private') -Force
+            'function Get-Thing { 1 }' | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
+            'function Get-Half { param($Two) if($Two){ 2 }else{ 1 } }' | Set-Content (Join-Path $project 'source/public/Get-Half.ps1')
+            'function Get-Unused { 3 }' | Set-Content (Join-Path $project 'source/private/Get-Unused.ps1')
+            '#Only a comment, so nothing to measure' | Set-Content (Join-Path $project 'source/private/Data.ps1')
+            @(
+                "BeforeAll{ . (Join-Path `$PSScriptRoot 'Get-Thing.ps1'); . (Join-Path `$PSScriptRoot 'Get-Half.ps1') }"
+                "Describe 'Things' { It 'Should run' { Get-Thing | Should -Be 1; Get-Half | Should -Be 1 } }"
+            ) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
+            #One real Pester run, in another process, so this one isn't disturbed. Each pipeline's lines then read it
+            $pesterRun = @(
+                "Set-Location -LiteralPath $(& $quote $project)"
+                "`$pesterConfigHash = @{ Run = @{ Path = './source'; PassThru = `$true }; CodeCoverage = @{ Enabled = `$true; Path = @('./source/public', './source/private') }; Output = @{ Verbosity = 'None' } }"
+                "`$pesterCapture = Invoke-Pester -Configuration (New-PesterConfiguration -Hashtable `$pesterConfigHash)"
+                "`$fileTarget = 75"
+            ) -join "`n"
+            $shared.fileCoverage = & $runCases 'fileCoverage' -Before $pesterRun -Case @(foreach($at in 0..($AllPaths.Count - 1))
+            {
+                $relative = "$((Get-Content -Path $AllPaths[$at]) | Where-Object { $_.TrimStart().StartsWith('$relative = ') } | Select-Object -First 1)".Trim()
+                @{ Key = "$at"; Location = $project; Script = "$relative`n$(& $getMarked $AllPaths[$at] 'coverage by file')`n`$fileCoverage" }
+            })
+        }
         $block = & $getMarked $Path 'coverage by file'
-        #The workflow's lines after a real Pester run, in another process, so this one isn't disturbed
-        $script = @(
-            "Set-Location -LiteralPath '$project'"
-            "`$pesterConfigHash = @{ Run = @{ Path = './source'; PassThru = `$true }; CodeCoverage = @{ Enabled = `$true; Path = @('./source/public', './source/private') }; Output = @{ Verbosity = 'None' } }"
-            "`$pesterCapture = Invoke-Pester -Configuration (New-PesterConfiguration -Hashtable `$pesterConfigHash)"
-            "`$fileTarget = 75"
-            $relative
-            $block
-            "`$fileCoverage | ConvertTo-Json -Depth 4 -Compress"
-        ) -join "`n"
-        $runner = Join-Path $folder "files-$([guid]::NewGuid().Guid.Substring(0,8)).ps1"
-        Set-Content -LiteralPath $runner -Value $script
-        $fileCoverage = @(pwsh -NoProfile -File $runner)[-1] | ConvertFrom-Json
+        $fileCoverage = $shared.fileCoverage."$([array]::IndexOf($AllPaths, $Path))".value
     }
 
     It 'Should give the three least covered, with their commands and percent' {
@@ -270,13 +321,6 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
         $block = & $getMarked $Path 'test size'
         #Where the pipeline finds the audit, set before the shared block, as ModuleForge's own workflow differs
         $auditPathLine = @((Get-Content -Path $Path) | Where-Object { $_ -match '^\s*\$auditScript = ' })
-        #The block's test size for a project, in another process, as the audit runs there
-        $measure = {
-            param([string]$Project)
-            $runner = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8)).ps1"
-            Set-Content -LiteralPath $runner -Value "Set-Location -LiteralPath '$Project'`n$($auditPathLine[0].Trim())`n$block`n`$testSize | ConvertTo-Json -Depth 4 -Compress"
-            @(pwsh -NoProfile -File $runner 2>&1)
-        }
         $newSizeProject = {
             param([string]$Audit)
             $project = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8))"
@@ -288,11 +332,31 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
             if($Audit){ foreach($folder in 'scripts', 'source/resource/scripts'){ Set-Content -LiteralPath (Join-Path $project "$folder/Invoke-MFModuleAudit.ps1") -Value $Audit } }
             $project
         }
-        $auditScript = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'source/resource/scripts/Invoke-MFModuleAudit.ps1')
+        if(!$shared.testSize)
+        {
+            #A project for each audit a pipeline can meet: the one that ships, one from before the TestSize check, and none
+            $audits = [ordered]@{
+                real = Get-Content -Raw -LiteralPath (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'source/resource/scripts/Invoke-MFModuleAudit.ps1')
+                older = "param([ValidateSet('LeftOut')][string[]]`$Check)`n'never reached'"
+                none = ''
+            }
+            #In another process, as the audit runs there
+            $shared.testSize = & $runCases 'testSize' @(foreach($at in 0..($AllPaths.Count - 1))
+            {
+                $auditLine = "$(@((Get-Content -Path $AllPaths[$at]) | Where-Object { $_ -match '^\s*\$auditScript = ' })[0])".Trim()
+                foreach($audit in $audits.Keys)
+                {
+                    @{ Key = "$at/$audit"; Location = (& $newSizeProject $audits[$audit]); Script = "$auditLine`n$(& $getMarked $AllPaths[$at] 'test size')`n`$testSize" }
+                }
+            })
+        }
+        $index = [array]::IndexOf($AllPaths, $Path)
+        #This pipeline's test size for a project above: the block's result in value, and what it warned in messages
+        $measure = { param([string]$Audit) $shared.testSize."$index/$Audit" }
     }
 
     It 'Should list the tests the project''s audit finds many times longer than their code' {
-        $testSize = @(& $measure (& $newSizeProject $auditScript))[-1] | ConvertFrom-Json
+        $testSize = (& $measure 'real').value
         $testSize.count | Should -Be 1
         $testSize.tests[0].file | Should -Be 'source/public/Get-Thing.Tests.ps1'
         $testSize.tests[0].reason | Should -BeLike '60 code lines, 20 times the 3 in source/public/Get-Thing.ps1*'
@@ -306,11 +370,12 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
     }
 
     It 'Should give none, with a warning, when the project''s audit has no TestSize check, and none when there''s no audit' {
-        $older = "param([ValidateSet('LeftOut')][string[]]`$Check)`n'never reached'"
-        $output = & $measure (& $newSizeProject $older)
-        ($output[-1] | ConvertFrom-Json).count | Should -Be 0
-        ($output -join "`n") | Should -BeLike "*Couldn't measure the tests' size*"
-        (@(& $measure (& $newSizeProject ''))[-1] | ConvertFrom-Json).count | Should -Be 0
+        $older = & $measure 'older'
+        $older.value.count | Should -Be 0
+        ($older.messages -join "`n") | Should -BeLike "*Couldn't measure the tests' size*"
+        $none = & $measure 'none'
+        $none.value.count | Should -Be 0
+        $none.messages | Should -BeNullOrEmpty
     }
 }
 
