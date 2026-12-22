@@ -12,7 +12,9 @@ function Add-MFProjectRules
             into that folder:
 
               - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
-                                with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer
+                                with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer.
+                                Only added when -RuleSet names it, as it's for a module that has to run in
+                                Constrained Language Mode
               - HelpExamples    Custom rules that warn when a public function has no .EXAMPLE in its help, as the
                                 docs are generated from it, when an example uses a parameter its function
                                 doesn't have, when a .PARAMETER entry names a parameter the function doesn't have,
@@ -89,17 +91,18 @@ function Add-MFProjectRules
             calls scripts/Invoke-MFProjectRules.ps1, which you can also run locally.
 
             Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again. With no
-            -RuleSet, every set is added, so one the project had removed comes back: on a project that already has rule
-            sets, it warns, naming each set it added.
+            -RuleSet, every set but CLM is added, so one the project had deleted by hand comes back: on a project that
+            already has rule sets, it warns, naming each set it added.
 
         .EXAMPLE
             Add-MFProjectRules
 
             #### DESCRIPTION
-            Adds every rule set to the PSScriptAnalyzer folder, and enables Project Rules in the CI folders that exist.
+            Adds every rule set but CLM to the PSScriptAnalyzer folder, and enables Project Rules in the CI folders
+            that exist.
 
             #### OUTPUT
-            PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
+            PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
             PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
             PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
             PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
@@ -118,7 +121,7 @@ function Add-MFProjectRules
             Add-MFProjectRules -RuleSet CLM
 
             #### DESCRIPTION
-            Adds only the Constrained Language Mode check.
+            Adds only the Constrained Language Mode check, which is left out unless it's named.
 
         .EXAMPLE
             .\scripts\Invoke-MFProjectRules.ps1 -InstallPSScriptAnalyzer
@@ -134,10 +137,10 @@ function Add-MFProjectRules
     [CmdletBinding()]
     [Diagnostics.CodeAnalysis.SuppressMessage("PSUseSingularNouns", "", Justification = "Plural 'Rules' matches the Project Rules feature it sets up.")]
     PARAM(
-        #Which rule sets to add. Adds all of them by default
+        #Which rule sets to add. By default, every set but CLM, which is only added when it's named here
         [Parameter()]
         [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity'),
+        [string[]]$RuleSet = @('HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]

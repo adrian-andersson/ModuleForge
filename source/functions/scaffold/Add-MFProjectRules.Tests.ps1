@@ -48,10 +48,10 @@ Describe 'Check Clean Environment' {
 }
 
 Describe 'Add-MFProjectRules rule sets' {
-    It 'Should add every rule set by default' {
+    It 'Should add every rule set but CLM by default' {
         $path = New-TestProject -Name 'both'
         Add-MFProjectRules -ModulePath $path
-        Test-Path (Join-Path $path 'PSScriptAnalyzer/clm.psd1') | Should -Be $true
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/clm.psd1') | Should -Be $false
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1') | Should -Be $true
         Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1') | Should -Be $true
@@ -113,9 +113,9 @@ Describe 'Add-MFProjectRules rule sets' {
     It 'Should name each set it added, with no -RuleSet, when the project already had rule sets' {
         $path = New-TestProject -Name 'cameBack'
         Add-MFProjectRules -ModulePath $path -WarningAction SilentlyContinue
-        Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/clm.psd1'), (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -Recurse
+        Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/compatibility.psd1'), (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -Recurse
         Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
-        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: CLM, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
+        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: Compatibility, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
     }
     It 'Should not name the sets it added to a project that had none, or that -RuleSet asked for' {
         $path = New-TestProject -Name 'firstSets'

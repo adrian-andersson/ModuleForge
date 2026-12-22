@@ -36,7 +36,7 @@ function New-MFProject
 
             #### DESCRIPTION
             Sets up everything in one step: the project, the GitHub and Azure DevOps scaffolds, every Project Rules rule
-            set with the Project Rules workflow enabled, as Add-MFProjectRules does, and CONVENTIONS.md and AGENTS.md for
+            set but CLM with the Project Rules workflow enabled, as Add-MFProjectRules does, and CONVENTIONS.md and AGENTS.md for
             contributors and AI assistants, as Add-MFConventions does. Azure DevOps still needs a pipeline creating for
             each pipeline file.
 
@@ -203,7 +203,7 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('GitHub','AzureDevOps')]
         [string[]]$Scaffold,
-        #Add every Project Rules rule set too, as Add-MFProjectRules does, and enable the Project Rules workflow in the CI scaffold. For only some rule sets, use Add-MFProjectRules -RuleSet afterwards
+        #Add every Project Rules rule set but CLM too, as Add-MFProjectRules does, and enable the Project Rules workflow in the CI scaffold. For only some rule sets, or for CLM, use Add-MFProjectRules -RuleSet afterwards
         [Parameter()]
         [switch]$ProjectRules,
         #Add CONVENTIONS.md, the project's rules and facts for people and AI assistants, and an AGENTS.md pointing to it, as Add-MFConventions does
