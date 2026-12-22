@@ -134,6 +134,44 @@ Describe 'Azure DevOps Build and Release: the build job''s tools, dependencies a
         (& $getStep build $_) | Should -Match ([regex]::Escape('$env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"'))
     }
 
+    It 'gives the package the repository''s address with its project, from <Given>' -ForEach @(
+        @{ Given = 'https://dev.azure.com/contoso/My%20Project/_git/TestModule'; Expected = 'https://dev.azure.com/contoso/My%20Project/_git/TestModule' }
+        @{ Given = 'https://contoso@dev.azure.com/contoso/My%20Project/_git/TestModule'; Expected = 'https://dev.azure.com/contoso/My%20Project/_git/TestModule' }
+        @{ Given = 'https://contoso.visualstudio.com/Project/_git/TestModule'; Expected = 'https://contoso.visualstudio.com/Project/_git/TestModule' }
+    ) {
+        #The step's own lines that work the address out, run as they ship
+        $code = & $getStep build 'Publish to Local'
+        $from = $code.IndexOf('$repositoryUri = $null')
+        $to = $code.IndexOf("write-verbose 'Step2")
+        $from | Should -BeGreaterThan 0
+        $to | Should -BeGreaterThan $from
+        $before = $env:BUILD_REPOSITORY_URI
+        try{
+            $env:BUILD_REPOSITORY_URI = $Given
+            $escapedUri = $null
+            . ([scriptblock]::Create($code.Substring($from, $to - $from)))
+            $escapedUri | Should -BeExactly $Expected
+        }finally{
+            $env:BUILD_REPOSITORY_URI = $before
+        }
+        $code | Should -Match ([regex]::Escape('repositoryUri = $escapedUri'))
+        #The collection's address and the repository's name leave the project out
+        $code | Should -Not -Match 'SYSTEM_COLLECTIONURI'
+    }
+
+    It 'stops when Azure DevOps gives no address for the repository' {
+        $code = & $getStep build 'Publish to Local'
+        $from = $code.IndexOf('$repositoryUri = $null')
+        $snippet = $code.Substring($from, $code.IndexOf("write-verbose 'Step2") - $from)
+        $before = $env:BUILD_REPOSITORY_URI
+        try{
+            $env:BUILD_REPOSITORY_URI = ''
+            { . ([scriptblock]::Create($snippet)) } | Should -Throw '*Build.Repository.Uri*'
+        }finally{
+            $env:BUILD_REPOSITORY_URI = $before
+        }
+    }
+
     It 'records what it was built with once the package is made, and before it is hashed and handed over' {
         $record = & $stepAt build 'Record what it was built with'
         $record | Should -BeGreaterThan (& $stepAt build 'Publish to Local')
