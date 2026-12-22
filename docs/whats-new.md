@@ -10,6 +10,91 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ---
 
+## 1.6.0
+
+> **In prerelease.** This section describes 1.6.0 as its prereleases stand, and becomes its release notes when it goes stable.
+
+It's about trust in what gets released: a package that's tested before it's released, a record of what it was built with, and checks a project decides for itself. [Upgrading from 1.5](#upgrading-from-15) lists what to change in a project.
+
+**A release built in three jobs**
+- **Build and Release builds, tests and releases in separate jobs**, on GitHub and Azure DevOps. The build job makes the package and can't write to the repository. The test job installs that package as a user would and runs `buildTest/` against it. The release job tags and publishes it, only when the tests pass. See [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md).
+- **Each job checks it has the package the job before made**, by its SHA-256, so what's released is what was built and tested.
+- **A failed build test means no release**: no tag, no package, no version number used. Before, Build Test ran after the release, and could only report on it.
+- **A dry run tests the package too**, and stops before the release job.
+
+**A record of what a module was built with**
+- **The manifest inside each package records its dependencies**: every module saved for the build, with its version, the repository it came from, and hashes of its content, then the build tools, PowerShell version and runner image. It's in `PrivateData.ModuleForge`, beside the commit and hashes. See [What a Module Was Built With](./Concepts/DependencyRecord.md).
+- **Dependencies are saved for each run, not installed**, into a folder of the run's own, so nothing a runner already has can stand in for a pinned module. Where each came from is checked: a module from another repository than the project names stops the run.
+- **`BuildRepositories.psd1` sets a repository policy**: `Default`, `SemiStrict`, where only the build tools may come from PSGallery, or `Strict`, where nothing does. It also declares any other feed that needs no sign-in. See [Where Builds Take Modules From](./Concepts/RepositoryPolicy.md).
+- **`Install-MFProjectDependency`** saves a project's dependencies on your own machine, with the same check, so tests run against what the project pins.
+- **`Get-MFProject`** gives `Repositories`, the policy, the feeds and anything that breaks the rules, and `Dependencies`, each pin and whether this machine has it.
+
+**A release you can verify**
+- **Every release has an identity, `release.json`**: its tag, version, commit, the package's name and SHA-256, the manifest's and root module's hashes, and the run that made it. Build Test, Docs Update and PSGallery Release read it, and check the module they install against it.
+- **PSGallery Release publishes only what matches**: the version it installed must match the checksums in its release notes, and its identity, before anything is published.
+- **[Verifying a Release](./Concepts/VerifyingARelease.md)** shows how to check an installed module against its release, by hand, in four steps.
+
+**Release from the pull request**
+- **The Release Handover**, optional and in beta: a `release` label on a pull request, or a 🚀 on its release comment, runs Build and Release when the pull request merges. It only ever runs a prerelease, the one the Commit Summary recommends. On Azure DevOps, where it's still marked as testing, it's a 🚀 reply by someone who can contribute. Turn it on with `Add-MFProjectWorkflow -Name ReleaseHandover`. See [Releasing from a Pull Request](./tutorials/release-handover.md).
+- **Promote to Stable can publish to PSGallery itself**, with `Update-MFProject -PublishStableToPSGallery $true`. A private repository never does, unless `-AllowPSGalleryPublishForPrivateRepo` says so.
+- **`Update-MFProject -LimitReleasesToBranches main`** stops Build and Release on any other branch, before it installs anything. A dry run still works from any branch.
+- **"No release needed."** `Get-MFProject` and `Invoke-MFPreFlight` say so when nothing since the latest release would go in the release notes, rather than naming a Release choice.
+
+**Decide what a pull request must pass**
+- **The checks are settings**, changed with `Update-MFProject`, not by editing workflows: which runners the tests run on, the coverage targets for the project and for each file, and whether missing one, a lint finding, or a finding from a named rule set fails the check. See [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md).
+- **Test on Windows, macOS and Linux** with `Update-MFProject -PesterAdditionalRunners Windows, macOS`. The Pester comment is posted as the run starts, and fills in each runner's section as it finishes.
+- **Coverage for each file**, in the Pester comment and preflight, with a target of its own.
+- **A pull request can't loosen its own checks.** On a pull request, the workflows read the settings from the branch it merges into.
+- **`Invoke-MFPreFlight` follows the same settings**, so it fails where the pull request would.
+
+**More from preflight**
+- **`Invoke-MFPreFlight -Snapshot`** checks a copy of the project, in a git worktree, so you can keep working, or switch branches, while it runs.
+- **Exceptions**: the suppressions, skipped tests and loosened settings the work adds, listed for review. The Project Rules comment on a pull request starts with the same list.
+- **Audit**: files the build leaves out, files with no test, private functions nothing calls, and commands the code calls that nothing provides. It also names tests many times longer than their code, as a hint.
+- **`-TestScope Changed` and `Affected` check only the changed files against the Project Rules**, and a check with too many findings to list saves them all to a file.
+- See [Checking Your Work with Preflight](./tutorials/preflight.md).
+
+**Eleven more rule sets**
+- **Pitfalls**, **ErrorHygiene** and **Contract**: code that runs but does the wrong thing, errors that go unseen, and functions that surprise their callers.
+- **PesterIntegrity**: tests that pass without checking anything, or check the wrong thing. It's the first rule set to check your `*.Tests.ps1` files.
+- **Compatibility** and **Modernize**: code that `MinimumPsVersion` doesn't have, or has a better way for.
+- **DynamicCode**, **Suppressions** and **Placeholders**: code built or loaded at runtime, suppressions that don't say why, and work left unfinished.
+- **Complexity** and **Verbosity**: long or deeply nested functions, and functions that run without a message for `-Verbose`.
+- **Messages say which fix fits**, written so a person or an AI assistant can act on one without guessing.
+- **`Remove-MFProjectRules`** removes a rule set, leaving any you wrote or changed. Large projects' rule sets run several at once, in about half the time.
+- See [Project Rule Sets](./Concepts/ProjectRuleSets.md).
+
+**For scripts and AI assistants**
+- **`Get-MFVersion`** gives the loaded ModuleForge's version, with its prerelease label, and a list of what it can do, so a script checks for a feature rather than a version number.
+- **`Test-MFCommitMessage -Range main..HEAD`** checks every commit on a branch, and `-AsJson` gives the results as JSON. A `fix` to a function no release has had suggests `feat`.
+- **`Get-MFProject`** adds the git state, the command prefix, the check settings, and whether CI builds with the ModuleForge you have loaded.
+- **`CONVENTIONS.md` says what deserves a test**, and its Project facts list the check settings.
+- See [Working with AI](./working-with-ai.md).
+
+**Templates that leave your changes alone**
+- **`Update-MFProjectTemplate` keeps a file you've changed as it is**, and writes nothing beside it. `-WriteNew` writes ModuleForge's version there as a `.new` file, when you want to compare.
+
+### Upgrading from 1.5
+
+- **Run `Update-MFProjectTemplate`**, then move the ModuleForge pin in `BuildDependencies.psd1` to 1.6.0 or newer. The three jobs come with the new Build and Release template, and the dependency record needs ModuleForge 1.6.0 to build with. With an older pin the run warns, and the manifest has no record.
+- **A customised Build and Release isn't updated**, like any file you've changed. `Update-MFProjectTemplate -WriteNew` writes the new one beside it. Bring your changes across to the new file, rather than the three jobs into yours.
+- **Build tests now run before every release.** Every module in your manifest's `RequiredModules` must be listed in `BuildDependencies.psd1`, as that's what the test job installs. One that isn't fails the run, naming it.
+- **Dependencies must come from the repository their entry names.** A module that has been arriving from another feed stops the run. See [the FAQ](./faq.md#build-and-release-stops-at-a-module-from-another-repository).
+- **Your checks stay as they were** until you set them. A project from before 1.6 tests on Linux, and coverage and findings are advisory, as before. New projects start with coverage at 75% and must pass. See [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md).
+- **`Update-MFProjectTemplate` no longer writes `.new` files** unless you add `-WriteNew`.
+- **PSGallery Release's `release_selector` changed**: `latest-stable`, the default, or `latest-prerelease`. `latest-release` is gone.
+- **Pester 6.3.0 or newer** is needed by the new scripts. New projects pin `[6.3.0, 7.0.0)`.
+- To add new rule sets: `Add-MFProjectRules -RuleSet Pitfalls,ErrorHygiene,Contract`, or any of the others. [Project Rule Sets](./Concepts/ProjectRuleSets.md#at-a-glance) says when each is worth adding.
+- **On Azure DevOps**, the optional Release Handover needs two permissions for the build service. See [the prerequisites](./tutorials/azureDevOps/azureDevOps-preRequisites.md).
+
+---
+
+## 1.5.1 and 1.5.2 (December 2026)
+
+Fixes to 1.5.0. Stable release notes over 2,000 characters are shortened in the manifest, with a link to the full notes, as PSGallery refuses longer ones. The Commit Summary says which Release choice and version a release makes, and names a Next Prerelease before Promote to Stable when something has landed since the last prerelease. The build checks the module's name before it deletes anything, and Docs Update works in a private repository.
+
+---
+
 ## 1.5.0
 
 Released on 10 December 2026, after twenty prereleases. It's about the day-to-day of working on a module, for people and AI assistants alike. Install it with `Install-PSResource ModuleForge`. [Upgrading from 1.4.1](#upgrading-from-141) lists what to change in a project.

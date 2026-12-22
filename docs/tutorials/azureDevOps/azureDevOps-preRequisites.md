@@ -74,7 +74,7 @@ Azure DevOps leaves both unset for the build service, and unset means it can't s
 
 ## A note on which Build Service account
 
-These pages name the project's own account, `{ProjectName} Build Service ({OrganizationName})`. That's the one pipelines run as when the project limits job authorization scope to the current project, which is the default for new projects. If yours doesn't, under **Project settings → Pipelines → Settings**, pipelines run as `Project Collection Build Service ({OrganizationName})` instead, and that's the account to grant.
+These pages name the project's own account, `{ProjectName} Build Service ({OrganizationName})`. That's the one pipelines run as when the project limits job authorization scope to the current project, a setting under **Project settings → Pipelines → Settings**. If yours doesn't, pipelines run as `Project Collection Build Service ({OrganizationName})` instead, and that's the account to grant.
 
 ## A note on Test Plans and code coverage
 

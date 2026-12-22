@@ -18,7 +18,7 @@ ModuleForge scaffolds a production-ready PowerShell module structure - including
 | --- | --- |
 | PowerShell | 7.6+ (the current LTS) |
 | Git | Any recent version |
-| Pester | 6.0+ |
+| Pester | 6.3+ |
 | PSScriptAnalyzer | 1.25+ |
 | Microsoft.PowerShell.PSResourceGet | 1.1.1+ (included with PowerShell 7.6) |
 
@@ -69,7 +69,7 @@ Use `-Scaffold AzureDevOps` for Azure DevOps pipelines, or `-Scaffold GitHub,Azu
 
 The two optional switches:
 
-- **`-ProjectRules`** adds ready-made Project Rules, which check your code against your own standards as well as the default lint: Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform code and secrets. See [Project Rules](./Concepts/ProjectRules.md). `Add-MFProjectRules` adds them later.
+- **`-ProjectRules`** adds ModuleForge's 17 ready-made rule sets, which check what the default lint doesn't: secrets in the code, errors that never reach their `catch`, tests that can't fail, help that's out of date, and more. See [Project Rules](./Concepts/ProjectRules.md), and [Project Rule Sets](./Concepts/ProjectRuleSets.md) for what each one checks. `Add-MFProjectRules` adds them later, all or some.
 - **`-AddConventions`** adds `CONVENTIONS.md` and `AGENTS.md`: the project's rules, and facts ModuleForge keeps up to date, for contributors and AI assistants. See [Working with AI](./working-with-ai.md). `Add-MFConventions` adds them later.
 
 Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0`. Moving a module you already have? See [Bringing an Existing Module to ModuleForge](./tutorials/migrating-existing-module.md).
@@ -99,13 +99,24 @@ MyModule/
 │   ├── resource/           ← non-code files bundled with the module
 │   └── about/en-US/        ← about topics, about_*.help.txt, which Get-Help finds
 ├── scripts/                ← scripts the pipelines run, which you can run locally too
-├── buildTest/              ← tests of the published module, for the optional Build Test
+├── buildTest/              ← tests of the built package, which Build and Release runs before it releases
 ├── BuildDependencies.psd1  ← the module versions your pipelines install
+├── BuildRepositories.psd1  ← where builds may take modules from
 ├── moduleForgeConfig.xml   ← build and publish configuration
 └── .github/workflows/      ← CI/CD workflows (GitHub), or .azuredevops/pipelines/ (Azure DevOps)
 ```
 
-Optional workflows, such as [Build Test](./tutorials/build-test.md), publishing to PSGallery, and the docs site, are turned on by name: `Add-MFProjectWorkflow -Name BuildTest`. `Get-MFProjectTemplate` shows which you have, and whether each file ModuleForge gave you is up to date. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
+Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name BuildTest`:
+
+| Name | Adds |
+| --- | --- |
+| `BuildTest` | [Tests the published module](./tutorials/build-test.md), installed from your feed, after each release |
+| `ProjectRules` | The [Project Rules](./Concepts/ProjectRules.md) check on pull requests. `Add-MFProjectRules` turns it on for you |
+| `ReleaseHandover` | [Releasing from a pull request](./tutorials/release-handover.md): decide on the pull request, and Build and Release runs when it merges |
+| `PSGalleryRelease` | [Publishing to PSGallery](./tutorials/github/psGallery-Release-Workflow.md). GitHub only |
+| `DocsUpdate` | [A documentation site](./tutorials/github/github-tutorial-04-documentation-site.md), generated from your help. GitHub only |
+
+`Get-MFProjectTemplate` shows which you have, and whether each file ModuleForge gave you is up to date. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
 
 **About topics:** a file such as `source/about/en-US/about_MyModule.help.txt` ships with the module, and `Get-Help about_MyModule` shows it, under any language PowerShell runs in. It's a good place for how the module's commands fit together.
 
@@ -127,17 +138,23 @@ flowchart TD
         E --> F[Review and merge]
     end
     subgraph CD
-        F --> G[Run Build and Release\nby hand]
-        G --> H[Module published\nto Artifacts feed]
+        F --> G[Run Build and Release]
+        G --> G1[Build the package]
+        G1 --> G2[Test the package]
+        G2 --> H[Release: tag and publish\nto your package feed]
     end
     H --> B
 ```
 
-The CI pipelines run automatically on every PR. The **Build and Release** step is triggered manually - you decide when a version is ready to ship and what kind of version bump it gets.
+The CI pipelines run automatically on every PR. **Build and Release** is started by hand - you decide when a version is ready to ship and what kind of version bump it gets. It builds the package, tests that package on a fresh machine, and only then tags and publishes it.
+
+**Pester** runs your tests on every PR, and a failing test fails the check. In a new project, so does code coverage below 75%, in total or in any one file. The comment leads with any failed tests and their errors, with the Expected and But was lines, and its badge is about code coverage.
 
 **PSScriptAnalyzer** runs on every PR as a soft gate - it reports findings but does not block a merge. The results are posted as a PR comment, grouped by severity: `Error`, `Warning`, and `Information`. Errors represent genuine problems (undefined variables, syntax issues); Warnings are style and best-practice concerns worth addressing; Information is advisory. The weighting is intentional - not everything flagged demands action, but the highest-severity items are surfaced first so you can prioritise. Treat the report as a code review prompt rather than a hard stop.
 
-The lint workflow also posts a **Commit Summary**: how many of the pull request's commits have each prefix, any with no prefix the project knows, to check, and a preview of the release notes they'll make. The **Pester** comment leads with any failed tests and their errors, with the Expected and But was lines, and its badge is about code coverage.
+The lint workflow also posts a **Commit Summary**: how many of the pull request's commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of the release notes they'll make.
+
+Which of these fail a pull request is yours to set: the coverage targets, whether lint findings fail, and which Project Rules do. See [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md).
 
 ---
 
@@ -212,7 +229,7 @@ Or every test, with code coverage, exactly as the pull request pipeline does:
 
 The scaffold added `scripts/Invoke-MFPester.ps1` to your project. It finds every `*.Tests.ps1` under `source/` (plus a root `tests/` folder if you have one) and runs them with coverage. On Constrained Language Mode systems, add `-SkipCodeCoverage`, as coverage can't be measured there.
 
-While you work, `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, plus lint and Project Rules.
+While you work, `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed and for everything that uses them, plus lint and Project Rules.
 
 ### 2. Try it
 
@@ -237,27 +254,30 @@ git commit -m "feat(Get-Greeting): greets someone by name, or the world"
 ### 4. Check everything the pipelines will
 
 ```powershell
-Invoke-MFPreFlight
+Invoke-MFPreFlight -Snapshot
 ```
 
-It runs each check in a new process, so nothing loaded in your session can change the result. A progress bar shows which check it's on. For a project that has released `1.0.0`, it looks something like this:
+It runs each check in a new process, so nothing loaded in your session can change the result. With `-Snapshot` it checks a copy of your project, so you can keep working while it runs. A progress bar shows which check it's on. For a project that has released `1.0.0`, it looks something like this:
 
 ```text
 Step         Status   Duration Summary
 ----         ------   -------- -------
-ModuleForge  Passed   00:00:00 1.5.0, in the [1.5.0, 2.0.0) BuildDependencies.psd1 pins for CI
+Snapshot     Passed   00:00:01 Checking a snapshot of 4c1e2ab on feature/get-greeting, with 0 uncommitted files copied and 0 removed
+ModuleForge  Passed   00:00:00 1.6.0, in BuildDependencies.psd1's [1.6.0, 2.0.0) pin for CI. PSGallery has nothing newer
 Templates    Passed   00:00:00 14 current, 0 changed by you
 Commits      Passed   00:00:00 2 commits since it left main, each with a prefix this project knows
-Tests        Passed   00:00:09 12 passed, 0 failed, coverage 94%
+Tests        Passed   00:00:09 12 passed, 0 failed, coverage 94% against 75%. Files average 94%, 0 below 75%
 Lint         Passed   00:00:04 0 errors, 0 warnings, 0 information, in 3 files
 ProjectRules Passed   00:00:05 HelpExamples Clean, NestedFunctions Clean
+Exceptions   Passed   00:00:01 No new suppressions, skipped tests or loosened checks since it left main
+Audit        Passed   00:00:01 Nothing left out of the build, every file has a test, every private function is called, and every command called is provided
 Build        Passed   00:00:03 0.0.0-zprev002
 BuildTest    Passed   00:00:03 8 passed, 0 failed, against 0.0.0-zprev002
 NextRelease  Passed   00:00:00 New Prerelease Series: minor. 1 new feature since v1.0.0
 ReleaseNotes Passed   00:00:00 Prerelease Change Log since v1.0.0: 1 entries
 ```
 
-Fix anything Failed. Warning and Findings are advice. NextRelease says which **Release** choice to make when you run Build and Release, and ReleaseNotes previews what the notes will say. `Get-MFProject` shows where the project stands in about a second, without running anything.
+Fix anything **Failed**: the pull request's check would fail too. **Findings** and **Warning** are things to read and decide on. NextRelease says which **Release** choice to make when you run Build and Release, and ReleaseNotes previews what the notes will say. [Checking Your Work with Preflight](./tutorials/preflight.md) explains each check. `Get-MFProject` shows where the project stands in about a second, without running anything.
 
 > Looking for a house style for the code inside your functions? The [PowerShell Style Recommendations](./Concepts/PowerShellStyle.md) page collects a set of optional, non-binding conventions (quoting, collections, function shape, cross-platform habits) you can adopt as a starting point.
 
@@ -267,7 +287,11 @@ Fix anything Failed. Warning and Findings are advice. NextRelease says which **R
 git push -u origin feature/get-greeting
 ```
 
-Open a pull request on GitHub or Azure DevOps, and fill in its template. The Pester and lint workflows run on it, and post their results as comments. Once they pass, merge it, then run the **Build and Release** workflow by hand, leaving **Release** at **Next Prerelease**. Your module is published to your package feed as `1.0.0-prev001`. The [tutorials](./tutorials/) walk through this with screenshots, and [Making the Most of Releases](./tutorials/releases.md) explains what to choose from then on.
+Open a pull request on GitHub or Azure DevOps, and fill in its template. The Pester and lint workflows run on it, and post their results as comments. Once they pass, merge it, then run the **Build and Release** workflow by hand, leaving **Release** at **Next Prerelease**.
+
+The run has three jobs. **Build** makes the package. **Test** installs that package on a fresh machine and runs your `buildTest/` tests against it. **Release** tags the commit and publishes, once the tests pass. Your module is then on your package feed as `1.0.0-prev001`.
+
+The [tutorials](./tutorials/) walk through this with screenshots, and [Making the Most of Releases](./tutorials/releases.md) explains what to choose from then on.
 
 ---
 
@@ -280,6 +304,10 @@ Open a pull request on GitHub or Azure DevOps, and fill in its template. The Pes
 | Advanced features - enums, classes, private functions | [AstroCmdlets: An Advanced Tutorial](./tutorials/github/github-tutorial-02-full-ModuleForge-Featureset.md) |
 | Azure DevOps setup | [Azure DevOps Tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) |
 | Your release rhythm, in practice | [Making the Most of Releases](./tutorials/releases.md) |
+| Checking a change before a pull request | [Checking Your Work with Preflight](./tutorials/preflight.md) |
+| Choosing what fails a pull request | [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md) |
+| Releasing when a pull request merges | [Releasing from a Pull Request](./tutorials/release-handover.md) |
+| What happens inside a release | [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md) |
 | Working with an AI assistant | [Working with AI](./working-with-ai.md) |
 | Keeping workflows and scripts up to date | [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md) |
 | Choosing version and release options | [Build and Release Guide](./build-and-release.md) |

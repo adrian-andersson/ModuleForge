@@ -70,7 +70,7 @@ Get-MFNextSemver -PrereleaseLabel 'beta' ...
 
 Keep the label **lowercase** - the PSResourceGet bug with uppercase labels will cause silent failures on some feeds.
 
-Editing the workflow means `Get-MFProjectTemplate` reports it as changed by you, so `Update-MFProjectTemplate` leaves it alone and writes ModuleForge's newer version beside it as a `.new` file. Bring your change across to each new version by hand.
+Editing the workflow means `Get-MFProjectTemplate` reports it as changed by you, so `Update-MFProjectTemplate` leaves it alone. When ModuleForge has a newer version, `Update-MFProjectTemplate -WriteNew` writes it beside yours as a `.new` file, and you bring your change across by hand.
 
 ---
 
@@ -92,7 +92,20 @@ Added Get-Thing                     ← NOT recognised (no prefix)
 Update-MFProject -ChangeLogTypes @{ ci = $true }
 ```
 
-`Invoke-MFPreFlight`'s Commits check names any commit that won't be in the notes, before you merge. See [Commit Prefixes](./commit-prefixes.md) for the full prefix reference.
+`Invoke-MFPreFlight`'s Commits check names any commit that won't be in the notes, before you merge, and `Test-MFCommitMessage -Range main..HEAD` checks a branch's commits by themselves. See [Commit Prefixes](./commit-prefixes.md) for the full prefix reference.
+
+---
+
+### Build and Release says my branch can't release
+
+The project's `LimitReleasesToBranches` setting names the branches a release may be built from, and the run was started on another one. It stops before anything is installed or built, so no version number is used up. Run it from a branch the setting names, or change the setting:
+
+```powershell
+(Get-MFProject).LimitReleasesToBranches            # what it allows now
+Update-MFProject -LimitReleasesToBranches main     # only main
+```
+
+Names are matched with their case, and a `*` matches any run of characters, such as `release/*`. A dry run skips the check, as it releases nothing. A project made before ModuleForge 1.6 has no such setting, and builds from any branch until you add one.
 
 ---
 
@@ -112,7 +125,16 @@ It 'Does something Windows-specific' -Skip:($IsLinux -or $IsMacOS) {
 
 This lets the CI run on Linux while skipping tests that require Windows APIs, which keeps coverage reporting accurate and avoids false failures.
 
-**If the build itself requires Windows** (rare - usually only if source files contain Windows-only syntax that PowerShell 7 on Linux rejects during parsing), update `runs-on` in each workflow in your `.github/workflows/` folder, such as `pesterTest.yml`, `buildandrelease.yml` and `scriptAnalyzerLintReport.yml`:
+**To run the tests on Windows**, there's nothing to edit. Since ModuleForge 1.6, the runners are settings:
+
+```powershell
+Update-MFProject -PesterCoverageRunner Windows            # every test, and coverage, on Windows
+Update-MFProject -PesterAdditionalRunners Windows, macOS  # or keep Linux, and run them there as well
+```
+
+See [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md#tests).
+
+**If the build itself requires Windows** (rare - usually only if source files contain Windows-only syntax that PowerShell 7 on Linux rejects during parsing), update `runs-on` in the other workflows in your `.github/workflows/` folder, such as `buildandrelease.yml` and `scriptAnalyzerLintReport.yml`:
 
 ```yaml
 runs-on: windows-latest
@@ -132,21 +154,13 @@ It can. **PowerShell 7.6 is only needed where ModuleForge runs**: your machine, 
 
 1. **Let 5.1 import it.** The manifest's `PowerShellVersion` is 7.6 by default. Lower it with `Update-MFProject -MinimumPsVersion 5.1`, or `New-MFProject -MinimumPsVersion 5.1` for a new project.
 2. **Tests still run in PowerShell 7**, with Pester 6, as before. They check what your code does, but not that it runs in 5.1. If it has Windows-only code, run the workflows on Windows, as [above](#my-module-is-windows-only-and-wont-build-on-ubuntu). A Windows runner's `shell: pwsh` is still PowerShell 7.
-3. **Catch what 5.1 doesn't have with PSScriptAnalyzer's compatibility rules**: syntax such as `??`, and commands and .NET types added since. Add them as a [Project Rules](./Concepts/ProjectRules.md) settings file of your own, such as `PSScriptAnalyzer/WindowsPowerShell.psd1`, and they run on every pull request:
+3. **Catch what 5.1 doesn't have with the Compatibility rule set**: syntax such as `??`, and commands and .NET types added since. It runs PSScriptAnalyzer's compatibility rules on every pull request, against the version `MinimumPsVersion` names, so there are no target versions to set:
 
 ```powershell
-@{
-    IncludeRules = @('PSUseCompatibleSyntax','PSUseCompatibleCommands','PSUseCompatibleTypes')
-    Rules = @{
-        PSUseCompatibleSyntax = @{ Enable = $true; TargetVersions = @('5.1') }
-        #Windows PowerShell 5.1 on Windows Server 2019. PSScriptAnalyzer's compatibility_profiles folder lists the others
-        PSUseCompatibleCommands = @{ Enable = $true; TargetProfiles = @('win-8_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework') }
-        PSUseCompatibleTypes = @{ Enable = $true; TargetProfiles = @('win-8_x64_10.0.17763.0_5.1.17763.316_x64_4.0.30319.42000_framework') }
-    }
-}
+Add-MFProjectRules -RuleSet Compatibility
 ```
 
-ModuleForge doesn't include this rule set: which versions and platforms to check is your module's choice, and Project Rules is built for rule sets of your own.
+To check against other versions or platforms as well, give a rule its own `TargetVersions` or `TargetProfiles` in `PSScriptAnalyzer/compatibility.psd1`, and those are used instead. See [Project Rule Sets](./Concepts/ProjectRuleSets.md#compatibility). The rule set came with ModuleForge 1.6. Before it, the same rules went in a settings file of your own.
 
 ---
 
@@ -162,6 +176,36 @@ Merging several pull requests before one Build and Release is fine: the newest m
 Azure DevOps has no such step in Build and Release. Use a branch policy that requires the Pester pipeline to pass before a pull request merges.
 
 > Before ModuleForge 1.5, the check looked at the newest Pester run and the two newest commits on `main`, so merging more than one pull request, or a Pester run on another branch, could stop it. [Update your workflows](./tutorials/updating-scaffold.md) for the new check.
+
+---
+
+### Build and Release's Test job failed, and nothing was released
+
+That's what it's for. Since ModuleForge 1.6, Build and Release builds the package in one job, tests it in a second, and releases it in a third, which only runs when the test job passes. So no tag, release or package exists, and no version number was used. The test job's log says which check failed:
+
+| The step that failed | Its error | What happened | What to do |
+| --- | --- | --- | --- |
+| Check the package | *has SHA-256 … but the build job handed over …* | The package the test job received isn't the one the build job made | Run Build and Release again. If it repeats, treat it as an incident: see [Verifying a Release](./Concepts/VerifyingARelease.md#for-an-incident) |
+| Save dependencies | *What was saved here isn't what … was built with* | A module saved for the test differs from the one the manifest records: another version, other content, or from another repository | A feed served something else between the two jobs. Check the feed, then run again |
+| Build test | *Build test: … failed against …* | The built module doesn't do what `buildTest/` expects, such as a command that isn't exported | Fix it and merge. `Invoke-MFPreFlight` runs the same tests before you push |
+
+A difference in a build tool, such as Pester, is a warning in the Save dependencies step, not a failure.
+
+See [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md) for what each job does, and [Testing the Published Module](./tutorials/build-test.md) for the build tests.
+
+---
+
+### Build and Release stops at a module from another repository
+
+Since ModuleForge 1.6, Build and Release saves what your module depends on into a folder of the run's own, then checks where each module came from. It stops, naming the module, when:
+
+- **A listed module came from another repository than its entry names.** Correct `Repository` in `BuildDependencies.psd1`, or find out why the feed it names didn't supply it.
+- **A dependency of a listed module came from another repository than that module.** If that's on purpose, list the dependency in `BuildDependencies.psd1` with its own `Repository`, so it's a choice the project has written down.
+- **A module is there that the project doesn't list and nothing needs.**
+
+That's the check that catches a public module with the same name as a private one. A repository the project's policy doesn't allow stops the run earlier, before anything installs: `(Get-MFProject).Repositories` lists the policy, the feeds and any problems.
+
+`Install-MFProjectDependency` runs the same check on your own machine, so you can find it before the pipeline does. See [Where Builds Take Modules From](./Concepts/RepositoryPolicy.md).
 
 ---
 
@@ -187,7 +231,9 @@ The Pester pipeline couldn't publish code coverage to the run's Code Coverage ta
 
 Edit the relevant workflow YAML in `.github/workflows/`, or `.azuredevops/pipelines/`, directly. The scaffolded files are a starting point - they are yours to modify. Add steps before or after the existing ones as needed.
 
-ModuleForge notices: `Get-MFProjectTemplate` reports the file as changed by you, and `Update-MFProjectTemplate` never overwrites it. When ModuleForge has a newer version, it's written beside yours as a `.new` file, for you to bring across what you want. Keeping your changes few, and together, makes that quicker. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
+ModuleForge notices: `Get-MFProjectTemplate` reports the file as changed by you, and `Update-MFProjectTemplate` never overwrites it. When ModuleForge has a newer version, `Update-MFProjectTemplate -WriteNew` writes it beside yours as a `.new` file, for you to bring across what you want. Keeping your changes few, and together, makes that quicker. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
+
+Build and Release's three jobs depend on each other: the test and release jobs only accept the package the build job made. Before changing that workflow, read [If you change the workflow](./Concepts/HowAReleaseIsBuilt.md#if-you-change-the-workflow).
 
 If your addition would benefit other ModuleForge users, consider [contributing it](https://github.com/adrian-andersson/ModuleForge/blob/main/CONTRIBUTING.md).
 
@@ -205,7 +251,7 @@ Update-MFProjectTemplate -WhatIf      # what an update would do
 Update-MFProjectTemplate              # update it
 ```
 
-`Update-MFProjectTemplate` replaces files that are unchanged from an earlier ModuleForge, adds missing ones, and leaves a file you've changed alone, writing ModuleForge's new version beside it as a `.new` file, for you to bring across what you want. It never changes `BuildDependencies.psd1`, so move its ModuleForge pin yourself.
+`Update-MFProjectTemplate` replaces files that are unchanged from an earlier ModuleForge, adds missing ones, and leaves a file you've changed alone. Add `-WriteNew` to write ModuleForge's new version beside each of those as a `.new` file, for you to bring across what you want. It never changes `BuildDependencies.psd1`, so move its ModuleForge pin yourself.
 
 [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md) walks through it.
 
@@ -254,6 +300,32 @@ Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
 ```
 
 Run the full preflight before you open the pull request, as that's what the pipelines will run.
+
+---
+
+### Can I keep working while Invoke-MFPreFlight runs?
+
+With `-Snapshot`, from ModuleForge 1.6, yes:
+
+```powershell
+Invoke-MFPreFlight -Snapshot
+```
+
+It copies the project as it is when it starts, uncommitted changes included, into a git worktree, and checks the copy. So you can edit, stash or switch branches while it runs. Its first result names the commit and the files it copied, as the result is for that state, not for anything changed since. `Invoke-MFPreFlight -RemoveSnapshots` clears any copies a stopped run left behind.
+
+Without `-Snapshot`, a run reads the working tree as it goes, so a change made halfway through gives a result for neither state. See [Checking Your Work with Preflight](./tutorials/preflight.md).
+
+---
+
+### Tests pass on my machine, and fail in the pipeline with a missing or different module
+
+Your machine has every module you've ever installed. A runner has only what the project lists. To test against what the pipelines use:
+
+```powershell
+Install-MFProjectDependency
+```
+
+It saves the modules `BuildDependencies.psd1` lists, at their pinned versions and from the repositories it names, into a folder of the project's own, and puts that folder first on this session's `PSModulePath`. Tests run in that session then import what the project pins, not whatever else is installed. `(Get-MFProject).Dependencies` shows each pin and whether this machine has it. See [Where Builds Take Modules From](./Concepts/RepositoryPolicy.md#saving-dependencies-on-your-own-machine).
 
 See [`Invoke-MFBuildPreRelease`](./functions/Invoke-MFBuildPreRelease.md) and [`Build-MFProject`](./functions/Build-MFProject.md) for full parameter references.
 
@@ -417,4 +489,6 @@ If your addition is generic enough to be useful to other ModuleForge users, cons
 
 ### I hit a bug, have an issue, or want to request a feature
 
-[Open an issue on GitHub](https://github.com/adrian-andersson/ModuleForge/issues). Include the ModuleForge version (`(Get-Module ModuleForge).Version`), the PowerShell version (`$PSVersionTable`), and enough context to reproduce the problem.
+[Open an issue on GitHub](https://github.com/adrian-andersson/ModuleForge/issues). Include the ModuleForge version, the PowerShell version (`$PSVersionTable`), and enough context to reproduce the problem.
+
+`(Get-MFVersion).Version` gives the version with its prerelease label, such as `1.6.0-prev018`, which `Get-Module` leaves out. Before ModuleForge 1.6, use `Get-Module ModuleForge | Select-Object Version, @{ n = 'Prerelease'; e = { $_.PrivateData.PSData.Prerelease } }`.
