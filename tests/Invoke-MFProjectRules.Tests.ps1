@@ -232,6 +232,18 @@ Describe 'Invoke-MFProjectRules scanning' {
         }
         ((Invoke-TestProject $project).RuleSets.Findings | Where-Object { $_.ScriptName -eq 'Get-Other.ps1' }).Line | Should -Be @(1,2,3)
     }
+    It 'Should list findings on one line in column order, the same every run' {
+        #PSScriptAnalyzer runs its rules at once, so without a column these two come back in either order
+        $settings = "@{ IncludeRules = @('PSAvoidUsingCmdletAliases','PSUseConstrainedLanguageMode'); Rules = @{ PSUseConstrainedLanguageMode = @{ Enable = `$true } } }"
+        $project = New-TestProject @{
+            'PSScriptAnalyzer/mixed.psd1' = $settings
+            'source/functions/Get-Other.ps1' = 'gci; [PSCustomObject]@{a=1}; gci; [PSCustomObject]@{a=2}; gci'
+        }
+        foreach($attempt in 1..3)
+        {
+            ((Invoke-TestProject $project).RuleSets.Findings | Where-Object { $_.ScriptName -eq 'Get-Other.ps1' }).Column | Should -Be @(1,6,30,35,59)
+        }
+    }
     It 'Should say how many files it checked' {
         $project = New-TestProject @{
             'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule
@@ -271,6 +283,105 @@ Describe 'Invoke-MFProjectRules scanning' {
             'source/classes/.gitignore' = ''
         }
         (Invoke-TestProject $project).RuleSets.Status | Should -Be 'Findings'
+    }
+}
+
+Describe 'Invoke-MFProjectRules several rule sets at once' {
+    BeforeAll{
+        $realStartJob = Get-Command -Name 'Microsoft.PowerShell.Core\Start-Job'
+        #Every kind of rule set, over findings that share a line, a finding that spans lines, and a class another file defines
+        $atOnceProject = New-TestProject @{
+            'PSScriptAnalyzer/clm.psd1' = $clmSettings
+            'PSScriptAnalyzer/mixed.psd1' = "@{ IncludeRules = @('PSAvoidUsingCmdletAliases','PSUseConstrainedLanguageMode'); Rules = @{ PSUseConstrainedLanguageMode = @{ Enable = `$true } } }"
+            'PSScriptAnalyzer/typo.psd1' = "@{ IncludeRules = @('PSNotARule') }"
+            'PSScriptAnalyzer/rules/MyRules/MyRules.psm1' = $customRule
+            'PSScriptAnalyzer/rules/Throws/Throws.psm1' = $throwingRule
+            'PSScriptAnalyzer/rules/Broken/Broken.psm1' = 'function Measure-Bad { this is { broken'
+            'source/functions/Get-Other.ps1' = "[PSCustomObject]@{a=1}; gci; Get-Foo`ngci`nGet-Foo -Name 1`n[PSCustomObject]@{`n    a = 2`n}"
+            'source/classes/BaseThing.ps1' = 'class BaseThing { [string]$Name }'
+            'source/classes/ChildThing.ps1' = 'class ChildThing : BaseThing { [int]$Size }'
+        }
+        function Invoke-AtOnce
+        {
+            #The result, and the lines it printed, in the order it printed them
+            PARAM([int]$Limit)
+            $output = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit $Limit 6>&1
+            @{
+                Result = $output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
+                Printed = @($output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] } | ForEach-Object { "$_" })
+            }
+        }
+        #Everything a caller can read from a finding, as text
+        function Get-FindingText
+        {
+            PARAM([object]$Result)
+            foreach($ruleSet in $Result.RuleSets)
+            {
+                foreach($finding in $ruleSet.Findings)
+                {
+                    @(
+                        $ruleSet.Name, $finding.GetType().FullName, $finding.RuleName, $finding.Severity, $finding.ScriptPath, $finding.ScriptName
+                        $finding.Line, $finding.Column, $finding.Message, $finding.Extent.Text
+                        $finding.Extent.StartLineNumber, $finding.Extent.StartColumnNumber, $finding.Extent.EndLineNumber, $finding.Extent.EndColumnNumber
+                        @($finding.SuggestedCorrections | ForEach-Object { "$($_.StartLineNumber):$($_.StartColumnNumber)-$($_.EndLineNumber):$($_.EndColumnNumber) $($_.Text) $($_.Description)" }) -join ';'
+                    ) -join '|'
+                }
+            }
+        }
+        $oneByOne = Invoke-AtOnce -Limit 1
+        $together = Invoke-AtOnce -Limit 3
+    }
+    It 'Should give each rule set the same status and detail as one after another' {
+        $together.Result.RuleSets.Name | Should -Be $oneByOne.Result.RuleSets.Name
+        $together.Result.RuleSets.Status | Should -Be $oneByOne.Result.RuleSets.Status
+        $together.Result.RuleSets.Detail | Should -Be $oneByOne.Result.RuleSets.Detail
+        #Not all Clean, which two empty runs would also be
+        $together.Result.RuleSets.Status | Sort-Object -Unique | Should -Be @('Failed','Findings','NotRun')
+    }
+    It 'Should give the same findings, in the same order, with the same text and position' {
+        $expected = @(Get-FindingText $oneByOne.Result)
+        $expected.Count | Should -BeGreaterThan 6
+        @(Get-FindingText $together.Result) | Should -Be $expected
+    }
+    It 'Should keep the whole text of a finding that spans lines' {
+        $spanning = $together.Result.RuleSets.Where{ $_.Name -eq 'clm' }.Findings | Where-Object { $_.Extent.EndLineNumber -gt $_.Extent.StartLineNumber }
+        $spanning.Extent.Text | Should -Match '^\[PSCustomObject\]@\{\r?\n\s+a = 2\r?\n\}$'
+    }
+    It 'Should keep a finding''s suggested correction' {
+        $alias = $together.Result.RuleSets.Where{ $_.Name -eq 'mixed' }.Findings | Where-Object { $_.RuleName -eq 'PSAvoidUsingCmdletAliases' } | Select-Object -First 1
+        $alias.SuggestedCorrections.Text | Should -Be 'Get-ChildItem'
+    }
+    It 'Should still leave out parser notes about classes in other files' {
+        $together.Result.RuleSets.Findings.RuleName | Should -Not -Contain 'TypeNotFound'
+    }
+    It 'Should write the same report and print the same lines in the same order' {
+        $together.Result.Report | Should -Be $oneByOne.Result.Report
+        $together.Printed | Should -Be $oneByOne.Printed
+        $together.Printed.Count | Should -BeGreaterThan 6
+    }
+    It 'Should start a process for each rule set, and none with -ThrottleLimit 1' {
+        Mock Start-Job { & $realStartJob @PesterBoundParameters }
+        $null = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 2 -InformationAction SilentlyContinue
+        Should -Invoke Start-Job -Times 5 -Exactly
+        $null = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 1 -InformationAction SilentlyContinue
+        Should -Invoke Start-Job -Times 5 -Exactly
+    }
+    It 'Should run them one after another without being asked, in a project this small' {
+        Mock Start-Job { & $realStartJob @PesterBoundParameters }
+        $result = & $scriptPath -ProjectPath $atOnceProject -InformationAction SilentlyContinue
+        Should -Invoke Start-Job -Times 0 -Exactly
+        @(Get-FindingText $result) | Should -Be @(Get-FindingText $oneByOne.Result)
+    }
+    It 'Should run a rule set here when a process for it can''t start' {
+        Mock Start-Job { throw 'no more processes' }
+        $result = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 2 -InformationAction SilentlyContinue
+        $result.RuleSets.Status | Should -Be $oneByOne.Result.RuleSets.Status
+        @(Get-FindingText $result) | Should -Be @(Get-FindingText $oneByOne.Result)
+    }
+    It 'Should run a rule set here when its process gives no result' {
+        Mock Start-Job { & $realStartJob -ScriptBlock { 'not a result' } }
+        $result = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 2 -InformationAction SilentlyContinue
+        @(Get-FindingText $result) | Should -Be @(Get-FindingText $oneByOne.Result)
     }
 }
 
