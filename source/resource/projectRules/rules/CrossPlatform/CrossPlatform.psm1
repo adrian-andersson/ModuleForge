@@ -168,7 +168,10 @@ function Test-MFCrossPlatformRegexContext
 
 function Get-MFCrossPlatformProjectName
 {
-    #Every file and folder name in the project the file belongs to, by lower-case name, or nothing outside a project
+    #Every file and folder name in the project the file belongs to, by lower-case name, or nothing outside a project.
+    #For the module's own code, not what's inside the folders the build reads code from, such as source/functions/lists,
+    #as the build puts their code into the .psm1, so they aren't there when the module runs. A test or a script, which
+    #reads source files by path, gets every name
     [CmdletBinding()]
     [OutputType([hashtable])]
     PARAM([string]$File)
@@ -176,10 +179,14 @@ function Get-MFCrossPlatformProjectName
     $folder = Split-Path -Path $File -Parent
     while($folder -and !(Test-Path -LiteralPath (Join-Path $folder 'moduleForgeConfig.xml'))){ $folder = Split-Path -Path $folder -Parent }
     if(!$folder){ return }
+    #A path inside one of the folders the build reads code from, from the project root
+    $inCode = { param([string]$Path) $Path.Substring($folder.Length).TrimStart('\', '/') -match '^source[\\/](functions|public|private|classes|enums|validationClasses)[\\/].' }
     $listed = $null
-    if(!$script:MFProjectNames.TryGetValue($folder, [ref]$listed) -or ([DateTime]::UtcNow - $listed.At) -gt $script:MFProjectNamesLifetime)
+    #An entry from before the module's own names were kept apart, from a copy loaded earlier at this path, is listed again
+    if(!$script:MFProjectNames.TryGetValue($folder, [ref]$listed) -or !$listed.ContainsKey('Runtime') -or ([DateTime]::UtcNow - $listed.At) -gt $script:MFProjectNamesLifetime)
     {
         $names = @{}
+        $runtime = @{}
         $skip = '.git','build','node_modules'
         $pending = [System.Collections.Generic.Queue[string]]::new()
         $pending.Enqueue($folder)
@@ -189,15 +196,19 @@ function Get-MFCrossPlatformProjectName
             {
                 if($child.PSIsContainer -and $child.Name -in $skip){ continue }
                 $key = $child.Name.ToLowerInvariant()
-                if(!$names.ContainsKey($key)){ $names[$key] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal) }
-                $null = $names[$key].Add($child.Name)
+                $lists = @($names) + @(if(!(& $inCode $child.FullName)){ $runtime })
+                foreach($list in $lists)
+                {
+                    if(!$list.ContainsKey($key)){ $list[$key] = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal) }
+                    $null = $list[$key].Add($child.Name)
+                }
                 if($child.PSIsContainer){ $pending.Enqueue($child.FullName) }
             }
         }
-        $listed = @{ Names = $names; At = [DateTime]::UtcNow }
+        $listed = @{ Names = $names; Runtime = $runtime; At = [DateTime]::UtcNow }
         $script:MFProjectNames[$folder] = $listed
     }
-    $listed.Names
+    if((& $inCode $File) -and $File -notlike '*.Tests.ps1'){ $listed.Runtime }else{ $listed.Names }
 }
 
 function Get-MFCrossPlatformFinding

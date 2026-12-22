@@ -485,6 +485,20 @@ $ab = $env:WINDIR
     It 'Should not take a web address for a path, though its folders look like the project''s' {
         & $findingFor '$webAddress = ' | Should -BeNullOrEmpty
     }
+    It 'Should leave the folders the build reads code from out for the module''s code, and keep them for its tests' {
+        #A project of its own, as each project's names are kept for a minute
+        $areas = New-TestProject -Name 'crossPlatformAreas' -Folders 'source/functions/lists', 'source/resource/Templates'
+        Add-MFProjectRules -ModulePath $areas -RuleSet CrossPlatform
+        $code = Join-Path $areas 'source/functions/lists/Get-List.ps1'
+        Set-Content -LiteralPath $code -Value "function Get-List { Join-Path `$HOME 'Lists'; Join-Path `$PSScriptRoot 'templates' }"
+        $test = Join-Path $areas 'source/functions/lists/Get-List.Tests.ps1'
+        Set-Content -LiteralPath $test -Value "Describe 'Get-List' { BeforeAll { . (Join-Path `$PSScriptRoot '../Lists/Get-List.ps1') } }"
+        $rules = Join-Path $areas 'PSScriptAnalyzer/rules/CrossPlatform'
+        $inCode = @(Invoke-ScriptAnalyzer -Path $code -CustomRulePath $rules -IncludeRule 'Measure-MFCrossPlatformFileNameCase')
+        $inCode.Message | Should -Be "'templates' is 'Templates' in the project. File names are case-sensitive on Linux, so it won't be found there. Match the case"
+        $inTest = @(Invoke-ScriptAnalyzer -Path $test -CustomRulePath $rules -IncludeRule 'Measure-MFCrossPlatformFileNameCase')
+        $inTest.Message | Should -Be "'Lists' is 'lists' in the project. File names are case-sensitive on Linux, so it won't be found there. Match the case"
+    }
     It 'Should not report a check the function suppresses, and still report the others' {
         & $findingFor '$t = ' | Should -BeNullOrEmpty
         & $reportFor 'Get-HotFix' | Should -Be 'Command:Warning'
