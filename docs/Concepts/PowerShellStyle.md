@@ -30,7 +30,7 @@ Stay inside the left column and your module builds. The right column is where th
 
 ## Pester and Code Coverage
 
-You should aim for a high level of Code Coverage for your exported and private functions. It will save you from regression problems and from accidentally adding bugs to existing code. If you have a good habit of writing defensible code (Errors and Warnings that are unlikely to ever surface but exist for those edge cases), you may struggle to achieve perfect code-coverage, which is why Code Coverage itself is a soft-fail advisory, vs the tests being a hard-fail gate.
+You should aim for a high level of Code Coverage for your exported and private functions. It will save you from regression problems and from accidentally adding bugs to existing code. If you have a good habit of writing defensible code (Errors and Warnings that are unlikely to ever surface but exist for those edge cases), you may struggle to achieve perfect code-coverage. That is why the coverage target is a setting, not a fixed rule: a new project asks for 75%, not 100%, and you can raise it, lower it, or make it advice rather than a gate, while a failing test always fails the check. See [Deciding What a Pull Request Must Pass](../tutorials/pull-request-checks.md).
 
 See [Writing Pester Tests](./Pester.md) for more details.
 
@@ -123,7 +123,7 @@ Assume your module may run on Windows, Linux, and macOS unless you have a specif
 - Call executables without an extension (`git`, not `git.exe`).
 - Keep hashtable key casing consistent. It does not matter on Windows but can bite you on case-sensitive filesystems.
 
-The CI workflows ModuleForge scaffolds run on `ubuntu-latest` by default, so cross-platform habits pay off immediately, see the [FAQ entry on Windows-only modules](../faq.md) if you hit a platform-specific wall.
+The CI workflows ModuleForge scaffolds run on `ubuntu-latest` by default, so cross-platform habits pay off immediately, see the [FAQ entry on Windows-only modules](../faq.md) if you hit a platform-specific wall. A setting runs your tests on Windows and macOS too, and the CrossPlatform [rule set](./ProjectRuleSets.md#crossplatform) flags most of these habits before a runner has to.
 
 ---
 
@@ -217,4 +217,5 @@ And to be clear one last time: this entire page is a recommendation. Your module
 - [Writing Pester Tests](./Pester.md) - the testing conventions ModuleForge does expect
 - [Classes, Enums and Validators](./Classes_Enums_And_Validators.md) - load-order and scoping rules that genuinely affect compilation
 - [Commit Strategy and PR Process](./CommitStrategy_And_PRProcess.md) - how PSScriptAnalyzer fits into the PR flow
+- [Project Rule Sets](./ProjectRuleSets.md) - many of the habits on this page as rules, checked on every pull request, for the ones you choose to adopt
 - [Getting Started](../getting-started.md) - the source folder layout and file-placement rules

@@ -13,6 +13,8 @@ A well-prefixed commit history produces accurate, zero-effort release notes on e
 > **Quick reference in your terminal:** run `Get-MFGitPrefixHelp` for the prefixes, an example of each, and the common gotchas. `Get-MFGitPrefixHelp -Section Gotchas` shows just the gotchas.
 >
 > **Check a message before you commit:** `Test-MFCommitMessage 'feat(Get-Thing): adds -Force'` says whether the release notes will list it, and under which heading, or why not, with a fix.
+>
+> **Check a branch before you push:** `Test-MFCommitMessage -Range main..HEAD` checks every commit on it. See [Checking before you push](./Concepts/CommitStrategy_And_PRProcess.md#checking-before-you-push).
 
 ---
 
@@ -31,7 +33,7 @@ A well-prefixed commit history produces accurate, zero-effort release notes on e
 
 `chore`, `ci` and `test` are known, but left out of the release notes by default, to keep them about what changed in the module. Each project can change that: list any of them, leave out any of the others, or add prefixes of its own. See [Choosing the prefixes for your project](#choosing-the-prefixes-for-your-project) below.
 
-The **Type of change** column matches the pull request template. Any other prefix, such as `feature:` or `bugfix:`, is dropped from the changelog without a warning. `Get-MFGitPrefixHelp` shows this table, as your project has it, and the other gotchas, from the command line.
+The **Type of change** column matches the pull request template, and the pull request's Commit Summary counts your commits by it. Any other prefix, such as `feature:` or `bugfix:`, is dropped from the changelog without a warning. `Get-MFGitPrefixHelp` shows this table, as your project has it, and the other gotchas, from the command line.
 
 ---
 
@@ -78,6 +80,8 @@ fix(Get-MFGitChangeLog): returns an empty changelog for a repository with no com
 ```
 
 Appears under **Bug Fixes** in the changelog. A Fix: it goes in the next prerelease.
+
+**Is it a `fix`, or part of a `feat`?** A fix is for something a release has had. If the function was only added on this branch, or since the last release, nobody reading the notes ever had the bug, and a Bug Fixes line would describe repairing something they never saw. Commit it as part of the `feat` that adds the function. `Test-MFCommitMessage` suggests `feat` when a `fix` has a function as its scope that didn't exist at the last version tag.
 
 ---
 
@@ -210,7 +214,7 @@ Only groundwork, so it isn't worth a line in the release notes.
 skip-changelog: true
 ```
 
-It's also worth adding to a fix for something new in the current prerelease series. A stable release's notes list its whole series, so the fix would appear under **Bug Fixes** although no stable release ever had the bug.
+It's also worth adding to a fix for something an earlier prerelease of the current series added. A stable release's notes list its whole series, so the fix would appear under **Bug Fixes** although no stable release ever had the bug.
 
 ---
 
@@ -230,6 +234,8 @@ Each prefix is a type of change, as in the pull request template, and the highes
 - `docs:`, `chore:`, `ci:` and `test:` commits don't change the module, so they don't need a release on their own
 
 When the prerelease is tested, **Promote to Stable**. See [Making the Most of Releases](./tutorials/releases.md) for the full rhythm.
+
+You don't have to work this out by hand. The **Commit Summary** on each pull request counts the commits by type and names the Release choice, and `(Get-MFProject).NextRelease` says the same from the command line, or that no release is needed. With the optional [Release Handover](./tutorials/release-handover.md), a label on the pull request runs that choice when it merges.
 
 See [Commit Strategy and PR Process](./Concepts/CommitStrategy_And_PRProcess.md) for how this fits into the full PR workflow.
 

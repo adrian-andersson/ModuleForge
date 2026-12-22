@@ -52,10 +52,13 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 | **Module compilation** | Source folder → single `.psm1` with correct export list |
 | **SemVer with PSGallery V1 compatibility** | Zero-padded counters, lowercase prerelease labels, correct ordering |
 | **Automated changelog** | Commit prefixes feed `Get-MFGitChangeLog` - no manual release notes |
-| **CI/CD with hard-fail tests** | Failing Pester tests fail the pull request, and on GitHub stop Build and Release; PSScriptAnalyzer and coverage are advisory |
+| **CI/CD with hard-fail tests** | Failing Pester tests fail the pull request, and on GitHub stop Build and Release. Coverage targets, test runners, and whether lint or rule findings fail a check are settings |
+| **Ready-made rule sets** | 17 sets of PSScriptAnalyzer rules, for likely bugs, hidden errors, secrets, tests that can't fail and more, reported on every pull request |
+| **A package tested before it's released** | Build and Release builds, tests and releases in three jobs. A package that fails its build tests is never tagged or published |
+| **A record of what it was built with** | Each package's manifest records its dependencies, with versions, repositories and hashes, and each release has checksums to verify an installed copy against |
 | **Dual CI platform** | GitHub Actions and Azure DevOps with feature parity |
-| **Prerelease workflow** | Build → validate in feed → promote to stable, rebuilding the tested commit, all via workflow triggers |
-| **PSGallery publish** | One workflow, version duplicate guard, case resolution included |
+| **Prerelease workflow** | Build → validate in feed → promote to stable, rebuilding the tested commit, all via workflow triggers, or from a label on the pull request |
+| **PSGallery publish** | One workflow, which publishes only a module that matches its release's checksums, with a version duplicate guard and case resolution |
 
 ---
 
@@ -67,7 +70,7 @@ The status quo for many teams. It works until it doesn't - workflow drift betwee
 
 **It does not compile binaries.** C# projects, binary modules, or anything requiring `dotnet build` or `msbuild` are outside scope.
 
-**It won't suit deeply customised pipelines.** If your CI/CD has ten stages, matrix builds across three operating systems, and custom deployment gates, the scaffolded workflows will feel too simple to build on. They are a starting point, not an enterprise pipeline framework.
+**It won't suit deeply customised pipelines.** If your CI/CD has ten stages, several deployment environments and custom approval gates, the scaffolded workflows will feel too simple to build on. They test on Linux, Windows and macOS when you ask, and they separate building from releasing, but they are a starting point, not an enterprise pipeline framework.
 
 **It makes the test scope decision for you.** Pester runs against both your exported functions (`source/public`, or `source/functions` in older projects) and your private functions (`source/private`), and measures coverage across both; classes, enums, and validation classes are excluded. If you want a separate home for integration tests, a root-level `tests` folder is auto-detected. What is fixed is *which* code is covered - you are still free to organise and write your tests however you like within that.
 
