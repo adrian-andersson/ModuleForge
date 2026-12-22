@@ -216,6 +216,7 @@ Invoke-Pester '.\source\public\Get-HelloWorld.Tests.ps1'
 4. Once you have completed the PR template, create the Pull Request
 5. On submission of a Pull Request to the Main branch, the Pester and ScriptAnalyzer workflows will automatically be invoked. The results will be added as comments to the PR: the test results and code coverage, any lint findings, and a **Commit Summary**, which says which Release choice your commits call for and previews their release notes
    - ![Automated Pester and PSScriptAnalyzer results posted as pull request comments](./img/prComments.png)
+   - There's one more comment, *🚀 Release when merged*, from the Release Handover. Leave it alone for now, and merging releases nothing. [Releasing from a Pull Request](../release-handover.md) shows what it's for
 6. If everything is tracking well, our tests passed, there are no merge conflicts, and we should be ok to proceed to `Merge Pull Request`
    - A new project starts with a coverage target of 75%, which fails the check when it's missed. Our two tests cover the whole function, so it passes. [Deciding What a Pull Request Must Pass](../pull-request-checks.md) shows how to change the target, test on Windows and macOS too, or make lint findings fail the check
 

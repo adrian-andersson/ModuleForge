@@ -57,7 +57,7 @@ Set-Location PSHelloWorld
    ```
 
 2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders. Beside them are `BuildDependencies.psd1`, the versions your pipelines install, and `BuildRepositories.psd1`, where they may install from
-3. Check the `.azuredevops/pipelines` directory was created. It has three pipelines, for Pester testing, linting, and Build and Release. Optional pipelines, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
+3. Check the `.azuredevops/pipelines` directory was created. It has three pipelines, for Pester testing, linting, and Build and Release. Optional pipelines, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`. A fourth file, `releaseHandover.yml`, is for [releasing from a pull request](../release-handover.md#on-azure-devops). It does nothing until you create a pipeline for it, so leave it for now
 4. Commit the new files straight to `main`, and push them. The pipelines need to be on `main` before you can create them in Part 3. It's the only time you commit to `main` directly: everything after this goes through a pull request
 
    ```powershell

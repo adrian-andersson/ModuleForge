@@ -35,7 +35,7 @@ It's about trust in what gets released: a package that's tested before it's rele
 - **[Verifying a Release](./Concepts/VerifyingARelease.md)** shows how to check an installed module against its release, by hand, in four steps.
 
 **Release from the pull request**
-- **The Release Handover**, optional and in beta: a `release` label on a pull request, or a 🚀 on its release comment, runs Build and Release when the pull request merges. It only ever runs a prerelease, the one the Commit Summary recommends. On Azure DevOps, where it's still marked as testing, it's a 🚀 reply by someone who can contribute. Turn it on with `Add-MFProjectWorkflow -Name ReleaseHandover`. See [Releasing from a Pull Request](./tutorials/release-handover.md).
+- **The Release Handover**, optional and in beta: a `release` label on a pull request, or a 🚀 on its release comment, runs Build and Release when the pull request merges. It only ever runs a prerelease, the one the Commit Summary recommends. On Azure DevOps, where it's still marked as testing, it's a 🚀 reply by someone who can contribute. A new project's scaffold comes with it, and it releases nothing until someone asks. An existing project turns it on with `Add-MFProjectWorkflow -Name ReleaseHandover`. See [Releasing from a Pull Request](./tutorials/release-handover.md).
 - **Promote to Stable can publish to PSGallery itself**, with `Update-MFProject -PublishStableToPSGallery $true`. A private repository never does, unless `-AllowPSGalleryPublishForPrivateRepo` says so.
 - **`Update-MFProject -LimitReleasesToBranches main`** stops Build and Release on any other branch, before it installs anything. A dry run still works from any branch.
 - **"No release needed."** `Get-MFProject` and `Invoke-MFPreFlight` say so when nothing since the latest release would go in the release notes, rather than naming a Release choice.
@@ -61,7 +61,9 @@ It's about trust in what gets released: a package that's tested before it's rele
 - **DynamicCode**, **Suppressions** and **Placeholders**: code built or loaded at runtime, suppressions that don't say why, and work left unfinished.
 - **Complexity** and **Verbosity**: long or deeply nested functions, and functions that run without a message for `-Verbose`.
 - **Messages say which fix fits**, written so a person or an AI assistant can act on one without guessing.
-- **`Remove-MFProjectRules`** removes a rule set, leaving any you wrote or changed. Large projects' rule sets run several at once, in about half the time.
+- **`Remove-MFProjectRules`** removes a rule set, leaving any you wrote or changed, and it stays out: `Add-MFProjectRules` leaves it out, and says so, until you ask for it by name.
+- **CLM is only added by name**, with `Add-MFProjectRules -RuleSet CLM`. `Add-MFProjectRules` and `New-MFProject -ProjectRules` add the other sixteen. A project that has CLM keeps it.
+- **Large projects' rule sets run several at once**, in about half the time.
 - See [Project Rule Sets](./Concepts/ProjectRuleSets.md).
 
 **For scripts and AI assistants**

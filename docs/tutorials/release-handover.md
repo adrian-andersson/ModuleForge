@@ -8,7 +8,7 @@ nav_order: 3.5
 
 Normally a release is two visits: you merge the pull request, then you go to Actions or Pipelines and run Build and Release. The **Release Handover** makes it one. You decide on the pull request, while you're reviewing it, and Build and Release starts by itself when the pull request merges.
 
-It's optional, and new in ModuleForge 1.6.
+It's new in ModuleForge 1.6, and a new project's scaffold comes with it. Using it is optional: if nobody asks for a release on a pull request, nothing is released.
 
 > **On GitHub this is beta.** ModuleForge releases itself this way, but few other projects have tried it yet. **On Azure DevOps it's marked "testing: use at your own risk"**: it has been tested by one person on one project. Read [the Azure DevOps section](#on-azure-devops) before turning it on there.
 
@@ -37,6 +37,10 @@ If nobody asks, merging releases nothing, exactly as before.
 
 ## Turning it on
 
+**A project made with ModuleForge 1.6 or newer already has it.** `New-MFProject -Scaffold GitHub`, or `Add-MFGithubScaffold` in a project with no workflows yet, adds `.github/workflows/releaseHandover.yml` with the others. To go without it, delete that file.
+
+**A project from before 1.6**, or one that deleted it, turns it on by name:
+
 ```powershell
 Add-MFProjectWorkflow -Name ReleaseHandover
 Update-MFProjectTemplate
@@ -44,7 +48,7 @@ Update-MFProjectTemplate
 
 The first adds `.github/workflows/releaseHandover.yml`. The second brings Build and Release and `scripts/` up to date, as the handover needs Build and Release's `handover` input and two scripts. Commit and merge both.
 
-Then:
+Then, in either kind of project:
 
 - **If your default branch isn't `main`**, change the `push` trigger in `releaseHandover.yml` to it.
 - **Consider a `CODEOWNERS` entry for `.github/`**, so a change to a workflow needs a review. A workflow changed in a pull request runs its new code when the pull request merges.
@@ -120,12 +124,14 @@ If the last pull request of the day shouldn't release, don't react. Tomorrow's c
 
 ## On Azure DevOps
 
+A project made with ModuleForge 1.6 or newer already has `.azuredevops/pipelines/releaseHandover.yml`, from its scaffold. It does nothing until you take the steps below, so to go without it, create no pipeline for it, or delete the file. A project from before 1.6 adds the file by name:
+
 ```powershell
 Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps
 Update-MFProjectTemplate
 ```
 
-That adds `.azuredevops/pipelines/releaseHandover.yml`. Azure DevOps needs more setting up, as it doesn't run a new pipeline file by itself:
+Either way, Azure DevOps needs more setting up, as it doesn't run a new pipeline file by itself:
 
 1. **Create a pipeline for the file**, as you did for the others.
 2. **Add it to the default branch's branch policies as a build validation, set to Optional.** It then runs on every pull request, and never blocks one.

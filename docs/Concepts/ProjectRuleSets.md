@@ -9,7 +9,7 @@ nav_order: 8.5
 
 [Project Rules](./ProjectRules.md) are scoped rule sets that run beside the default PowerShell lint. ModuleForge ships 17 that are ready to use, and you're encouraged to [add your own](./ProjectRules.md#writing-your-own-rules) where these don't meet your requirements. This page says what each one checks, why, and what to do about a finding.
 
-`Add-MFProjectRules` adds them all. To add only some, name them:
+`Add-MFProjectRules` adds them all but [CLM](#clm), which is only added by name. To add only some, name them:
 
 ```powershell
 Add-MFProjectRules -RuleSet Pitfalls,ErrorHygiene,PesterIntegrity

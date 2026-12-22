@@ -23,7 +23,7 @@ It is optional, additive and advisory:
 Add-MFProjectRules
 ```
 
-This adds ModuleForge's ready-made rule sets to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) for each platform your project uses, as `Add-MFProjectWorkflow -Name ProjectRules` does. In a project from before ModuleForge 1.5, it renames `projectRules.yml.example`, keeping any changes you made to it. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
+This adds ModuleForge's ready-made rule sets, all but CLM, to a `PSScriptAnalyzer` folder in your project root, and enables the Project Rules workflow (GitHub) or pipeline (Azure DevOps) for each platform your project uses, as `Add-MFProjectWorkflow -Name ProjectRules` does. In a project from before ModuleForge 1.5, it renames `projectRules.yml.example`, keeping any changes you made to it. On Azure DevOps you still need to create a pipeline for the file, and add it to your branch policy, as with the others.
 
 Starting a new project? `New-MFProject -ProjectRules` does the same as part of creating it. Pass `-Scaffold` too, and the Project Rules workflow is enabled in the CI scaffold it adds, so one command sets up everything:
 
@@ -37,7 +37,11 @@ ModuleForge ships 17 rule sets, covering security, correctness, compatibility, t
 Add-MFProjectRules -RuleSet SecretsScan,Pitfalls,PesterIntegrity
 ```
 
-Run it again to add rule sets from a newer ModuleForge: existing files are kept unless you pass `-Force`, and `Remove-MFProjectRules` takes a rule set out.
+[CLM](./ProjectRuleSets.md#clm) is only added when you name it, with `Add-MFProjectRules -RuleSet CLM`, as it's for a module that has to run in Constrained Language Mode.
+
+Run it again to add rule sets from a newer ModuleForge: existing files are kept unless you pass `-Force`.
+
+`Remove-MFProjectRules -RuleSet Verbosity` takes a rule set out, and it stays out. The project's settings record it, so running `Add-MFProjectRules` again leaves it out, and says so. To have it back, name it: `Add-MFProjectRules -RuleSet Verbosity`. `Get-MFProject` lists what's been taken out, as `RemovedProjectRules`.
 
 To keep a finding on purpose, suppress it on the function it's in, with the rule's name, and say why:
 

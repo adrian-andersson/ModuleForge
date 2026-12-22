@@ -69,7 +69,7 @@ Use `-Scaffold AzureDevOps` for Azure DevOps pipelines, or `-Scaffold GitHub,Azu
 
 The two optional switches:
 
-- **`-ProjectRules`** adds ModuleForge's 17 ready-made rule sets, which check what the default lint doesn't: secrets in the code, errors that never reach their `catch`, tests that can't fail, help that's out of date, and more. See [Project Rules](./Concepts/ProjectRules.md), and [Project Rule Sets](./Concepts/ProjectRuleSets.md) for what each one checks. `Add-MFProjectRules` adds them later, all or some.
+- **`-ProjectRules`** adds 16 of ModuleForge's 17 ready-made rule sets, all but CLM, which check what the default lint doesn't: secrets in the code, errors that never reach their `catch`, tests that can't fail, help that's out of date, and more. See [Project Rules](./Concepts/ProjectRules.md), and [Project Rule Sets](./Concepts/ProjectRuleSets.md) for what each one checks. `Add-MFProjectRules` adds them later, all or some.
 - **`-AddConventions`** adds `CONVENTIONS.md` and `AGENTS.md`: the project's rules, and facts ModuleForge keeps up to date, for contributors and AI assistants. See [Working with AI](./working-with-ai.md). `Add-MFConventions` adds them later.
 
 Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0`. Moving a module you already have? See [Bringing an Existing Module to ModuleForge](./tutorials/migrating-existing-module.md).
@@ -112,7 +112,7 @@ Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name B
 | --- | --- |
 | `BuildTest` | [Tests the published module](./tutorials/build-test.md), installed from your feed, after each release |
 | `ProjectRules` | The [Project Rules](./Concepts/ProjectRules.md) check on pull requests. `Add-MFProjectRules` turns it on for you |
-| `ReleaseHandover` | [Releasing from a pull request](./tutorials/release-handover.md): decide on the pull request, and Build and Release runs when it merges |
+| `ReleaseHandover` | [Releasing from a pull request](./tutorials/release-handover.md): decide on the pull request, and Build and Release runs when it merges. A new project's scaffold already has it, and it releases nothing until someone asks |
 | `PSGalleryRelease` | [Publishing to PSGallery](./tutorials/github/psGallery-Release-Workflow.md). GitHub only |
 | `DocsUpdate` | [A documentation site](./tutorials/github/github-tutorial-04-documentation-site.md), generated from your help. GitHub only |
 
