@@ -8,7 +8,16 @@ nav_order: 5
 
 Your Pester tests load your functions straight from `source/`. That is the right way to unit test, but it can't see what the build changes: the manifest's export lists, the compiled `.psm1`, and how the package installs. A function can pass every unit test and still be missing from the published module.
 
-**Build Test** closes that gap. After Build and Release succeeds, it installs the version that was just published, from your own package feed, and runs the tests in the `buildTest` folder against it. It is optional, and off until you enable it.
+The tests in your project's `buildTest` folder close that gap. They run against the built module, installed as a user would install it. From ModuleForge 1.6 they run at two points:
+
+| When | Where | Tests | On by default |
+| --- | --- | --- | --- |
+| **Before the release** | Build and Release's **test** job | The finished package, from a local repository holding only that package | Yes. Nothing to enable |
+| **After the release** | The **Build Test** workflow | The version just published, installed by name from your real package feed | No. This page shows how to enable it |
+
+The first means a package that fails its build tests is never tagged or published. The second proves the published package arrived on your feed and installs from it, and checks the installed files against the hashes the release recorded.
+
+Most projects want both. If you only have time for one thing, you already have the first: update your workflows to 1.6, and it's there.
 
 ---
 
@@ -27,9 +36,9 @@ It understands a `DefaultCommandPrefix`, so `Get-Thing` is expected as `Get-<Pre
 
 ---
 
-## Enable it
+## Enable the Build Test workflow
 
-Turn it on by name, for each platform the project uses:
+The test job inside Build and Release needs no enabling. To also test after the release, turn the Build Test workflow on by name, for each platform the project uses:
 
 ```powershell
 Add-MFProjectWorkflow -Name BuildTest
@@ -43,6 +52,8 @@ It adds `buildTest.yml` to `.github/workflows`, `.azuredevops/pipelines`, or bot
 2. Commit `buildTest.yml`, and merge it to `main`.
 
 That's all. It runs after every successful **Build and Release**, and reads your repository's own GitHub Packages feed with the built-in token, so it needs no secrets.
+
+It tests exactly the version that run released. Build and Release leaves a small file, `release.json`, as an artifact, and Build Test reads it from the run that started it, installs that version, and checks the installed `.psd1` and `.psm1` against the hashes in the file. Before 1.6 it tested the newest version on the feed, which could be another release when two runs finished close together. Started by hand, it still tests the newest.
 
 If you renamed your Build and Release workflow, change the `workflows:` entry near the top of `buildTest.yml` to match.
 
@@ -106,7 +117,18 @@ Describe 'Published MyModule' {
 
 Good candidates are the things unit tests can't reach: resource files read through `$PSScriptRoot`, classes and enums used through your commands, validation attributes, and aliases.
 
-If a `.mfignore` file leaves some of `source/public` out of the build on purpose, `Module.Build.Tests.ps1` reports those functions as missing, because it reads them from the source. Put your own checks in files of your own rather than editing it: ModuleForge keeps `Module.Build.Tests.ps1` up to date with `Update-MFProjectTemplate`, and an edited copy gets its updates as a `.new` file to merge by hand.
+If a `.mfignore` file leaves some of `source/public` out of the build on purpose, `Module.Build.Tests.ps1` reports those functions as missing, because it reads them from the source. Put your own checks in files of your own rather than editing it: ModuleForge keeps `Module.Build.Tests.ps1` up to date with `Update-MFProjectTemplate`, and an edited copy is left as it is, missing its updates until you merge them by hand from the `.new` file that `Update-MFProjectTemplate -WriteNew` writes.
+
+### Modules your module needs
+
+The build tests import your module, so every module in its `RequiredModules` has to be there. Build and Release saves them from `BuildDependencies.psd1`, so before any test runs, the build test checks that every required module is listed in that file, and fails, naming it, if one isn't. Add it, with a version and a repository:
+
+```powershell
+'ImportExcel' = @{
+    version = '[7.8.0, 8.0.0)'
+    repository = 'PSGallery'
+}
+```
 
 ---
 
@@ -136,6 +158,9 @@ Invoke-Pester ./buildTest
 | **Azure DevOps:** the Build Test pipeline shows *Configuring the trigger failed, edit and save the pipeline again* | Usually the Build and Release pipeline name didn't match `source:` when the trigger was set up. Check the name, then open the Build Test pipeline, choose **Edit**, and **Save** |
 | **Azure DevOps:** *No feed named 'psPackages'* | The feed has another name, or the build service can't see it. Set `feed_name`, and give `<Project> Build Service` the **Feed Reader** role on the feed |
 | A test file fails to load and the run fails, with no failed tests | A `BeforeAll` or discovery error. Build Test fails on these deliberately, rather than reporting a pass |
+| Build and Release's **Test** job fails, and nothing was released | A build test failed against the package. That's the job doing its work: fix it, merge, and run Build and Release again. No version was used up |
+| The **Test** job stops at *Save dependencies*, saying what was saved isn't what the version was built with | A dependency changed between the build job and the test job, such as a newer version published into a pinned range. Run Build and Release again, so both jobs see the same version. See [What a Module Was Built With](../Concepts/DependencyRecord.md#its-checked-again-before-release) |
+| The build test fails naming a module in `RequiredModules` | It isn't in `BuildDependencies.psd1`. See [Modules your module needs](#modules-your-module-needs) |
 | Functions reported missing that you excluded on purpose | See the `.mfignore` note above |
 | **GitHub:** no Build Test section in the release notes | `buildTestReleaseNotes` is off in `moduleForgeConfig.xml`, your workflow predates 1.5, or there's no release for the tested version. The **Write the Build Test section** job's log says which |
 

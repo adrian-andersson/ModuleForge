@@ -39,6 +39,22 @@ feat(Build-MFProject): reports any source file that isn't valid PowerShell, nami
 
 The subject is the line in the release notes, so describe the result, in 120 characters or fewer, and keep the detail for the body. See [Commit Prefixes](../commit-prefixes.md#commit-format).
 
+### Checking before you push
+
+`Test-MFCommitMessage` says what the release notes will do with a subject, before the commit exists:
+
+```powershell
+Test-MFCommitMessage 'feat(Get-Thing): adds -Force'
+```
+
+From ModuleForge 1.6, it checks a whole branch at once, which is the thing to run before opening a pull request:
+
+```powershell
+Test-MFCommitMessage -Range main..HEAD
+```
+
+Each commit gets an `Outcome`: listed, and under which heading, or left out, and why. It also gives a `Suggestion` when a prefix looks wrong. The most useful one is a `fix:` to code that no release has had yet. Nobody reading the notes ever had the bug, so the fix belongs to the `feat:` that adds the code, and a separate "Bug Fixes" line would describe repairing something they never saw.
+
 ## PR Process
 
 ### Branch Strategy
@@ -95,13 +111,19 @@ The commit prefix convention and the pull request template work together:
 
 1. Commit prefixes feed `Get-MFGitChangeLog`, which generates the release notes automatically
 2. The types of change and the Release choice on the pull request say which Build and Release choice to run
-3. The lint workflow posts a **Commit Summary** on the pull request: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. It's advisory, like the lint, and updates with each push on GitHub
+3. The lint workflow posts a **Commit Summary** on the pull request: how many commits have each prefix, any with no prefix the project knows, to check, the Release choice they call for, and a preview of their release notes. It's advisory, like the lint, and updates with each push on GitHub. When nothing in the branch reaches the release notes, it says so, and recommends no release for the branch
 
 This means a well-prefixed commit history produces accurate, zero-effort release notes on every tag.
 
+### Deciding on the pull request
+
+The Commit Summary already works out the Release choice. The optional **Release Handover** lets a reviewer act on it there and then. It posts a release comment on the pull request, and someone with write access says yes by adding the `release` label or a 🚀 to that comment. When the pull request merges, Build and Release starts by itself, with the choice the Commit Summary recommends.
+
+It only ever runs a prerelease. Promote to Stable stays a decision someone makes by hand. See [Releasing from a Pull Request](../tutorials/release-handover.md).
+
 ## Triggering a Release
 
-The build and release pipeline is triggered manually via GitHub Actions (`workflow_dispatch`), or by running the pipeline in Azure DevOps. The form asks one key question, **Release**, and its choices are the ones in the pull request template:
+The build and release pipeline is triggered manually via GitHub Actions (`workflow_dispatch`), or by running the pipeline in Azure DevOps, unless the Release Handover started it for you. The form asks one key question, **Release**, and its choices are the ones in the pull request template:
 
 | Choice | When |
 | --- | --- |
@@ -111,5 +133,5 @@ The build and release pipeline is triggered manually via GitHub Actions (`workfl
 
 If the PR template was filled out, the right choice is already ticked on the merged pull request. If you merged several pull requests since the last build, use the highest-impact choice among them. See the [Build and Release Guide](../build-and-release.md) for every choice.
 
-On GitHub, before the build proceeds, the workflow checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. This acts as a safety gate - a build cannot be triggered against code that has not passed automated tests. On Azure DevOps, a branch policy requiring the Pester pipeline does the same job. See [Before You Trigger](../build-and-release.md#before-you-trigger).
+On GitHub, before the build proceeds, the workflow checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. This acts as a safety gate - a build cannot be triggered against code that has not passed automated tests. On Azure DevOps, a branch policy requiring the Pester pipeline does the same job. On both, a project can also limit which branches may release, with `Update-MFProject -LimitReleasesToBranches`. See [Before You Trigger](../build-and-release.md#before-you-trigger).
 

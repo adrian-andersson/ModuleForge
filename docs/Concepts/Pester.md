@@ -10,7 +10,21 @@ nav_order: 4
 
 ## Role in the CI/CD Pipeline
 
-Pester tests are a hard-fail gate in the CI pipeline - a failed test fails the pull request's check, and on GitHub, Build and Release won't release code whose tests failed. The pull request comment leads with each failed test, its file and its error, then any test files that couldn't run, and lists skipped tests below them. Code coverage is tracked as a soft-fail advisory: it surfaces in the Pester comment, under a badge about coverage alone, and a coverage check marks a miss in the pipeline, but it does not block a merge on its own. The goal is to meet the default Pester coverage threshold, which gives a meaningful signal without making coverage an absolute blocker. To make coverage block a merge, delete `continue-on-error: true` from the `codeCoverageCheck` job on GitHub, and require that check in branch protection, or delete `continueOnError: true` from the `CheckCodeCoverage` job on Azure DevOps.
+Pester tests are a hard-fail gate in the CI pipeline - a failed test fails the pull request's check, and on GitHub, Build and Release won't release code whose tests failed. The pull request comment leads with each failed test, its file and its error, then any test files that couldn't run, and lists skipped tests below them.
+
+Code coverage is reported in the same comment, under a badge about coverage alone. Whether a miss fails the check is your project's choice, set with `Update-MFProject`, and no longer a line to delete from the workflow:
+
+| Setting | Decides | New projects |
+| --- | --- | --- |
+| `-CoverageTarget` | The total coverage to aim for, as a percent | 75 |
+| `-CoverageMustPass` | Whether coverage below the target fails the check | On |
+| `-FileCoverageTarget` | The coverage to aim for in each file | 75 |
+| `-FileCoverageMustPass` | Whether a file below its target fails the check | On |
+| `-NoFilesWithZeroCoverage` | Whether a file no test reaches fails the check, whatever the file target | Off |
+
+A project made before ModuleForge 1.6 has none of these settings, and keeps the old behaviour: coverage is advisory, and a miss is a warning. Turn a setting on when you're ready for it. See [Deciding What a Pull Request Must Pass](../tutorials/pull-request-checks.md) for these, the runners the tests use, and the same choice for lint and Project Rules.
+
+The total can hide a file nobody tested: ten well-covered files carry one at 0%. The per-file target is there for that, and `-NoFilesWithZeroCoverage` is the gentlest way to start, as it only asks that every file has some test.
 
 > **Scope of coverage:** ModuleForge runs tests and measures code coverage against both your exported functions (`source/public`, or `source/functions` in older projects) and your private functions (`source/private`). Classes, enums, and validation classes are deliberately excluded - Pester's coverage instrumentation for PowerShell classes is unreliable, so their tests run but aren't measured - as are the binary and template folders (`bin`, `lib`, `resource`), which hold no PowerShell logic. This scope covers the code paths that matter while keeping the automation simple.
 >
@@ -24,10 +38,10 @@ The typical flow looks like this:
 
 1. Commit changes and open a PR
 2. Pester tests run automatically - hard fail if any test fails
-3. Code coverage is reported as an advisory in the PR
+3. Code coverage is reported in the PR, and fails the check if your settings say so
 4. Merge, then run Build and Release. On GitHub, it checks Pester passed on what it's releasing before it builds
-5. Build the module with a new prerelease version
-6. Publish to your package feed, to test it
+5. It builds the module with a new prerelease version, and runs your build tests against the package
+6. It publishes to your package feed, to test it
 7. Promote to a stable release when ready
 
 ## Running tests locally
@@ -36,10 +50,28 @@ The typical flow looks like this:
 | --- | --- |
 | Run one test file | `Invoke-Pester ./source/public/Get-Thing.Tests.ps1` |
 | Run every test, with coverage, as the pipeline does | `./scripts/Invoke-MFPester.ps1` |
-| Run only the tests for what you've changed, while you work | `Invoke-MFPreFlight -TestScope Changed -Skip Build,BuildTest` |
-| Check everything the pipelines will, before a pull request | `Invoke-MFPreFlight` |
+| Run the tests for what you've changed, and for everything that uses it, while you work | `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` |
+| Check everything the pipelines will, before a pull request | `Invoke-MFPreFlight -Snapshot` |
 
-`Invoke-MFPreFlight` runs the tests in a new PowerShell process, so a module or variable left in your session can't change the result.
+`Invoke-MFPreFlight` runs the tests in a new PowerShell process, so a module or variable left in your session can't change the result. With `-Snapshot` it checks a copy of the project, so you can keep working while it runs. See [Checking Your Work with Preflight](../tutorials/preflight.md).
+
+## What deserves a test
+
+Coverage counts lines that ran. It doesn't know whether a test would notice if the code were wrong. Aim tests at **what a caller relies on**, so a test fails when something a caller would notice changes:
+
+| Worth a test | Not worth one |
+| --- | --- |
+| What the function returns, writes or changes | That a parameter is mandatory, or has a `ValidateSet`. That restates the declaration |
+| Edge cases: `$null`, one item, many | That the command exists |
+| Its error paths: what it throws, and when | What a mock returns. That tests the mock |
+| A fixed bug, with a test that fails without the fix | PowerShell itself |
+
+Two tools help keep tests honest:
+
+- The **PesterIntegrity** [rule set](./ProjectRuleSets.md) finds tests that can't fail, such as an `It` with no assertion.
+- `Invoke-MFPreFlight`'s **Audit** step notes a test many times longer than the code it tests. That's a hint to read the test, and never a failure: many cases can be exactly right.
+
+Don't add tests only to raise the number. A file at 60% whose tests cover what callers rely on is in better shape than one at 100% whose tests check nothing.
 
 ## The Problem with Testing Module Source
 

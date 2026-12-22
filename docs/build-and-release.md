@@ -10,17 +10,41 @@ The **Build and Release** workflow is triggered manually from GitHub Actions (`A
 
 This guide is the full reference for its inputs. For the practical version, what to pick from one run to the next, start with [Making the Most of Releases](./tutorials/releases.md). The short answer: **most runs use `Next Prerelease`, the default.**
 
-> This page describes the form in ModuleForge 1.5. A project made with an earlier version keeps its older form until it [updates its workflows](./tutorials/updating-scaffold.md). [Updating an older workflow](#updating-an-older-workflow) maps the oldest form's inputs to these choices.
+> This page describes Build and Release as ModuleForge 1.6 scaffolds it. A project made with an earlier version keeps its older workflow until it [updates its workflows](./tutorials/updating-scaffold.md). [Updating an older workflow](#updating-an-older-workflow) maps the oldest form's inputs to these choices.
 
 ---
 
 ## Before You Trigger
 
-On GitHub, before it does anything else, the workflow checks that your tests passed on the code it's about to release. It looks for a passing Pester run on the commit being released or, when that commit merged a pull request, on the pull request's last commit, which is what the pull request's own Pester run tested. If that run failed, or there isn't one, the workflow stops. If it stops you, see [the FAQ](./faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
+A run checks two things before it installs or builds anything.
+
+**The branch can release.** If the project limits releases to some branches, a run from any other branch stops straight away, on both platforms:
+
+```powershell
+Update-MFProject -LimitReleasesToBranches main, 'release/*'
+```
+
+`*` and `?` are wildcards, and `-LimitReleasesToBranches @()` clears the limit. Without the setting, any branch can release. A [dry run](#dry-runs) works from any branch, so you can still check a feature branch's build. The setting is read from the branch being released, so it stops a release from the wrong branch by mistake. It doesn't stop someone who can change that branch's files.
+
+**The tests passed.** On GitHub, the workflow checks that your tests passed on the code it's about to release. It looks for a passing Pester run on the commit being released or, when that commit merged a pull request, on the pull request's last commit, which is what the pull request's own Pester run tested. If that run failed, or there isn't one, the workflow stops. If it stops you, see [the FAQ](./faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
 
 > Merge your PR, confirm its Pester run passed, then trigger Build and Release. Merging several pull requests first is fine, as the newest merge's pull request is the one checked.
 
-The Azure DevOps pipeline doesn't check, so make the Pester pipeline a **Required** branch policy on `main`, as the [Azure DevOps tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) does. Then nothing reaches `main` without passing.
+The Azure DevOps pipeline doesn't check the Pester run, so make the Pester pipeline a **Required** branch policy on `main`, as the [Azure DevOps tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) does. Then nothing reaches `main` without passing.
+
+---
+
+## What a run does
+
+A run is three jobs, each on its own machine:
+
+| Job | Does |
+| --- | --- |
+| **Build** | Works out the version, installs the build tools, saves what the module depends on, builds and packages. It writes [what it was built with](./Concepts/DependencyRecord.md) into the package's manifest, and hands the package on with its SHA-256 hash |
+| **Test** | Checks the package against that hash, then installs it as a user would and runs your `buildTest/` tests against it. Nothing has been tagged or published yet |
+| **Release** | Checks the package against the same hash, then tags the commit and publishes. A [dry run](#dry-runs) skips this job |
+
+So a package that fails its build tests is never released, and what's released is, byte for byte, what was tested. [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md) explains each job, and what it may and may not do.
 
 ---
 
@@ -35,7 +59,8 @@ One input decides the version: **`release`**, below. The rest are marked **Advan
 | `include_source_metadata` | On | Adds the branch and commit the build came from to the package metadata |
 | `feed_name` *(Azure DevOps only)* | `psPackages` | The Azure Artifacts feed to publish to. It can be scoped to the project or the organization |
 | `allow_unreleased_changes` | Off | Lets Promote to Stable release commits made since the last prerelease, which no prerelease has tested. See [Promote to Stable releases what you tested](#promote-to-stable-releases-what-you-tested) |
-| `dry_run` | Off | Works out the version and builds, then stops before anything is tagged, released or published. See [Dry runs](#dry-runs) |
+| `dry_run` | Off | Works out the version, builds and tests the package, then stops before anything is tagged, released or published. See [Dry runs](#dry-runs) |
+| `handover` | Empty | Set by the [Release Handover](./tutorials/release-handover.md), which starts the run when a pull request merges, to say which pull request and who asked. Leave it empty when you run it by hand |
 
 ---
 
@@ -123,9 +148,11 @@ flowchart TD
 
 ## Dry runs
 
-Turn on **`dry_run`** to see what a run would do without doing it. On GitHub, it checks Pester passed, then it works out the next version, writes the release plan and builds the module, then stops. Nothing is tagged, no release is created and nothing is published, so you can run it as often as you like.
+Turn on **`dry_run`** to see what a run would do without doing it. On GitHub, it checks Pester passed. Then it works out the next version, writes the release plan, builds the module and runs the build tests against the package, as a real run does. The release job is skipped, so nothing is tagged, no release is created and nothing is published. You can run it as often as you like, from any branch.
 
-A dry run is marked in the run's name (`- DRY RUN` on GitHub, `-dryrun` on Azure DevOps), and the Build Test and Docs Update workflows skip it, as there's no new package to test or document.
+The package it built is attached to the run as an artifact named `release-package`, so you can download it and look at exactly what a real run would have released.
+
+A dry run is marked in the run's name (`- DRY RUN` on GitHub, `-dryrun` on Azure DevOps), and the Build Test and Docs Update workflows skip it, as nothing was published to test or document.
 
 ---
 
@@ -200,6 +227,31 @@ Prerelease builds are also published to GitHub Packages but create a pre-release
 
 Stable notes that cover the whole series need the 1.5.0 Build and Release template, and ModuleForge 1.5.0 or newer pinned in `BuildDependencies.psd1` to do the build. With an older ModuleForge, the run warns, and the notes cover only the changes since the last prerelease.
 
+### The release identity
+
+Every release, stable or prerelease, also leaves a small file, `release.json`, as an artifact of the run named `release-identity`. It holds the version, the tag, the commit, and the hashes of the package and its `.psd1` and `.psm1`. The build job writes it, and the release job checks it against what was released before uploading it.
+
+The workflows that follow a release read it, so they know exactly which release they're working on: Build Test, Docs Update and the PSGallery release. You can read it too, when you need a release's facts in a script. See [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md#the-release-identity).
+
+### Publishing a stable release to PSGallery
+
+On GitHub, a project can have **Promote to Stable** start the [PSGallery Release workflow](./tutorials/github/psGallery-Release-Workflow.md) by itself, once the release job has finished:
+
+```powershell
+Add-MFProjectWorkflow -Name PSGalleryRelease
+Update-MFProject -PublishStableToPSGallery $true
+```
+
+Only Promote to Stable does this, as it rebuilds a commit that a prerelease has already tested. A prerelease, a Stable Release choice, and a promotion with `allow_unreleased_changes` ticked are never published this way, and the run's summary says why, with the tag to give the PSGallery workflow if you want to publish by hand. PSGallery is public, so a private repository publishes only if you also set `-AllowPSGalleryPublishForPrivateRepo $true`.
+
+---
+
+## When no release is needed
+
+Not every merge needs a release. If nothing since the latest version goes in the release notes, such as only `chore` or `test` commits, then `Get-MFProject` and `Invoke-MFPreFlight` say **No release needed**, rather than name a choice, and the pull request's Commit Summary says nothing in the branch reaches the release notes. You can still run one, such as to pick up a change to the build, but nobody reading the notes would see a difference.
+
+The one exception is a series about to be promoted. Promote to Stable rebuilds the last prerelease's commit, so if such commits have landed since, run one more **Next Prerelease** first, and promote that.
+
 ---
 
 ## Prerelease Version Format
@@ -232,13 +284,15 @@ Projects scaffolded before ModuleForge 1.4.1 have two inputs, `version_type` and
 | `none` | `stable` | Promote to Stable |
 | `patch` / `minor` / `major` | `stable` | Stable Release, once uncommented |
 
-To update, follow [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md). `Update-MFProjectTemplate` updates the workflow if you haven't changed it. If you have, such as a `feed_name` default, it writes the new one beside yours as a `.new` file, so you can bring your changes across.
+To update, follow [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md). `Update-MFProjectTemplate` updates the workflow if you haven't changed it. If you have, such as a `feed_name` default, it keeps yours, and `Update-MFProjectTemplate -WriteNew` writes the new one beside it as a `.new` file, so you can bring your changes across.
 
 ---
 
 ## Related
 
 - [Making the Most of Releases](./tutorials/releases.md) - what to pick from one run to the next
+- [How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md) - the three jobs, and why the package is hashed before it's tested
+- [Releasing from a Pull Request](./tutorials/release-handover.md) - decide on the pull request, and the release runs when it merges
 - [Commit Prefixes](./commit-prefixes.md) - which prefixes map to which changelog sections and types of change
 - [Commit Strategy and PR Process](./Concepts/CommitStrategy_And_PRProcess.md) - how the PR template connects to the Release choice
 - [Module Versioning with SemVer](./Concepts/ModuleVersioning_With_SemVer.md) - detailed SemVer rules and PSGallery constraints

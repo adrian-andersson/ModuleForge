@@ -70,7 +70,7 @@ So before you install a prerelease, or move your project to a new version, you c
 
 ## Doing the same for your own modules
 
-You probably don't need all of this. For most modules, [Build Test](../tutorials/build-test.md) on its own gives the most important part: checking the module you published, not just your source.
+You probably don't need all of this. For most modules, the build tests give the most important part: checking the finished package, not just your source. From ModuleForge 1.6, Build and Release runs your `buildTest/` tests against the package [before it releases it](./HowAReleaseIsBuilt.md#the-build-tests-run-before-the-release), and the optional [Build Test](../tutorials/build-test.md) workflow runs them again afterwards, against the module as your feed serves it.
 
 It becomes worth more when other things depend on your module, such as a shared library several teams build on, or when it needs to work on more than one platform. The idea carries over:
 
