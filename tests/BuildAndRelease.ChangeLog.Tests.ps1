@@ -56,22 +56,20 @@ Describe 'Build and Release release notes titles in the <Name>' -ForEach $workfl
         $code = "$patternLine`n$code"
 
         #A real repository, as the block reads its tags with git
-        $repo = Join-Path ([IO.Path]::GetTempPath()) "mfTitles-$([guid]::NewGuid().Guid.Substring(0,8))"
-        $null = New-Item -ItemType Directory -Path $repo
-        Push-Location $repo
-        git init -q
-        git config user.email 'test@example.invalid'
-        git config user.name 'Test'
-        git commit -q --allow-empty -m 'feat: first'
-        Pop-Location
+        . (Join-Path $PSScriptRoot 'fixtures/GitRepoFixture.ps1')
+        $repo = New-MFTestGitRepo -History @(@{ Message = 'feat: first' })
+        #The tags the last test left, to take away before the next one's
+        $tagged = [Collections.Generic.List[string]]::new()
 
         #Runs the block for a version, with these tags, and a Get-MFGitChangeLog that has or lacks -FromLastStable
         $invokeTitle = {
             param([string]$NextVersion, [string[]]$Tags, [switch]$OldModuleForge, [switch]$NoChanges)
             Push-Location $repo
             try{
-                git tag --list | ForEach-Object { git tag -d $_ } | Out-Null
-                $Tags.ForEach{ git tag $_ }
+                #This test's tags in place of the last one's, in one git call
+                Update-MFTestGitTag -Path $repo -Remove $tagged -Add @($Tags)
+                $tagged.Clear()
+                foreach($tag in $Tags){ $tagged.Add($tag) }
                 $body = if($NoChanges){ '# No relevant commit messages to convert to changelog' }else{ "# Change Log`n`n## New Features`n- a feature" }
                 $fake = if($OldModuleForge){
                     "function Get-MFGitChangeLog { param([switch]`$fromLastTag) '$body' }"

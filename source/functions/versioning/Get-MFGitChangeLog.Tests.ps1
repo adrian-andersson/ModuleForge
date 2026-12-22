@@ -25,25 +25,21 @@ BeforeAll{
     $functionName = 'Get-MFGitChangeLog'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
 
-    #A new repository in its own folder, which the test then works in
-    $newRepository = {
-        $path = Join-Path $TestDrive ([guid]::NewGuid().Guid)
-        $null = New-Item -ItemType Directory -Path $path
-        Set-Location $path
-        git -c init.defaultBranch=main init --quiet
-        git config user.email 'test@example.com'
-        git config user.name 'Ada Lovelace'
-        git config commit.gpgsign false
+    #A new repository in its own folder, made in one go, which the test then works in. Each commit is its message, or
+    #'message|tag,tag' to tag it, a minute after the last, as tags are sorted by date and commits in one second would tie
+    . (join-path -path $projectRoot -childPath 'tests' -AdditionalChildPath 'fixtures','GitRepoFixture.ps1')
+    $repositories = [Collections.Generic.List[string]]::new()
+    function New-ChangeLogRepo
+    {
+        PARAM([string[]]$Commit)
+        $history = foreach($entry in $Commit)
+        {
+            $message, $tags = $entry -split '\|', 2
+            @{ Message = $message; Tag = @("$tags" -split ',' | Where-Object { $_ }) }
+        }
+        $path = New-MFTestGitRepo -History @($history) -UserName 'Ada Lovelace'
+        $repositories.Add($path)
         $path
-    }
-    #Each commit a minute after the last, as tags are sorted by date and commits made in the same second would tie
-    $clock = @{ Time = [datetimeoffset]'2026-01-01T00:00:00+00:00' }
-    $commit = {
-        param([string]$Subject,[string]$Body)
-        $clock.Time = $clock.Time.AddMinutes(1)
-        $env:GIT_AUTHOR_DATE = $clock.Time.ToString('o')
-        $env:GIT_COMMITTER_DATE = $env:GIT_AUTHOR_DATE
-        if($Body){ git commit --quiet --allow-empty -m $Subject -m $Body }else{ git commit --quiet --allow-empty -m $Subject }
     }
     $startLocation = Get-Location
 }
@@ -51,8 +47,8 @@ BeforeAll{
 AfterAll{
     Set-Location $startLocation
     Remove-Item env:GIT_AUTHOR_DATE,env:GIT_COMMITTER_DATE -ErrorAction Ignore
-    #Git makes its object files read-only, which Pester can't clear from TestDrive, so remove the repositories here
-    Get-ChildItem -LiteralPath $TestDrive -Directory | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    #Outside TestDrive, as git makes its object files read-only, which Pester can't clear
+    foreach($repository in $repositories){ Remove-Item -LiteralPath $repository -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Describe 'Check Clean Environment' {
@@ -63,16 +59,15 @@ Describe 'Check Clean Environment' {
 
 Describe 'Get-MFGitChangeLog ranges' {
     BeforeAll{
-        $null = & $newRepository
-        & $commit 'chore: first commit'
-        & $commit 'feat: the first feature'
-        git tag v1.0.0
-        & $commit 'fix: a fix in the release'
-        & $commit 'chore: housekeeping in the release'
-        & $commit 'docs: a doc in the release'
-        & $commit 'test: a test in the release'
-        git tag v1.1.0
-        & $commit 'feat: untagged feature'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'chore: first commit'
+            'feat: the first feature|v1.0.0'
+            'fix: a fix in the release'
+            'chore: housekeeping in the release'
+            'docs: a doc in the release'
+            'test: a test in the release|v1.1.0'
+            'feat: untagged feature'
+        ))
     }
 
     It 'Should give the changes between the latest and previous release by default' {
@@ -113,23 +108,15 @@ Describe 'Get-MFGitChangeLog ranges' {
 
 Describe 'Get-MFGitChangeLog tag order' {
     BeforeAll{
-        $null = & $newRepository
-        & $commit 'chore: first commit'
-        git tag v1.0.0-prev001
-        #Near-versions that PowerShell's [semver] reads as newer, but that aren't semantic versions, on the oldest commit:
-        #counted, they'd be the newest release, and -FromLastTag would start back here
-        git tag v2.0
-        git tag v3
-        git tag v4.0.0.0
-        git tag 05.0.0
-        & $commit 'feat: in prev002'
-        #Released twice from the same commit, as a rerun does, so both tags carry the same date
-        git tag v1.0.0-prev002
-        git tag v1.0.0-prev003
-        git tag not-a-version
-        & $commit 'fix: in prev004'
-        git tag v1.0.0-prev004
-        & $commit 'fix: since the last release'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            #Near-versions that PowerShell's [semver] reads as newer, but that aren't semantic versions, on the oldest commit:
+            #counted, they'd be the newest release, and -FromLastTag would start back here
+            'chore: first commit|v1.0.0-prev001,v2.0,v3,v4.0.0.0,05.0.0'
+            #Released twice from the same commit, as a rerun does, so both tags carry the same date
+            'feat: in prev002|v1.0.0-prev002,v1.0.0-prev003,not-a-version'
+            'fix: in prev004|v1.0.0-prev004'
+            'fix: since the last release'
+        ))
     }
 
     It 'Should order releases by version, even when they tag the same commit' {
@@ -164,19 +151,14 @@ Describe 'Get-MFGitChangeLog tag order' {
 Describe 'Get-MFGitChangeLog ranges' {
     BeforeAll{
         #Two stable releases, with a prerelease series between them and another started after
-        $null = & $newRepository
-        & $commit 'chore: first commit'
-        git tag v1.0.0
-        & $commit 'feat: alpha in prev001'
-        git tag v1.1.0-prev001
-        & $commit 'fix: bravo in prev002'
-        git tag v1.1.0-prev002
-        & $commit 'feat: charlie in 1.1.0'
-        git tag v1.1.0
-        & $commit 'feat: delta in 1.2.0-prev001'
-        git tag v1.2.0-prev001
-        & $commit 'fix: echo not released yet'
-        git tag not-a-version
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'chore: first commit|v1.0.0'
+            'feat: alpha in prev001|v1.1.0-prev001'
+            'fix: bravo in prev002|v1.1.0-prev002'
+            'feat: charlie in 1.1.0|v1.1.0'
+            'feat: delta in 1.2.0-prev001|v1.2.0-prev001'
+            'fix: echo not released yet|not-a-version'
+        ))
         $has = { param([string]$Result,[string[]]$Expected) foreach($name in 'alpha','bravo','charlie','delta','echo'){ $Result -match "- $name " | Should -Be ($name -in $Expected) -Because "$name should$(if($name -notin $Expected){' not'}) be listed" } }
     }
 
@@ -235,10 +217,10 @@ Describe 'Get-MFGitChangeLog ranges' {
 
 Describe 'Get-MFGitChangeLog -FromLastStable before any stable release' {
     It 'Should give everything' {
-        $null = & $newRepository
-        & $commit 'feat: first feature'
-        git tag v1.0.0-prev001
-        & $commit 'fix: first fix'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'feat: first feature|v1.0.0-prev001'
+            'fix: first fix'
+        ))
         $result = Get-MFGitChangeLog -FromLastStable
         $result | Should -BeLike '*- first feature*'
         $result | Should -BeLike '*- first fix*'
@@ -247,43 +229,43 @@ Describe 'Get-MFGitChangeLog -FromLastStable before any stable release' {
 
 Describe 'Get-MFGitChangeLog with one tag or none' {
     It 'Should give every commit when there is a single tag' {
-        $null = & $newRepository
-        & $commit 'feat: a feature'
-        git tag v1.0.0
-        & $commit 'fix: after the tag'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'feat: a feature|v1.0.0'
+            'fix: after the tag'
+        ))
         $result = Get-MFGitChangeLog
         $result | Should -BeLike '*- a feature*'
         $result | Should -BeLike '*- after the tag*'
     }
 
     It 'Should say so when there is nothing for the changelog' {
-        $null = & $newRepository
-        & $commit 'chore: housekeeping'
-        & $commit 'test: more tests'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'chore: housekeeping'
+            'test: more tests'
+        ))
         Get-MFGitChangeLog | Should -Be '# No relevant commit messages to convert to changelog'
     }
 
     It 'Should say so when -All finds nothing for the changelog in any release' {
-        $null = & $newRepository
-        & $commit 'chore: housekeeping'
-        git tag v1.0.0
-        & $commit 'chore: more housekeeping'
-        git tag v1.0.1
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'chore: housekeeping|v1.0.0'
+            'chore: more housekeeping|v1.0.1'
+        ))
         Get-MFGitChangeLog -All | Should -Be '# No relevant commit messages to convert to changelog'
     }
 }
 
 Describe 'Get-MFGitChangeLog commit messages' {
     BeforeAll{
-        $null = & $newRepository
-        & $commit 'chore: first commit'
-        git tag v1.0.0
-        & $commit 'fix: bad path: C:\temp'
-        & $commit 'feat: add options: one, two: three'
-        & $commit 'feat(Get-Thing)!: output is now an object'
-        & $commit 'refactor: rename -Path' 'BREAKING CHANGE: -Path is now -LiteralPath'
-        & $commit 'feat(Get-Thing): add -Force'
-        & $commit 'feat: not for the changelog' 'skip-changelog: true'
+        Set-Location (New-ChangeLogRepo -Commit @(
+            'chore: first commit|v1.0.0'
+            'fix: bad path: C:\temp'
+            'feat: add options: one, two: three'
+            'feat(Get-Thing)!: output is now an object'
+            "refactor: rename -Path`n`nBREAKING CHANGE: -Path is now -LiteralPath"
+            'feat(Get-Thing): add -Force'
+            "feat: not for the changelog`n`nskip-changelog: true"
+        ))
         $result = Get-MFGitChangeLog -FromLastTag
     }
 
@@ -307,14 +289,17 @@ Describe 'Get-MFGitChangeLog commit messages' {
 
 Describe 'Get-MFGitChangeLog attribution' {
     BeforeAll{
-        $repository = & $newRepository
-        & $commit 'chore: first commit'
-        git tag v1.0.0
-        git switch --quiet -c feature/thing
-        & $commit 'feat(Get-Thing): from a pull request'
-        git switch --quiet main
+        $repository = New-MFTestGitRepo -UserName 'Ada Lovelace' -Checkout main -History @(
+            @{ Message = 'chore: first commit'; Tag = 'v1.0.0' }
+            @{ Message = 'feat(Get-Thing): from a pull request'; Branch = 'feature/thing' }
+        )
+        $repositories.Add($repository)
+        Set-Location $repository
+        #The merge and the commit after it are git's own, as a pull request's are, each later than the commits above
+        $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = '2026-01-01T01:00:00+00:00'
         git merge --quiet --no-ff feature/thing -m 'Merge pull request #12 from someone/feature/thing'
-        & $commit 'fix: straight on main'
+        $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = '2026-01-01T01:01:00+00:00'
+        git commit --quiet --allow-empty -m 'fix: straight on main'
         $configPath = Join-Path $repository 'moduleForgeConfig.xml'
         $writeConfig = { param([hashtable]$Settings) [PSCustomObject]$Settings | Export-Clixml -Path $configPath }
     }
@@ -351,14 +336,15 @@ Describe 'Get-MFGitChangeLog attribution' {
 
 Describe 'Get-MFGitChangeLog prefixes from the project' {
     BeforeAll{
-        $repository = & $newRepository
-        & $commit 'chore: first commit'
-        git tag v1.0.0
-        & $commit 'feat: a feature'
-        & $commit 'docs: a doc'
-        & $commit 'ci: a pipeline change'
-        & $commit 'security: a security fix'
-        & $commit 'chore: housekeeping'
+        $repository = New-ChangeLogRepo -Commit @(
+            'chore: first commit|v1.0.0'
+            'feat: a feature'
+            'docs: a doc'
+            'ci: a pipeline change'
+            'security: a security fix'
+            'chore: housekeeping'
+        )
+        Set-Location $repository
         $configPath = Join-Path $repository 'moduleForgeConfig.xml'
         $writeConfig = { param([hashtable]$Settings) [PSCustomObject]$Settings | Export-Clixml -Path $configPath }
     }
