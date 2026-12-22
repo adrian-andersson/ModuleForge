@@ -55,9 +55,10 @@ parameters:
 
 
 # Two jobs, so the machine that tags and publishes never runs the module's code.
-#   build_test  works out the version, builds, packages and runs buildTest/ against the package, with the tests'
-#               dependencies, which are third-party code. It hands the package over as a pipeline artifact, with its
-#               SHA-256 as an output.
+#   build_test  works out the version, installs the build tools, saves what the module depends on, builds and
+#               packages. It writes what it was built with into the package's manifest, and checks the package holds
+#               what was built. Then it runs buildTest/ against the package, with the saved dependencies, which are
+#               third-party code. It hands the package over as a pipeline artifact, with its SHA-256 as an output.
 #   release     on a fresh agent. It checks the package against that hash, then tags and publishes it. It checks out
 #               nothing and installs nothing, so none of the repository's code runs there. A dry run skips it.
 # Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so build_test can't be made
@@ -165,23 +166,39 @@ jobs:
         'psgallery-prerelease' { Write-Verbose '********WARNING: Will use the latest ModuleForge, even if it is a prerelease ********'; 'PSGalleryPrerelease' }
         default { 'RequiredResourceFile' }
       }
-      $installed = ./scripts/Install-MFBuildDependencies.ps1 -Source $source -Name ModuleForge
+      #dependency_source chooses ModuleForge only. When it isn't the file, that install goes first, as the bootstrap
+      #unregisters PSGallery where the repository policy says nothing else in the job may come from it
+      $fromGallery = if($source -ne 'RequiredResourceFile'){ ./scripts/Install-MFBuildDependencies.ps1 -Source $source -Name ModuleForge }
+      #The build tools BuildDependencies.psd1 lists, at their pins. Installing runs none of their code
+      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+      $tools|Format-Table
+      $installed = if($fromGallery){ $fromGallery }else{ $tools | Where-Object Name -eq 'ModuleForge' }
       $installed|Format-Table
       #Each step is a new session, so later steps import this exact version, in case a self-hosted agent has others
       $moduleForgeVersion = $installed.Version -replace '-.*$',''
       Write-Output "##vso[task.setvariable variable=MODULEFORGE_VERSION]$moduleForgeVersion"
+      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)"
       import-module Microsoft.PowerShell.PSResourceGet
       import-module ModuleForge -RequiredVersion $moduleForgeVersion
       $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
       get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
-      #The build test imports the built module, so it needs Pester and every module in BuildDependencies.psd1 but ModuleForge,
-      #whatever testDependencies says. Installing runs none of their code. Only the build test does
-      $forBuildTest = ./scripts/Install-MFBuildDependencies.ps1 -ForBuildTest
-      $forBuildTest|Format-Table
-      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($forBuildTest | Where-Object Name -eq 'Pester').ModuleVersion)"
-    displayName: 'Install Dependencies'
+    #The bootstrap: ModuleForge, Pester and the other build tools, from BuildDependencies.psd1 unless asked otherwise.
+    #Then the repository policy in BuildRepositories.psd1 applies
+    displayName: 'Install the build tools'
     env:
       DEPENDENCY_SOURCE: ${{ parameters.dependency_source }}
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      #Each module at the version the file pins, from the repository it names. The step stops if one came from
+      #anywhere else. It also writes mfBuildSetup.json there: what was saved, with hashes, for the manifest's record
+      $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
+      $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+      $saved|Format-Table
+      #Later steps put this folder first on PSModulePath, so they import what was saved here
+      Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
+    #What the module depends on, from BuildDependencies.psd1, into this run's own folder, so nothing the agent already has stands in
+    displayName: 'Save dependencies'
 
   - pwsh: |
       $VerbosePreference = 'Continue'
@@ -231,6 +248,8 @@ jobs:
 
   - pwsh: |
       $VerbosePreference = 'Continue'
+      #What the module depends on, as saved for this run, ahead of anything else on the agent
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
       #A rerun of a run that already tagged this commit should finish that version, not make another.
       #Drop the local tag so the version and changelog are worked out as they were. The tag step puts it back
@@ -369,6 +388,8 @@ jobs:
 
   - pwsh: |
       $verbosePreference = 'continue'
+      #The modules the manifest requires, as saved for this run, so publishing finds them
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
       write-verbose 'Step1: Getting Feed URI'
       #STEP 1 - Get all our Params in order and figure out our Repository URI to inject into the NUSPEC
@@ -444,6 +465,35 @@ jobs:
       INCLUDE_SOURCE_METADATA: ${{ parameters.include_source_metadata }}
 
   - pwsh: |
+      $VerbosePreference = 'Continue'
+      import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
+      if(!(get-command Add-MFDependencyRecord -ErrorAction SilentlyContinue))
+      {
+        write-warning 'This ModuleForge version has no Add-MFDependencyRecord, so the manifest has no record of what it was built with. Update the ModuleForge pin in BuildDependencies.psd1'
+        return
+      }
+      $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
+      #It first checks the package against the build: every file that was built is in it unchanged, the root module
+      #included, and nothing else is. Then only the manifest changes, by gaining the record. A difference stops the run
+      $recordSplat = @{
+        NugetPackagePath = $env:NUGET_PACKAGE_PATH
+        SetupFile = Join-Path -Path $env:MF_DEPENDENCY_PATH -ChildPath 'mfBuildSetup.json'
+        BuildPath = Join-Path -Path (get-location) -ChildPath "build/$moduleName"
+      }
+      $record = Add-MFDependencyRecord @recordSplat
+      $record|Format-List
+      if($record.Recorded)
+      {
+        $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'dependencyRecord.md'
+        "The manifest records what $moduleName was built with: $($record.Dependencies) dependenc$(if($record.Dependencies -eq 1){ 'y' }else{ 'ies' }) and $($record.BuildToolDependencies) build tool$(if($record.BuildToolDependencies -ne 1){ 's' }), each with the SHA-256 of its content. The package holds exactly what was built.`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+        Write-Output "##vso[task.uploadsummary]$summaryPath"
+      }
+    #Into the manifest inside the package: the dependencies saved for this run, the build tools and the environment
+    displayName: 'Record what it was built with'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+
+  - pwsh: |
       import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
       if(get-command Get-MFBuildSummary -ErrorAction SilentlyContinue)
       {
@@ -461,6 +511,8 @@ jobs:
       #The tests run the module and its dependencies, third-party code. Each step is a new process, so nothing from the
       #build is loaded here. The package comes from the local repository Publish to Local made, so the package tested is the one released
       $VerbosePreference = 'Continue'
+      #What the module depends on, as saved for this run, ahead of anything else on the agent
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
       $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
       $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'buildTest.md'
       if($result.Result -eq 'Skipped')
