@@ -25,12 +25,29 @@ BeforeAll{
     )
     $dependencies.ForEach{ . $_ }
 
+    #The changelog for commits after a first release, from a real repository made in one go, outside TestDrive, as git
+    #makes its object files read-only
+    . (join-path -path $projectRoot -childPath 'tests' -AdditionalChildPath 'fixtures','GitRepoFixture.ps1')
+    $repos = [Collections.Generic.List[string]]::new()
+    function Get-ChangeLogFor([string[]]$Subject)
+    {
+        $repo = New-MFTestGitRepo -History (@(@{ Message = 'chore: first commit'; Tag = 'v1.0.0' }) + @($Subject.ForEach{ @{ Message = $_ } }))
+        $repos.Add($repo)
+        Push-Location $repo
+        try{
+            Get-MFGitChangeLog -FromLastTag
+        }finally{
+            Pop-Location
+        }
+    }
+
     #Away from ModuleForge's own config, so the help shows the defaults
     Push-Location -Path $TestDrive
 }
 
 AfterAll{
     Pop-Location
+    foreach($repo in $repos){ Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 Describe 'Get-MFGitPrefixHelp output' {
@@ -140,20 +157,7 @@ Describe 'Prefixes come from the defaults Get-MFGitChangeLog uses' {
     }
 
     It 'Should match what Get-MFGitChangeLog lists when nothing is changed' {
-        $repo = Join-Path $TestDrive ([guid]::NewGuid().Guid)
-        New-Item -ItemType Directory -Path $repo | Out-Null
-        Push-Location $repo
-        try{
-            git init --quiet
-            git config user.email 'test@example.com'
-            git config user.name 'test'
-            git commit --quiet --allow-empty -m 'chore: first commit'
-            git tag v1.0.0
-            $rows.ForEach{ git commit --quiet --allow-empty -m "$($_.Prefix): a $($_.Prefix) change" }
-            $changeLog = Get-MFGitChangeLog -FromLastTag
-        }finally{
-            Pop-Location
-        }
+        $changeLog = Get-ChangeLogFor -Subject @($rows.ForEach{ "$($_.Prefix): a $($_.Prefix) change" })
         foreach($row in $rows)
         {
             $listed = $changeLog.Contains("- a $($row.Prefix) change")
@@ -185,26 +189,6 @@ Describe 'Get-MFGitPrefixHelp in a project with changeLogTypes' {
 }
 
 Describe 'Gotchas are true of Get-MFGitChangeLog' {
-    BeforeAll{
-        function Get-ChangeLogFor([string[]]$Subject)
-        {
-            $repo = Join-Path $TestDrive ([guid]::NewGuid().Guid)
-            New-Item -ItemType Directory -Path $repo | Out-Null
-            Push-Location $repo
-            try{
-                git init --quiet
-                git config user.email 'test@example.com'
-                git config user.name 'test'
-                git commit --quiet --allow-empty -m 'chore: first commit'
-                git tag v1.0.0
-                $Subject.ForEach{git commit --quiet --allow-empty -m $_}
-                Get-MFGitChangeLog -FromLastTag
-            }finally{
-                Pop-Location
-            }
-        }
-    }
-
     It 'Should drop <subject>' -ForEach @(
         @{subject = 'feature: unknown long form'}
         @{subject = 'bugfix: unknown long form'}

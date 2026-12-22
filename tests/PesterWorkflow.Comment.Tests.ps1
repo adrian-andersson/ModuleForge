@@ -13,6 +13,9 @@ BeforeDiscovery{
         @{ Name = 'Azure DevOps template'; Path = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines/pesterTest.yml' }
         @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/pesterTest.yml' }
     )
+    #Every workflow's path with each, as the first test to need a result runs the lines of all of them at once
+    $allPaths = @($workflows.Path)
+    foreach($workflow in $workflows){ $workflow.AllPaths = $allPaths }
 }
 
 BeforeAll{
@@ -42,6 +45,9 @@ Describe 'Get-A' {
 '@
     Set-Content (Join-Path $fixture 'source/functions/Get-B.Tests.ps1') "BeforeAll{ throw 'cannot load <b>this</b>' }`nDescribe 'B' { It 'x' { } }"
     $settings = @{ coverageTestsMustPass = 'true'; additionalMustPass = 'true'; coverageTarget = 75; coverageMustPass = 'false'; fileCoverageTarget = 75; fileCoverageMustPass = 'false'; noFilesWithZeroCoverage = 'false' }
+
+    . (Join-Path $PSScriptRoot 'fixtures/CaseBatchFixture.ps1')
+    $shared = @{}
 }
 
 AfterAll{
@@ -50,20 +56,24 @@ AfterAll{
 
 Describe 'Pester comment in the <Name>' -ForEach $workflows {
     BeforeAll{
-        $collect = & $getMarked $Path 'pester outputs'
         . ([scriptblock]::Create((& $getMarked $Path 'pester section').Replace('$section = & $renderSection $os $role "$env:JOB_RESULT" $results $plan', '')))
 
-        #The test job's lines run after a real Pester run, in another process, so this one isn't disturbed. As the other
-        #runners do, without coverage
-        $script = @(
-            "Set-Location '$fixture'"
-            '$pesterCapture = Invoke-Pester -Path ./source -PassThru -Output None'
-            '$withCoverage = $false'
-            '$toolSources = ''Pester|6.3.0|PSGallery'''
-            $collect
-            '$outputs | ConvertTo-Json -Depth 6 -Compress'
-        ) -join "`n"
-        $results = pwsh -NoProfile -Command $script | Select-Object -Last 1 | ConvertFrom-Json -AsHashtable
+        if(!$shared.outputs)
+        {
+            #One real Pester run, in another process, so this one isn't disturbed, as the other runners do, without
+            #coverage. Each workflow's test job lines then read it, in that process, as starting one costs more than they do
+            $pesterRun = @(
+                "Set-Location -LiteralPath '$($fixture.Replace("'", "''"))'"
+                '$pesterCapture = Invoke-Pester -Path ./source -PassThru -Output None'
+                '$withCoverage = $false'
+                '$toolSources = ''Pester|6.3.0|PSGallery'''
+            ) -join "`n"
+            $shared.outputs = Invoke-MFTestCaseBatch -Folder $fixture -Name 'outputs' -Before $pesterRun -AsHashtable -Case @(foreach($at in 0..($AllPaths.Count - 1))
+            {
+                @{ Key = "$at"; Location = $fixture; Script = "$(& $getMarked $AllPaths[$at] 'pester outputs')`n`$outputs" }
+            })
+        }
+        $results = $shared.outputs["$([array]::IndexOf($AllPaths, $Path))"].value
         $comment = & $renderSection 'Windows' 'other' 'success' $results $settings
     }
 

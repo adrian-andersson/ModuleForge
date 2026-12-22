@@ -46,38 +46,24 @@ Describe 'Build and Release Check Promote to Stable step in the <Name>' -ForEach
         $code = ($lines[$first..($next - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
         $check = [scriptblock]::Create($code)
 
-        $repo = Join-Path ([IO.Path]::GetTempPath()) "mfPromote-$([guid]::NewGuid().Guid.Substring(0,8))"
-        $null = New-Item -ItemType Directory -Path $repo
-        Push-Location $repo
-        git -c init.defaultBranch=main init -q
-        git config user.email 'test@example.invalid'
-        git config user.name 'Test'
-        Pop-Location
-
-        $commitNumber = @{ Value = 0 }
-        #Commits a second apart, so they never tie
-        $newCommit = {
-            param([string]$Message)
-            $commitNumber.Value++
-            $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = "2026-12-01T00:00:$('{0:d2}' -f $commitNumber.Value)Z"
-            git commit -q --allow-empty -m $Message
-            Remove-Item Env:GIT_AUTHOR_DATE, Env:GIT_COMMITTER_DATE
-        }
-        #A fresh history for each test: the tags given, in the order given, each on a new commit, then any commits after
+        #A fresh repository for each test, made in one go: a first commit, then the tags given, in the order given, each
+        #on a new commit, then any commits after. A real one, outside TestDrive, as git makes its object files read-only
+        . (Join-Path $projectRoot 'tests/fixtures/GitRepoFixture.ps1')
+        $repos = [Collections.Generic.List[string]]::new()
+        $current = @{ Repo = $null }
         $setHistory = {
             param([string[]]$Tags, [int]$CommitsAfter = 0)
-            Push-Location $repo
-            try{
-                @(git tag --list) | Where-Object { $_ } | ForEach-Object { git tag -d $_ | Out-Null }
-                foreach($tag in $Tags){ & $newCommit "feat: for $tag"; git tag $tag }
-                for($i = 0; $i -lt $CommitsAfter; $i++){ & $newCommit "fix: after the prerelease $i" }
-            }finally{ Pop-Location }
+            $history = @(@{ Message = 'chore: start' })
+            $history += foreach($tag in $Tags){ @{ Message = "feat: for $tag"; Tag = $tag } }
+            $history += for($i = 0; $i -lt $CommitsAfter; $i++){ @{ Message = "fix: after the prerelease $i" } }
+            $current.Repo = New-MFTestGitRepo -History $history
+            $repos.Add($current.Repo)
         }
         $invokeCheck = {
             param([string]$Allow = 'false', [int]$Attempt = 1)
             $env:ALLOW_UNRELEASED_CHANGES = $Allow
             $env:RUN_ATTEMPT = $Attempt
-            Push-Location $repo
+            Push-Location $current.Repo
             try{
                 & $check 6>&1 4>$null
             }finally{
@@ -88,7 +74,7 @@ Describe 'Build and Release Check Promote to Stable step in the <Name>' -ForEach
     }
 
     AfterAll{
-        Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction Ignore
+        foreach($repo in $repos){ Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction Ignore }
     }
 
     It 'Should come before ModuleForge is installed' {
@@ -139,7 +125,7 @@ Describe 'Build and Release Check Promote to Stable step in the <Name>' -ForEach
 
     It 'Should find the same latest version as ModuleForge, by version, not by when or how it was tagged' {
         & $setHistory 'v1.10.0-prev002', 'v1.9.0', 'v1.10.0-prev010', 'v1.10.0-prev009', 'v1.2', 'notAVersion'
-        Push-Location $repo
+        Push-Location $current.Repo
         try{ $moduleForgeLatest = (Get-MFGitVersionTag | Select-Object -First 1).Tag }finally{ Pop-Location }
         $moduleForgeLatest | Should -Be 'v1.10.0-prev010'
         "$(& $invokeCheck -Allow 'true')" | Should -BeLike "*Promoting $moduleForgeLatest*"

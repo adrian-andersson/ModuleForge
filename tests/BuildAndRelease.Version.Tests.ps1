@@ -40,21 +40,19 @@ Describe 'Build and Release version in the <Name>' -ForEach $workflows {
         $code = "$patternLine`n$code"
 
         #A real repository, as the step reads its tags with git
-        $repo = Join-Path ([IO.Path]::GetTempPath()) "mfVersion-$([guid]::NewGuid().Guid.Substring(0,8))"
-        $null = New-Item -ItemType Directory -Path $repo
-        Push-Location $repo
-        git init -q
-        git config user.email 'test@example.invalid'
-        git config user.name 'Test'
-        git commit -q --allow-empty -m 'feat: first'
-        Pop-Location
+        . (Join-Path $projectRoot 'tests/fixtures/GitRepoFixture.ps1')
+        $repo = New-MFTestGitRepo -History @(@{ Message = 'feat: first' })
+        #The tags the last test left, to take away before the next one's
+        $tagged = [Collections.Generic.List[string]]::new()
 
         $invokeVersion = {
             param([string]$Release, [string[]]$Tags, [object]$StartVersion, [string]$Latest = '1.0.0', [int]$CommitsAfter, [switch]$Allow)
             Push-Location $repo
             try{
-                git tag --list | ForEach-Object { git tag -d $_ } | Out-Null
-                $Tags.ForEach{ git tag $_ }
+                #This test's tags in place of the last one's, in one git call
+                Update-MFTestGitTag -Path $repo -Remove $tagged -Add @($Tags)
+                $tagged.Clear()
+                foreach($tag in $Tags){ $tagged.Add($tag) }
                 for($i = 1; $i -le $CommitsAfter; $i++){ git commit -q --allow-empty -m "fix: after the prerelease $i" }
                 $env:ALLOW_UNRELEASED_CHANGES = if($Allow){ 'true' }else{ 'false' }
                 $config = [PSCustomObject]@{ moduleName = 'TestModule' }
