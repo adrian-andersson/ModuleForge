@@ -86,7 +86,7 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         Remove-Item -Path $project -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    It 'Should decide in build-test, naming <Workflow>' {
+    It 'Should decide in the build job, naming <Workflow>' {
         $step | Should -BeGreaterThan 0 -Because 'the step should exist'
         $stepText | Should -Match "PSGALLERY_WORKFLOW: $([regex]::Escape($Workflow))"
         $stepText | Should -Match ([regex]::Escape('VISIBILITY: ${{ github.event.repository.visibility }}'))
@@ -98,7 +98,7 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         $releaseJob | Should -Match 'actions: write'
         $start = $releaseJob.IndexOf('- name: Start the PSGallery publish')
         $start | Should -BeGreaterThan $releaseJob.IndexOf('- name: Publish to GitHub Packages')
-        $releaseJob | Should -Match ([regex]::Escape("if: needs.build-test.outputs.psgallery == 'true'"))
+        $releaseJob | Should -Match ([regex]::Escape("if: needs.build.outputs.psgallery == 'true'"))
         $releaseJob | Should -Match ([regex]::Escape('gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"'))
     }
 

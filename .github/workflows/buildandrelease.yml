@@ -57,19 +57,24 @@ concurrency:
   group: build-and-release
   cancel-in-progress: false
 
-# Two jobs, so the token that can tag, release and publish never shares a machine with the module's code.
-#   build-test  works out the version, builds, packages and runs buildTest/ against the package. The tests run the
-#               module and its dependencies, which are third-party code, and code that has run on a machine can change
-#               anything later steps there use. So this job can only read. It hands the package over as an artifact
-#               of this run, kept for a day, with its SHA-256 as a job output.
-#   release     on a fresh machine, with write access. It checks the package against that hash, then tags, releases and
-#               publishes it, and starts the downstream test repositories. It checks out nothing and installs nothing,
-#               so none of the repository's code runs there. A dry run skips it, and the artifact shows what would have
-#               been released.
+# Three jobs, so the token that can tag, release and publish never shares a machine with the module's code, and the
+# package is tested on a machine that didn't build it.
+#   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
+#            It writes what it was built with into the package's manifest, and checks the package holds what was
+#            built. It can only read. It hands the package over as an artifact of this run, kept for a day, with
+#            its SHA-256 as a job output.
+#   test     on a fresh machine, and it can only read too. It checks the package against that hash, saves the
+#            dependencies again, checks they are the ones the package's manifest records, and runs buildTest/ against
+#            the package. The tests run the module and its dependencies, which are third-party code, and code that has
+#            run on a machine can change anything later steps there use. So nothing here can release.
+#   release  on a fresh machine, with write access, once test has passed. It checks the package against the same
+#            hash, then tags, releases and publishes it, and starts the downstream test repositories. It checks out
+#            nothing and installs nothing, so none of the repository's code runs there. A dry run skips it, and the
+#            artifact shows what would have been released.
 
 jobs:
-  build-test:
-    name: Build and test
+  build:
+    name: Build
     runs-on: ubuntu-latest
     permissions:
       contents: read #Checkout, with the tags the version is worked out from
@@ -212,7 +217,7 @@ jobs:
           ./ManualIntervention/Update-MFTemplateHistory.ps1
           git diff --stat -- source/resource/templateHistory.psd1
 
-      - name: Install dependencies #Install the modules we need for the build: ModuleForge from where dependency_source says, the rest from BuildDependencies.psd1
+      - name: Install the build tools #The bootstrap: ModuleForge from where dependency_source says, Pester and the other build tools from BuildDependencies.psd1. Then the repository policy in BuildRepositories.psd1 applies
         shell: pwsh
         env:
           DEPENDENCY_SOURCE: ${{ inputs.dependency_source }}
@@ -279,12 +284,22 @@ jobs:
           import-module ModuleForge -RequiredVersion $moduleForgeVersion
           $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
           get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
-          #The build test imports the built module, so it needs Pester and every module in BuildDependencies.psd1 but ModuleForge,
-          #whatever testDependencies says.
-          #Installing runs none of their code. Only the build test does
-          $forTests = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -ForBuildTest
-          $forTests|Format-Table
-          "PESTER_VERSION=$(($forTests | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
+          #The build tools BuildDependencies.psd1 lists, at their pins. That includes ModuleForge at its pin, a stable
+          #release, beside the one above, which is the one that builds. Installing runs none of their code
+          $tools = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+          $tools|Format-Table
+
+      - name: Save dependencies #What the module depends on, from BuildDependencies.psd1, into this run's own folder, so nothing the runner already has stands in
+        shell: pwsh
+        run: |
+          $VerbosePreference = 'Continue'
+          #Each module at the version the file pins, from the repository it names. The step stops if one came from
+          #anywhere else. It also writes mfBuildSetup.json there: what was saved, with hashes, for the manifest's record
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table
+          #Later steps put this folder first on PSModulePath, so they import what was saved here
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
 
       - name: Get next version and build #Execute the moduleForge command to create new module files
         shell: pwsh
@@ -297,6 +312,8 @@ jobs:
           RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           $VerbosePreference = 'Continue'
+          #What the module depends on, as saved for this run, ahead of anything else on the runner
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
           import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
           #A rerun of a run that already tagged this commit should finish that version, not make another.
           #Drop the local tag so the version and changelog are worked out as they were. The tag step puts it back
@@ -438,6 +455,8 @@ jobs:
           INCLUDE_SOURCE_METADATA: ${{ github.event.inputs.include_source_metadata }}
         run: |
           $VerbosePreference = 'continue'
+          #The modules the manifest requires, as saved for this run, so publishing finds them
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
           import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
           $repositoryUri = "https://github.com/$($env:REPO_URI)"
           write-verbose "Repository URI: $repositoryUri"
@@ -481,6 +500,34 @@ jobs:
           }
           add-mfRepositoryXmlData @repositoryXmlSplat
 
+      - name: Record what it was built with #Into the manifest inside the package: the dependencies saved for this run, the build tools and the environment
+        shell: pwsh
+        if: success()
+        run: |
+          $VerbosePreference = 'Continue'
+          import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
+          #ModuleForge builds itself with a version it has already released, so this starts a release after the command ships
+          if(!(get-command Add-MFDependencyRecord -ErrorAction SilentlyContinue))
+          {
+            write-warning 'This ModuleForge version has no Add-MFDependencyRecord, so the manifest has no record of what it was built with'
+            return
+          }
+          $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
+          $nuRef = (get-childItem -path (join-path -path (get-location) -childPath 'LocalRepository') -recurse -filter *.nupkg).fullname
+          #It first checks the package against the build: every file that was built is in it unchanged, the root module
+          #included, and nothing else is. Then only the manifest changes, by gaining the record. A difference stops the run
+          $recordSplat = @{
+            NugetPackagePath = $nuRef
+            SetupFile = Join-Path -Path $env:MF_DEPENDENCY_PATH -ChildPath 'mfBuildSetup.json'
+            BuildPath = Join-Path -Path (get-location) -ChildPath "build/$moduleName"
+          }
+          $record = Add-MFDependencyRecord @recordSplat
+          $record|Format-List
+          if($record.Recorded)
+          {
+            "The manifest records what $moduleName was built with: $($record.Dependencies) dependenc$(if($record.Dependencies -eq 1){ 'y' }else{ 'ies' }) and $($record.BuildToolDependencies) build tool$(if($record.BuildToolDependencies -ne 1){ 's' }), each with the SHA-256 of its content. The package holds exactly what was built.`n" >> $env:GITHUB_STEP_SUMMARY
+          }
+
       - name: Build summary #Version, size and hashes on the run's summary page
         shell: pwsh
         if: success()
@@ -493,37 +540,6 @@ jobs:
           }else{
             write-warning 'This ModuleForge version has no Get-MFBuildSummary, so there is no build summary'
           }
-
-      - name: Build test #Installs the finished package as a user would, then runs buildTest/ against it, before anything is tagged or released
-        id: build_test
-        if: success()
-        shell: pwsh
-        env:
-          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
-        run: |
-          #The tests run the module and its dependencies, third-party code, which is why this job can only read.
-          #Each step is a new process, so nothing from the build is loaded here. The package comes from the local
-          #repository Publish to Local made, so the package tested is the one released
-          $VerbosePreference = 'Continue'
-          $result = ./source/resource/scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
-          if($result.Result -eq 'Skipped')
-          {
-            "### ⚠️ Build test skipped`n$($result.Note)`n" >> $env:GITHUB_STEP_SUMMARY
-            return
-          }
-          $passed = $result.Result -eq 'Passed'
-          @(
-            "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
-            ''
-            '|Passed|Failed|Skipped|Test files that failed|'
-            '|---|---|---|---|'
-            "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
-            ''
-            if($result.Note){ $result.Note; '' }
-            foreach($line in $result.FailedTests){ "- $line" }
-            ''
-          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
-          if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
 
       - name: Decide on PSGallery #Whether the release job starts the PSGallery workflow: publishStableToPSGallery in moduleForgeConfig.xml
         id: psgallery
@@ -581,22 +597,41 @@ jobs:
           $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
           [IO.File]::WriteAllText($changeLogPath, $env:CHANGE_LOG)
 
-          #The manifest and module script hashes for the release notes, from the build, as before the split
+          #The manifest and module script hashes for the release notes, from the package, not from build/: the manifest
+          #in the package holds the record of what it was built with, so it is the one that gets released and installed
           $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
-          $psd1Ref = Get-ChildItem -Path build -Filter "$moduleName.psd1" -Recurse | Select-Object -First 1
-          $psm1Ref = Get-ChildItem -Path build -Filter "$moduleName.psm1" -Recurse | Select-Object -First 1
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+          try{
+            $packageHashes = @{}
+            foreach($file in "$moduleName.psd1", "$moduleName.psm1")
+            {
+              $entry = $zip.GetEntry($file)
+              if(!$entry){ throw "❌ $($package.Name) has no $file" }
+              $stream = $entry.Open()
+              $sha256 = [Security.Cryptography.SHA256]::Create()
+              try{
+                $packageHashes[$file] = [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '').ToLower()
+              }finally{
+                $sha256.Dispose()
+                $stream.Dispose()
+              }
+            }
+          }finally{
+            $zip.Dispose()
+          }
           $hashes = [ordered]@{
             module_name = $moduleName
             commit = git rev-parse HEAD
             package_name = $package.Name
             package_sha256 = (Get-FileHash -Path $package.FullName -Algorithm SHA256).Hash.ToLower()
             changelog_sha256 = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
-            psd1_sha256 = (Get-FileHash -Path $psd1Ref.FullName -Algorithm SHA256).Hash.ToLower()
-            psm1_sha256 = (Get-FileHash -Path $psm1Ref.FullName -Algorithm SHA256).Hash.ToLower()
+            psd1_sha256 = $packageHashes["$moduleName.psd1"]
+            psm1_sha256 = $packageHashes["$moduleName.psm1"]
           }
           $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
           "HANDOVER_PATH=$handoverPath" >> $env:GITHUB_ENV
-          $next = if($env:DRY_RUN -eq 'true'){ 'This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The release job checks it against this hash before it tags, releases and publishes.' }
+          $next = if($env:DRY_RUN -eq 'true'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags, releases and publishes.' }
           "Handed over $($package.Name), SHA-256 ``$($hashes.package_sha256)``, built from $($hashes.commit). $next`n" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload the package
@@ -609,18 +644,130 @@ jobs:
           if-no-files-found: error
           overwrite: true #A rerun of this job replaces the package an earlier attempt handed over
 
+  test:
+    name: Test
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read #Checkout, for buildTest/, the scripts and BuildDependencies.psd1
+      packages: read #Dependencies from GitHub Packages, if BuildDependencies.psd1 names any
+    env:
+      NEXT_VERSION: ${{ needs.build.outputs.next_version }}
+    steps:
+
+      - name: Checkout repository #The commit that was built, for buildTest/ and the scripts. Nothing is built here
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.commit }}
+          persist-credentials: false #The tests run repository code, so keep the token off disk
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+
+      - name: Check the package #Against the hash the build job gave, so what's tested is what was built
+        shell: pwsh
+        env:
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.build.outputs.package_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $files = @(Get-ChildItem -Path $handoverPath -File -Recurse)
+          write-verbose "Handed over: $($files.Name -join ', ')"
+          $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
+          if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
+          $packageHash = (Get-FileHash -Path $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
+          if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was tested or released" }
+          write-host "✅ $($env:PACKAGE_NAME) is the package the build job handed over"
+          "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
+
+      - name: Install the build tools #The bootstrap, as in the build job: Pester and the other build tools, at their pins. Then the repository policy in BuildRepositories.psd1 applies
+        shell: pwsh
+        run: |
+          $VerbosePreference = 'Continue'
+          #Installing runs none of their code. Only the build test does. The scripts are the ones in this commit
+          $tools = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+          $tools|Format-Table
+          "PESTER_VERSION=$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
+
+      - name: Save dependencies #Again, on this machine, and check they are the ones the package's manifest says it was built with
+        shell: pwsh
+        run: |
+          $VerbosePreference = 'Continue'
+          #The build test imports the module, so it needs every module it depends on. Saved as the build job saved them:
+          #each at the version BuildDependencies.psd1 pins, from the repository it names
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./source/resource/scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
+          #Each one's content, against the record the build job wrote into the manifest. A module that isn't the one the
+          #package was built with stops the run, such as a newer version in a range, or a file changed in its repository
+          $check = ./source/resource/scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+          foreach($warning in $check.Warnings){ write-warning $warning }
+          if(!$check.Recorded){ return }
+          $same = !$check.Problems
+          @(
+            "### $(if($same){ '✅' }else{ '❌' }) Dependencies, against the record in the package's manifest"
+            ''
+            "$($check.Matched) of $($check.Compared) recorded modules are the same here as when the package was built, by the SHA-256 of their content."
+            ''
+            foreach($line in $check.Problems){ "- $line" }
+            foreach($line in $check.Warnings){ "- Build tool: $line" }
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          if(!$same){ throw "❌ What was saved here isn't what $($env:NEXT_VERSION) was built with. Nothing was released:`n$($check.Problems -join "`n")" }
+
+      - name: Build test #Installs the finished package as a user would, then runs buildTest/ against it, before anything is tagged or released
+        id: build_test
+        if: success()
+        shell: pwsh
+        run: |
+          #The tests run the module and its dependencies, third-party code, which is why this job can only read, and why
+          #the release job runs on another machine. Nothing from the build is here: only the package it handed over
+          $VerbosePreference = 'Continue'
+          #What the module depends on, as saved for this run, ahead of anything else on the runner
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+          #A local repository holding only that package, so the package tested is the one released
+          $repositoryPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'LocalRepository'
+          New-Item -ItemType Directory -Path $repositoryPath -Force | Out-Null
+          Copy-Item -Path $env:NUPKG_PATH -Destination $repositoryPath
+          if(Get-PSResourceRepository -Name LocalTestRepository -ErrorAction SilentlyContinue){ Unregister-PSResourceRepository -Name LocalTestRepository }
+          Register-PSResourceRepository -Name LocalTestRepository -Uri $repositoryPath -Trusted
+          $result = ./source/resource/scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+          if($result.Result -eq 'Skipped')
+          {
+            "### ⚠️ Build test skipped`n$($result.Note)`n" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          $passed = $result.Result -eq 'Passed'
+          @(
+            "### $(if($passed){ '✅' }else{ '❌' }) Build test, against the package before release"
+            ''
+            '|Passed|Failed|Skipped|Test files that failed|'
+            '|---|---|---|---|'
+            "|$($result.Passed)|$($result.Failed)|$($result.Skipped)|$($result.FailedContainers)|"
+            ''
+            if($result.Note){ $result.Note; '' }
+            foreach($line in $result.FailedTests){ "- $line" }
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+          if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+
   release:
     name: Release
-    needs: build-test
+    needs: [build, test]
     if: ${{ !inputs.dry_run }} #A dry run stops before anything is tagged, released or published
     runs-on: ubuntu-latest
     permissions:
       contents: write #Creating the tag and the GitHub release
       packages: write #Publishing to GitHub Packages
-      actions: write #Starting the PSGallery workflow, when build-test decided a stable release goes there
+      actions: write #Starting the PSGallery workflow, when the build job decided a stable release goes there
     env:
-      NEXT_VERSION: ${{ needs.build-test.outputs.next_version }}
-      COMMIT: ${{ needs.build-test.outputs.commit }}
+      NEXT_VERSION: ${{ needs.build.outputs.next_version }}
+      COMMIT: ${{ needs.build.outputs.commit }}
       GH_REPO: ${{ github.repository }} #There's no checkout, so gh is told which repository this is
     steps:
 
@@ -630,12 +777,12 @@ jobs:
           name: release-package
           path: ${{ runner.temp }}/handover
 
-      - name: Check the package #Against the hashes the build-test job gave, so what's released is what was tested
+      - name: Check the package #Against the hashes the build job gave, so what's released is what was tested
         shell: pwsh
         env:
-          PACKAGE_NAME: ${{ needs.build-test.outputs.package_name }}
-          PACKAGE_SHA256: ${{ needs.build-test.outputs.package_sha256 }}
-          CHANGELOG_SHA256: ${{ needs.build-test.outputs.changelog_sha256 }}
+          PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.build.outputs.package_sha256 }}
+          CHANGELOG_SHA256: ${{ needs.build.outputs.changelog_sha256 }}
         run: |
           $VerbosePreference = 'Continue'
           $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
@@ -644,22 +791,22 @@ jobs:
           $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
           if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
           $packageHash = (Get-FileHash -Path $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
-          if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but build-test handed over $($env:PACKAGE_SHA256). Nothing was released" }
+          if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was released" }
           $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
           $changeLogHash = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
-          if($changeLogHash -ne $env:CHANGELOG_SHA256){ throw "❌ The change log has SHA-256 $changeLogHash, but build-test handed over $($env:CHANGELOG_SHA256). Nothing was released" }
-          write-host "✅ $($env:PACKAGE_NAME) and the change log match what build-test tested and handed over"
+          if($changeLogHash -ne $env:CHANGELOG_SHA256){ throw "❌ The change log has SHA-256 $changeLogHash, but the build job handed over $($env:CHANGELOG_SHA256). Nothing was released" }
+          write-host "✅ $($env:PACKAGE_NAME) and the change log match what the build job handed over and the test job tested"
           "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
           "CHANGELOG_PATH=$changeLogPath" >> $env:GITHUB_ENV
 
-      - name: Create new tag #On the commit build-test built, through the API, as nothing is checked out here
+      - name: Create new tag #On the commit the build job built, through the API, as nothing is checked out here
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $VerbosePreference = 'Continue'
           $ver = "v$($env:NEXT_VERSION)"
-          if(!$env:NEXT_VERSION -or $ver.length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from build-test: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
+          if(!$env:NEXT_VERSION -or $ver.length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from the build job: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
           #On a rerun the tag is already there, on this same commit, so it's left as it is
           $existing = gh api "repos/$($env:GH_REPO)/git/ref/tags/$ver" --jq '.object.sha' 2>$null
           if($LASTEXITCODE -eq 0 -and $existing)
@@ -676,9 +823,9 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MODULE_NAME: ${{ needs.build-test.outputs.module_name }}
-          PSD1_SHA256: ${{ needs.build-test.outputs.psd1_sha256 }}
-          PSM1_SHA256: ${{ needs.build-test.outputs.psm1_sha256 }}
+          MODULE_NAME: ${{ needs.build.outputs.module_name }}
+          PSD1_SHA256: ${{ needs.build.outputs.psd1_sha256 }}
+          PSM1_SHA256: ${{ needs.build.outputs.psm1_sha256 }}
         run: |
           $VerbosePreference = 'Continue'
           $ver = "v$($env:NEXT_VERSION)"
@@ -690,7 +837,7 @@ jobs:
             exit 0
           }
           $releaseName = if($ver -like '*-*'){ "Prerelease $ver" }else{ "Release $ver" }
-          #The change log build-test worked out, handed over with the package
+          #The change log the build job worked out, handed over with the package
           $markdownText = [IO.File]::ReadAllText($env:CHANGELOG_PATH)
           if(!$markdownText){
             $markdownText = "# Release $ver`n_no changelog provided_`n"
@@ -725,12 +872,12 @@ jobs:
           if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
           "### 🚀 Released v$($env:NEXT_VERSION)`nTagged on $($env:COMMIT), released on GitHub and published to GitHub Packages.`n" >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Start the PSGallery publish #When build-test decided this release goes to PSGallery. Only a Promote to Stable does
-        if: needs.build-test.outputs.psgallery == 'true'
+      - name: Start the PSGallery publish #When the build job decided this release goes to PSGallery. Only a Promote to Stable does
+        if: needs.build.outputs.psgallery == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          PSGALLERY_WORKFLOW: ${{ needs.build-test.outputs.psgallery_workflow }}
+          PSGALLERY_WORKFLOW: ${{ needs.build.outputs.psgallery_workflow }}
           REF: ${{ github.ref_name }}
         run: |
           $ver = "v$($env:NEXT_VERSION)"
