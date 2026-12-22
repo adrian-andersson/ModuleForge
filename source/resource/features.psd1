@@ -3,6 +3,7 @@
 #-AsJson output, which must be in its schema in schemas/. Get-MFVersion.Tests.ps1 checks each against the source.
 #Add one when a release adds something an agent would check for. Never rename or remove one while the thing is there.
 @{
+    'Build.DependencyRecord'           = @{ Command = 'Add-MFDependencyRecord' }
     'Build.PreRelease'                 = @{ Command = 'Invoke-MFBuildPreRelease' }
     'Build.PreRelease.Import'          = @{ Command = 'Invoke-MFBuildPreRelease'; Parameter = 'Import' }
     'CommitMessage.AsJson'             = @{ Command = 'Test-MFCommitMessage'; Parameter = 'AsJson' }

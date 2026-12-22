@@ -15,6 +15,9 @@ function Format-MFManifestBlock
             whatever a value holds: the plain apostrophe and the typographic quotes PowerShell also reads as one are
             doubled. Empty values are left out.
 
+            A true or false value is written as $true or $false. A list is written by Format-MFManifestList, as blocks
+            when every item is a dictionary, or as strings on one line. An empty list is written as @(), not left out.
+
         .OUTPUTS
             [string] - The manifest text, one line per entry, indented by -Indent
 
@@ -29,7 +32,7 @@ function Format-MFManifestBlock
         [Parameter(Mandatory)]
         [ValidatePattern('^[A-Za-z][A-Za-z0-9]*$')]
         [string]$Name,
-        #The values to write, in order. A value that is itself a dictionary becomes a nested block
+        #The values to write, in order. A value that is itself a dictionary becomes a nested block, and a list of them a list of blocks
         [Parameter(Mandatory)]
         [System.Collections.IDictionary]$Data,
         #The indent of the key, to match the lines around it
@@ -59,6 +62,10 @@ function Format-MFManifestBlock
                 {
                     (Format-MFManifestBlock -Name $key -Data $value -Indent $inner) -split "`n" | ForEach-Object { $lines.Add($_) }
                 }
+            }elseif($value -is [bool]){
+                $lines.Add("$inner$key = `$$("$value".ToLower())")
+            }elseif($value -is [System.Collections.IEnumerable] -and $value -isnot [string]){
+                (Format-MFManifestList -Name $key -Item @($value) -Indent $inner) -split "`n" | ForEach-Object { $lines.Add($_) }
             }elseif(![string]::IsNullOrEmpty("$value")){
                 #PowerShell's own escaping, as it ends a single-quoted string at four characters, not one: the plain
                 #apostrophe and three typographic quotes. Doubling only the plain one let a value with a typographic

@@ -9,6 +9,8 @@ BeforeAll{
     $fileName = ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
     $functionName = 'Format-MFManifestBlock'
     . $fileName
+    #Which writes a value that is a list
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Format-MFManifestList.ps1')
 
     #Write a block into a minimal manifest, the way Build-MFProject does, and read it back
     $readBlock = {
@@ -87,6 +89,37 @@ Describe 'Format-MFManifestBlock' {
         $block = Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Kept = 'yes'; Empty = ''; Missing = $null; Group = [ordered]@{} })
         $block | Should -Not -Match 'Empty|Missing|Group'
         (& $readBlock $block).Block.Kept | Should -Be 'yes'
+    }
+
+    It 'Should write true and false as values, not strings' {
+        $block = Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Direct = $true; Installed = $false })
+        $data = (& $readBlock $block).Block
+        $data.Direct | Should -BeExactly $true
+        $data.Installed | Should -BeExactly $false
+        $data.Installed | Should -BeOfType [bool]
+    }
+
+    It 'Should write a list of dictionaries as a list of blocks, in order' {
+        $list = @(
+            [ordered]@{ Name = 'First'; Version = '1.0.0'; DependsOn = @('Second@2.0.0', 'Third@3.0.0'); Direct = $true }
+            [ordered]@{ Name = 'Second'; Version = '2.0.0'; DependsOn = @(); Direct = $false }
+        )
+        $block = Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ Dependencies = $list }) -Indent '        '
+        $data = (& $readBlock $block).Block
+        $data.Dependencies | Should -HaveCount 2
+        $data.Dependencies.Name | Should -Be @('First', 'Second')
+        $data.Dependencies[0].DependsOn | Should -Be @('Second@2.0.0', 'Third@3.0.0')
+        $data.Dependencies[0].Direct | Should -BeTrue
+        $data.Dependencies[1].DependsOn | Should -HaveCount 0
+        $data.Dependencies[1].ContainsKey('DependsOn') | Should -BeTrue
+    }
+
+    It 'Should write an empty list rather than leave it out, and keep a list of one as a list' {
+        $block = Format-MFManifestBlock -Name 'Block' -Data ([ordered]@{ OneValue = @('a'); None = @() })
+        $data = (& $readBlock $block).Block
+        , $data.OneValue | Should -BeOfType [array]
+        $data.ContainsKey('None') | Should -BeTrue
+        $data.None | Should -HaveCount 0
     }
 
     It 'Should refuse a key that is not letters and numbers' {
