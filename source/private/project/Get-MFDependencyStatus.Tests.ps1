@@ -33,6 +33,8 @@ BeforeAll{
         [PSCustomObject]@{ Name = $Name; Version = $Version; Prerelease = [bool]$Prerelease; Repository = 'PSGallery'; Feed = 'PSGallery'; SkipDependencyCheck = $false; BuildTool = $false }
     }
     $status = { PARAM([object]$Dependency) Get-MFDependencyStatus -Dependency $Dependency -SearchPath $first, $second }
+    #The real command, for the mocks that fail on one path and pass every other call on
+    $realTestPath = Get-Command -Name 'Microsoft.PowerShell.Management\Test-Path'
 }
 
 Describe 'Get-MFDependencyStatus' {
@@ -107,5 +109,33 @@ Describe 'Get-MFDependencyStatus' {
     It 'Should skip a folder that isn''t there, and give nothing for no dependencies' {
         (Get-MFDependencyStatus -Dependency (& $entry 'Alpha' '1.2.0') -SearchPath (Join-Path $TestDrive 'absent'), $first).Status | Should -Be 'Installed'
         @(Get-MFDependencyStatus -Dependency @() -SearchPath $first) | Should -HaveCount 0
+    }
+
+    It 'Should skip a folder Test-Path fails on, as it does on Linux for one the user isn''t allowed to read' {
+        $denied = Join-Path $TestDrive 'denied'
+        Mock Test-Path { & $realTestPath @PesterBoundParameters }
+        Mock Test-Path { throw [System.UnauthorizedAccessException]::new("Access to the path '$LiteralPath' is denied.") } -ParameterFilter { "$LiteralPath" -eq $denied }
+        (Get-MFDependencyStatus -Dependency (& $entry 'Alpha' '1.2.0') -SearchPath $denied, $first).Status | Should -Be 'Installed'
+        Should -Invoke Test-Path -Times 1 -Exactly -ParameterFilter { "$LiteralPath" -eq $denied }
+    }
+
+    It 'Should treat a module folder Test-Path fails on as not there' {
+        $deniedModule = Join-Path $second 'Flat'
+        Mock Test-Path { & $realTestPath @PesterBoundParameters }
+        Mock Test-Path { throw [System.UnauthorizedAccessException]::new("Access to the path '$LiteralPath' is denied.") } -ParameterFilter { "$LiteralPath" -eq $deniedModule }
+        (Get-MFDependencyStatus -Dependency (& $entry 'Flat' '[0.5.0, 1.0.0)') -SearchPath $first, $second).Status | Should -Be 'Missing'
+    }
+
+    #Windows has no chmod, and Test-Path says no there rather than failing
+    It 'Should skip a real folder the user isn''t allowed to read' -Skip:$IsWindows {
+        $locked = Join-Path $TestDrive 'locked'
+        $null = New-Item -ItemType Directory -Path (Join-Path $locked 'Modules') -Force
+        try{
+            chmod 000 $locked
+            (Get-MFDependencyStatus -Dependency (& $entry 'Alpha' '1.2.0') -SearchPath (Join-Path $locked 'Modules'), $first).Status | Should -Be 'Installed'
+        }finally{
+            #So Pester can clear TestDrive
+            chmod 700 $locked
+        }
     }
 }
