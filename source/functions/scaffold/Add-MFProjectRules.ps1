@@ -88,7 +88,9 @@ function Add-MFProjectRules
             still needs a pipeline creating for the file. It also adds any missing project scripts, as the workflow
             calls scripts/Invoke-MFProjectRules.ps1, which you can also run locally.
 
-            Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again.
+            Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again. With no
+            -RuleSet, every set is added, so one the project had removed comes back: on a project that already has rule
+            sets, it warns, naming each set it added.
 
         .EXAMPLE
             Add-MFProjectRules
@@ -197,13 +199,16 @@ function Add-MFProjectRules
 
     process{
         $rulesFolder = Join-Path $ModulePath 'PSScriptAnalyzer'
+        $hadRuleSets = [bool]@($ruleSetFiles.Values | ForEach-Object { $_ } | Where-Object { Test-Path -LiteralPath (Join-Path $rulesFolder $_) }).Count
+        $added = [Collections.Generic.List[string]]::new()
         foreach($set in @($RuleSet | Select-Object -Unique))
         {
             foreach($relativePath in $ruleSetFiles[$set])
             {
                 $source = Join-Path $resourceFolderRules $relativePath
                 $destination = Join-Path $rulesFolder $relativePath
-                if((Test-Path $destination) -and !$Force)
+                $existed = Test-Path $destination
+                if($existed -and !$Force)
                 {
                     write-warning "Skipping $destination as it exists"
                     continue
@@ -215,7 +220,14 @@ function Add-MFProjectRules
                 }
                 write-verbose "Adding the $set rule set: $destination"
                 Copy-Item -Path $source -Destination $destination -Force
+                if(!$existed -and $set -notin $added){ $added.Add($set) }
             }
+        }
+        #With no -RuleSet every set is added, so one the project had removed, such as CLM, comes back. Name each set
+        #added, so that's seen
+        if(!$PSBoundParameters.ContainsKey('RuleSet') -and $hadRuleSets -and $added.Count)
+        {
+            write-warning "Added the rule sets this project didn't have: $($added -join ', '). If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
         }
 
         #Turn on the Project Rules workflow for each platform the project uses, as Add-MFProjectWorkflow does

@@ -110,6 +110,19 @@ Describe 'Add-MFProjectRules rule sets' {
         Add-MFProjectRules -ModulePath $path -RuleSet CLM -Force
         Get-Content (Join-Path $path 'PSScriptAnalyzer/clm.psd1') -Raw | Should -Match 'PSUseConstrainedLanguageMode'
     }
+    It 'Should name each set it added, with no -RuleSet, when the project already had rule sets' {
+        $path = New-TestProject -Name 'cameBack'
+        Add-MFProjectRules -ModulePath $path -WarningAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/clm.psd1'), (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') -Recurse
+        Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Added the rule sets*' }) | Should -Be "Added the rule sets this project didn't have: CLM, Verbosity. If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
+    }
+    It 'Should not name the sets it added to a project that had none, or that -RuleSet asked for' {
+        $path = New-TestProject -Name 'firstSets'
+        Add-MFProjectRules -ModulePath $path -WarningVariable first -WarningAction SilentlyContinue
+        Add-MFProjectRules -ModulePath $path -RuleSet CLM -Force -WarningVariable asked -WarningAction SilentlyContinue
+        @(@($first) + @($asked)).Where({ "$_" -like 'Added the rule sets*' }) | Should -BeNullOrEmpty
+    }
     It 'Should add the project scripts the workflow calls' {
         $path = New-TestProject -Name 'scripts'
         Add-MFProjectRules -ModulePath $path
@@ -484,6 +497,20 @@ $ab = $env:WINDIR
     }
     It 'Should not take a web address for a path, though its folders look like the project''s' {
         & $findingFor '$webAddress = ' | Should -BeNullOrEmpty
+    }
+    It 'Should leave the folders the build reads code from out for the module''s code, and keep them for its tests' {
+        #A project of its own, as each project's names are kept for a minute
+        $areas = New-TestProject -Name 'crossPlatformAreas' -Folders 'source/functions/lists', 'source/resource/Templates'
+        Add-MFProjectRules -ModulePath $areas -RuleSet CrossPlatform
+        $code = Join-Path $areas 'source/functions/lists/Get-List.ps1'
+        Set-Content -LiteralPath $code -Value "function Get-List { Join-Path `$HOME 'Lists'; Join-Path `$PSScriptRoot 'templates' }"
+        $test = Join-Path $areas 'source/functions/lists/Get-List.Tests.ps1'
+        Set-Content -LiteralPath $test -Value "Describe 'Get-List' { BeforeAll { . (Join-Path `$PSScriptRoot '../Lists/Get-List.ps1') } }"
+        $rules = Join-Path $areas 'PSScriptAnalyzer/rules/CrossPlatform'
+        $inCode = @(Invoke-ScriptAnalyzer -Path $code -CustomRulePath $rules -IncludeRule 'Measure-MFCrossPlatformFileNameCase')
+        $inCode.Message | Should -Be "'templates' is 'Templates' in the project. File names are case-sensitive on Linux, so it won't be found there. Match the case"
+        $inTest = @(Invoke-ScriptAnalyzer -Path $test -CustomRulePath $rules -IncludeRule 'Measure-MFCrossPlatformFileNameCase')
+        $inTest.Message | Should -Be "'Lists' is 'lists' in the project. File names are case-sensitive on Linux, so it won't be found there. Match the case"
     }
     It 'Should not report a check the function suppresses, and still report the others' {
         & $findingFor '$t = ' | Should -BeNullOrEmpty
