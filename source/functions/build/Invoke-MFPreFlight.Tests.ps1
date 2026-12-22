@@ -40,10 +40,13 @@ BeforeAll{
         'Get-MFLinkItem.ps1'
         'New-MFPreFlightSnapshot.ps1'
         'Remove-MFPreFlightSnapshot.ps1'
+        'Save-MFPreFlightDetail.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #Never ask the real gallery from these tests
     Mock Find-MFGalleryModuleVersion { [PSCustomObject]@{ Stable = [semver]'1.4.1'; Latest = [semver]'1.5.0-prev017' } }
+    #Nor write every finding to the real temporary folder
+    Mock Save-MFPreFlightDetail { if($Finding){ "C:/temp/ModuleForge/preflight/$Step.json" } }
     #Stand-ins, mocked in each test, for what the release notes check calls
     function Get-MFGitChangeLog { param([switch]$FromLastTag, [switch]$FromLastStable) }
     function Get-MFProjectTemplate { param([string]$ModulePath, [string]$ConfigFile) }
@@ -322,28 +325,31 @@ Describe 'Setup' {
         $rules.Summary | Should -Be 'CrossPlatform Clean. Fails the check, as projectRulesMustPass names SecretScan, which didn''t run'
     }
 
-    It 'Should give the commonest lint rules, then where each finding is, saying how many more there are' {
+    It 'Should give the commonest lint rules, then where each finding is, naming the file with every finding when there are more' {
         Mock Invoke-MFChildPowerShell {
-            [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 52; Informations = 0; Top = @('PSAvoidUsingWriteHost: 52'); Where = @('source/private/Get-Thing.ps1:12 PSAvoidUsingWriteHost (Warning): Uses Write-Host'); More = 2 }
+            [PSCustomObject]@{ Files = 4; Errors = 0; Warnings = 52; Informations = 0; Top = @('PSAvoidUsingWriteHost: 52'); All = @(1..52 | ForEach-Object { [PSCustomObject]@{ Path = 'source/private/Get-Thing.ps1'; Line = $_; RuleName = 'PSAvoidUsingWriteHost'; Severity = 'Warning'; Message = 'Uses Write-Host' } }) }
         } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
-        $lint = @(Invoke-MFPreFlight -ModulePath (& $newProject 'lintWhere') -Skip (& $skipAllBut 'Lint'))[0]
-        $lint.Detail | Should -Be @('PSAvoidUsingWriteHost: 52', 'source/private/Get-Thing.ps1:12 PSAvoidUsingWriteHost (Warning): Uses Write-Host', 'and 2 more')
+        $project = & $newProject 'lintWhere'
+        $lint = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Lint'))[0]
+        $lint.Detail[1] | Should -Be 'source/private/Get-Thing.ps1:1 PSAvoidUsingWriteHost (Warning): Uses Write-Host'
+        $lint.Detail[-1] | Should -Be 'and 2 more, with every finding in C:/temp/ModuleForge/preflight/Lint.json'
+        Should -Invoke Save-MFPreFlightDetail -Times 1 -Exactly -ParameterFilter { $Step -eq 'Lint' -and $ProjectRoot -eq (Resolve-Path -LiteralPath $project).ProviderPath -and @($Finding).Count -eq 52 }
     }
 
-    It 'Should ask for where each lint finding is, from the project root' {
-        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 0; Errors = 0; Warnings = 0; Informations = 0; Top = @(); Where = @(); More = 0 } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+    It 'Should ask for every lint finding, from the project root' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 0; Errors = 0; Warnings = 0; Informations = 0; Top = @(); All = @() } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
         $lint = @(Invoke-MFPreFlight -ModulePath (& $newProject 'lintAsks') -Skip (& $skipAllBut 'Lint'))[0]
         $lint.Detail | Should -BeNullOrEmpty
-        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Where = *GetRelativePath*' -and $Script -like '*More = *' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*All = *GetRelativePath*' }
     }
 
     It 'Should keep where each rule set''s findings are in the Project Rules Detail' {
         Mock Invoke-MFChildPowerShell {
-            [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Findings'; Findings = 1; Where = @('source/private/Get-Thing.ps1:3 Measure-MFCrossPlatformExe: names a .exe') }) }
+            [PSCustomObject]@{ HasRuleSets = $true; RuleSets = @([PSCustomObject]@{ Name = 'CrossPlatform'; Status = 'Findings'; Findings = 1; All = @([PSCustomObject]@{ Path = 'source/private/Get-Thing.ps1'; Line = 3; RuleName = 'Measure-MFCrossPlatformExe'; Severity = 'Warning'; Message = 'names a .exe' }) }) }
         } -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' }
         $rules = @(Invoke-MFPreFlight -ModulePath (& $newProject 'rulesWhere') -Skip (& $skipAllBut 'ProjectRules'))[0]
         $rules.Detail[0].Where | Should -Be 'source/private/Get-Thing.ps1:3 Measure-MFCrossPlatformExe: names a .exe'
-        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' -and $Script -like '*Where = @(& $where*' }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFProjectRules.ps1*' -and $Script -like '*All = @(*& $entry*' }
     }
 
     It 'Should skip Build Test when the build failed, as there''s nothing to test' {
@@ -562,9 +568,9 @@ Describe 'Invoke-MFPreFlight skips what the project doesn''t have' {
 
     It 'Should report the audit''s findings as Findings, never Failed, with each check''s first findings in the Detail' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @(
-            [PSCustomObject]@{ Name = 'LeftOut'; Status = 'Findings'; Findings = 1; Where = @('source/private/Get-Thing.txt: Not a .ps1 file, so the build leaves it out') }
-            [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 2; Where = @('source/functions/Get-A.ps1: No Get-A.Tests.ps1 in source or tests', 'source/functions/Get-B.ps1: No Get-B.Tests.ps1 in source or tests') }
-            [PSCustomObject]@{ Name = 'Uncalled'; Status = 'Clean'; Findings = 0; Where = @() }
+            [PSCustomObject]@{ Name = 'LeftOut'; Status = 'Findings'; Findings = 1; All = @([PSCustomObject]@{ Path = 'source/private/Get-Thing.txt'; Name = 'Get-Thing.txt'; Reason = 'Not a .ps1 file, so the build leaves it out' }) }
+            [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 2; All = @('A', 'B' | ForEach-Object { [PSCustomObject]@{ Path = "source/functions/Get-$_.ps1"; Name = "Get-$_"; Reason = "No Get-$_.Tests.ps1 in source or tests" } }) }
+            [PSCustomObject]@{ Name = 'Uncalled'; Status = 'Clean'; Findings = 0; All = @() }
         ) } } -ParameterFilter { $Script -like '*Invoke-MFModuleAudit.ps1*' }
         $audit = @(Invoke-MFPreFlight -ModulePath (& $newProject 'auditFindings') -Skip (& $skipAllBut 'Audit'))[0]
         $audit.Status | Should -Be 'Findings'
