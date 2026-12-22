@@ -118,13 +118,19 @@ LONG DESCRIPTION
         Turns on an optional workflow. Others are DocsUpdate,
         PSGalleryRelease, ProjectRules and, in beta, ReleaseHandover, which
         releases when a pull request merges, if someone with write access
-        asked for it on the pull request. DetailedPullRequestTemplate and
-        PullRequestTemplate switch between the long and short templates.
+        asked for it on the pull request. A new project's scaffold already
+        has ReleaseHandover: delete releaseHandover.yml to go without it.
+        DetailedPullRequestTemplate and PullRequestTemplate switch between
+        the long and short templates.
     Add-MFProjectRules -RuleSet Verbosity
-        Adds a Project Rules set, or every set without -RuleSet.
+        Adds a Project Rules set, or every set but CLM without -RuleSet. CLM,
+        for a module that has to run in Constrained Language Mode, is only
+        added by name.
         Remove-MFProjectRules -RuleSet Verbosity takes one out again, leaving
         alone a set the project wrote or changed, or one projectRulesMustPass
-        names, unless -Force.
+        names, unless -Force. It records the set in the project's settings,
+        so Add-MFProjectRules without -RuleSet leaves it out, and says so,
+        until it's asked for by name.
 
   FOR AI ASSISTANTS
     Read CONVENTIONS.md in the project root first, if there is one. Its
