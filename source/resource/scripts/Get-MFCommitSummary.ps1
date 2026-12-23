@@ -180,9 +180,13 @@ $seriesCommits = @(& $readCommits $seriesLog)
 #Commit text was written in the pull request, so it can't add HTML, break a table or mention anyone
 $escape = {
     param([string]$Text, [switch]$Cell)
-    $Text = $Text -replace '<','&lt;' -replace '>','&gt;' -replace '@',"@$([char]0x200B)"
-    if($Cell){ $Text = $Text -replace '\\','\\' -replace '\|','\|' -replace '`',"'" }
-    $Text
+    $plain = { param([string]$Part) $Part -replace '<','&lt;' -replace '>','&gt;' -replace '@',"@$([char]0x200B)" }
+    #In a table cell a backtick becomes a quote, so nothing there is a code span
+    if($Cell){ return (& $plain $Text) -replace '\\','\\' -replace '\|','\|' -replace '`',"'" }
+    #Elsewhere a code span is left as written, as Markdown shows what's in it as it is: one opened by a single backtick
+    #that nothing escapes, so text can't pass as a span Markdown doesn't see. The release notes are escaped the same way,
+    #by ConvertTo-MFChangeLogMarkdown, so the preview reads as they will, and a test checks the two agree
+    (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object { if($_ -match '^`[^`]+`$'){ $_ }else{ & $plain $_ } }) -join ''
 }
 $plural = { param([int]$Count, [string]$Word) "$Count $Word$(if($Count -ne 1){ 's' })" }
 

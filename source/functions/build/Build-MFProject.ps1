@@ -209,7 +209,10 @@ function Build-MFProject
         {
             #Add the release notes if they were included. Shortened, with a link to the full notes, as PSGallery refuses a
             #manifest whose notes are over 10,600 characters, and a whole series' can be. The GitHub release keeps them in full
-            $manifestNotes = Limit-MFReleaseNote -ReleaseNotes $ReleaseNotes -Version $Version -ProjectUri $config.projectUri
+            #The manifest's copy is read as plain text, such as on the PowerShell Gallery, so what the changelog escaped for
+            #Markdown, a commit's < > and @, goes back to how it was typed
+            $plainNotes = $ReleaseNotes -replace '&lt;','<' -replace '&gt;','>' -replace "@$([char]0x200B)",'@'
+            $manifestNotes = Limit-MFReleaseNote -ReleaseNotes $plainNotes -Version $Version -ProjectUri $config.projectUri
             $splatManifest.releaseNotes = $manifestNotes
             if($IncludeReleaseNotesInDescription)
             {

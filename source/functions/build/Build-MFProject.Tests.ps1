@@ -441,6 +441,19 @@ describe 'Build-MFProject with ReleaseNotes' {
     }
 }
 
+describe 'Build-MFProject with release notes escaped for Markdown' {
+    beforeAll {
+        Set-Location $testPath
+        #As ConvertTo-MFChangeLogMarkdown writes a subject: < and > as entities, and a zero-width space after @
+        $escapedNotes = "- returns List&lt;string&gt;, thanks @$([char]0x200B)someone"
+        Build-MFProject -version '1.0.0-PREv005' -ReleaseNotes $escapedNotes
+    }
+    it 'Should put them in the manifest as they were typed, as it''s read as plain text' {
+        $manifest = Import-PowerShellDataFile (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
+        $manifest.PrivateData.PSData.ReleaseNotes | Should -Be '- returns List<string>, thanks @someone'
+    }
+}
+
 describe 'Build-MFProject with release notes too long for PSGallery' {
     beforeAll {
         Set-Location $testPath

@@ -115,6 +115,45 @@ Describe 'ConvertTo-MFChangeLogMarkdown scopes' {
     }
 }
 
+Describe 'ConvertTo-MFChangeLogMarkdown showing a commit''s words as text' {
+    BeforeAll {
+        $at = "@$([char]0x200B)"
+    }
+
+    It 'Should write angle brackets as entities, so a type name isn''t dropped as a tag' {
+        & $toText @(& $newCommit 'feat: returns List<string>, not <b>a string</b>') | Should -BeLike '*- returns List&lt;string&gt;, not &lt;b&gt;a string&lt;/b&gt;*'
+    }
+
+    It 'Should keep an @ from mentioning anyone' {
+        $text = & $toText @(& $newCommit 'fix: thanks @someone')
+        $text.Contains("- thanks ${at}someone") | Should -BeTrue
+        $text.Contains('@someone') | Should -BeFalse
+    }
+
+    It 'Should leave a code span as it was written' {
+        $text = & $toText @(& $newCommit 'feat: takes `Get-Thing <name> @splat`, and returns <int>')
+        $text.Contains('- takes `Get-Thing <name> @splat`, and returns &lt;int&gt;') | Should -BeTrue
+    }
+
+    It 'Should not take <Name> for a code span' -ForEach @(
+        @{ Name = 'a run of backticks'; Subject = 'feat: a ```<b>``` run'; Expected = '- a ```&lt;b&gt;``` run' }
+        @{ Name = 'a backtick after a backslash'; Subject = 'feat: an escaped \`<i>\` tick'; Expected = '- an escaped \`&lt;i&gt;\` tick' }
+        @{ Name = 'one backtick with no partner'; Subject = 'feat: a lone ` before <u>'; Expected = '- a lone ` before &lt;u&gt;' }
+    ) {
+        (& $toText @(& $newCommit $Subject)).Contains($Expected) | Should -BeTrue
+    }
+
+    It 'Should show the scope as text too' {
+        $text = & $toText @(& $newCommit 'feat(Get-Thing<T>): a typed thing')
+        $text.Contains("- Get-Thing&lt;T&gt;`n  - a typed thing") | Should -BeTrue
+    }
+
+    It 'Should leave the attribution''s link as it is' {
+        $text = & $toText @(& $newCommit 'fix: a <fix>' -PullRequest 12 -Source 'GitHub') @{ Attribution = $true; ProjectUri = 'https://github.com/owner/repo' }
+        $text.Contains('- a &lt;fix&gt; _[by: Ada Lovelace in: [#12](https://github.com/owner/repo/pull/12)]_') | Should -BeTrue
+    }
+}
+
 Describe 'ConvertTo-MFChangeLogMarkdown attribution' {
     It 'Should not add attribution unless asked' {
         & $toText @(& $newCommit 'feat: a thing' -PullRequest 12 -Source 'GitHub') | Should -Not -BeLike '*by:*'
