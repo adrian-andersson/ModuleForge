@@ -6,6 +6,10 @@ function Invoke-MFPreFlight
 
         .DESCRIPTION
             Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
+              Git            only in a project with no git history to read, as a new one often is: a Warning that says
+                             whether git, the repository or a first commit is missing, and what to do. Without a
+                             repository, Commits, Exceptions, NextRelease and ReleaseNotes are Skipped, and the other
+                             checks still run
               ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                              A Warning when CI would build with a different one, such as a prerelease the pin doesn't
                              allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases.
@@ -21,6 +25,8 @@ function Invoke-MFPreFlight
               Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                              The Detail gives each failed test's file and line, its name, and its error, with the Expected
                              and But was lines under it, then each test file that failed outside a test.
+                             Skipped in a project with no tests yet. A file at 0% that's still as New-MFFunction made
+                             it is named as not written yet, as that's why nothing in it ran.
                              The Summary gives coverage against the coverageTarget setting, the average for each file,
                              how many are below fileCoverageTarget, and the three least covered. The Detail lists the
                              files below it, and those with nothing to measure. Failing tests, and coverage below a
@@ -54,7 +60,8 @@ function Invoke-MFPreFlight
                              more, the file that holds them all. Findings, never Failed, as each is for a person to
                              decide on. Tests at least 5 times as long as the code they test are a hint in the
                              summary, which never changes the status
-              Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
+              Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has.
+                             Skipped in a project with nothing under source to build yet
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
                              release: New Prerelease Series: major for a breaking change, minor for a new feature, or
@@ -409,6 +416,26 @@ $failedTestLines = {
             OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines
         }
 
+        #A new project may have no git repository yet, or no commits. Said once, with what to do, rather than by each check
+        #that reads git history, which are skipped when there's no repository to read
+        $gitSteps = @('Commits','Exceptions','NextRelease','ReleaseNotes')
+        $needsRepository = $false
+        if($steps.Count)
+        {
+            $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            $git = Get-MFGitReadiness -ModulePath $root
+            if($git.State -ne 'Ready')
+            {
+                $needsRepository = $git.State -ne 'NoCommits'
+                $skipped = @($steps.Where({ $_ -in $gitSteps }))
+                $named = if($skipped.Count -gt 1){ "$($skipped[0..($skipped.Count - 2)] -join ', ') and $($skipped[-1]) are" }else{ "$($skipped) is" }
+                $consequence = if(!$needsRepository){ "so there's nothing yet to compare your work with" }
+                    elseif($skipped.Count){ "so $named skipped. The other checks don't need git" }
+                    else{ "which the checks being run don't need" }
+                & $emit (& $newResult 'Git' 'Warning' "$($git.Reason), $consequence. $($git.Fix)") $stopwatch.Elapsed
+            }
+        }
+
         foreach($step in $steps)
         {
             Write-Verbose "Preflight step: $step"
@@ -419,6 +446,11 @@ $failedTestLines = {
             $progress.Fraction = 0
             & $showProgress -Force
             $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+            if($needsRepository -and $step -in $gitSteps)
+            {
+                & $emit (& $newResult $step 'Skipped' 'Needs a git repository. See the Git check') $stopwatch.Elapsed
+                continue
+            }
             $stepResult = switch($step)
             {
                 'Templates' { Get-MFPreFlightTemplateResult -Context $context }
@@ -442,6 +474,8 @@ $failedTestLines = {
 Import-Module $(& $quote $moduleForgeImport) -Force
 `$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile))" }
 "@
+                    #A project with no code yet, such as one New-MFProject has just made, isn't a failed build
+                    if("$($run.Error)" -match '^Nothing to build yet'){ & $newResult $step 'Skipped' "$($run.Error)"; continue }
                     if($run.Error){ & $newResult $step 'Failed' "$($run.Error)"; continue }
                     #For the BuildTest check, which tests what this built
                     $context.Built = $run.Version

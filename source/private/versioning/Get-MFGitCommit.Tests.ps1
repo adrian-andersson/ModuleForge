@@ -92,3 +92,26 @@ Describe 'Get-MFGitCommit' {
         (Get-MFGitCommit -Range 'HEAD~1..HEAD').Author | Should -Be 'Zoë Müller'
     }
 }
+
+Describe 'Get-MFGitCommit in a repository with no commits yet' {
+    BeforeAll{
+        $emptyRepo = Join-Path ([IO.Path]::GetTempPath()) "mfNoCommits-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType Directory -Path $emptyRepo
+        git -C $emptyRepo -c init.defaultBranch=main init --quiet
+    }
+
+    AfterAll{
+        Remove-Item -LiteralPath $emptyRepo -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'Should return nothing, without git''s own error for a HEAD that isn''t there yet' {
+        Push-Location $emptyRepo
+        try{
+            #Everything it writes, errors included, as git's would be among them
+            $written = @(Get-MFGitCommit 2>&1)
+        }finally{
+            Pop-Location
+        }
+        $written | Should -BeNullOrEmpty
+    }
+}
