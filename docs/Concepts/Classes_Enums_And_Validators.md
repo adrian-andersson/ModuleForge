@@ -88,7 +88,7 @@ Build-mfProject -version $nextVersion -InformationAction Continue -releaseNotes 
 
 Then:
 
-- **`Get-MFProjectTemplate` reports the workflow as Customised**, so `Update-MFProjectTemplate` writes later updates beside it as a `.new` file, for you to bring across, rather than replacing it.
+- **`Get-MFProjectTemplate` reports the workflow as Customised**, so `Update-MFProjectTemplate` keeps it as it is rather than replacing it. `Update-MFProjectTemplate -WriteNew` writes a later template beside it as a `.new` file. Bring the template's changes across, and add the switches to its `Build-mfProject` line again.
 - **Local builds don't follow it.** `Invoke-MFBuildPreRelease` and `Invoke-MFPreFlight` build without the switches, so classes and enums stay inside the module there. To check an exported build locally, run `Build-MFProject -Version 0.0.0-zprev001 -ExportClasses -ExportEnums` and import `build/<Module>` in a new session.
 
 ## A Note on DSC Resources

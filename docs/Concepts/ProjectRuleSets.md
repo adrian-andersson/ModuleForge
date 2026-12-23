@@ -9,7 +9,7 @@ nav_order: 8.5
 
 [Project Rules](./ProjectRules.md) are scoped rule sets that run beside the default PowerShell lint. ModuleForge ships 17 that are ready to use, and you're encouraged to [add your own](./ProjectRules.md#writing-your-own-rules) where these don't meet your requirements. This page says what each one checks, why, and what to do about a finding.
 
-`Add-MFProjectRules` adds them all. To add only some, name them:
+`Add-MFProjectRules` adds them all but [CLM](#clm), which is only added by name. To add only some, name them:
 
 ```powershell
 Add-MFProjectRules -RuleSet Pitfalls,ErrorHygiene,PesterIntegrity
@@ -396,7 +396,30 @@ Placeholders, such as `'<token>'`, `'xxxx'` and `'your-password'`, aren't report
 
 **If it finds a real secret, removing it isn't enough.** It's in the git history and in any package already built. Revoke or rotate it first, then read it at runtime from a secret store or an environment variable, or pass it in as a `[SecureString]` or `[PSCredential]`.
 
-SecretsScan checks your module's source, so it doesn't see your tests, scripts or workflow files. It's a check on the code you ship, not a replacement for your platform's own secret scanning, such as GitHub secret scanning and push protection. It's the rule set most worth naming in `ProjectRulesMustPass`, so a finding fails the check.
+It's the rule set most worth naming in `ProjectRulesMustPass`, so a finding fails the check.
+
+### What SecretsScan covers, and what it doesn't
+
+**SecretsScan is for finding problems in your module's PowerShell code. It isn't a replacement for a scan of the whole repository.** It's an added check for code, which reads PowerShell the way PowerShell does, so it can tell a literal given to `-Password` from a variable.
+
+| It reads | It doesn't read |
+| --- | --- |
+| The `.ps1` files in `source/`'s code folders: `functions` or `public`, `private`, `classes`, `enums` and `validationClasses` | `source/resource/` and `source/bin/`, which are copied into the module, and published, as they are |
+| Those files as they are now | Data files, such as `.json`, `.psd1`, `.xml` and `.env` |
+| | Your tests, `scripts/`, workflows and pipelines |
+| | The git history, other branches, issues and pull requests |
+
+So a clean SecretsScan says your module's code holds no secret it recognises. It doesn't say the repository holds none. Use a second scanner for the whole repository, alongside it:
+
+- **On GitHub**, secret scanning and push protection. See [Locking Down Your GitHub Repository](../tutorials/github/github-securing-your-repository.md#7-turn-on-secret-scanning).
+- **On Azure DevOps**, GitHub Advanced Security for Azure DevOps. See [Locking Down Your Azure DevOps Project](../tutorials/azureDevOps/azureDevOps-securing-your-repository.md#8-turn-on-secret-scanning-if-you-have-it).
+- **Anywhere**, an open source scanner such as [gitleaks](https://github.com/gitleaks/gitleaks) or [TruffleHog](https://github.com/trufflesecurity/trufflehog), in a workflow of your own or as a pre-commit hook.
+
+From 1.6.0, the Project Rules report on a pull request, and `Invoke-MFPreFlight`'s Project Rules step, say this wherever SecretsScan ran, clean or not:
+
+> _⚠️ Warning: SecretsScan only covers the module's PowerShell code. Use a second secret scanner for the whole repository._
+
+Never put a token, key, password or connection string in a resource file. Read it at runtime, from an environment variable or a secret store.
 
 ---
 

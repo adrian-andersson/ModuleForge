@@ -12,10 +12,15 @@ Step-by-step setup for each platform:
 - [GitHub](./github/)
 - [Azure DevOps](./azureDevOps/)
 
-For both platforms:
+Each ends with a short page on locking the repository down: protecting `main`, naming who reviews a change to the pipelines, and saying who can release. See [GitHub](./github/github-securing-your-repository.md) or [Azure DevOps](./azureDevOps/azureDevOps-securing-your-repository.md).
 
+For both platforms, in the order you'll meet them:
+
+- [Checking Your Work with Preflight](./preflight.md): run what the pipelines will, on your own machine, before you push
+- [Deciding What a Pull Request Must Pass](./pull-request-checks.md): the runners, coverage targets and findings that fail a check, as settings
 - [Making the Most of Releases](./releases.md): what to pick in the Build and Release form, and when
+- [Releasing from a Pull Request](./release-handover.md): the optional Release Handover, where a label or a 🚀 releases a pull request when it merges
 - [Using Private Package Feeds](./private-package-feeds.md): installing your module from GitHub Packages or Azure Artifacts, and the quirks
-- [Testing the Published Module](./build-test.md): the optional Build Test, which checks what you published
+- [Testing the Published Module](./build-test.md): the build tests that run before each release, and the optional Build Test that runs after
 - [Updating Your Workflows and Templates](./updating-scaffold.md): getting a new ModuleForge version's workflows into your project, without losing your own changes
 - [Bringing an Existing Module to ModuleForge](./migrating-existing-module.md): moving a module you already have, keeping the versions you've published

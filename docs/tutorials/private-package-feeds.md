@@ -94,10 +94,22 @@ The scaffolded pipelines already read your feed. These notes are for when you ad
 
 Any other private feed, such as Artifactory or a self-hosted NuGet server, has to be registered on the runner, with its credentials, before anything installs from it. See [Build Dependencies](../Concepts/BuildDependencies.md).
 
+### When your module depends on a module from a feed
+
+List it in `BuildDependencies.psd1`, with `repository` set to the feed's name. Since ModuleForge 1.6, that name matters more than it did:
+
+- **Build and Release checks where each dependency came from.** A module that arrived from another repository than its entry names stops the run. That's what catches a public module with the same name as your private one.
+- **A feed that needs no sign-in can be declared** in `BuildRepositories.psd1`, and the pipelines register it themselves. A feed that needs a sign-in is still registered by a step of your own, as above.
+- **The repository policy decides whether PSGallery may be used at all.** Under `SemiStrict` and `Strict`, only the build tools, or nothing, may come from it.
+
+See [Where Builds Take Modules From](../Concepts/RepositoryPolicy.md). `Install-MFProjectDependency` runs the same check on your own machine, with the repositories you have registered.
+
 ---
 
 ## Related
 
 - [Publishing your module to PSGallery](./github/psGallery-Release-Workflow.md): once it's ready to be public
 - [Testing the Published Module](./build-test.md): an automatic check of what you published
+- [Where Builds Take Modules From](../Concepts/RepositoryPolicy.md): the repository policy, and declaring a feed
+- [Verifying a Release](../Concepts/VerifyingARelease.md): check a module you installed against its release
 - [`Resolve-MFModuleCase`](../functions/Resolve-MFModuleCase.md)

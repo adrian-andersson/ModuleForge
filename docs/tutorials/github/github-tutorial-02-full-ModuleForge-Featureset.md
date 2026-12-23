@@ -26,7 +26,7 @@ Required modules:
 Install-PSResource -Name 'Pester'                             -Version '[6.3.0,)'
 Install-PSResource -Name 'PSScriptAnalyzer'                   -Version '[1.25.0,)'
 Install-PSResource -Name 'Microsoft.PowerShell.PSResourceGet' -Version '[1.1.1,)'
-Install-PSResource -Name 'ModuleForge'                        -Version '[1.5.2,)'
+Install-PSResource -Name 'ModuleForge'                        -Version '[1.6.0,)'
 ```
 
 ---
@@ -43,7 +43,7 @@ Clone the repository locally, then initialise the ModuleForge project and add Gi
 New-MFProject -ModuleName 'AstroCmdlets' -description 'A space-themed demonstration module' -moduleAuthors 'YourName' -moduleTags @('Demo','ModuleForge') -Scaffold GitHub
 ```
 
-`-Scaffold GitHub` adds the GitHub Actions workflows in the same step. Optionally, run `Add-MFProjectRules` too, to add the [Project Rules](../../Concepts/ProjectRules.md) checks. This module's functions all have help examples, so the HelpExamples rule is a good one to watch stay clean.
+`-Scaffold GitHub` adds the GitHub Actions workflows in the same step. Optionally, run `Add-MFProjectRules` too, to add the [Project Rules](../../Concepts/ProjectRules.md) checks. This module's functions all have help examples, so the HelpExamples rule is a good one to watch stay clean, and its tests are a fair trial for PesterIntegrity, which looks for tests that can't fail. [Project Rule Sets](../../Concepts/ProjectRuleSets.md) describes each one.
 
 Commit and **push this directly to `main`**:
 
@@ -1080,7 +1080,9 @@ Describe "Get-WelcomeMessage" {
 >
 > The `else` branch in `Get-WelcomeMessage`'s `begin{}` block (`$resourceFolder = Join-Path $PSScriptRoot 'resource'`) will never be exercised by tests. Tests always take the `$mockPsScriptRoot` path. This line will appear as a missed command in the coverage report.
 >
-> This is intentional and acceptable. The production path is verified when you build and import the module. Do not contort your test structure trying to cover it.
+> This is intentional and acceptable. The production path is verified when you build and import the module, and the build test in Part 12 checks it on every release. Do not contort your test structure trying to cover it.
+>
+> One missed line doesn't trouble the coverage check either. A new project fails a pull request below 75% coverage, and this module stays well above it. [Deciding What a Pull Request Must Pass](../pull-request-checks.md) shows where that target is set.
 
 Commit:
 
@@ -1133,7 +1135,13 @@ Copy the output into your README inside a fenced code block tagged `mermaid`. Gi
 
 ## Part 11: Pull Request and Release
 
-First, run `Invoke-MFPreFlight` locally. It runs what the pull request and release workflows will, in a new process: the tests, lint, a build of the module and Build Test against it, and a preview of the release notes built from the commits above. Fix anything that Failed.
+First, run `Invoke-MFPreFlight` locally. It runs what the pull request and release workflows will, each in a new process: the tests, lint, a build of the module and the build tests against it, and a preview of the release notes built from the commits above. Fix anything that Failed.
+
+```powershell
+Invoke-MFPreFlight -Snapshot
+```
+
+`-Snapshot` checks a copy of the project, so you can carry on working while it runs. Two of its steps are worth a look for a module this size. **Audit** lists any file the build would leave out, any file with no test, and any private function nothing calls. **Exceptions** lists what the branch loosened, such as the `PSUseDeclaredVarsMoreThanAssignments` suppression at the top of each test file, so a reviewer sees them in one place. See [Checking Your Work with Preflight](../preflight.md).
 
 Then push your branch:
 
@@ -1141,28 +1149,29 @@ Then push your branch:
 git push -u origin feature/astro-cmdlets
 ```
 
-Open a pull request. Two GitHub Actions workflows run automatically as PR checks:
+Open a pull request. Two GitHub Actions workflows run automatically as PR checks, three if you added Project Rules:
 
-- **PSScriptAnalyzer** - analyses your function source files and posts a lint report as a PR comment
-- **Pester** - runs your test suite and posts results as a PR comment
+- **PSScriptAnalyzer** - analyses your function source files and posts a lint report as a PR comment. It also posts the **Commit Summary**: how many commits have each prefix, the Release choice they call for, and a preview of their release notes
+- **Pester** - runs your test suite and posts results as a PR comment, with coverage for the project and for each file
+- **Project Rules** - posts each rule set's findings, starting with the exceptions the pull request makes to the checks
 
 After merging to `main`, dispatch the **Build and Release** workflow from the Actions tab. For a first build, leave **Release** at **Next Prerelease**, the default. [Making the Most of Releases](../releases.md) explains what to pick after that.
 
-The build automatically derives the next version from git tags, generates a changelog from your commit history (this is why small, well-prefixed commits matter), compiles the module, copies the `resource/` folder to the output, appends SHA256 checksums to the release notes, and publishes the module to your repository's **GitHub Packages** feed.
+The run has three jobs, and each hands the package to the next:
+
+1. **Build** derives the next version from git tags, generates a changelog from your commit history (this is why small, well-prefixed commits matter), compiles the module, copies the `resource/` folder to the output, and packages it. It can't write to your repository.
+2. **Test** installs that package as a user would, and runs `buildTest/` against it. For this module, that's where a class that loads in the wrong order, or a resource file that didn't ship, is caught.
+3. **Release** runs only when the test passed. It tags the commit, creates the release, appends SHA256 checksums to the release notes, and publishes the module to your repository's **GitHub Packages** feed.
+
+See [How a Release Is Built](../../Concepts/HowAReleaseIsBuilt.md).
 
 ---
 
 ## Part 12: Test the Published Module
 
-Your unit tests load functions from `source/`, so they can't see what the build does to them. This module has classes, an enum, a validation class, a resource file and an alias, which is exactly where a build can go wrong, so it's a good one for [Build Test](../build-test.md).
+Your unit tests load functions from `source/`, so they can't see what the build does to them. This module has classes, an enum, a validation class, a resource file and an alias, which is exactly where a build can go wrong, so it's a good one for [build tests](../build-test.md).
 
-Turn it on by name, then commit to `main` through a pull request as usual:
-
-```powershell
-Add-MFProjectWorkflow -Name BuildTest
-```
-
-From the next Build and Release on, Build Test installs the version just published and runs `buildTest/Module.Build.Tests.ps1` against it: it checks all five public functions and the `blastOff` alias are exported, and that `Get-AlienVisitorWelcome` stays private.
+You already have one. The scaffold added `buildTest/Module.Build.Tests.ps1`, and Build and Release's Test job ran it against your package before releasing it: it checks all five public functions and the `blastOff` alias are exported, and that `Get-AlienVisitorWelcome` stays private.
 
 Add a test file of your own beside it, using the module the way a user would:
 
@@ -1184,6 +1193,16 @@ Describe 'Published AstroCmdlets' {
     }
 }
 ```
+
+Commit it through a pull request as usual. `Invoke-MFPreFlight` runs it against a local build, and the next Build and Release runs it before it releases anything.
+
+To also test the module **after** each release, installed from your real package feed, turn on the optional Build Test workflow:
+
+```powershell
+Add-MFProjectWorkflow -Name BuildTest
+```
+
+It runs the same `buildTest/` folder against the version just published, and checks the installed files against the hashes that release recorded.
 
 This is the same module, and the same kind of test, that ModuleForge uses to [test itself](../../Concepts/IntegrationTesting.md).
 

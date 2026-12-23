@@ -17,10 +17,10 @@ This tutorial will demonstrate how to create a simple, single-function module us
         - If you use an IDE other than VSCode, you will need to correct the instructions in this tutorial accordingly
     - GIT commandline
 2. Install PowerShell module dependencies. You will need the following modules from the PSGallery:
-    - `Pester` 6.0+
+    - `Pester` 6.3+
     - `PSScriptAnalyzer` 1.25+
     - `Microsoft.PowerShell.PSResourceGet` 1.1.1+ (included with PowerShell 7.6)
-    - `ModuleForge` 1.5.0+
+    - `ModuleForge` 1.6.0+
 
 > Note: All the required modules are cross-platform compatible. Your OS of choice does not matter.
 
@@ -56,7 +56,7 @@ Set-Location psGetHelloWorld
    New-MFProject -ModuleName 'psGetHelloWorld' -description 'Another Hello World module' -Scaffold GitHub
    ```
 
-2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders
+2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders. Beside them are `BuildDependencies.psd1`, the versions your workflows install, and `BuildRepositories.psd1`, where they may install from
 3. Check the `.github` directory was created. The workflows run Pester, lint your code, and build and release your module. Optional workflows, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
 4. Commit the new files straight to `main`, and push them. The workflows need to be on `main` before they can run. It's the only time you commit to `main` directly: everything after this goes through a pull request
 
@@ -70,14 +70,14 @@ Set-Location psGetHelloWorld
 
 > Adding ModuleForge to an existing project, or already ran `New-MFProject` without `-Scaffold`? Run `Add-MFGithubScaffold` to add the workflows on their own.
 
-> **Optional: Project Rules and CONVENTIONS.md.** Add `-ProjectRules` to `New-MFProject` in step 1, or run `Add-MFProjectRules` later, to add six ready-made rule sets and enable the Project Rules workflow. On every pull request it then checks your code for Constrained Language Mode, help examples, `+=` on arrays, nested functions, cross-platform problems and secrets, as an advisory comment beside the lint results. See [Project Rules](../../Concepts/ProjectRules.md). `-AddConventions` adds `CONVENTIONS.md`, the project's rules for contributors and AI assistants. See [Working with AI](../../working-with-ai.md).
+> **Optional: Project Rules and CONVENTIONS.md.** Add `-ProjectRules` to `New-MFProject` in step 1, or run `Add-MFProjectRules` later, to add ModuleForge's ready-made rule sets and enable the Project Rules workflow. On every pull request it then checks your code for likely bugs, errors that go unseen, secrets, cross-platform problems, tests that can't fail and more, as an advisory comment beside the lint results. `Add-MFProjectRules -RuleSet` adds only the ones you name. See [Project Rules](../../Concepts/ProjectRules.md), and [Project Rule Sets](../../Concepts/ProjectRuleSets.md) for when each is worth adding. `-AddConventions` adds `CONVENTIONS.md`, the project's rules for contributors and AI assistants. See [Working with AI](../../working-with-ai.md).
 
 ## Part 3 - Create a Function and a Test
 
 ### Creating our get-helloWorld function
 
 1. Create a branch called `feature/hello-world-function`. You can deviate from this naming convention if you like. The objective is to be consistent.
-2. Create a new file in the `functions` sub-directory of the `source` directory
+2. Create a new file in the `public` sub-directory of the `source` directory, where exported functions go
    - Call the file `Get-HelloWorld.ps1`
 3. Code up your PowerShell function code.
    - An example is provided below
@@ -135,7 +135,7 @@ function Get-HelloWorld
 
 ### Creating our Pester Test
 
-1. Create a new file in the `functions` sub-directory of the `source` directory
+1. Create a new file in the `public` sub-directory of the `source` directory, beside the function
    - Call the file `Get-HelloWorld.Tests.ps1`
    - Pester finds test files by the `.Tests.ps1` ending. Keep the capital `T`: on Linux and macOS, where the pipelines run, file names are case-sensitive
 2. Code up your Pester Test. You can use the example below
@@ -185,12 +185,12 @@ Describe "Get-HelloWorld Custom Name" {
     - If everything is working as intended, you should have passed the 4 tests (represented in our Pester test as 'It' blocks)
 
 ```powershell
-Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
+Invoke-Pester '.\source\public\Get-HelloWorld.Tests.ps1'
 ```
 
 ![Pester test results showing 4 passed tests](./img/invokePester.png)
 
-> Optional: `Invoke-MFPreFlight` runs everything the pull request and release workflows will, locally: the tests, lint, a build, and a preview of the release notes. It's worth running before every pull request. See [Getting Started](../../getting-started.md#writing-your-first-function).
+> Optional: `Invoke-MFPreFlight` runs everything the pull request and release workflows will, locally: the tests, lint, a build, the build tests, and a preview of the release notes. It's worth running before every pull request. See [Checking Your Work with Preflight](../preflight.md).
 
 ## Part 4 - Pull Request and Build and Release
 
@@ -210,15 +210,17 @@ Invoke-Pester '.\source\functions\Get-HelloWorld.Tests.ps1'
 2. Click the option to create a Pull Request
 3. Fill in the Pull Request template
    - Add notes for reviewers: anything your commits don't say
-   - Tick every type of change the pull request includes. The highest-impact one guides the Release choice
-   - Tick the Build and Release choice to run after it merges. Most pull requests are **Next Prerelease**. The ticks stay on the pull request as a record, and tell whoever runs Build and Release which choice to pick
-   - ![Pull request template with notes for reviewers, a checklist, the types of change and the Release choice](./img/prForm.png)
+   - Tick every type of change the pull request includes. Here that's **Feature**
+   - That's the whole template. Since ModuleForge 1.5.2 it has no checklist or Release section, as the comments in the next step say more than a tick can
+   - ![Pull request template with notes for reviewers and the types of change](./img/prForm.png)
 4. Once you have completed the PR template, create the Pull Request
-5. On submission of a Pull Request to the Main branch, the Pester and ScriptAnalyzer workflows will automatically be invoked. The results will be added as comments to the PR
+5. On submission of a Pull Request to the Main branch, the Pester and ScriptAnalyzer workflows will automatically be invoked. The results will be added as comments to the PR: the test results and code coverage, any lint findings, and a **Commit Summary**, which says which Release choice your commits call for and previews their release notes
    - ![Automated Pester and PSScriptAnalyzer results posted as pull request comments](./img/prComments.png)
+   - There's one more comment, *🚀 Release when merged*, from the Release Handover. Leave it alone for now, and merging releases nothing. [Releasing from a Pull Request](../release-handover.md) shows what it's for
 6. If everything is tracking well, our tests passed, there are no merge conflicts, and we should be ok to proceed to `Merge Pull Request`
+   - A new project starts with a coverage target of 75%, which fails the check when it's missed. Our two tests cover the whole function, so it passes. [Deciding What a Pull Request Must Pass](../pull-request-checks.md) shows how to change the target, test on Windows and macOS too, or make lint findings fail the check
 
-> If you want to explore your Pester results in more detail before a merge, you can click on `Actions`, find the `pesterTest` workflow, and expand the `Run pester tests` step from our latest run to view things such as code coverage, or get more details on failures etc.
+> If you want to explore your Pester results in more detail before a merge, you can click on `Actions`, find the **Execute Pester Testing** workflow, open the `pesterTest (Linux)` job of our latest run, and expand its steps to view things such as code coverage, or get more details on failures etc.
 
 ### Protect the main branch
 
@@ -230,11 +232,13 @@ Now that Pester has run once, GitHub knows its check, so you can require it. Bui
 4. Tick these rules:
    - **Restrict deletions**
    - **Require a pull request before merging**. Under its **Allowed merge methods**, keep only **Merge**, as a squash loses each commit's prefix and scope from the release notes
-   - **Require status checks to pass**, adding the `pesterTest` check
+   - **Require status checks to pass**, adding the `pesterTest (Linux)` check. If you later [test on Windows or macOS too](../pull-request-checks.md#tests), add `pesterTest (Windows)` and `pesterTest (macOS)`. A required check holds the merge until its runner has run, and hosted macOS runners can be slow to start
    - **Block force pushes**
 5. Create the ruleset
 
 Build and Release pushes only a version tag, never a commit to `main`, so the ruleset doesn't get in its way. Working alone, you can still add yourself to the ruleset's **Bypass list**, for the rare fix that can't wait for a pull request.
+
+That's the minimum. [Locking Down Your GitHub Repository](./github-securing-your-repository.md) goes further: required approvals, a `CODEOWNERS` file for the workflows, who can release, and the Actions settings worth changing.
 
 ### Build and Release
 
@@ -246,14 +250,16 @@ Build and Release pushes only a version tag, never a commit to `main`, so the ru
    - Leave **Release** at **Next Prerelease**. With no versions yet, this builds `1.0.0-prev001`
    - Leave the **Advanced** options at their defaults
    - ![GitHub Actions Run Workflow form for Build and Release](./img/workflowMenu.png)
-5. Wait for our workflow to finish. The run's summary page starts with the release plan, then a build summary: the version, what the module exports, and SHA256 checksums of the built files
+5. Wait for our workflow to finish. It runs three jobs in turn: **Build** makes the package, **Test** installs it as a user would and checks it, and **Release** tags and publishes it, only if the test passed. [How a Release Is Built](../../Concepts/HowAReleaseIsBuilt.md) explains why
+6. Open the run's summary page. It starts with the release plan, then a build summary: the version, what the module exports, and SHA256 checksums of the built files
    - ![GitHub Actions run summary showing the release plan and build summary](./img/buildSummary.png)
-6. Navigate back to the `code` tab after the workflow completes. You should now see:
+7. Navigate back to the `code` tab after the workflow completes. You should now see:
    - A new release, **Prerelease v1.0.0-prev001**, with a version tag. It's a prerelease, so it has no `Latest` badge. That comes with your first **Promote to Stable**
    - Packages set at 1
    - ![GitHub Code tab showing the new release with version tag and Latest badge](./img/codeTab.png)
-7. Click on the release to see more details
+8. Click on the release to see more details
    - The release should have created a changelog based on our commit messages
+   - The notes end with **SHA256 Checksums** of the module's files, which anyone can use to check a copy they've installed. See [Verifying a Release](../../Concepts/VerifyingARelease.md)
    - There should also be some artifacts, or assets, with the important one being the nupkg file. This file contains our module. 
    - ![GitHub release details with generated changelog and nupkg asset](./img/release.png)
 
@@ -282,5 +288,13 @@ Install-PSResource -Name psGetHelloWorld -Prerelease -Repository myGithubPackage
 
 In this tutorial, we created a new repository, added our ModuleForge scaffolding, created a new PowerShell function + test, performed a review and unit test, and released it as a prerelease into our private GitHub Packages feed for consumption. We effectively made a CI/CD PowerShell Pipeline using GitHub Actions + ModuleForge, and published a single-function module.
 
-Ready to go further? The [Advanced ModuleForge Tutorial](./github-tutorial-02-full-ModuleForge-Featureset.md) covers the full source folder structure - enums, validation classes, classes with inheritance, private functions, and resource files. [Making the Most of Releases](../releases.md) explains which Build and Release options to pick as your module grows.
+Ready to go further?
+
+| Goal | Where to go |
+| --- | --- |
+| The full source folder structure: enums, validation classes, classes, private functions and resource files | [Advanced ModuleForge Tutorial](./github-tutorial-02-full-ModuleForge-Featureset.md) |
+| Which Build and Release option to pick, and when | [Making the Most of Releases](../releases.md) |
+| Check everything locally before a pull request | [Checking Your Work with Preflight](../preflight.md) |
+| Choose what a pull request must pass | [Deciding What a Pull Request Must Pass](../pull-request-checks.md) |
+| Release by labelling a pull request, rather than from the Actions tab | [Releasing from a Pull Request](../release-handover.md) |
 

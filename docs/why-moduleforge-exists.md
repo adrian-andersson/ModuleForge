@@ -27,13 +27,13 @@ PowerShell development deserves the same. Nothing about a PowerShell module make
 
 ## The idea
 
-ModuleForge is an opinionated build and release tool for PowerShell modules. It makes the boring decisions for you, scaffolds a project that already has CI/CD, versioning, and documentation wired in, and then gets out of your way so you can write functions.
+ModuleForge is a build and release tool for PowerShell modules. It makes the boring decisions for you, scaffolds a project that already has CI/CD, versioning, and documentation wired in, and then gets out of your way so you can write functions.
 
 Three convictions shape it:
 
-- **Opinionated beats configurable.** The questions every project must answer (where do classes go? what is the prerelease format? what counts as a breaking change?) all have defensible answers most projects can live with. ModuleForge answers them so you do not have to. You can still override; you rarely need to.
+- **Configurable, on rails.** The questions every project must answer (where do classes go? what is the prerelease format? what counts as a breaking change?) all have defensible answers most projects can live with. ModuleForge answers them the same way in every project: those are the rails. What teams really differ on, such as how strict the checks are, where releases come from and what gets published, is a setting, and the pipeline files are yours to change. It began more opinionated than that, and has been opening up since.
 - **Pure PowerShell.** No external build runner, no DSL to learn. If you know PowerShell, you can read, modify, and trust every part of the pipeline. More on that choice in [From Bartender to ModuleForge](./Concepts/Origin.md).
-- **It builds itself.** Every release of ModuleForge is built and published by the previous release. If the tool cannot build and ship itself, the build is broken before it ever reaches you. See [ModuleForge Builds Itself](./Concepts/SelfBuild.md).
+- **It builds itself.** Every release of ModuleForge is built and published by a previous release. If the tool cannot build and ship itself, the build is broken before it ever reaches you. See [ModuleForge Builds Itself](./Concepts/SelfBuild.md).
 
 ## The principles in practice
 
@@ -42,8 +42,8 @@ Those convictions show up as concrete defaults:
 - **Convention over configuration.** A fixed source layout (`functions` or `public`, `private`, `classes`, `enums`, and so on) compiled in a known order. Learn it once, recognise it everywhere. Start in [Getting Started](./getting-started.md).
 - **Versioning with discipline.** SemVer with PSGallery-compatible prerelease handling, derived from your git tags rather than hand-edited. See [Module Versioning with SemVer](./Concepts/ModuleVersioning_With_SemVer.md).
 - **Changelogs from your commits.** Well-prefixed commits generate release notes automatically, so the changelog is a by-product of working, not a chore.
-- **Tests and docs as first-class.** Pester runs as a hard gate, coverage is advisory, and a documentation site regenerates from your help text. See [Writing Pester Tests](./Concepts/Pester.md) and [Publishing a Documentation Site](./tutorials/github/github-tutorial-04-documentation-site.md).
-- **Cross-platform by default.** The scaffolded pipelines run on Linux runners, and the conventions assume your code might too.
+- **Tests and docs as first-class.** Pester runs as a hard gate, a new project has a coverage target to meet, and a documentation site regenerates from your help text. See [Writing Pester Tests](./Concepts/Pester.md) and [Publishing a Documentation Site](./tutorials/github/github-tutorial-04-documentation-site.md).
+- **Cross-platform by default.** The scaffolded pipelines run on Linux runners, and the conventions assume your code might too. One setting runs your tests on Windows and macOS as well.
 
 ModuleForge also has opinions about the code inside your functions, though it does not enforce them. Those are gathered, take them or leave them, in [PowerShell Style Recommendations](./Concepts/PowerShellStyle.md).
 
@@ -59,9 +59,9 @@ And because the tool builds itself, none of this is theoretical: the workflow yo
 
 ## Where it is going
 
-ModuleForge is deliberately scoped: it targets GitHub and Azure DevOps, it does not compile binaries, and it stays opinionated rather than growing endless configuration. Within that scope, two directions matter most.
+ModuleForge is deliberately scoped: it targets GitHub and Azure DevOps, it does not compile binaries, and it keeps its layout and release cycle fixed while it makes more of the rest a setting. Within that scope, two directions matter most.
 
-**Security and supply-chain confidence.** Release integrity is already part of the pipeline; published checksums let you prove an installed module is exactly the one that was built (see [Release Integrity and Checksums](./Concepts/ReleaseIntegrity.md)). Project Rules already flag code that will not run under Constrained Language Mode, and secrets written into code, before it ships. The next step is making artifact signing a first-class, documented step.
+**Security and supply-chain confidence.** Release integrity is already part of the pipeline; published checksums let you prove an installed module is exactly the one that was built (see [Release Integrity and Checksums](./Concepts/ReleaseIntegrity.md) and [Verifying a Release](./Concepts/VerifyingARelease.md)). Since 1.6, a package is tested before it's released, by jobs that can't each do the other's work ([How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md)), and its manifest records every dependency it was built with, and where each came from ([What a Module Was Built With](./Concepts/DependencyRecord.md)). Project Rules already flag code that will not run under Constrained Language Mode, and secrets written into code, before it ships. The next step is making artifact signing a first-class, documented step.
 
 **Whatever the community actually needs.** The direction is shaped as much by users as by the maintainers, and the project stays open-minded about where it goes next. Some of the most valuable additions, such as support for other CI platforms or DSC resources, are explicitly open for contribution. If ModuleForge is missing something that would make your PowerShell DevOps better, that is a conversation worth starting, not a closed door.
 

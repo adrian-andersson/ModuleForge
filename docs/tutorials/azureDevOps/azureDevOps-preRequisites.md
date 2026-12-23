@@ -60,6 +60,22 @@ This lets the pipelines post their results as comments on pull requests, and tag
 
 ![Azure DevOps repository security settings for Build Service account](./img/pre_repoPerms.png)
 
+## Optional - for the Release Handover
+
+Skip this unless you turn on the optional [Release Handover](../release-handover.md#on-azure-devops), which starts Build and Release when a pull request merges. It needs one more grant, on the Build and Release pipeline itself, and that pipeline has to exist first, so come back to this after the tutorial.
+
+1. Go to **Pipelines**, select the **Build and Release** pipeline, and from its menu choose **Manage security**
+2. Find the Build Service account, something like: `{ProjectName} Build Service ({OrganizationName})`
+3. Set these to `Allow`:
+   - _Queue builds_
+   - _Edit queue build configuration_
+
+Azure DevOps leaves both unset for the build service, and unset means it can't start the pipeline with parameters, which is what the handover does.
+
+## A note on which Build Service account
+
+These pages name the project's own account, `{ProjectName} Build Service ({OrganizationName})`. That's the one pipelines run as when the project limits job authorization scope to the current project, a setting under **Project settings → Pipelines → Settings**. If yours doesn't, pipelines run as `Project Collection Build Service ({OrganizationName})` instead, and that's the account to grant.
+
 ## A note on Test Plans and code coverage
 
 The Pester pipeline publishes code coverage to each run's **Code Coverage** tab. That needs the project's **Test Plans** service, under **Project settings → Overview → Azure DevOps services**. If it's turned off, the publish step warns, with _Could not find dataspace with category TestManagement_, and the run shows as partially succeeded. Your tests, the coverage check and the PR comment are not affected, so you can turn Test Plans on, or ignore the warning.

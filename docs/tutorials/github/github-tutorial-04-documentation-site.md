@@ -160,7 +160,7 @@ The workflow needs to push a branch and open a pull request against your `docs` 
 5. Generate the token and copy it.
 6. In your repository, go to **Settings → Secrets and variables → Actions → New repository secret**, name it **`DOCS_PAT`**, and paste the token.
 
-> Only the final "create pull request" step uses this token. Every earlier step (installing your module, generating docs) uses the standard `GITHUB_TOKEN`.
+> **The token never shares a machine with your module's code.** The workflow has two jobs. The first, `generate`, is read-only: it installs your released module and PlatyPS, which runs their code, writes the docs, and hands the changes over as a patch. The second, `pullRequest`, runs nothing from the module. It applies the patch to the `docs` branch, refuses one that touches `.github/`, and only then uses `DOCS_PAT` to push and open the pull request. See [CI Security Model](../../Concepts/CISecurityModel.md).
 
 ---
 
@@ -179,10 +179,12 @@ git push -u origin enable-docs-workflow
 
 Once it is on `main`, the workflow has two triggers:
 
-- **Automatic:** it runs after every successful `Build and Release`, prerelease or stable, and opens a docs pull request for that release. If you do not want a particular update, just close the PR; nothing is forced on you. In practice that PR is a useful nudge, a standing reminder to keep your documentation from drifting away from your code.
-- **Manual:** you can also run it on demand from **Actions → Docs Update → Run workflow**, choosing which release to document (`latest-release`, `latest-stable`, or `latest-prerelease`).
+- **Automatic:** it starts when a `Build and Release` run finishes successfully, prerelease or stable, and opens a docs pull request for that release. After a release the [Release Handover](../release-handover.md#the-workflows-after-the-release) started, Build and Release starts it instead. It documents the release that run made, read from the run's [`release.json`](../../build-and-release.md#the-release-identity), not whichever release is newest when it starts. If you do not want a particular update, just close the PR; nothing is forced on you. In practice that PR is a useful nudge, a standing reminder to keep your documentation from drifting away from your code.
+- **Manual:** you can also run it on demand from **Actions → Docs Update → Run workflow**, choosing which release to document: `latest-stable`, the default, `latest-release` or `latest-prerelease`.
 
 When it runs it installs your released module from GitHub Packages, imports it, regenerates the function reference into the `docs` branch with `Write-MFModuleDocs -StampAllDocs`, and opens a pull request titled `docs: update for <tag>` against `docs`. No code is ever changed, only documentation, and nothing lands until you review and merge (or close).
+
+> **After a release the [Release Handover](../release-handover.md) started, Build and Release starts Docs Update itself**, for the version it just released, as GitHub doesn't start one workflow when a run its own token started finishes. See [the workflows after the release](../release-handover.md#the-workflows-after-the-release).
 
 ---
 
@@ -201,22 +203,15 @@ From here on the loop runs itself: every release, prerelease or stable, auto-ope
 
 ## Customizing when docs are generated
 
-By default the workflow opens a docs PR for **every** release, prerelease and stable. That is intentional: an unwanted PR is one click to close, and its presence is a standing reminder to keep your docs in step with your code. If you would rather automate docs only for stable releases, the workflow is yours to edit.
+By default the workflow opens a docs PR for **every** release, prerelease and stable. That is intentional: an unwanted PR is one click to close, and its presence is a standing reminder to keep your docs in step with your code.
 
-In `.github/workflows/docsUpdate.yml`, the automatic trigger decides which release to document here:
+**The simplest way to document only stable releases** is to leave the workflow as it is, close the pull requests for prereleases, and merge the one for the stable release. Each is on a branch of its own, `docs-update/<tag>`, so closing one loses nothing: the next has everything it had.
 
-```powershell
-$releaseSelector = if('${{ github.event_name }}' -eq 'workflow_dispatch')
-{
-    '${{ github.event.inputs.release_selector }}'   # manual run: respects the dropdown you choose
-}else{
-    'latest-release'                                 # automatic run: documents whatever was just released
-}
-```
+**To stop the automatic run altogether**, remove the `workflow_run` trigger from `.github/workflows/docsUpdate.yml`, and run it by hand after a stable release. The manual run documents the latest stable release by default.
 
-Change the automatic value from `latest-release` to `latest-stable`, and a prerelease build will resolve to the most recent *stable* release instead. That is almost always already documented, so no PR is opened, while stable releases continue to generate docs as normal. The manual **Run workflow** trigger still lets you document any specific release, including a prerelease, on demand.
+If you'd rather have it open pull requests for stable releases only, the workflow is yours to edit. An automatic run reads the release it documents from the Build and Release run's `release.json`, whose `Prerelease` field says which kind it is, in the **Get release details** step. Before ModuleForge 1.6, that step chose `latest-release`, and this page suggested changing it to `latest-stable`. That no longer has an effect on an automatic run, as the release identity is used first.
 
-Once you've edited it, `Get-MFProjectTemplate` reports `docsUpdate.yml` as changed by you, and `Update-MFProjectTemplate` writes ModuleForge's later versions beside it as `docsUpdate.yml.new`, for you to bring across, rather than overwriting your change.
+Once you've edited it, `Get-MFProjectTemplate` reports `docsUpdate.yml` as changed by you, and `Update-MFProjectTemplate` keeps it as it is rather than overwriting your change. `Update-MFProjectTemplate -WriteNew` writes ModuleForge's later version beside it as `docsUpdate.yml.new`, for you to bring across.
 
 ---
 
@@ -225,7 +220,7 @@ Once you've edited it, `Get-MFProjectTemplate` reports `docsUpdate.yml` as chang
 - Docs live on a dedicated `docs` branch served by GitHub Pages, themed with Just the Docs via `_config.yml`.
 - Pages are two layers: hand-written content you own, and a function reference generated from your module by `Write-MFModuleDocs`.
 - Front matter drives the sidebar; `-StampAllDocs` fills it in non-destructively while preserving anything you set by hand.
-- A fine-grained `DOCS_PAT` lets the `Docs Update` workflow open PRs against `docs`.
+- A fine-grained `DOCS_PAT` lets the `Docs Update` workflow open PRs against `docs`, from a job that runs none of your module's code.
 - Every release, prerelease or stable, auto-opens a docs PR you can merge or close; the manual trigger documents a specific release on demand.
 
 ## Next steps and related reading

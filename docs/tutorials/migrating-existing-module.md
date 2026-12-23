@@ -84,7 +84,7 @@ New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffol
 
 Use `-Scaffold AzureDevOps` on Azure DevOps, and leave out `-StartVersion` if your tags decide the version. `-ProjectRules` and `-AddConventions` add the optional extras, as in [Getting Started](../getting-started.md#scaffold-a-new-module).
 
-It adds the `source` folders, `scripts`, `BuildDependencies.psd1`, `moduleForgeConfig.xml` and the workflows, beside your files. Your files are left where they are, for now.
+It adds the `source` folders, `scripts`, `buildTest`, `BuildDependencies.psd1`, `BuildRepositories.psd1`, `moduleForgeConfig.xml` and the workflows, beside your files. Your files are left where they are, for now.
 
 > **Workflows of your own?** If you already have CI, compare it with ModuleForge's before removing anything. Your own steps can go in ModuleForge's workflows. See [the FAQ](../faq.md#i-want-to-add-extra-steps-to-the-ci-pipeline).
 
@@ -115,6 +115,8 @@ Then remove what ModuleForge now writes for you:
 
 `Get-MFDependencyTree` shows which files use which, a quick check that everything was found.
 
+> **Only `.ps1` files are built.** A file under `source` with another extension, or none, is left out without an error. [Check it](#check-it), below, lists any the build would leave out.
+
 ### Copy your manifest's settings
 
 `Update-MFProject` keeps them in `moduleForgeConfig.xml`, and the build puts them in each manifest:
@@ -126,6 +128,17 @@ Update-MFProject -ModuleAuthors 'Jane Doe' -CompanyName 'Contoso' -ModuleTags 'r
 ```
 
 `Get-Help Update-MFProject -Full` lists the rest, such as `-IconUri`, `-ExternalModuleDependencies` and `-DefaultCommandPrefix`. [RequiredModules vs ExternalModuleDependencies](../Concepts/RequiredModules_vs_ExternalModuleDependencies.md) explains the difference between those two.
+
+**List each required module in `BuildDependencies.psd1` too**, with the version to build against and the repository it comes from. That file is what the pipelines install, and Build and Release stops when the manifest requires a module it doesn't list:
+
+```powershell
+'ImportExcel' = @{
+    version = '[7.8.10, 8.0.0)'
+    repository = 'PSGallery'
+}
+```
+
+Each release then records the exact version it was built with. See [Build Dependencies](../Concepts/BuildDependencies.md) and [What a Module Was Built With](../Concepts/DependencyRecord.md).
 
 **Does your module still support Windows PowerShell 5.1?** Set `Update-MFProject -MinimumPsVersion 5.1`. See [the FAQ](../faq.md#my-module-still-supports-windows-powershell-51) for what else that means.
 
@@ -142,7 +155,18 @@ ModuleForge's tests load your source files directly, not a built module, so they
   ```
 
 - **Tests you already have** can go beside each function, as `Get-Thing.Tests.ps1`, or in a `tests` folder at the root, which is found too. A test that imports your module's `.psd1` needs changing to load the files it tests, as the tests `New-MFFunction` makes do.
-- **Tests of the built module**, such as checking what it exports, belong in [Build Test](./build-test.md), which checks the module you published.
+- **Tests of the built module**, such as checking what it exports, belong in the `buildTest` folder. Build and Release runs them against the finished package, and releases it only when they pass. See [Testing the Published Module](./build-test.md).
+
+### Set a coverage target you can meet
+
+A new project fails a pull request when coverage is below 75%. A module that arrives with few tests won't reach that on its first day, and a check that always fails teaches everyone to ignore it. Set the target at what you have now, in this branch, and raise it as tests are added:
+
+```powershell
+./scripts/Invoke-MFPester.ps1                # what coverage is now
+Update-MFProject -CoverageTarget 40          # a target you meet today
+```
+
+Or keep the target and make it advice for now, with `Update-MFProject -CoverageMustPass $false`. [Deciding What a Pull Request Must Pass](./pull-request-checks.md) covers the rest, such as a target for each file.
 
 ---
 
@@ -152,7 +176,16 @@ ModuleForge's tests load your source files directly, not a built module, so they
 Invoke-MFPreFlight
 ```
 
-It runs the tests, lint, Project Rules and a build, as the pipelines will. Fix anything Failed. Its **NextRelease** line says which Release choice to make, and **ReleaseNotes** previews the notes. `Invoke-MFBuildPreRelease -Import` builds the module and imports it, so you can try it as someone who installs it would.
+It runs the tests, lint, Project Rules, a build and the build tests, as the pipelines will. Fix anything Failed. Its **NextRelease** line says which Release choice to make, and **ReleaseNotes** previews the notes. `Invoke-MFBuildPreRelease -Import` builds the module and imports it, so you can try it as someone who installs it would.
+
+Its **Audit** step is the one to read closely after a move. It lists:
+
+- **files the build leaves out**, such as a script without the `.ps1` extension
+- **files with no test**
+- **private functions nothing calls**, often helpers the old module no longer used
+- **commands the code calls that nothing provides**. A helper that was defined in your old `.psm1`, or came from a module you haven't listed, shows up here before it fails for a user
+
+See [Checking Your Work with Preflight](./preflight.md#audit-loose-ends).
 
 ---
 

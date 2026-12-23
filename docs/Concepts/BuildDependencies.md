@@ -13,12 +13,12 @@ Your pipelines install modules before they do anything: Pester to test, PSScript
 
 ## Built on what PSResourceGet already does
 
-ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [RequiredResourceFile](https://learn.microsoft.com/powershell/module/microsoft.powershell.psresourceget/install-psresource), the format `Install-PSResource -RequiredResourceFile` reads natively. Version ranges, prerelease handling, repositories and the install itself are all PSResourceGet's. ModuleForge adds a small script around it, `scripts/Install-MFBuildDependencies.ps1`, for the things CI needs: choosing a source, installing only part of the file, and reporting exactly what was installed.
+ModuleForge doesn't invent a dependency format. `BuildDependencies.psd1` is a [RequiredResourceFile](https://learn.microsoft.com/powershell/module/microsoft.powershell.psresourceget/install-psresource), the format `Install-PSResource -RequiredResourceFile` reads natively. Version ranges, prerelease handling, repositories and the install itself are all PSResourceGet's. ModuleForge adds a small script around it, `scripts/Install-MFBuildDependencies.ps1`, for the things CI needs: choosing a source, installing only part of the file, saving a release's dependencies into a folder of their own, and reporting exactly what was installed.
 
 ```powershell
 @{
     'ModuleForge' = @{
-        version = '[1.5.2, 2.0.0)'
+        version = '[1.6.0, 2.0.0)'
         repository = 'PSGallery'
     }
     'Pester' = @{
@@ -42,7 +42,16 @@ Versions use NuGet range syntax:
 | `'[1.2.3, ]'` | 1.2.3 or newer |
 | `'[1.2.3, 2.0.0)'` | 1.2.3 or newer, but not 2.0.0 |
 
-Add your own module's dependencies too, such as anything in `RequiredModules`, so your tests can import them.
+Add your own module's dependencies too, such as anything in `RequiredModules`, so your tests can import them, and so Build and Release builds and tests against the version you chose.
+
+The file holds two kinds of module, and from ModuleForge 1.6 the pipelines treat them differently:
+
+| Kind | Which | In Build and Release |
+| --- | --- | --- |
+| **Build tools** | ModuleForge, Pester, PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS and Microsoft.PowerShell.SecretManagement | Installed on the runner, at their pins, by the bootstrap |
+| **Dependencies** | Everything else: what your module needs, or its tests load | Saved into a folder made for the run, and recorded in the released module's manifest |
+
+Name a `repository` on every entry. A second file, `BuildRepositories.psd1`, sets the policy for which repositories are allowed: see [Where Builds Take Modules From](./RepositoryPolicy.md).
 
 ### Prereleases
 
@@ -81,12 +90,29 @@ PSResourceGet itself isn't in the file, as it does the installing. PowerShell 7.
 | --- | --- | --- |
 | **Pester tests** | What `testDependencies` asks for (below). Never ModuleForge, as tests load from source | `testDependencies` in `moduleForgeConfig.xml` |
 | **Lint** and **Project Rules** | PSScriptAnalyzer | Pinned |
-| **Build and Release** | ModuleForge | `dependency_source` input |
+| **Build and Release**, build job | The build tools, then every dependency, saved for the run | Pinned. `dependency_source` can change which ModuleForge builds |
+| **Build and Release**, test job | The same again, on a fresh machine, checked against what the build job recorded | Pinned |
 | **PSGallery Release** | ModuleForge | `dependency_source` input |
 | **Docs update** | ModuleForge and PlatyPS | Pinned, from when `DocsUpdate` was turned on |
 | **Build Test** | Pester | Pinned |
 
 Each pipeline then imports exactly the version it resolved, so a newer copy elsewhere on a runner can't take its place. The pull request comments say where each module came from: pinned, the latest from PSGallery and why, or the runner's own.
+
+### In Build and Release
+
+Build and Release is the one place where what's installed ends up in something you ship, so it's stricter than the others. Each of its build and test jobs runs two steps:
+
+```powershell
+./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+./scripts/Install-MFBuildDependencies.ps1 -SavePath $env:RUNNER_TEMP/mfModules
+```
+
+- **`-Bootstrap`** installs the build tools at their pins: ModuleForge, Pester and PSScriptAnalyzer always, and PlatyPS and SecretManagement if the file lists them. On a runner it then applies the [repository policy](./RepositoryPolicy.md).
+- **`-SavePath`** saves every other module the file lists into that folder, at the version it pins and from the repository it names. It checks each one came from where its entry says, and writes down what it saved. The folder goes first on `PSModulePath`, so the build and the build tests use those copies and no others.
+
+What was saved becomes the record in the module's manifest. See [What a Module Was Built With](./DependencyRecord.md).
+
+A brief outage of a feed, such as a 502 from PSGallery or a timeout, is tried twice more before the install fails, so one bad minute doesn't fail a release.
 
 ### `dependency_source`
 
@@ -120,9 +146,12 @@ To move to a newer ModuleForge, change the pin. `Update-MFProjectTemplate` never
 
 ## Private feeds and other repositories
 
-Each entry can name a `repository`. That name must be a PSResource repository **already registered on the runner**, with whatever credentials it needs, before the install step runs. If it isn't, the install fails.
+Each entry can name a `repository`. There are two ways that name comes to exist on the runner:
 
-ModuleForge deliberately doesn't register feeds or manage their credentials for you. Every private feed, whether Artifactory, a self-hosted NuGet server, an Azure Artifacts feed or another organization's GitHub Packages, has its own address, authentication and permissions, and those belong to you and your platform. In practice that means:
+- **A feed that needs no sign-in** can be declared in `BuildRepositories.psd1`, with its address. The pipelines then register it for you. See [Declaring a feed](./RepositoryPolicy.md#declaring-a-feed).
+- **A feed that needs a sign-in** must be a PSResource repository **already registered on the runner**, with whatever credentials it needs, before the install step runs. If it isn't, the install fails.
+
+For the second kind, ModuleForge deliberately doesn't manage credentials for you. Every private feed, whether Artifactory, a self-hosted NuGet server, an Azure Artifacts feed or another organization's GitHub Packages, has its own address, authentication and permissions, and those belong to you and your platform. In practice that means:
 
 - **Register the feed** in a step before the install, with `Register-PSResourceRepository`.
 - **Give the pipeline access**: a secret mapped into that step, or for a feed on the same platform, a grant to the pipeline's identity. See [Using Private Package Feeds](../tutorials/private-package-feeds.md).
@@ -132,8 +161,25 @@ If the file is missing, or doesn't list a module a pipeline needs, that module c
 
 ---
 
+## Checking the pins from your own machine
+
+`Get-MFProject` reads the file and says how your machine compares:
+
+```powershell
+(Get-MFProject).ModuleForgePinStatus
+(Get-MFProject).Dependencies | Format-Table Name, Version, Repository, BuildTool, Status, Installed
+```
+
+`ModuleForgePinStatus` says whether CI builds with the ModuleForge you have loaded, and warns when the pin would install something else, such as a range that can't reach the prerelease you're running. `Dependencies` gives each entry's `Status` here: `Installed`, `OutsideRange`, `Missing` or `Unknown`.
+
+To put your session on exactly what CI uses, run [`Install-MFProjectDependency`](./RepositoryPolicy.md#saving-dependencies-on-your-own-machine).
+
+---
+
 ## Related
 
+- [Where Builds Take Modules From](./RepositoryPolicy.md)
+- [What a Module Was Built With](./DependencyRecord.md)
 - [`Add-MFProjectScripts`](../functions/Add-MFProjectScripts.md)
 - [Using Private Package Feeds](../tutorials/private-package-feeds.md)
 - [Required Modules vs External Module Dependencies](./RequiredModules_vs_ExternalModuleDependencies.md)

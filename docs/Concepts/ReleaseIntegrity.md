@@ -7,13 +7,13 @@ nav_order: 12
 
 # Release Integrity and Checksums
 
-Every module built with the ModuleForge GitHub Actions workflows (including ModuleForge itself) publishes SHA256 checksums for the two files that make up the installed module; the manifest (`.psd1`) and the module script (`.psm1`). These checksums appear in the GitHub release notes alongside the `.nupkg` artifact for each Build and Release.
+Every module released by a ModuleForge Build and Release (including ModuleForge itself) publishes SHA256 checksums for the two files that make up the installed module: the manifest (`.psd1`) and the module script (`.psm1`). On GitHub they're in the release notes, alongside the `.nupkg`. On Azure DevOps they're in the run's build summary.
 
 ---
 
 ## What Is Published
 
-At the end of each release workflow, before the package is pushed to GitHub Packages, the workflow computes SHA256 hashes of the built `.psd1` and `.psm1` files and appends them to the release notes:
+The build job hashes the `.psd1` and `.psm1` as they are **inside the finished package**, and the release job adds them to the end of the release notes:
 
 ```
 ### 🔐 SHA256 Checksums
@@ -21,7 +21,9 @@ ModuleName.psd1: a3f1...
 ModuleName.psm1: 7c82...
 ```
 
-The hashes are computed from the same files that were packed into the `.nupkg`.
+The same hashes, with the SHA-256 of the package itself, are in `release.json`, the [release identity](./HowAReleaseIsBuilt.md#the-release-identity) each run leaves as an artifact.
+
+They're taken from the package, and not from the build folder, because the last thing the build job does to the manifest is write in [what the module was built with](./DependencyRecord.md). The published hash of the manifest covers that record.
 
 ---
 
@@ -31,14 +33,15 @@ When a user installs the module from GitHub Packages or PSGallery, the files on 
 
 ```
 Source commit
-  → Build-MFProject produces .psm1 and .psd1
-  → SHA256 hashes computed and published to release notes
-  → Files packed into .nupkg and pushed to feed
+  → Build job: Build-MFProject produces .psm1 and .psd1, and packages them
+  → Build job: writes what it was built with into the manifest, then hashes the package and both files
+  → Test job: checks the package's hash, then runs the build tests against it
+  → Release job: checks the same hash, then publishes the package, and the hashes in the release notes
   → User installs from feed
   → User can verify installed files match release hashes
 ```
 
-If the hash of an installed file matches the hash in the release notes, the file is the one that release built. If it does not, the file has changed since the build, most often after it was installed. The hashes show a file is unchanged, not who made it: see [Traceable, not unforgeable](#keeping-private-repositories-private), below.
+If the hash of an installed file matches the hash in the release notes, the file is the one that release built and tested. If it does not, the file has changed since the build, most often after it was installed. The hashes show a file is unchanged, not who made it: see [Traceable, not unforgeable](#keeping-private-repositories-private), below.
 
 ---
 
@@ -52,7 +55,13 @@ Get-FileHash -Path (Join-Path $modulePath 'ModuleName.psd1') -Algorithm SHA256
 Get-FileHash -Path (Join-Path $modulePath 'ModuleName.psm1') -Algorithm SHA256
 ```
 
-Compare the output against the checksums in the corresponding GitHub release. A match confirms the installed files are unmodified from what was built and released.
+Compare the output against the checksums in the corresponding release. A match confirms the installed files are unmodified from what was built and released.
+
+[Verifying a Release](./VerifyingARelease.md) takes this further, for an audit or an incident: what a match proves, how to trace a module back to its commit and run, and what the hashes don't cover.
+
+### Checked again before PSGallery
+
+The [PSGallery Release workflow](../tutorials/github/psGallery-Release-Workflow.md) runs the same comparison itself. It installs the release from GitHub Packages, hashes the installed files, and compares them with the release notes and with `release.json` before it publishes. If they differ, nothing is published. A PSGallery version can only be unlisted, never taken back, so this is the one place the check is automatic.
 
 ---
 
@@ -72,6 +81,7 @@ Every built module records where it came from, in the comment header at the top 
 | `Psd1SHA256`, `Psm1SHA256` | SHA256 hashes of that ModuleForge's own `.psd1` and `.psm1`. Compare them with ModuleForge's release checksums to confirm which build of ModuleForge it was |
 | `BuildDate` | When it was built, with its UTC offset |
 | `Source` | For builds in GitHub Actions or Azure Pipelines only: the platform, repository, commit, branch, run ID, attempt and run URL. Local builds leave it out |
+| `Dependencies`, `BuildToolDependencies`, `Environment` | From ModuleForge 1.6, for a module released by Build and Release: every module it was built and tested with, each with its version, repository and hashes, and the PowerShell and OS used. See [What a Module Was Built With](./DependencyRecord.md) |
 
 ```powershell
 $provenance = (Import-PowerShellDataFile -Path (Join-Path $modulePath 'ModuleName.psd1')).PrivateData.ModuleForge
@@ -102,3 +112,12 @@ To leave out provenance entirely, header and manifest section alike, build with 
 > **Traceable, not unforgeable.** Anyone can write values into a manifest. Provenance tells you where an honest build came from, and lets you check it. Proving a package hasn't been tampered with takes a signature.
 
 Modules built with ModuleForge 1.4.1 or earlier record the version as `PrivateData.ModuleForgeBuildVersion` instead, with the hashes beside it.
+
+---
+
+## Related
+
+- [Verifying a Release](./VerifyingARelease.md)
+- [What a Module Was Built With](./DependencyRecord.md)
+- [How a Release Is Built](./HowAReleaseIsBuilt.md)
+- [CI Security Model](./CISecurityModel.md)

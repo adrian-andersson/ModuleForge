@@ -13,29 +13,46 @@ One of the original design goals for ModuleForge was that it should use itself t
 
 ## How It Works
 
-The version that does the building is, by default, the **last stable release of ModuleForge, installed from PSGallery**, as pinned in ModuleForge's own `BuildDependencies.psd1`. The version being built is whatever is in the current source. Every release walks through the same loop:
+The version that does the building is, by default, **the newest ModuleForge in its own GitHub Packages feed**: the prerelease before the one being built. The version being built is whatever is in the current source. So within a series, each prerelease is built by the one before it, and a problem in the builder shows up at the very next build.
+
+ModuleForge's own Build and Release has one extra `dependency_source` choice for this, `github-packages-latest`, which is its default. If a prerelease turns out to be a broken builder, the run is started again with `required-resource-file`, which uses the stable version pinned in `BuildDependencies.psd1`. Your own projects don't have that choice, and build with the version they pin.
+
+Every release walks through the same loop:
 
 1. **Edit ModuleForge** - make source changes on a branch.
-2. **Open a PR** - the Pester and PSScriptAnalyzer (lint) workflows run automatically: tests are a hard-fail gate, linting and coverage are advisory.
-3. **Build a prerelease to the private repo** - once merged, ModuleForge builds a prerelease of itself and publishes it to a private PSResource feed, GitHub Packages. Steps 1 to 3 repeat for as many prereleases as the series needs.
-4. **Integration and user acceptance testing** - each new prerelease automatically starts builds in separate test repositories, on GitHub and Azure DevOps, which build a module with it, start one from nothing, and test the installed results. See [How ModuleForge Tests Itself](./IntegrationTesting.md). Then install the prerelease and confirm it does what the change intended.
-5. **Publish the final prerelease to PSGallery** - the validated prerelease is published to the public gallery, which in turn starts a test repository that installs it from there.
-6. **Promote to Stable, built *by* that prerelease** - Build and Release runs **Promote to Stable** with `dependency_source: psgallery-prerelease`, chosen by hand. It rebuilds the final prerelease's commit as the stable version, with the final prerelease, from PSGallery, as the builder. This is the real bootstrap check: the code that ships as stable has to build itself, cleanly, before it's released.
-7. **Push the stable release to PSGallery.**
+2. **Open a PR** - the Pester, lint and Project Rules workflows run automatically. Tests must pass, coverage must meet its target, and the Project Rules must be clean.
+3. **Decide on the pull request whether it releases** - ModuleForge uses its own [Release Handover](../tutorials/release-handover.md). A `release` label or a 🚀 on the pull request's release comment means Build and Release runs when it merges. Several pull requests often merge before one that releases.
+4. **Build a prerelease to the private feed** - ModuleForge builds a prerelease of itself, tests the package in a job of its own, and publishes it to GitHub Packages. Steps 1 to 4 repeat for as many prereleases as the series needs.
+5. **Integration and user acceptance testing** - each new prerelease automatically starts builds in separate test repositories, on GitHub and Azure DevOps, which build a module with it, start one from nothing, and test the installed results. See [How ModuleForge Tests Itself](./IntegrationTesting.md). Then install the prerelease and confirm it does what the change intended.
+6. **Publish the final prerelease to PSGallery** - the validated prerelease is published to the public gallery, which in turn starts a test repository that installs it from there.
+7. **Promote to Stable, built *by* that prerelease** - Build and Release runs **Promote to Stable**, which rebuilds the final prerelease's commit as the stable version, with the final prerelease as the builder. This is the real bootstrap check: the code that ships as stable has to build itself, cleanly, before it's released.
+8. **Push the stable release to PSGallery.**
 
-The critical step is #6: the stable release is built by the prerelease it promotes, from the same source. The tool has to prove itself as the builder before it is trusted as the stable release.
+The critical step is #7: the stable release is built by the prerelease it promotes, from the same source. The tool has to prove itself as the builder before it is trusted as the stable release.
 
 The loop in short:
 
 ```
 Edit source
-  → PR: Pester + lint
-  → Build prerelease → private feed, as many times as needed
+  → PR: Pester + lint + Project Rules, and a decision to release or not
+  → Build prerelease, with the prerelease before it → private feed, as many times as needed
   → Integration testing (automatic) + user acceptance testing
   → Publish the final prerelease → PSGallery
   → Promote to Stable, built by that prerelease (bootstrap check)
   → Push stable → PSGallery
 ```
+
+---
+
+## Two kinds of prerelease
+
+Look at ModuleForge's version list on PSGallery and you'll see gaps, such as `prev003` then `prev007`. That's deliberate.
+
+**Every** prerelease goes to GitHub Packages and to the GitHub release's assets. Those are for the maintainer and the test repositories, and there can be several in a day. **Only selected ones** are promoted to PSGallery, for people who opt in with `-Prerelease`. A prerelease reaches the Gallery when it's worth a wider look, and always before a stable release.
+
+The PSGallery release doesn't rebuild anything. It installs the package that was already built and tested, checks it against the release's checksums, and republishes that exact package. So a version on PSGallery has the same hashes as the same version's GitHub release.
+
+This is artifact promotion through channels, the way PowerShell itself does it (daily builds, previews, then GA), and .NET (nightly feeds, then previews on nuget.org), and many NuGet projects (a CI feed, then nuget.org). You can copy the pattern for your own module with the [PSGallery Release workflow](../tutorials/github/psGallery-Release-Workflow.md): release prereleases to your own feed as often as you like, and promote only the ones other people should try.
 
 ---
 

@@ -70,7 +70,19 @@ Call it from the `begin` block of any function that has an external dependency. 
 
 For most PowerShell modules - particularly those that depend on large third-party packages like the Microsoft Graph SDK - `ExternalModuleDependencies` is the better fit. Use `RequiredModules` when you are pinning a specific version of a small, stable dependency that you know is already present in every feed you publish to.
 
-Both parameters are available on `New-MFProject` when scaffolding a new module, so dependencies can be declared from the start.
+Both parameters are available on `New-MFProject` when scaffolding a new module, so dependencies can be declared from the start, and on `Update-MFProject` afterwards.
+
+## What ModuleForge does with each
+
+The manifest says what a user's machine needs. `BuildDependencies.psd1` says what your pipelines install, at which version and from which repository. A module your code needs belongs in both:
+
+| | `RequiredModules` | `ExternalModuleDependencies` |
+| --- | --- | --- |
+| Listed in `BuildDependencies.psd1` | It must be. Build and Release stops, before it releases, when the manifest requires a module the file doesn't list | It should be, so your tests and build tests can import it |
+| Saved for each Build and Release run, and checked against the repository its entry names | ✅ Yes | ✅ Yes, when listed |
+| In the package's [dependency record](./DependencyRecord.md) | ✅ With the version and hashes it was built with | ✅ The same, when listed |
+
+So for either kind, the record in a released manifest says which version your module was built and tested against, which the manifest's own entry doesn't. See [Build Dependencies](./BuildDependencies.md) and [Where Builds Take Modules From](./RepositoryPolicy.md).
 
 ## A Note on Official Documentation Intent
 
