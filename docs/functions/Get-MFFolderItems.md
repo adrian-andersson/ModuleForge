@@ -44,6 +44,10 @@ It offers additional filtering logic, such as:
 - Excluding test-related files (`*.test.ps1`, `*.tests.ps1`, `*.skip.ps1`).
 - Handling optional file copying (`-destination` and `-copy` parameters).
 
+A file whose name starts with a dot is listed on every platform, apart from the ignore files themselves
+and macOS's .DS_Store.
+A file Windows marks as hidden is left out there.
+
 The function ensures all returned paths are fully qualified.
 This function is primarily used to assist the get-mfFolderItemDetails as well as build-mfProject.
 The -copy switch is added to cleanly copy resources and binaries with build-mfProject

@@ -36,6 +36,11 @@ The SHA256 hashes let anyone
 check that a published module matches this build, which matters most on platforms such as Azure DevOps,
 where a build has no release page to publish them on.
 
+With -NugetPackagePath, each file's size and hash are of the copy inside the package, as that copy is
+what gets released and installed.
+The manifest there can differ from the one in the build folder, as
+Add-MFDependencyRecord writes what the module was built with into the package's manifest.
+
 The Markdown property suits a GitHub job summary ($env:GITHUB_STEP_SUMMARY) or an Azure DevOps build
 summary (##vso[task.uploadsummary]).
 
@@ -55,7 +60,7 @@ Summarise the module in the build folder.
 (Get-MFBuildSummary -NugetPackagePath $nuRef).Markdown | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
 #### DESCRIPTION
-Add the summary, including the package's size and hash, to a GitHub Actions job summary.
+Add the summary to a GitHub Actions job summary, with the package's size and hash, and each file as it is inside the package.
 
 ## PARAMETERS
 
@@ -106,7 +111,7 @@ HelpMessage: ''
 
 ### -NugetPackagePath
 
-Path to the nupkg made from this build, to include its size and hash
+Path to the nupkg made from this build, to include its size and hash, and to read each file's from inside it
 
 ```yaml
 Type: System.String

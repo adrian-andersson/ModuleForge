@@ -36,6 +36,15 @@ It will create Azure DevOps pipeline files for Pester testing, linting and Build
 Optional
 pipelines, such as Build Test, which installs the published module and checks it exports what source/functions
 or source/public declares, are turned on by name with Add-MFProjectWorkflow.
+A project's first scaffold adds one of them, the Release Handover, which is still being tested on Azure
+DevOps: it runs Build and Release when a pull request merges, only if someone with Contribute asked for that
+on the pull request.
+It does nothing until it has a pipeline, a build validation and two permissions, which
+its header lists.
+To go without it, create no pipeline for it, or delete
+.azuredevops/pipelines/releaseHandover.yml.
+A project that already has Build and Release is left as it is,
+so running this again doesn't add it.
 It will create 1 Pull Request template.
 It will also add any missing project scripts, as some pipeline templates call them, and the buildTest folder.
 
