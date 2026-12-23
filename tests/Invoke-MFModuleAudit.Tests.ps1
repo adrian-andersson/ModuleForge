@@ -83,6 +83,44 @@ Describe 'Invoke-MFModuleAudit' {
             $check.Findings.Name | Sort-Object | Should -Be @('Get-None', 'Thing')
             ($check.Findings | Where-Object Name -eq 'Get-None').Reason | Should -Be 'No Get-None.Tests.ps1 in source or tests'
         }
+
+        Context 'A file that says another file''s test tests it' {
+            BeforeAll{
+                #A function with the suppression, saying this in its Justification
+                $paired = { param([string]$Name, [string]$Justification) "function $Name {`n    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditUntested', '', Justification = '$Justification')]`n    [CmdletBinding()]`n    param()`n}" }
+                $root = & $newProject 'pairedTests' @{
+                    'source/functions/Remove-Thing.ps1'       = 'function Remove-Thing {}'
+                    'source/functions/Remove-Thing.Tests.ps1' = 'Describe x { It y { Add-Thing; Remove-Thing } }'
+                    'source/functions/Add-Thing.ps1'          = & $paired 'Add-Thing' 'Tested with its pair, in Remove-Thing.Tests.ps1'
+                    'source/functions/Add-NoFile.ps1'         = & $paired 'Add-NoFile' 'Tested with its pair'
+                    'source/functions/Add-Missing.ps1'        = & $paired 'Add-Missing' 'Tested in Remove-Other.Tests.ps1'
+                    'source/functions/Add-Unnamed.ps1'        = & $paired 'Add-Unnamed' 'Tested in Remove-Thing.Tests.ps1'
+                    'source/functions/Add-OtherRule.ps1'      = "function Add-OtherRule {`n    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'See Remove-Thing.Tests.ps1')]`n    param()`n}"
+                }
+                $findings = (& $checkOf (& $scriptPath -ProjectPath $root -Check Untested) 'Untested').Findings
+                $reasonOf = { param([string]$Name) ($findings | Where-Object Name -eq $Name).Reason }
+            }
+
+            It 'Should leave it out when the test file it names is there, and names it' {
+                $findings.Name | Should -Not -Contain 'Add-Thing'
+            }
+
+            It 'Should still list one whose Justification names no test file, saying so' {
+                & $reasonOf 'Add-NoFile' | Should -Be 'No Add-NoFile.Tests.ps1 in source or tests. Its MFAuditUntested suppression must name the .Tests.ps1 file that tests it, in its Justification'
+            }
+
+            It 'Should still list one that names a test file that isn''t there' {
+                & $reasonOf 'Add-Missing' | Should -Be "No Add-Missing.Tests.ps1 in source or tests. Its MFAuditUntested suppression names Remove-Other.Tests.ps1, which isn't in source or tests"
+            }
+
+            It 'Should still list one the test file it names doesn''t mention' {
+                & $reasonOf 'Add-Unnamed' | Should -Be "No Add-Unnamed.Tests.ps1 in source or tests. Its MFAuditUntested suppression names Remove-Thing.Tests.ps1, which doesn't mention Add-Unnamed"
+            }
+
+            It 'Should not read a suppression of another rule as the claim' {
+                & $reasonOf 'Add-OtherRule' | Should -Be 'No Add-OtherRule.Tests.ps1 in source or tests'
+            }
+        }
     }
 
     Context 'Uncalled' {
