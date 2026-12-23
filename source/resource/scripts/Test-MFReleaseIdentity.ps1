@@ -115,6 +115,7 @@ if($identity.Signed -eq $true)
         if("$($identity.Signature.$field)" -notmatch '^[0-9a-f]{64}$'){ $problems.Add("Signed is true, but Signature has no $field") }
     }
 }
+if($identity.Sbom -and ("$($identity.Sbom.SHA256)" -notmatch '^[0-9a-f]{64}$' -or !$identity.Sbom.Name)){ $problems.Add('Sbom should have a Name and a SHA256') }
 $files = if($identity.Files -is [Collections.IDictionary]){ $identity.Files }
 if($files)
 {

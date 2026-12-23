@@ -187,10 +187,10 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $packagePath = Join-Path $project 'LocalRepository/HandoverModule.1.2.0.nupkg'
             $manifest = '@{ ModuleVersion = ''1.2.0''; PrivateData = @{ ModuleForge = @{ Dependencies = @() } } }'
             $script = 'function Get-Thing { ''thing'' }'
-            #The step writes release.json with the script the project ships, where the step looks for it
+            #The step writes release.json and the SBOM with the scripts the project ships, where the step looks for them
             $scriptFolder = Join-Path $project $ScriptPath
             $null = New-Item -ItemType Directory -Path $scriptFolder -Force
-            Copy-Item -Path (Join-Path $Root 'source/resource/scripts/New-MFReleaseIdentity.ps1') -Destination $scriptFolder
+            foreach($name in 'New-MFReleaseIdentity.ps1', 'New-MFReleaseSbom.ps1'){ Copy-Item -Path (Join-Path $Root "source/resource/scripts/$name") -Destination $scriptFolder }
             #What the step reads from the run, as GitHub sets it
             $handoverEnvironment = @{
                 CHANGE_LOG = '# Changes'
@@ -249,6 +249,30 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $identity.Repository | Should -Be 'https://github.com/owner/HandoverModule'
             $identity.RunId | Should -Be '51056645104'
             $identity.RunAttempt | Should -Be '2'
+        }
+
+        It 'Should record every file in the package in release.json, and report the hash of both' {
+            $result = & $runStep $handover $handoverEnvironment
+            $identityPath = Join-Path $runnerTemp 'handover/release.json'
+            $identity = Get-Content -Path $identityPath -Raw | ConvertFrom-Json -AsHashtable
+            @($identity.Files.Keys) | Should -Be 'HandoverModule.psd1', 'HandoverModule.psm1'
+            $result.Outputs.content_sha256 | Should -Be $identity.ContentSHA256
+            $result.Outputs.identity_sha256 | Should -Be (Get-FileHash -Path $identityPath -Algorithm SHA256).Hash.ToLower()
+        }
+
+        It 'Should write the SBOM, name it in release.json, and pass the release job''s check, until it''s changed' {
+            $result = & $runStep $handover $handoverEnvironment
+            $sbomPath = Join-Path $runnerTemp 'handover/bom.json'
+            (Get-Content -Path $sbomPath -Raw | ConvertFrom-Json).metadata.component.name | Should -Be 'HandoverModule'
+            (Get-Content -Path (Join-Path $runnerTemp 'handover/release.json') -Raw | ConvertFrom-Json).Sbom.SHA256 | Should -Be (Get-FileHash -Path $sbomPath -Algorithm SHA256).Hash.ToLower()
+            $check = & $getStep 'release' 'Check the package'
+            $checkEnvironment = @{}
+            foreach($name in 'package_name', 'package_sha256', 'changelog_sha256', 'identity_sha256'){ $checkEnvironment[$name.ToUpper()] = $result.Outputs[$name] }
+            (& $runStep $check $checkEnvironment).Environment.NUPKG_PATH | Should -BeLike '*HandoverModule.1.2.0.nupkg'
+            Add-Content -Path $sbomPath -Value ' '
+            { & $runStep $check $checkEnvironment } | Should -Throw '*bom.json has SHA-256*Nothing was released*'
+            Remove-Item -Path $sbomPath
+            { & $runStep $check $checkEnvironment } | Should -Throw '*bom.json has SHA-256 none, as it''s missing*'
         }
 
         It 'Should stop when the package has no manifest' {

@@ -634,8 +634,12 @@ jobs:
           }
           #release.json, the release's exact identity, beside the package, with the SHA-256 of every file in it. The release
           #job checks it, and uploads it once the release exists, for the workflows after this one to read from this run
+          #bom.json first, the SBOM: what the module needs and what built it, for tools that read one. release.json names it
+          $sbom = ./source/resource/scripts/New-MFReleaseSbom.ps1 -PackagePath $package.FullName -ModuleName $moduleName -Path (Join-Path -Path $handoverPath -ChildPath 'bom.json')
+          write-verbose "The SBOM lists $($sbom.Dependencies) dependencies, $($sbom.BuildTools) build tools and $($sbom.BinFiles) files under bin"
           $identitySplat = @{
             Path = Join-Path -Path $handoverPath -ChildPath 'release.json'
+            SbomPath = $sbom.Path
             ModuleName = $moduleName
             Version = $env:NEXT_VERSION
             Commit = $hashes.commit
@@ -822,7 +826,15 @@ jobs:
           $identityPath = Join-Path -Path $handoverPath -ChildPath 'release.json'
           $identityHash = if(Test-Path -LiteralPath $identityPath){ (Get-FileHash -LiteralPath $identityPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
           if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but the build job handed over $($env:IDENTITY_SHA256). Nothing was released" }
-          write-host "✅ $($env:PACKAGE_NAME), release.json and the change log match what was handed over and tested"
+          #release.json is the one that was handed over, so the hash it gives the SBOM is too
+          $sbom = (Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json).Sbom
+          if($sbom)
+          {
+            $sbomPath = Join-Path -Path $handoverPath -ChildPath 'bom.json'
+            $sbomHash = if(Test-Path -LiteralPath $sbomPath){ (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+            if($sbom.Name -cne 'bom.json' -or $sbomHash -ne $sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($sbom.SHA256) for $($sbom.Name). Nothing was released" }
+          }
+          write-host "✅ $($env:PACKAGE_NAME), release.json, the SBOM and the change log match what was handed over and tested"
           "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
           "CHANGELOG_PATH=$changeLogPath" >> $env:GITHUB_ENV
 
@@ -887,9 +899,12 @@ jobs:
           if($LASTEXITCODE -ne 0){ throw "Unable to create release $ver" }
           gh release upload $ver $env:NUPKG_PATH
           if($LASTEXITCODE -ne 0){ throw "Unable to upload $($env:NUPKG_PATH) to release $ver" }
-          #release.json, so an installed copy can be checked for as long as the release is there
-          gh release upload $ver (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/release.json')
-          if($LASTEXITCODE -ne 0){ throw "Unable to upload release.json to release $ver" }
+          #release.json, so an installed copy can be checked for as long as the release is there, and the SBOM
+          foreach($name in 'release.json', 'bom.json')
+          {
+            gh release upload $ver (Join-Path -Path $env:RUNNER_TEMP -ChildPath "handover/$name")
+            if($LASTEXITCODE -ne 0){ throw "Unable to upload $name to release $ver" }
+          }
 
       - name: Publish to GitHub Packages #Publish module to GH Packages
         shell: pwsh

@@ -21,6 +21,8 @@
         dependency, so it's also what another project's build records for this module. The files a .nupkg has of its
         own, such as its .nuspec, are left out, as they aren't the module's.
 
+        With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
+
         A signed release's tag ends +signed, such as v1.2.0+signed. The version doesn't change, as SemVer has it that
         what follows a + isn't part of the version. Signature then holds the signing certificate's thumbprint and the
         SHA256 of the package as it was built, before signing.
@@ -81,6 +83,9 @@ PARAM(
     #The package itself, to check against the hashes given, and to record every file in it
     [Parameter()]
     [string]$PackagePath,
+    #The release's SBOM, bom.json, to name with its hash
+    [Parameter()]
+    [string]$SbomPath,
     #The release's package is signed. Needs SigningThumbprint and UnsignedPackageSHA256
     [Parameter()]
     [switch]$Signed,
@@ -169,6 +174,14 @@ if($PackagePath)
     $lines = foreach($name in $names){ "$($found[$name])  $name" }
     $contentHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n")))).ToLower()
 }
+$sbom = $null
+if($SbomPath)
+{
+    $sbomFile = Get-Item -LiteralPath $SbomPath -ErrorAction Stop
+    $content = Get-Content -LiteralPath $sbomFile.FullName -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+    if($content.bomFormat -cne 'CycloneDX'){ $problems.Add("$($sbomFile.Name) isn't a CycloneDX SBOM") }
+    $sbom = [ordered]@{ Name = $sbomFile.Name; Format = "CycloneDX $($content.specVersion)"; SHA256 = (Get-FileHash -LiteralPath $sbomFile.FullName -Algorithm SHA256).Hash.ToLower() }
+}
 if($problems.Count)
 {
     throw "Unable to write the release identity:`n$($problems -join "`n")"
@@ -188,6 +201,7 @@ $identity = [ordered]@{
     ChangeLogSHA256 = if($ChangeLogSHA256){ $ChangeLogSHA256.ToLower() }else{ $null }
     ContentSHA256 = $contentHash
     Files = $files
+    Sbom = $sbom
     Signature = if($Signed){ [ordered]@{ Thumbprint = $SigningThumbprint.ToLower(); UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
     Repository = $Repository
     RunId = $RunId

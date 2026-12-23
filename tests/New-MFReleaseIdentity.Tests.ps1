@@ -41,7 +41,7 @@ Describe 'New-MFReleaseIdentity' {
     It 'writes every value a reader needs, makes the folder, and returns what it wrote' {
         $result = & $scriptPath @values
         $written = Get-Content -LiteralPath $values.Path -Raw | ConvertFrom-Json -AsHashtable
-        @($written.Keys) | Should -Be @('SchemaVersion', 'ModuleName', 'Version', 'Tag', 'Prerelease', 'Signed', 'Commit', 'Package', 'Psd1SHA256', 'Psm1SHA256', 'ChangeLogSHA256', 'ContentSHA256', 'Files', 'Signature', 'Repository', 'RunId', 'RunAttempt')
+        @($written.Keys) | Should -Be @('SchemaVersion', 'ModuleName', 'Version', 'Tag', 'Prerelease', 'Signed', 'Commit', 'Package', 'Psd1SHA256', 'Psm1SHA256', 'ChangeLogSHA256', 'ContentSHA256', 'Files', 'Sbom', 'Signature', 'Repository', 'RunId', 'RunAttempt')
         $written.SchemaVersion | Should -Be 1
         $written.Tag | Should -BeExactly 'v1.2.0-prev003'
         $written.Prerelease | Should -BeTrue
@@ -82,6 +82,16 @@ Describe 'New-MFReleaseIdentity' {
     It 'won''t call a release signed without the certificate and the package before signing' {
         { & $scriptPath @values -Signed } | Should -Throw -ExpectedMessage '*SigningThumbprint*UnsignedPackageSHA256*'
         Test-Path -LiteralPath $values.Path | Should -BeFalse
+    }
+
+    It 'names the SBOM with its hash, and won''t take a file that isn''t one' {
+        $sbomPath = Join-Path -Path $TestDrive -ChildPath 'bom.json'
+        Set-Content -LiteralPath $sbomPath -Value '{ "bomFormat": "CycloneDX", "specVersion": "1.6" }'
+        $result = & $scriptPath @values -SbomPath $sbomPath
+        $result.Sbom.SHA256 | Should -Be (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower()
+        (& $testScriptPath -Path $values.Path).Problems | Should -BeNullOrEmpty
+        Set-Content -LiteralPath $sbomPath -Value '{}'
+        { & $scriptPath @values -SbomPath $sbomPath } | Should -Throw -ExpectedMessage '*bom.json isn''t a CycloneDX SBOM*'
     }
 
     Context 'with the package' {
