@@ -445,12 +445,13 @@ describe 'Build-MFProject with release notes escaped for Markdown' {
     beforeAll {
         Set-Location $testPath
         #As ConvertTo-MFChangeLogMarkdown writes a subject: < and > as entities, and a zero-width space after @
-        $escapedNotes = "- returns List&lt;string&gt;, thanks @$([char]0x200B)someone"
+        #and another in a comment's opening inside a code span
+        $escapedNotes = "- returns List&lt;string&gt;, thanks @$([char]0x200B)someone, for ``<$([char]0x200B)!-- a marker -->``"
         Build-MFProject -version '1.0.0-PREv005' -ReleaseNotes $escapedNotes
     }
     it 'Should put them in the manifest as they were typed, as it''s read as plain text' {
         $manifest = Import-PowerShellDataFile (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
-        $manifest.PrivateData.PSData.ReleaseNotes | Should -Be '- returns List<string>, thanks @someone'
+        $manifest.PrivateData.PSData.ReleaseNotes | Should -Be '- returns List<string>, thanks @someone, for `<!-- a marker -->`'
     }
 }
 
@@ -834,6 +835,29 @@ Describe 'Build-MFProject in a folder whose name has brackets' {
 
     It 'Should copy a resource file whose name has brackets' {
         Test-Path -LiteralPath (Join-Path $builtFolder 'resource/data[1].txt') | Should -BeTrue
+    }
+}
+
+Describe 'Build-MFProject in a project with no code yet' {
+    BeforeAll {
+        #As New-MFProject leaves it: the folders under source, and nothing in them to build
+        $emptyProject = Join-Path $testPath 'nothingYet'
+        $null = New-Item -ItemType Directory -Path $emptyProject -Force
+        Set-Location $emptyProject
+        New-MFProject -ModuleName 'EmptyModule' -Description 'Nothing yet' -ModulePath $emptyProject 6>$null
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should stop, saying there''s nothing to build yet and how to add a first function' {
+        { Build-MFProject -Version '1.0.0' -ModulePath $emptyProject -NoBuildProvenance -WarningAction SilentlyContinue 6>$null } |
+            Should -Throw -ExpectedMessage 'Nothing to build yet, as there are no .ps1 files to build under *source. New-MFFunction -Name Get-Thing adds a first function, with its test'
+    }
+
+    It 'Should still stop that way when the only file under source is a test, which isn''t built' {
+        Set-Content -LiteralPath (Join-Path $emptyProject 'source/private/Get-Thing.Tests.ps1') -Value 'Describe ''Get-Thing'' { }'
+        { Build-MFProject -Version '1.0.0' -ModulePath $emptyProject -NoBuildProvenance -WarningAction SilentlyContinue 6>$null } | Should -Throw -ExpectedMessage 'Nothing to build yet*'
     }
 }
 

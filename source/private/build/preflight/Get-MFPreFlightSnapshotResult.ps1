@@ -63,7 +63,10 @@ function Get-MFPreFlightSnapshotResult
         }
         if(!$made)
         {
-            $result = & $NewResult 'Snapshot' 'Failed' "Snapshots aren't available for this project: $why. Nothing was checked, as -Snapshot never checks the project itself instead"
+            #A new project, with no repository or no commits yet, is the usual reason, so it's told what to do
+            $git = Get-MFGitReadiness -ModulePath $Root
+            $fix = if($git.State -ne 'Ready'){ " $($git.Fix), or run without -Snapshot." }
+            $result = & $NewResult 'Snapshot' 'Failed' "Snapshots aren't available for this project: $why.$fix Nothing was checked, as -Snapshot never checks the project itself instead"
             return [PSCustomObject]@{ Result = $result; Snapshot = $null }
         }
         #What was checked, so a result can be matched to the work it came from

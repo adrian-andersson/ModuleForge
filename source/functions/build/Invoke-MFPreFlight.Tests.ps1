@@ -41,8 +41,11 @@ BeforeAll{
         'New-MFPreFlightSnapshot.ps1'
         'Remove-MFPreFlightSnapshot.ps1'
         'Save-MFPreFlightDetail.ps1'
+        'Get-MFGitReadiness.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    #The test projects are folders in TestDrive, not repositories. They stand for one with commits, unless a test says otherwise
+    Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'Ready'; Reason = $null; Fix = $null } }
     #Never ask the real gallery from these tests
     Mock Find-MFGalleryModuleVersion { [PSCustomObject]@{ Stable = [semver]'1.4.1'; Latest = [semver]'1.5.0-prev017' } }
     #Nor write every finding to the real temporary folder
@@ -144,6 +147,114 @@ Describe 'Invoke-MFPreFlight when everything passes' {
 
     It 'Should show the step, status and summary, and keep the detail for when it''s asked for' {
         ($results[0] | Format-Table | Out-String) | Should -Not -BeLike '*Detail*'
+    }
+}
+
+Describe 'Invoke-MFPreFlight in a new project' {
+    BeforeAll{
+        Mock Invoke-MFChildPowerShell $passingRun
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Current' } }
+        #What the checks that read git history call. None should be, without a repository
+        Mock Get-MFGitVersionTag { throw 'Unable to read the git tags: fatal: not a git repository' }
+        Mock Get-MFGitCommit { throw 'should not be read' }
+        Mock Get-MFGitChangeLog { throw 'should not be read' }
+        $project = & $newProject 'newProject'
+        $firstCommit = "git add -A, then git commit -m 'chore: start the project'"
+    }
+
+    Context 'With no git repository' {
+        BeforeAll{
+            Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'NotARepository'; Reason = "This project isn't in a git repository yet"; Fix = "Run git init, then make a first commit: $firstCommit" } }
+            $results = @(Invoke-MFPreFlight -ModulePath $project)
+        }
+
+        It 'Should say so once, first, as a warning, with what''s skipped and what to do' {
+            $results[0].Step | Should -Be 'Git'
+            $results[0].Status | Should -Be 'Warning'
+            $results[0].Summary | Should -Be "This project isn't in a git repository yet, so Commits, Exceptions, NextRelease and ReleaseNotes are skipped. The other checks don't need git. Run git init, then make a first commit: $firstCommit"
+            @($results.Where({ $_.Step -eq 'Git' })).Count | Should -Be 1
+        }
+
+        It 'Should skip <_>, pointing at the Git check, without repeating git''s error' -ForEach @('Commits','Exceptions','NextRelease','ReleaseNotes') {
+            $result = & $statusOf $results $_
+            $result.Status | Should -Be 'Skipped'
+            $result.Summary | Should -Be 'Needs a git repository. See the Git check'
+        }
+
+        It 'Should still run <_>, which doesn''t need git' -ForEach @('Tests','Lint','ProjectRules','Audit','Build','BuildTest') {
+            (& $statusOf $results $_).Status | Should -Be 'Passed'
+        }
+
+        It 'Should report every check after it, in order, and read no git history' {
+            $results.Step | Should -Be (@('Git') + $allSteps)
+            Should -Invoke Get-MFGitCommit -Times 0 -Exactly -Scope Context
+            Should -Invoke Get-MFGitChangeLog -Times 0 -Exactly -Scope Context
+        }
+
+        It 'Should name only the checks being run as skipped' {
+            $some = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Commits','Lint'))
+            $some[0].Summary | Should -BeLike "This project isn't in a git repository yet, so Commits is skipped. The other checks don't need git. Run git init*"
+            $none = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Lint'))
+            $none[0].Summary | Should -BeLike "This project isn't in a git repository yet, which the checks being run don't need. Run git init*"
+        }
+
+        It 'Should not fail the run with -FailOnError, as it''s a warning' {
+            { Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Commits','Lint') -FailOnError } | Should -Not -Throw
+        }
+
+        It 'Should give the Git check in the shape the schema gives' {
+            $schema = (Import-PowerShellDataFile -LiteralPath (Join-Path $sourcePath 'resource/schemas/Invoke-MFPreFlight.psd1')).Schema
+            $read = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Lint') -AsJson | ConvertFrom-Json)
+            $read[0].Step | Should -Be 'Git'
+            $schema.items.properties.Step.enum | Should -Contain 'Git'
+        }
+    }
+
+    Context 'With git missing' {
+        It 'Should say git isn''t installed, and skip the same checks' {
+            Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'NoGit'; Reason = "git isn't installed, or isn't on the path"; Fix = 'Install git, then run git init and make a first commit' } }
+            $results = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Commits','Lint'))
+            $results[0].Summary | Should -Be "git isn't installed, or isn't on the path, so Commits is skipped. The other checks don't need git. Install git, then run git init and make a first commit"
+            (& $statusOf $results 'Commits').Status | Should -Be 'Skipped'
+        }
+    }
+
+    Context 'With a repository that has no commits yet' {
+        BeforeAll{
+            Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'NoCommits'; Reason = 'This repository has no commits yet'; Fix = "Make a first commit: $firstCommit" } }
+            Mock Get-MFGitVersionTag { }
+            Mock Get-MFGitCommit { }
+            Mock Get-MFGitChangeLog { '# Change Log' }
+            $results = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Commits','NextRelease','ReleaseNotes'))
+        }
+
+        It 'Should say so, with the first commit to make' {
+            $results[0].Step | Should -Be 'Git'
+            $results[0].Status | Should -Be 'Warning'
+            $results[0].Summary | Should -Be "This repository has no commits yet, so there's nothing yet to compare your work with. Make a first commit: $firstCommit"
+        }
+
+        It 'Should still run the checks that read history, as an empty history can be read' {
+            (& $statusOf $results 'Commits').Summary | Should -Be 'No commits since the first commit'
+            (& $statusOf $results 'NextRelease').Status | Should -Be 'Passed'
+            (& $statusOf $results 'ReleaseNotes').Status | Should -Be 'Passed'
+        }
+    }
+
+    Context 'With nothing to build yet' {
+        It 'Should skip the build, with the build''s own words, and the build test with it' {
+            Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Error = 'Nothing to build yet, as there are no .ps1 files to build under C:\project\source. New-MFFunction -Name Get-Thing adds a first function, with its test' } } -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*' }
+            $results = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Build','BuildTest') -FailOnError)
+            (& $statusOf $results 'Build').Status | Should -Be 'Skipped'
+            (& $statusOf $results 'Build').Summary | Should -BeLike 'Nothing to build yet, as there are no .ps1 files to build under *. New-MFFunction -Name Get-Thing adds a first function, with its test'
+            (& $statusOf $results 'BuildTest').Status | Should -Be 'Skipped'
+        }
+
+        It 'Should still fail on any other build error' {
+            Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Error = 'The module manifest could not be written' } } -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*' }
+            $results = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Build'))
+            (& $statusOf $results 'Build').Status | Should -Be 'Failed'
+        }
     }
 }
 

@@ -10,7 +10,7 @@
         items = @{
             type = 'object'
             properties = @{
-                Step = @{ enum = 'Snapshot', 'ModuleForge', 'Templates', 'Commits', 'Tests', 'Lint', 'ProjectRules', 'Exceptions', 'Audit', 'Build', 'BuildTest', 'NextRelease', 'ReleaseNotes' }
+                Step = @{ enum = 'Snapshot', 'Git', 'ModuleForge', 'Templates', 'Commits', 'Tests', 'Lint', 'ProjectRules', 'Exceptions', 'Audit', 'Build', 'BuildTest', 'NextRelease', 'ReleaseNotes' }
                 Status = @{ enum = 'Passed', 'Failed', 'Findings', 'Warning', 'Skipped'; description = 'Failed must be fixed. Findings and Warning are to report, or fix' }
                 Duration = @{ type = 'string'; description = 'How long the check took, as hh:mm:ss' }
                 Summary = @{ type = 'string' }

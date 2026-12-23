@@ -16,6 +16,9 @@ function New-MFFunction
             scripts/Get-MFTestDependency.ps1, and checks it was loaded from there. That's all it tests: what the code does
             is yours to test. It loads the file by name, so it works whether it's beside the source or in the tests folder.
 
+            A new function does nothing yet, and no test calls it, so its coverage is 0% until one does. New-MFFunction
+            says so when it's done, as an information message, which -InformationAction SilentlyContinue turns off.
+
             Where the test goes comes from preferredTestFileLocation in moduleForgeConfig.xml: SideBySide, the default,
             or TestsFolder. Set it with Update-MFProject -PreferredTestFileLocation.
 
@@ -148,6 +151,8 @@ function New-MFFunction
         {
             throw "Unable to find the New-MFFunction templates at $templateFolder"
         }
+        #The functions started, for the note at the end on what's left to do
+        $startedFunctions = [System.Collections.Generic.List[string]]::new()
 
         #Each type's source folder and templates
         $types = @{
@@ -156,25 +161,6 @@ function New-MFFunction
             Classes           = @{ Folder = 'classes'; Template = 'Class.ps1.txt'; Test = 'Type.Tests.ps1.txt'; Kind = 'class' }
             Enums             = @{ Folder = 'enums'; Template = 'Enum.ps1.txt'; Test = 'Type.Tests.ps1.txt'; Kind = 'enum' }
             ValidationClasses = @{ Folder = 'validationClasses'; Template = 'ValidationClass.ps1.txt'; Test = 'Type.Tests.ps1.txt'; Kind = 'validation attribute' }
-        }
-
-        #How many single-letter changes turn one word into another, to suggest the nearest approved verbs
-        $editDistance = {
-            param([string]$First,[string]$Second)
-            $First = $First.ToLowerInvariant(); $Second = $Second.ToLowerInvariant()
-            $previous = [int[]](0..$Second.Length)
-            for($i = 1; $i -le $First.Length; $i++)
-            {
-                $current = [int[]]::new($Second.Length + 1)
-                $current[0] = $i
-                for($j = 1; $j -le $Second.Length; $j++)
-                {
-                    $cost = if($First[$i - 1] -eq $Second[$j - 1]){ 0 }else{ 1 }
-                    $current[$j] = [math]::Min([math]::Min($current[$j - 1] + 1, $previous[$j] + 1), $previous[$j - 1] + $cost)
-                }
-                $previous = $current
-            }
-            $previous[$Second.Length]
         }
 
         #What each project's source files depend on, worked out once however many names are piped in
@@ -250,7 +236,8 @@ function New-MFFunction
             $approved = (Get-Verb).Verb
             if($verb -notin $approved)
             {
-                $nearest = $approved | Sort-Object { & $editDistance $verb $_ }, { $_ } | Select-Object -First 3
+                #Quiet, as with -Verbose it would write a line for each of the hundred or so approved verbs
+                $nearest = $approved | Sort-Object { Get-MFEditDistance -First $verb -Second $_ -Verbose:$false }, { $_ } | Select-Object -First 3
                 $message = "'$verb' isn't an approved PowerShell verb, so PSScriptAnalyzer will warn about $Name and Import-Module shows a warning. Nearest approved verbs: $($nearest -join ', '). Get-Verb lists them all"
                 if(!$Force)
                 {
@@ -376,7 +363,18 @@ function New-MFFunction
                 write-verbose "Creating $($file.Path)"
                 Set-Content -Path $file.Path -Value $file.Content -Encoding utf8NoBOM -NoNewline
                 Get-Item -Path $file.Path
+                if($file.Path -eq $sourceFile -and $typeDetail.Kind -eq 'function'){ $startedFunctions.Add($Name) }
             }
+        }
+    }
+    end{
+        #A new function does nothing yet, and its test only loads it, so the first test run reports it at 0% coverage.
+        #Said here, so that result isn't a surprise. Shown unless the caller says otherwise, with -InformationAction
+        if($startedFunctions.Count)
+        {
+            $each = if($startedFunctions.Count -eq 1){ "$($startedFunctions[0]) is" }else{ "$($startedFunctions -join ', ') are each" }
+            $show = if($PSBoundParameters.ContainsKey('InformationAction')){ $PSBoundParameters['InformationAction'] }else{ 'Continue' }
+            Write-Information "$each a starting point: the function does nothing yet, and its test only checks the file loads. Until a test calls it, its coverage is 0%, which Invoke-MFPreFlight's Tests check reports, and which fails that check where the project's settings say coverage must pass. Write the function, then tests for what it returns." -Tags 'NextStep' -InformationAction $show
         }
     }
 }

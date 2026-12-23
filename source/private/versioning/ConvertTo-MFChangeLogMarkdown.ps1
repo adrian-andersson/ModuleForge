@@ -91,11 +91,14 @@ function ConvertTo-MFChangeLogMarkdown
         #A commit's words are shown as text: they can't add HTML or mention anyone. Without this, GitHub drops what it reads
         #as a tag, so 'returns List<string>' loses '<string>'. A code span is left as written, as Markdown shows what's in it
         #as it is: one opened by a single backtick that nothing escapes, so text can't pass as a span Markdown doesn't see.
+        #The one change inside a span is a zero-width space in an HTML comment's opening, which reads the same. Tools find
+        #their own section of the notes by a comment, such as Build Test's <!-- buildtest:start -->, so a commit that
+        #quotes one must not put a second copy of it in the notes.
         #scripts/Get-MFCommitSummary.ps1 escapes its release notes preview the same way, and a test checks the two agree
         $escapeText = {
             param([string]$Text)
             (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object {
-                if($_ -match '^`[^`]+`$'){ $_ }else{ $_ -replace '<','&lt;' -replace '>','&gt;' -replace '@',"@$([char]0x200B)" }
+                if($_ -match '^`[^`]+`$'){ $_.Replace('<!--', "<$([char]0x200B)!--") }else{ $_ -replace '<','&lt;' -replace '>','&gt;' -replace '@',"@$([char]0x200B)" }
             }) -join ''
         }
 

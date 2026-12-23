@@ -12,8 +12,11 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'New-MFPreFlightSnapshot.ps1'
         'Remove-MFPreFlightSnapshot.ps1'
+        'Get-MFGitReadiness.ps1'
     )
     $dependencies.ForEach{ . $_ }
+    #A repository with commits, unless a test says otherwise
+    Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'Ready'; Reason = $null; Fix = $null } }
     $newResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
 }
 
@@ -46,6 +49,14 @@ Describe 'Get-MFPreFlightSnapshotResult' {
         $prepared.Snapshot | Should -BeNullOrEmpty
         $prepared.Result.Status | Should -Be 'Failed'
         $prepared.Result.Summary | Should -BeLike "Snapshots aren't available for this project: not a git repository. Nothing was checked*"
+    }
+
+    It 'Should say what to do when it''s a new project, with no repository or no commits yet' {
+        Mock New-MFPreFlightSnapshot { throw 'The repository has no commits yet' }
+        Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'NoCommits'; Reason = 'This repository has no commits yet'; Fix = 'Make a first commit: git add -A, then git commit' } }
+        $prepared = Get-MFPreFlightSnapshotResult -Root $TestDrive -NewResult $newResult
+        $prepared.Result.Status | Should -Be 'Failed'
+        $prepared.Result.Summary | Should -Be "Snapshots aren't available for this project: The repository has no commits yet. Make a first commit: git add -A, then git commit, or run without -Snapshot. Nothing was checked, as -Snapshot never checks the project itself instead"
     }
 
     It 'Should remove the snapshots earlier runs left, with no snapshot to check' {

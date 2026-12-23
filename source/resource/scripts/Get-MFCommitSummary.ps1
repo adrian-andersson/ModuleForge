@@ -185,8 +185,10 @@ $escape = {
     if($Cell){ return (& $plain $Text) -replace '\\','\\' -replace '\|','\|' -replace '`',"'" }
     #Elsewhere a code span is left as written, as Markdown shows what's in it as it is: one opened by a single backtick
     #that nothing escapes, so text can't pass as a span Markdown doesn't see. The release notes are escaped the same way,
-    #by ConvertTo-MFChangeLogMarkdown, so the preview reads as they will, and a test checks the two agree
-    (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object { if($_ -match '^`[^`]+`$'){ $_ }else{ & $plain $_ } }) -join ''
+    #by ConvertTo-MFChangeLogMarkdown, so the preview reads as they will, and a test checks the two agree. The one change
+    #inside a span is a zero-width space in an HTML comment's opening, so a marker a commit quotes, such as Build Test's
+    #or the release comment's, isn't a second copy of the real one
+    (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object { if($_ -match '^`[^`]+`$'){ $_.Replace('<!--', "<$([char]0x200B)!--") }else{ & $plain $_ } }) -join ''
 }
 $plural = { param([int]$Count, [string]$Word) "$Count $Word$(if($Count -ne 1){ 's' })" }
 

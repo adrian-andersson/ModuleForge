@@ -86,3 +86,62 @@ Describe 'Get-MFPreFlightTestResult' {
         $result.Summary | Should -Be '1 passed, 0 failed, every test, as there was nothing to compare the changes with'
     }
 }
+
+Describe 'Get-MFPreFlightTestResult in a new project' {
+    BeforeAll{
+        #A project as New-MFProject leaves it, with folders under source and nothing in them
+        $newProject = {
+            param([string]$Name)
+            $root = Join-Path $TestDrive $Name
+            $null = New-Item -ItemType Directory -Path (Join-Path $root 'scripts'), (Join-Path $root 'source/public') -Force
+            Set-Content -LiteralPath (Join-Path $root 'scripts/Invoke-MFPester.ps1') -Value '#a stand-in'
+            $root
+        }
+        #A function as New-MFFunction makes it, from its template
+        $template = Get-Content -LiteralPath (Join-Path $sourcePath 'resource/newFunction/Function.ps1.txt') -Raw
+        $asMade = { param([string]$Name) $template.Replace('{{Name}}', $Name).Replace('{{Author}}', 'Your Name') }
+        $zeroRun = {
+            param([string[]]$Zero)
+            [PSCustomObject]@{ Passed = 2; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 0; FailedTests = @()
+                FileCoverage = @{ Average = 0; BelowTarget = $Zero.Count; ZeroCoverage = $Zero; NothingToMeasure = @(); LeastCovered = @(); Below = @($Zero | ForEach-Object { "$_ 0%" }) } }
+        }
+    }
+
+    It 'Should skip, and run nothing, when the project has no tests yet' {
+        Mock Invoke-MFChildPowerShell { throw 'should not run' }
+        $result = Get-MFPreFlightTestResult -Context (& $newContext (& $newProject 'noTests'))
+        $result.Status | Should -Be 'Skipped'
+        $result.Summary | Should -Be 'No tests yet. New-MFFunction -Name Get-Thing adds a first function, with its test'
+        Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly -Scope It
+    }
+
+    It 'Should run the tests once there''s one, in source or in tests' -ForEach @('source/public', 'tests') {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 1; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 90; FailedTests = @() } }
+        $root = & $newProject "oneTest-$($_ -replace '/')"
+        $null = New-Item -ItemType Directory -Path (Join-Path $root $_) -Force
+        Set-Content -LiteralPath (Join-Path $root "$_/Get-Thing.Tests.ps1") -Value '#a test'
+        (Get-MFPreFlightTestResult -Context (& $newContext $root)).Status | Should -Be 'Passed'
+    }
+
+    It 'Should name a file at 0% that''s still as New-MFFunction made it, and say what to do' {
+        $root = & $newProject 'firstFunction'
+        Set-Content -LiteralPath (Join-Path $root 'source/public/Get-Thing.ps1') -Value (& $asMade 'Get-Thing')
+        Set-Content -LiteralPath (Join-Path $root 'source/public/Get-Thing.Tests.ps1') -Value '#a test'
+        Mock Invoke-MFChildPowerShell { & $zeroRun 'source/public/Get-Thing.ps1' }
+        $result = Get-MFPreFlightTestResult -Context (& $newContext $root)
+        $result.Status | Should -Be 'Warning' -Because 'coverage is advisory in these settings, and the note changes no status'
+        $result.Summary | Should -BeLike "2 passed, 0 failed, coverage 0% against 85%*. Still as New-MFFunction made: source/public/Get-Thing.ps1. The test for each loads the function and doesn't call it, so nothing in it runs. Write the function, then tests for what it returns"
+        $result.Detail | Should -Contain 'Still as New-MFFunction made it, and not called by its test: source/public/Get-Thing.ps1'
+    }
+
+    It 'Should leave out a file at 0% that has been written, as its help is no longer the template''s' {
+        $root = & $newProject 'written'
+        Set-Content -LiteralPath (Join-Path $root 'source/public/Get-Thing.ps1') -Value ((& $asMade 'Get-Thing').Replace('One line on what Get-Thing does.', 'Gets a thing.'))
+        Set-Content -LiteralPath (Join-Path $root 'source/public/Get-Other.ps1') -Value (& $asMade 'Get-Other')
+        Set-Content -LiteralPath (Join-Path $root 'source/public/Get-Thing.Tests.ps1') -Value '#a test'
+        Mock Invoke-MFChildPowerShell { & $zeroRun 'source/public/Get-Thing.ps1', 'source/public/Get-Other.ps1' }
+        $result = Get-MFPreFlightTestResult -Context (& $newContext $root)
+        $result.Summary | Should -BeLike '*. Still as New-MFFunction made: source/public/Get-Other.ps1. The test for each*'
+        @($result.Detail | Where-Object { $_ -like 'Still as*' }) | Should -Be 'Still as New-MFFunction made it, and not called by its test: source/public/Get-Other.ps1'
+    }
+}

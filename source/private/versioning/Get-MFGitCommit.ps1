@@ -51,6 +51,13 @@ function Get-MFGitCommit
         $rangeArgument = if($Range){ $Range }else{ 'HEAD' }
     }
     process{
+        #A repository with no commits yet has no HEAD to read from, and git log would write its own error for each call.
+        #Read from git's output, not $LASTEXITCODE, which a git stood in for by a function in tests never sets
+        if(!$Range -and @(git rev-parse --verify HEAD 2>&1 | Where-Object { $_ -is [Management.Automation.ErrorRecord] -and "$_" -match '^fatal:' }).Count)
+        {
+            write-verbose 'There are no commits to read yet'
+            return
+        }
         #Git writes UTF-8. Read it as UTF-8, so names and messages outside ASCII come through intact on every platform
         $previousEncoding = [Console]::OutputEncoding
         try{

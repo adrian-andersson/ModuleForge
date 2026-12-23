@@ -135,6 +135,18 @@ Describe 'ConvertTo-MFChangeLogMarkdown showing a commit''s words as text' {
         $text.Contains('- takes `Get-Thing <name> @splat`, and returns &lt;int&gt;') | Should -BeTrue
     }
 
+    It 'Should not put a second copy of a marker in the notes when a code span quotes it' {
+        #A tool finds its own section of the notes by a comment like these, so a quoted one must not match it
+        $text = & $toText @(& $newCommit 'fix: reads `<!-- buildtest:start -->` and `<!-- buildtest:end -->` only on their own lines')
+        $text.Contains('<!--') | Should -BeFalse
+        $opening = "<$([char]0x200B)!--"
+        $text.Contains("- reads ``$opening buildtest:start -->`` and ``$opening buildtest:end -->`` only on their own lines") | Should -BeTrue
+    }
+
+    It 'Should write a comment outside a code span as text, as any other tag' {
+        (& $toText @(& $newCommit 'fix: drops <!-- downstream:start --> from a subject')).Contains('- drops &lt;!-- downstream:start --&gt; from a subject') | Should -BeTrue
+    }
+
     It 'Should not take <Name> for a code span' -ForEach @(
         @{ Name = 'a run of backticks'; Subject = 'feat: a ```<b>``` run'; Expected = '- a ```&lt;b&gt;``` run' }
         @{ Name = 'a backtick after a backslash'; Subject = 'feat: an escaped \`<i>\` tick'; Expected = '- an escaped \`&lt;i&gt;\` tick' }

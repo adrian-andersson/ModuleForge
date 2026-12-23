@@ -153,14 +153,18 @@ Describe 'Get-MFCommitSummary.ps1' {
             'feat: a lone ` before <u>'
             'feat(Get-Thing<T>): scoped, for @here'
             'fix: `one` span <and> `another`'
+            'fix: quotes `<!-- buildtest:start -->` and `<!-- buildtest:end -->` in a subject'
         )
         $root = New-SummaryRepo -Commit $subjects
-        $preview = @((Get-Summary $root).Report -split "`r?`n" | Where-Object { $_ -match '^\s*- ' })
+        $report = (Get-Summary $root).Report
+        #A marker a commit quotes isn't a second copy of a real one, in the preview or in the table of commits
+        $report.Contains('<!-- buildtest') | Should -BeFalse
+        $preview = @($report -split "`r?`n" | Where-Object { $_ -match '^\s*- ' })
         #git gives the newest first, which is the order the summary lists them in
         $commits = @($subjects | ForEach-Object { [PSCustomObject]@{ Subject = $_; Body = '' } })
         [array]::Reverse($commits)
         $notes = @(ConvertTo-MFChangeLogMarkdown -Commit $commits -ChangeLogTypes @{ feat = 'New Features'; fix = 'Bug Fixes' } | Where-Object { $_ -match '^\s*- ' })
-        $notes.Count | Should -Be 8
+        $notes.Count | Should -Be 9
         $preview | Should -Be $notes
     }
 

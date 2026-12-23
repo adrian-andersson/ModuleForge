@@ -16,6 +16,7 @@ BeforeAll{
         'Get-MFFolderItems.ps1'
         'Get-MFFolderItemDetails.ps1'
         'Add-MFProjectScripts.ps1'
+        'Get-MFEditDistance.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -40,6 +41,14 @@ BeforeAll{
         $parts = (pwsh -NoProfile -Command $script | Select-Object -Last 1) -split '\|'
         [PSCustomObject]@{ Passed = [int]$parts[0]; Failed = [int]$parts[1]; Result = $parts[2] }
     }
+    #The note on what's left to do is kept out of this run's output. Its own tests take this away to read it
+    $quietNote = 'New-MFFunction:InformationAction'
+    $PSDefaultParameterValues[$quietNote] = 'Ignore'
+}
+
+AfterAll{
+    #It's the session's table, so it's put back as it was for the test files after this one
+    $PSDefaultParameterValues.Remove($quietNote)
 }
 
 Describe 'Check Clean Environment' {
@@ -326,5 +335,49 @@ Describe 'New-MFFunction -Only' {
         $path = & $newMigratedProject
         $null = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
         { New-MFFunction -Name Get-Report -Only Test -ModulePath $path } | Should -Throw '*Get-Report.Tests.ps1 already exists*'
+    }
+}
+
+Describe 'New-MFFunction says what''s left to do' {
+    BeforeAll{
+        #The information messages a call writes, apart from the files it returns
+        $notesFrom = { param([scriptblock]$Call) @(& $Call 6>&1 | Where-Object { $_ -is [Management.Automation.InformationRecord] }) }
+        $PSDefaultParameterValues.Remove($quietNote)
+    }
+    AfterAll{
+        $PSDefaultParameterValues[$quietNote] = 'Ignore'
+    }
+
+    It 'Should say a new function does nothing yet, and is at 0% coverage until a test calls it' {
+        $path = & $newTestProject
+        $notes = & $notesFrom { New-MFFunction -Name Get-Thing -ModulePath $path }
+        $notes.Count | Should -Be 1
+        "$($notes[0].MessageData)" | Should -BeLike 'Get-Thing is a starting point: the function does nothing yet, and its test only checks the file loads. Until a test calls it, its coverage is 0%*Write the function, then tests for what it returns.'
+        $notes[0].Tags | Should -Contain 'NextStep'
+    }
+
+    It 'Should say it once for several functions piped in, naming each' {
+        $path = & $newTestProject
+        $notes = & $notesFrom { 'Get-One', 'Get-Two' | ForEach-Object { [PSCustomObject]@{ Name = $_ } } | New-MFFunction -ModulePath $path }
+        $notes.Count | Should -Be 1
+        "$($notes[0].MessageData)" | Should -BeLike 'Get-One, Get-Two are each a starting point:*'
+    }
+
+    It 'Should say nothing for <type>, which coverage doesn''t measure' -ForEach @(
+        @{ type = 'Classes'; name = 'Widget' }
+        @{ type = 'Enums'; name = 'WidgetKind' }
+    ) {
+        $path = & $newTestProject
+        & $notesFrom { New-MFFunction -Name $name -Type $type -ModulePath $path } | Should -BeNullOrEmpty
+    }
+
+    It 'Should say nothing when it made nothing, with -WhatIf' {
+        $path = & $newTestProject
+        & $notesFrom { New-MFFunction -Name Get-Thing -ModulePath $path -WhatIf } | Should -BeNullOrEmpty
+    }
+
+    It 'Should say nothing when asked not to, with -InformationAction' {
+        $path = & $newTestProject
+        & $notesFrom { New-MFFunction -Name Get-Thing -ModulePath $path -InformationAction Ignore } | Should -BeNullOrEmpty
     }
 }
