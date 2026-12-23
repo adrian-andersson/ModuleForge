@@ -52,17 +52,38 @@ A policy only holds for those who can't bypass it. On **Project Settings → Rep
 | --- | --- |
 | **Bypass policies when pushing** | Not set, or Deny |
 | **Bypass policies when completing pull requests** | Not set, or Deny |
-| **Force push (rewrite history, delete branches and tags)** | Not set, or Deny |
+| **Force push (rewrite history, delete branches and tags)** | Not set, or Deny. Deny for the build service, for the tags, in step 3 |
 
 The build service needs **Contribute**, **Create tag**, **Read** and **Contribute to pull requests**, as the [prerequisites](./azureDevOps-preRequisites.md#part-3---grant-build-service-pr-permissions) set them, and nothing above. If someone has granted it a bypass permission to get a pipeline working, take it away again: with it, any pipeline in the project could push to `main`.
-
-**Force push** also covers deleting tags. ModuleForge takes the version from the tags, so a deleted or moved version tag changes what the next release is called.
 
 Microsoft's pages: [Set branch permissions](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-permissions), and [Set Git repository permissions](https://learn.microsoft.com/en-us/azure/devops/repos/git/set-git-repository-permissions).
 
 ---
 
-## 3. Name reviewers for the pipeline files
+## 3. Protect the version tags
+
+ModuleForge takes the version from the tags. The newest `v1.2.3` tag decides what the next release is called, Promote to Stable rebuilds the commit the last prerelease's tag is on, and on Azure DevOps the tag is the only record in the repository of what was released. So a version tag that's moved or deleted changes what the next release is, and what an earlier one appears to have been. Branch policies don't cover tags: two repository permissions do.
+
+On **Project Settings → Repositories → your repository → Security**:
+
+| Permission | For | Should be | Why |
+| --- | --- | --- | --- |
+| **Create tag** | The build service | Allow | Build and Release creates each version's tag. The [prerequisites](./azureDevOps-preRequisites.md) set this |
+| **Create tag** | Contributors | Allow by default. Not set, if only releases should make tags | Anyone who can create a tag can push `v9.0.0`, and the next release would count from it. Azure DevOps has no rule for tag names, so this is all tags or none |
+| **Force push (rewrite history, delete branches and tags)** | Contributors, and the build service | Not set for Contributors. Deny for the build service | Deleting a tag needs it, and so does moving one to another commit |
+
+Two things Microsoft's pages say that are easy to miss:
+
+- **Whoever creates a tag can delete it**, without being given Force push. Build and Release's tags are created by the build service, so any pipeline in the project runs as the account that made them. That's why Force push is **Deny** for the build service above, not just not set. Microsoft's page doesn't say whether a Deny overrides the creator's right, so check it: see below. Nothing in ModuleForge deletes or moves a version tag. A rerun of a failed release finds its tag already there, on the same commit, and leaves it.
+- **Tags have a level of their own**, **All tags**, which takes the repository's permissions unless it's given its own. Check nobody has been given Force push there.
+
+Then try it, on a tag made for the test, not a version tag. With an account that only contributes, delete a tag someone else created: it should be refused. Then, if you can, delete a tag the build service created from a small pipeline of your own: that should be refused too, once Force push is Deny for it.
+
+Microsoft's pages: [Use Git tags](https://learn.microsoft.com/en-us/azure/devops/repos/git/git-tags), and [Set Git repository permissions](https://learn.microsoft.com/en-us/azure/devops/repos/git/set-git-repository-permissions).
+
+---
+
+## 4. Name reviewers for the pipeline files
 
 Azure DevOps has no `CODEOWNERS` file. The same thing is a branch policy: **Automatically included reviewers**, with a path filter.
 
@@ -83,7 +104,7 @@ Microsoft's page: [Branch policies and settings](https://learn.microsoft.com/en-
 
 ---
 
-## 4. Say who can release, and from where
+## 5. Say who can release, and from where
 
 **From where.** Build and Release's form lets whoever runs it pick any branch. One setting stops a release from the wrong one:
 
@@ -91,7 +112,7 @@ Microsoft's page: [Branch policies and settings](https://learn.microsoft.com/en-
 Update-MFProject -LimitReleasesToBranches main
 ```
 
-A run from any other branch then stops before it builds. Dry runs still work from anywhere. The setting is read from the branch being released, so it guards against a mistake. The reviewers in step 3 are what guard `moduleForgeConfig.xml`.
+A run from any other branch then stops before it builds. Dry runs still work from anywhere. The setting is read from the branch being released, so it guards against a mistake. The reviewers in step 4 are what guard `moduleForgeConfig.xml`.
 
 **Who.** Unlike GitHub, Azure DevOps can limit who runs one pipeline. On **Pipelines → Build and Release → Manage security**, **Queue builds** decides who can run it. Contributors have it by default. To keep releases to a smaller group, set it to Deny for Contributors there, and Allow for the group that releases.
 
@@ -101,7 +122,7 @@ Microsoft's page: [Pipeline permissions and security roles](https://learn.micros
 
 ---
 
-## 5. Limit what a pipeline's token can reach
+## 6. Limit what a pipeline's token can reach
 
 Under **Project Settings → Pipelines → Settings**, turn these on:
 
@@ -116,7 +137,7 @@ Microsoft's pages: [Job access tokens](https://learn.microsoft.com/en-us/azure/d
 
 ---
 
-## 6. Guard the feed
+## 7. Guard the feed
 
 Build and Release publishes to your Azure Artifacts feed, and everyone who installs the module trusts what's in it.
 
@@ -127,9 +148,9 @@ Microsoft's page: [Manage feed permissions](https://learn.microsoft.com/en-us/az
 
 ---
 
-## 7. Turn on secret scanning, if you have it
+## 8. Turn on secret scanning, if you have it
 
-ModuleForge's SecretsScan rule set reads the PowerShell code in `source/`, as it is now. GitHub Advanced Security for Azure DevOps adds secret scanning across the repository, and push protection, which checks a push for exposed credentials before it lands. It's a paid add-on, so this one depends on your organization.
+ModuleForge's [SecretsScan](../../Concepts/ProjectRuleSets.md#what-secretsscan-covers-and-what-it-doesnt) rule set is for finding problems in your module's PowerShell code. It isn't a replacement for a scan of the whole repository: it doesn't read `source/resource/`, data files, tests, pipelines or the git history. GitHub Advanced Security for Azure DevOps adds secret scanning across the repository, and push protection, which checks a push for exposed credentials before it lands. It's a paid add-on, so this one depends on your organization. Without it, run an open source scanner, such as [gitleaks](https://github.com/gitleaks/gitleaks), in a pipeline of your own.
 
 Microsoft's page: [Configure GitHub Advanced Security for Azure DevOps](https://learn.microsoft.com/en-us/azure/devops/repos/security/configure-github-advanced-security-features).
 
@@ -139,6 +160,7 @@ Microsoft's page: [Configure GitHub Advanced Security for Azure DevOps](https://
 
 - [ ] Branch policies on `main`: Pester required, a minimum number of reviewers, only *Basic merge (no fast-forward)*
 - [ ] No bypass or force push permission for the build service, or for contributors
+- [ ] Force push set to Deny for the build service, so the version tags it creates can't be deleted or moved
 - [ ] Automatically included reviewers for `.azuredevops/`, `scripts/`, `PSScriptAnalyzer/`, `moduleForgeConfig.xml` and the two build files
 - [ ] `limitReleasesToBranches` set
 - [ ] **Queue builds** on Build and Release held by the people who may release

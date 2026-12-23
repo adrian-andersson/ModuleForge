@@ -42,7 +42,30 @@ GitHub's pages: [About rulesets](https://docs.github.com/en/repositories/configu
 
 ---
 
-## 2. Add a `CODEOWNERS` file
+## 2. Protect the version tags
+
+ModuleForge takes the version from the tags. The newest `v1.2.3` tag decides what the next release is called, Promote to Stable rebuilds the commit the last prerelease's tag is on, and the release notes are the commits between two tags. So a version tag that's moved or deleted changes what the next release is, and what an earlier one appears to have been. The ruleset on `main` doesn't cover tags: they need one of their own.
+
+Under **Settings → Rules → Rulesets**, choose **New ruleset → New tag ruleset**, set its enforcement to **Active**, and target the pattern `v*`. Then choose:
+
+| Rule | Set it | Why |
+| --- | --- | --- |
+| **Restrict updates** | On | A version tag can't be moved to another commit |
+| **Restrict deletions** | On, as it is by default | A released version's tag can't be removed |
+| **Block force pushes** | On, as it is by default | The same, for a forced push of the tag |
+| **Restrict creations** | **Off** | Build and Release creates each version's tag, with the workflow's own token. That token isn't on the bypass list, so with this rule on, every release stops at "Create new tag" |
+
+Leave the bypass list empty. Nothing in ModuleForge moves or deletes a version tag: a rerun of a failed release finds its tag already there, on the same commit, and leaves it.
+
+**What this doesn't stop.** With creations allowed, anyone with write access can still push a new tag, such as `v9.0.0`, and the next release would count from it. Build and Release won't release onto a tag that's already on another commit, but it does read the tags that are there. GitHub can't tell a tag made by a workflow from one made by a person with the same access, so this comes down to who has write access, as in step 4.
+
+**Immutable releases** are GitHub's stronger form: once a release is published, its tag can't be moved or deleted and its files can't be changed, while its notes can still be edited, which Build Test and the downstream results rely on. ModuleForge hasn't been tested with them on. Build and Release publishes the release and then attaches the package, and GitHub's advice is to attach every file before publishing, so try it in a test repository before turning it on for a real one.
+
+GitHub's pages: [Creating rulesets for a repository](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/creating-rulesets-for-a-repository), [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets), and [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases).
+
+---
+
+## 3. Add a `CODEOWNERS` file
 
 A change to a workflow, a script or a rule changes what runs in CI, and what counts as passing. A `CODEOWNERS` file names who must review a change to those paths. Create `.github/CODEOWNERS`:
 
@@ -66,7 +89,7 @@ GitHub's page: [About code owners](https://docs.github.com/en/repositories/manag
 
 ---
 
-## 3. Say where releases come from
+## 4. Say where releases come from
 
 Build and Release's form lets whoever runs it pick any branch. One setting stops a release from the wrong one:
 
@@ -83,7 +106,7 @@ Two things to know about who can release:
 
 ---
 
-## 4. Tighten the Actions settings
+## 5. Tighten the Actions settings
 
 Under **Settings → Actions → General**:
 
@@ -97,7 +120,7 @@ GitHub's page: [Managing GitHub Actions settings for a repository](https://docs.
 
 ---
 
-## 5. Guard the PSGallery key
+## 6. Guard the PSGallery key
 
 If the project [publishes to PSGallery](./psGallery-Release-Workflow.md), the `PSGALLERY` secret is the most valuable thing in the repository: a version published with it can be unlisted, never taken back.
 
@@ -108,9 +131,9 @@ GitHub's page: [Managing environments for deployment](https://docs.github.com/en
 
 ---
 
-## 6. Turn on secret scanning
+## 7. Turn on secret scanning
 
-ModuleForge's SecretsScan rule set reads the PowerShell code in `source/`, as it is now. GitHub's secret scanning isn't limited to PowerShell files, and reads the whole git history on every branch, with issues and pull requests. Use both.
+ModuleForge's [SecretsScan](../../Concepts/ProjectRuleSets.md#what-secretsscan-covers-and-what-it-doesnt) rule set is for finding problems in your module's PowerShell code. It isn't a replacement for a scan of the whole repository: it doesn't read `source/resource/`, data files, tests, workflows or the git history. GitHub's secret scanning isn't limited to PowerShell files, and reads the whole git history on every branch, with issues and pull requests. Use both.
 
 - **Secret scanning** runs automatically, free, on public repositories.
 - **Push protection** stops a commit that holds a recognised secret before it reaches the repository.
@@ -121,7 +144,7 @@ GitHub's pages: [Secret scanning](https://docs.github.com/en/code-security/secre
 
 ---
 
-## 7. Keep the pinned actions current
+## 8. Keep the pinned actions current
 
 The templates pin each GitHub Action to a commit SHA, and `Update-MFProjectTemplate` moves those pins when ModuleForge does. For a workflow you've changed, which the update keeps as yours, Dependabot can open the pull requests instead. Add `.github/dependabot.yml`:
 
@@ -141,6 +164,7 @@ GitHub's page: [Keeping your actions up to date with Dependabot](https://docs.gi
 ## A checklist
 
 - [ ] A ruleset on `main`: pull requests only, merge commits only, Pester required, no force pushes
+- [ ] A tag ruleset on `v*`: no updates, no deletions, no force pushes, and creations left allowed
 - [ ] Approvals required, and code owner review, once there's a team
 - [ ] `.github/CODEOWNERS` covering `.github/`, `scripts/`, `PSScriptAnalyzer/`, `moduleForgeConfig.xml` and the two build files
 - [ ] `limitReleasesToBranches` set
