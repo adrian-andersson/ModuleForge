@@ -11,7 +11,7 @@
             type = 'object'
             properties = @{
                 Path = @{ type = 'string'; description = 'Where it is in the project' }
-                Status = @{ type = 'string'; description = 'Such as Current, Outdated, Missing, Customised, Moved, Leftover or NotEnabled' }
+                Status = @{ type = 'string'; description = 'Such as Current, Outdated, Missing, Customised, Moved, Leftover, Merge or NotEnabled' }
                 Version = @{ type = 'string', 'null'; description = 'The ModuleForge release an outdated or customised file came from, when it can tell' }
                 Platform = @{ type = 'string', 'null' }
                 Kind = @{ type = 'string'; description = 'Such as Workflow, Script or Conventions' }

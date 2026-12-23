@@ -26,6 +26,8 @@ function Get-MFProjectTemplate
                            on with Add-MFProjectWorkflow, which keeps any changes made to it. Or a script this ModuleForge
                            has moved, or doesn't need. Removable says whether Update-MFProjectTemplate deletes it, as
                            it does when it's unchanged and nothing calls it
+              Merge        a .new file Update-MFProjectTemplate -WriteNew wrote beside one with your changes. Bring across
+                           what you need from it, then delete it
 
             CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
             its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers. That block is Current when it matches the
@@ -33,8 +35,8 @@ function Get-MFProjectTemplate
 
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
-            It moves a Moved script, and deletes a Leftover one only when it's Removable. It leaves any other Leftover file
-            alone, with a warning, as deleting it is the project's choice.
+            It moves a Moved script, and deletes a Leftover one only when it's Removable. It leaves any other Leftover file,
+            and each Merge one, alone, as deleting it is the project's choice, and warns about each Leftover.
             -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
         .EXAMPLE
@@ -178,39 +180,12 @@ function Get-MFProjectTemplate
                 $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
                 #Not this project's to have, or about to be moved there, so not missing either
                 if(!(Test-Path -LiteralPath $fullPath -PathType Leaf) -and (($template.OnlyIfCalled -and $template.ProjectPath -notin $called.Path) -or $template.ProjectPath -in $moved.MovedTo)){ continue }
-                $status = $null
-                $version = $null
-                #The template an update would write: the alternative, such as the detailed pull request template, if that's
-                #the one the project has
-                $source = $template.Source
+                #The template an update would write is the alternative, such as the detailed pull request template, if
+                #that's the one the project has
+                $found = Get-MFTemplateStatus -Template $template -Path $fullPath -History $history
+                $status = $found.Status
+                $source = $found.Source
                 $templateNote = $null
-
-                if(!(Test-Path -LiteralPath $fullPath -PathType Leaf))
-                {
-                    $status = if($template.Optional){ 'NotEnabled' }else{ 'Missing' }
-                }else{
-                    $hash = Get-MFTemplateHash -Path $fullPath
-                    $known = $history[$template.ProjectPath]
-                    $knownAlternative = $history["$($template.ProjectPath)|alternative"]
-                    if($hash -eq (Get-MFTemplateHash -Path $template.Source))
-                    {
-                        $status = 'Current'
-                    }elseif($template.Alternative -and $hash -eq (Get-MFTemplateHash -Path $template.Alternative.Source)){
-                        $status = 'Current'
-                        $source = $template.Alternative.Source
-                    }elseif($known -and $known.ContainsKey($hash)){
-                        #The history holds the first and last releases with this version of the template. The last is the
-                        #one to name, as the project may have been scaffolded by any release up to it
-                        $status = 'Outdated'
-                        $version = @($known[$hash])[-1]
-                    }elseif($template.Alternative -and $knownAlternative -and $knownAlternative.ContainsKey($hash)){
-                        $status = 'Outdated'
-                        $version = @($knownAlternative[$hash])[-1]
-                        $source = $template.Alternative.Source
-                    }else{
-                        $status = 'Customised'
-                    }
-                }
 
                 if($status -in 'Outdated','Missing' -and $template.Kind -eq 'Workflow'){ $workflowText[$template.ProjectPath] = $source }
 
@@ -226,7 +201,7 @@ function Get-MFProjectTemplate
                     PSTypeName = 'ModuleForge.ProjectTemplate'
                     Path       = $template.ProjectPath
                     Status     = $status
-                    Version    = $version
+                    Version    = $found.Version
                     Platform   = $template.Platform
                     Kind       = $template.Kind
                     Name       = $template.Name
@@ -236,6 +211,27 @@ function Get-MFProjectTemplate
                     Removable  = $false
                     Block      = $null
                     Note       = $templateNote
+                }
+
+                #Written beside a changed file to compare it with, and easy to forget once it has been
+                $written = "$fullPath.new"
+                if(Test-Path -LiteralPath $written -PathType Leaf)
+                {
+                    [PSCustomObject]@{
+                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                        Path       = "$($template.ProjectPath).new"
+                        Status     = 'Merge'
+                        Version    = $null
+                        Platform   = $template.Platform
+                        Kind       = $template.Kind
+                        Name       = $template.Name
+                        FullPath   = $written
+                        Source     = $null
+                        MovedTo    = $null
+                        Removable  = $false
+                        Block      = $null
+                        Note       = "Bring across what you need to $($template.ProjectPath), then delete it"
+                    }
                 }
 
                 #An earlier ModuleForge put optional workflows, and the detailed pull request template, in the project as

@@ -21,7 +21,7 @@ BeforeAll{
     $dependencies.ForEach{ . $_ }
     $context = @{
         Root = $TestDrive; ConfigFile = 'moduleForgeConfig.xml'
-        NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+        NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
     }
 }
 
@@ -60,6 +60,15 @@ Describe 'Get-MFPreFlightTemplateResult' {
         $result.Status | Should -Be 'Passed'
         $result.Summary | Should -Be '1 current, 1 changed by you'
         $result.Detail | Should -Be 'b.yml: Customised'
+        $result.Suggestion | Should -BeNullOrEmpty
+    }
+
+    It 'Should warn about a .new file still there, and say the Detail has what to do' {
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'a.yml'; Status = 'Customised' }; [PSCustomObject]@{ Path = 'a.yml.new'; Status = 'Merge'; Note = 'Bring across what you need to a.yml, then delete it' } }
+        $result = Get-MFPreFlightTemplateResult -Context $context
+        $result.Status | Should -Be 'Warning'
+        $result.Summary | Should -Be '0 current, 1 changed by you, 1 .new to bring across and delete. The Detail says what to do with each'
+        $result.Detail | Should -Contain 'a.yml.new: Merge. Bring across what you need to a.yml, then delete it'
     }
 
     It 'Should warn about outdated and missing templates, naming the command that updates them' {
@@ -68,6 +77,7 @@ Describe 'Get-MFPreFlightTemplateResult' {
         $result.Status | Should -Be 'Warning'
         $result.Summary | Should -Be '1 outdated, 1 missing, 0 changed by you. Update-MFProjectTemplate updates them'
         $result.Detail | Should -Be @('a.yml: Outdated (1.5.0)', 'b.yml: Missing')
+        $result.Suggestion | Should -Be 'Update-MFProjectTemplate'
     }
 
     It 'Should warn about a leftover .example, and say the Detail has what to do' {
@@ -87,6 +97,7 @@ Describe 'Get-MFPreFlightTemplateResult' {
         $result.Status | Should -Be 'Warning'
         $result.Summary | Should -Be '1 current, 2 changed by you, 1 of them not reading a setting this project sets. The Detail names each'
         $result.Detail | Should -Be @("b.yml: Customised. Doesn't read coverageMustPass", 'c.yml: Customised')
+        $result.Suggestion | Should -Be 'Update-MFProjectTemplate -WriteNew'
     }
 
     It 'Should fail the check, not the run, when the templates cannot be read' {

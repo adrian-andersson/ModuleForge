@@ -26,6 +26,7 @@ BeforeAll{
         'Add-MFAzureDevOpsScaffold.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'

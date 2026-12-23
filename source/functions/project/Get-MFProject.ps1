@@ -228,6 +228,7 @@ function Get-MFProject
             if($count['Moved']){ "$($count['Moved']) to move" }
             if($count['Customised']){ "$($count['Customised']) changed by you" }
             if($count['Leftover']){ "$($count['Leftover']) left from an earlier ModuleForge" }
+            if($count['Merge']){ "$($count['Merge']) .new to bring across and delete" }
         ) -join ', '
         if($count['Outdated'] -or $count['Missing'] -or $count['Moved']){ $templateSummary += '. Update-MFProjectTemplate updates them' }
         if($count['Leftover']){ $templateSummary += '. Get-MFProjectTemplate says what to do with each one left' }
