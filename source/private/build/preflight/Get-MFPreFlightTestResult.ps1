@@ -13,6 +13,7 @@ function Get-MFPreFlightTestResult
                 - ConfigFile, the config file name
                 - NewResult, the script block that makes a result
                 - TestScope, All, Changed or Affected
+                - WidenedBy, the shared files whose changes made an Affected run All
                 - GetSince, the script block that finds where the work began
                 - Quote, the script block that quotes text for a script
                 - Progress, the progress table
@@ -51,7 +52,7 @@ function Get-MFPreFlightTestResult
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFPester.ps1'
         if(!(Test-Path -LiteralPath $script))
         {
-            & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
+            & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it' -Suggestion 'Update-MFProjectTemplate'
             return
         }
         #A project with no tests yet, such as one New-MFProject has just made, has nothing to run, which isn't a failure
@@ -62,10 +63,35 @@ function Get-MFPreFlightTestResult
             & $newResult $step 'Skipped' 'No tests yet. New-MFFunction -Name Get-Thing adds a first function, with its test'
             return
         }
+        #A copy of the script from before 1.5.0 doesn't look where the tests for classes, enums and validators are, so a full
+        #run, here and in CI, passes without them, or fails with nothing to show when they're the only tests
+        $notRun = @()
+        if(!(Select-String -LiteralPath $script -Pattern '-in\s[^#]*validationClasses' -Quiet))
+        {
+            $typeFolders = @('classes','enums','validationClasses' | ForEach-Object { Join-Path -Path $sourceFolder -ChildPath $_ }).Where({ Test-Path -LiteralPath $_ })
+            if($typeFolders){ $notRun = @(Get-ChildItem -LiteralPath $typeFolders -Recurse -File -Filter '*.Tests.ps1') }
+        }
+        $notRunText = "scripts/Invoke-MFPester.ps1 is from an older ModuleForge, and doesn't run the tests for classes, enums and validators, so $($notRun.Count) test file$(if($notRun.Count -ne 1){ 's' }) didn't run. Update-MFProjectTemplate updates it"
+        $notRunDetail = @($notRun | ForEach-Object { "Not run: $([IO.Path]::GetRelativePath($root, $_.FullName).Replace('\', '/'))" })
+        if($notRun -and $TestScope -eq 'All')
+        {
+            $others = @(Get-ChildItem -LiteralPath $testFolders -Recurse -File -Filter '*.Tests.ps1').Where({ $_.FullName -notin $notRun.FullName }, 'First')
+            if(!$others)
+            {
+                & $newResult $step 'Warning' $notRunText $notRunDetail -Suggestion 'Update-MFProjectTemplate'
+                return
+            }
+        }
         #-TestScope Changed: only the tests for what's changed, without coverage, as it would only measure some
         $scopeArguments = ''
         $scopeNote = ''
         $untested = @()
+        if($Context.WidenedBy)
+        {
+            $widenedBy = @($Context.WidenedBy)
+            $scopeNote = ". Every test, not only the affected ones, as any of them could depend on a shared file, and $($widenedBy[0])$(if($widenedBy.Count -gt 1){ " and $($widenedBy.Count - 1) more" }) changed"
+            $untested = @($widenedBy | ForEach-Object { "Shared, so every test ran: $_" })
+        }
         if($TestScope -in 'Changed','Affected')
         {
             try{
@@ -164,6 +190,15 @@ $failedTestLines
             $summary += ". Still as New-MFFunction made: $($asMade -join ', '). The test for each loads the function and doesn't call it, so nothing in it runs. Write the function, then tests for what it returns"
             foreach($file in $asMade){ $coverageDetail.Add("Still as New-MFFunction made it, and not called by its test: $file") }
         }
-        & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail)
+        #Named to the script, as -TestScope Changed and Affected do, they run
+        $suggestion = $null
+        if($notRun -and !$scopeArguments)
+        {
+            if($status -eq 'Passed'){ $status = 'Warning' }
+            $summary += ". $notRunText"
+            $coverageDetail.AddRange([string[]]$notRunDetail)
+            $suggestion = 'Update-MFProjectTemplate'
+        }
+        & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail) -Suggestion $suggestion
     }
 }
