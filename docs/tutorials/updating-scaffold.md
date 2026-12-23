@@ -18,7 +18,12 @@ New ModuleForge versions often improve the files it gave your project: the workf
 - **A file you've changed.** It's kept as it is. With `-WriteNew`, ModuleForge's new version is written beside it as a `.new` file, for you to compare, in [step 5](#5-compare-the-files-youve-changed).
 - **Your code, tests and settings:** `source/`, `tests/` and `moduleForgeConfig.xml`.
 
-> **Why copy the workflows into your project at all?** GitHub can share workflows between repositories, which would avoid updating them like this. ModuleForge doesn't use that, so it works the same way on GitHub and Azure DevOps, and on any other platform it might support in future.
+> **Why copy the workflows into your project at all?** GitHub can share workflows between repositories, which would avoid updating them like this. ModuleForge copies them instead, for four reasons:
+>
+> - **You own them.** The files that test and release your module are in your repository, where you can read them, review a change to them, and alter them. Nothing in your pipeline runs from a repository you don't control.
+> - **They don't drift under you.** A shared workflow changes for everyone when its owner changes it. A copy stays exactly as it was when it last passed, and a release you make next year runs what you tested this year.
+> - **You upgrade when you're ready.** `Update-MFProjectTemplate` brings them up to date in a pull request of your choosing, where you see the diff and your checks run on it. It keeps any file you've changed, so an upgrade never undoes your own work.
+> - **It works the same everywhere.** Azure DevOps has no equivalent that behaves the same way, so copying is what lets both platforms, and any added later, work alike.
 
 ---
 
