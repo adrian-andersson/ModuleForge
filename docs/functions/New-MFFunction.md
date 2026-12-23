@@ -45,6 +45,10 @@ That's all it tests: what the code does
 is yours to test.
 It loads the file by name, so it works whether it's beside the source or in the tests folder.
 
+A new function does nothing yet, and no test calls it, so its coverage is 0% until one does.
+New-MFFunction
+says so when it's done, as an information message, which -InformationAction SilentlyContinue turns off.
+
 Where the test goes comes from preferredTestFileLocation in moduleForgeConfig.xml: SideBySide, the default,
 or TestsFolder.
 Set it with Update-MFProject -PreferredTestFileLocation.
