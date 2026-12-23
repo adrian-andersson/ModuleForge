@@ -54,6 +54,14 @@ function Get-MFPreFlightTestResult
             & $newResult $step 'Skipped' 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
             return
         }
+        #A project with no tests yet, such as one New-MFProject has just made, has nothing to run, which isn't a failure
+        $sourceFolder = Join-Path -Path $root -ChildPath 'source'
+        $testFolders = @($sourceFolder, (Join-Path -Path $root -ChildPath 'tests')).Where({ Test-Path -LiteralPath $_ })
+        if((Test-Path -LiteralPath $sourceFolder) -and !@(Get-ChildItem -LiteralPath $testFolders -Recurse -File -Filter '*.Tests.ps1' | Select-Object -First 1).Count)
+        {
+            & $newResult $step 'Skipped' 'No tests yet. New-MFFunction -Name Get-Thing adds a first function, with its test'
+            return
+        }
         #-TestScope Changed: only the tests for what's changed, without coverage, as it would only measure some
         $scopeArguments = ''
         $scopeNote = ''
@@ -145,6 +153,17 @@ $failedTestLines
         $status = 'Passed'
         if($coverageWarnings.Count){ $status = 'Warning'; $summary += ". Not failing the check: $($coverageWarnings -join ', ')" }
         if($coverageFailures.Count){ $status = 'Failed'; $summary += ". Fails the check: $($coverageFailures -join ', ')" }
+        #A file at 0% that still holds New-MFFunction's help is a function not written yet, whose test only loads it.
+        #Said in so many words, as it's what a new project's first run finds
+        $asMade = @($fileCoverage.ZeroCoverage | Where-Object { $_ } | Where-Object {
+            $file = Join-Path -Path $root -ChildPath $_
+            (Test-Path -LiteralPath $file) -and (Get-Content -LiteralPath $file -Raw) -match '(?m)^\s*One line on what \S+ does\.\s*$'
+        })
+        if($asMade.Count)
+        {
+            $summary += ". Still as New-MFFunction made: $($asMade -join ', '). The test for each loads the function and doesn't call it, so nothing in it runs. Write the function, then tests for what it returns"
+            foreach($file in $asMade){ $coverageDetail.Add("Still as New-MFFunction made it, and not called by its test: $file") }
+        }
         & $newResult $step $status $summary @(@($run.FailedTests) + $untested + $coverageDetail)
     }
 }
