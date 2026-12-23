@@ -56,7 +56,7 @@ function Get-MFTemplateUnreadSetting
             'pesterCoverageRunner','pesterAdditionalRunners','pesterCoverageTestsMustPass','pesterAdditionalMustPass'
             'coverageTarget','coverageMustPass','fileCoverageTarget','fileCoverageMustPass','noFilesWithZeroCoverage'
             'lintMustPass','projectRulesMustPass'
-            'limitReleasesToBranches','publishStableToPSGallery','allowPSGalleryPublishForPrivateRepo','allowAZDTagRelease'
+            'limitReleasesToBranches','publishStableToPSGallery','allowPSGalleryPublishForPrivateRepo','allowAZDTagRelease','autoSignReleases'
             'buildTestReleaseNotes'
         )
     }

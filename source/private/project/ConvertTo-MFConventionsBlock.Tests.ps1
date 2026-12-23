@@ -23,7 +23,7 @@ BeforeAll{
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
             ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false; LimitReleasesToBranches = @()
-            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false; AllowAZDTagRelease = $false
+            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false; AllowAZDTagRelease = $false; AutoSignReleases = 'Stable'
             ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
             PesterCoverageRunner = 'Linux'; PesterAdditionalRunners = @('Windows','macOS'); PesterCoverageTestsMustPass = $true
             PesterAdditionalMustPass = $true; CoverageTarget = 75; CoverageMustPass = $true; FileCoverageTarget = 75
@@ -99,6 +99,15 @@ Describe 'ConvertTo-MFConventionsBlock' {
     It 'Should mention attribution only when it''s on' {
         $block.Contains('names who wrote it') | Should -Be $false
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ChangelogAttribution = $true })).Contains('names who wrote it') | Should -Be $true
+    }
+
+    It 'Should say what is signed only when the project has Sign Release: <Setting>' -ForEach @(
+        @{ Setting = 'Stable'; Expected = '| Signing | Sign Release signs each stable release once it''s out,' }
+        @{ Setting = 'All'; Expected = '| Signing | Sign Release signs each release, prereleases too, once it''s out,' }
+        @{ Setting = 'None'; Expected = '| Signing | Sign Release signs a release when someone runs it,' }
+    ) {
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting })).Contains('| Signing |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting; OptionalWorkflows = @('BuildTest','SignRelease') })).Contains($Expected) | Should -BeTrue
     }
 
     It 'Should name the branches that can release only when they''re limited, so other projects keep the block they have' {

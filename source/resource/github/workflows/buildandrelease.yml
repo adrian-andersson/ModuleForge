@@ -59,8 +59,8 @@ concurrency:
 # package is tested on a machine that didn't build it.
 #   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
 #            It writes what it was built with into the package's manifest, and checks the package holds what was
-#            built. It can only read. It hands the package over as an artifact of this run, kept for a day, with
-#            its SHA-256 as a job output.
+#            built. It can only read. It hands the package over as an artifact of this run, with its SHA-256 as a
+#            job output. It's kept as long as the repository keeps artifacts, as Sign Release signs from it.
 #   test     on a fresh machine, and it can only read too. It checks the package against that hash, saves the
 #            dependencies again, checks they are the ones the package's manifest records, and runs buildTest/ against
 #            the package. The tests run the module and its dependencies, which are third-party code, and code that has
@@ -90,6 +90,7 @@ jobs:
       identity_sha256: ${{ steps.handover.outputs.identity_sha256 }}
       psgallery: ${{ steps.psgallery.outputs.publish }}
       psgallery_workflow: ${{ steps.psgallery.outputs.workflow }}
+      sign: ${{ steps.signing.outputs.start }}
 
     steps:
 
@@ -188,7 +189,8 @@ jobs:
           #The build step checks again, as it works out the version
           $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
           #A rerun of a run that already tagged this commit finishes that version, which the build step does
-          if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag }).Count)
+          #A signed copy's tag, which ends +signed, is Sign Release's
+          if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' }).Count)
           {
             write-host 'Rerun of a run that tagged this commit. The build step finishes that version'
             return
@@ -267,7 +269,7 @@ jobs:
           #Only tags that are semantic versions exactly count, from semver.org with an optional leading v, as ModuleForge reads them.
           #Others, such as v1.5, 01.2.3 or a .NET four-part v1.2.3.4, are left out
           $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
-          $existingTag = if([int]$env:RUN_ATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag } | Select-Object -First 1 }
+          $existingTag = if([int]$env:RUN_ATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' } | Select-Object -First 1 }
           if($existingTag)
           {
             write-verbose "Rerun of a run that tagged this commit as $existingTag. Finishing that version"
@@ -526,6 +528,21 @@ jobs:
           "publish=$($publish.ToString().ToLower())" >> $env:GITHUB_OUTPUT
           "workflow=$($env:PSGALLERY_WORKFLOW)" >> $env:GITHUB_OUTPUT
 
+      - name: Decide on signing #Whether the release job starts Sign Release: only where the project has it, and as autoSignReleases in moduleForgeConfig.xml says
+        id: signing
+        if: success()
+        shell: pwsh
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          NEXT_VERSION: ${{ steps.generate_tag.outputs.next_version }}
+        run: |
+          #Set with Update-MFProject -AutoSignReleases: Stable, which is also what no setting means, All or None
+          $setting = "$((Import-Clixml ./moduleForgeConfig.xml).autoSignReleases)"
+          $wanted = switch($setting){ 'All' { $true } 'None' { $false } default { $env:NEXT_VERSION -notlike '*-*' } }
+          $start = $wanted -and $env:DRY_RUN -ne 'true' -and (Test-Path -LiteralPath '.github/workflows/signRelease.yml')
+          write-host "$(if($start){ 'Sign Release is started' }else{ 'Sign Release isn''t started' }) for v$($env:NEXT_VERSION)"
+          "start=$("$start".ToLower())" >> $env:GITHUB_OUTPUT
+
       - name: Hand over the package #The package and change log, as an artifact of this run, with hashes the release job checks
         id: handover
         if: success()
@@ -603,7 +620,7 @@ jobs:
           $hashes.identity_sha256 = (Get-FileHash -Path $identitySplat.Path -Algorithm SHA256).Hash.ToLower()
           $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
           "HANDOVER_PATH=$handoverPath" >> $env:GITHUB_ENV
-          $next = if($env:DRY_RUN -eq 'true'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags, releases and publishes.' }
+          $next = if($env:DRY_RUN -eq 'true'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags, releases and publishes.' }
           "Handed over $($package.Name), SHA-256 ``$($hashes.package_sha256)``, built from $($hashes.commit). $next`n" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Upload the package
@@ -612,7 +629,6 @@ jobs:
         with:
           name: release-package
           path: ${{ env.HANDOVER_PATH }}
-          retention-days: 1
           if-no-files-found: error
           overwrite: true #A rerun of this job replaces the package an earlier attempt handed over
 
@@ -799,6 +815,13 @@ jobs:
             write-warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
             return
           }
+          #Another workflow can release while this one builds: a signed copy takes the version after the release it's of
+          $tags = @(gh api --paginate "repos/$($env:GH_REPO)/tags?per_page=100" --jq '.[].name')
+          if($LASTEXITCODE -ne 0){ throw '❌ GitHub didn''t give this repository''s tags. Nothing was released' }
+          #Only whole versions count, as in the build job: PowerShell would read a v2 tag as 2.0.0
+          $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+          $taken = @($tags | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '' -replace '\+.*$', '') -ge [semver]$env:NEXT_VERSION })
+          if($taken){ throw "❌ $($taken -join ', ') was released while this ran, so $ver isn't the next version any more. Nothing was released. Run Build and Release again" }
           write-verbose "Tagging $($env:COMMIT) as $ver"
           gh api "repos/$($env:GH_REPO)/git/refs" -f "ref=refs/tags/$ver" -f "sha=$($env:COMMIT)" --silent
           if($LASTEXITCODE -ne 0){ throw "Unable to create tag $ver" }
@@ -967,3 +990,21 @@ jobs:
             }
             "Started $workflow for $ver, as a Release Handover run doesn't start it by finishing. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
           }
+
+      - name: Start Sign Release #Last, as it waits for this run to finish. Where the build job decided this release is signed
+        if: needs.build.outputs.sign == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh workflow run signRelease.yml --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"
+          if($LASTEXITCODE -eq 0)
+          {
+            "Started signRelease.yml, which releases a signed copy of v$($env:NEXT_VERSION). Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          #A warning, not a failed run: the release is made, and Sign Release only signs what a successful run made
+          write-warning "v$($env:NEXT_VERSION) is released, but signRelease.yml didn't start. Run it by hand"
+          "⚠️ v$($env:NEXT_VERSION) is released, but signRelease.yml didn't start. Run it by hand.`n" >> $env:GITHUB_STEP_SUMMARY
+          exit 0

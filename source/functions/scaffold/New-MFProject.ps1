@@ -148,6 +148,12 @@ function New-MFProject
         #PSGallery can only be unlisted, not deleted
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo = $false,
+        #Which releases Build and Release has signed once they're out, by starting Sign Release: Stable, the default, All to
+        #sign prereleases too, or None to only sign by hand. It does nothing until the project has that workflow, from
+        #Add-MFProjectWorkflow -Name SignRelease, and most projects never need it
+        [Parameter()]
+        [ValidateSet('Stable','All','None')]
+        [string]$AutoSignReleases = 'Stable',
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges, as a rocket reply under the
         #Release Handover's comment does. Off by default: Azure DevOps doesn't record who added a tag, or when, so the
         #release is put down to whoever completed the pull request, who vouches for a tag someone else may have added
@@ -312,6 +318,7 @@ function New-MFProject
             limitReleasesToBranches = $releaseBranches
             publishStableToPSGallery = $PublishStableToPSGallery
             allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
+            autoSignReleases = $AutoSignReleases
             allowAZDTagRelease = $AllowAZDTagRelease
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder

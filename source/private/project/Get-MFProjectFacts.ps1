@@ -99,6 +99,8 @@ function Get-MFProjectFacts
             #Whether a Promote to Stable publishes to PSGallery itself, and whether it can from a private repository
             PublishStableToPSGallery  = [bool]($config.publishStableToPSGallery -eq $true)
             AllowPSGalleryPublishForPrivateRepo = [bool]($config.allowPSGalleryPublishForPrivateRepo -eq $true)
+            #Which releases are signed once they're out, where the project has Sign Release
+            AutoSignReleases          = $(if($config.autoSignReleases -in 'Stable','All','None'){ "$($config.autoSignReleases)" }else{ 'Stable' })
             #Whether the release tag alone releases a pull request on Azure DevOps, put down to whoever completed it
             AllowAZDTagRelease        = [bool]($config.allowAZDTagRelease -eq $true)
             ModuleForgePin            = $(if($pin.version){ "$($pin.version)" })

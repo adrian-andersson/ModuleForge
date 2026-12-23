@@ -147,6 +147,10 @@ function Update-MFProject
         #Whether that can happen from a private repository too. See New-MFProject
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo,
+        #Which releases are signed once they're out, where the project has Sign Release. See New-MFProject
+        [Parameter()]
+        [ValidateSet('Stable','All','None')]
+        [string]$AutoSignReleases,
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges. See New-MFProject
         [Parameter()]
         [bool]$AllowAZDTagRelease,
@@ -353,6 +357,13 @@ function Update-MFProject
             write-verbose "Updating Module allowPSGalleryPublishForPrivateRepo from: $($config.allowPSGalleryPublishForPrivateRepo) -> $($AllowPSGalleryPublishForPrivateRepo)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'allowPSGalleryPublishForPrivateRepo' -NotePropertyValue $AllowPSGalleryPublishForPrivateRepo -Force
+        }
+
+        if($AutoSignReleases)
+        {
+            write-verbose "Updating Module autoSignReleases from: $($config.autoSignReleases) -> $($AutoSignReleases)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'autoSignReleases' -NotePropertyValue $AutoSignReleases -Force
         }
 
         #Checked by whether it was passed, as $false is a value to set, not a missing one

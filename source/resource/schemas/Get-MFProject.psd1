@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 7
+    Version = 8
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -32,6 +32,7 @@
             PublishStableToPSGallery = @{ type = 'boolean' }
             AllowPSGalleryPublishForPrivateRepo = @{ type = 'boolean' }
             AllowAZDTagRelease = @{ type = 'boolean' }
+            AutoSignReleases = @{ type = 'string'; enum = 'Stable', 'All', 'None'; description = 'Which releases are signed once they''re out, where OptionalWorkflows has SignRelease. A signed copy''s tag ends +signed' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }
             ModuleForgePinPrerelease = @{ type = 'boolean' }
             PesterCoverageRunner = @{ type = 'string'; enum = 'Linux', 'Windows', 'None'; description = 'The runner that measures coverage and posts the Pester comment' }
