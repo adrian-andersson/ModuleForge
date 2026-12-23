@@ -238,6 +238,8 @@ Now that Pester has run once, GitHub knows its check, so you can require it. Bui
 
 Build and Release pushes only a version tag, never a commit to `main`, so the ruleset doesn't get in its way. Working alone, you can still add yourself to the ruleset's **Bypass list**, for the rare fix that can't wait for a pull request.
 
+That's the minimum. [Locking Down Your GitHub Repository](./github-securing-your-repository.md) goes further: required approvals, a `CODEOWNERS` file for the workflows, who can release, and the Actions settings worth changing.
+
 ### Build and Release
 
 1. With our Pull Request merged, navigate to `Actions` menu

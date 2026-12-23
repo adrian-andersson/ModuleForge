@@ -137,6 +137,8 @@ Some optional workflows need a token: publishing to PSGallery, a docs workflow t
 
 ## Worth adding yourself
 
+The templates decide what a job may do. Who may merge, who may release and who may change the pipelines are the platform's settings, and yours to set. Each platform has a page that goes through them, with links to the platform's own documentation: [Locking Down Your GitHub Repository](../tutorials/github/github-securing-your-repository.md), and [Locking Down Your Azure DevOps Project](../tutorials/azureDevOps/azureDevOps-securing-your-repository.md). Two of them, in short:
+
 **Limit which branches can release.** By default, Build and Release runs from any branch someone picks. One setting stops a release from the wrong branch by mistake:
 
 ```powershell

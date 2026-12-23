@@ -12,6 +12,8 @@ Step-by-step setup for each platform:
 - [GitHub](./github/)
 - [Azure DevOps](./azureDevOps/)
 
+Each ends with a short page on locking the repository down: protecting `main`, naming who reviews a change to the pipelines, and saying who can release. See [GitHub](./github/github-securing-your-repository.md) or [Azure DevOps](./azureDevOps/azureDevOps-securing-your-repository.md).
+
 For both platforms, in the order you'll meet them:
 
 - [Checking Your Work with Preflight](./preflight.md): run what the pipelines will, on your own machine, before you push

@@ -31,8 +31,10 @@ Key commands: New-MFProject starts a project; New-MFFunction adds a function and
 - [AstroCmdlets: An Advanced ModuleForge Tutorial](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-02-full-ModuleForge-Featureset.html): classes, enums, validators, private functions and resources
 - [Publishing a Documentation Site with GitHub Pages](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-tutorial-04-documentation-site.html)
 - [Publishing your private modules to PSGallery](https://adrian-andersson.github.io/ModuleForge/tutorials/github/psGallery-Release-Workflow.html)
+- [Locking Down Your GitHub Repository](https://adrian-andersson.github.io/ModuleForge/tutorials/github/github-securing-your-repository.html)
 - [Prerequisites for Azure DevOps](https://adrian-andersson.github.io/ModuleForge/tutorials/azureDevOps/azureDevOps-preRequisites.html)
 - [Getting Started with ModuleForge and Azure DevOps](https://adrian-andersson.github.io/ModuleForge/tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.html)
+- [Locking Down Your Azure DevOps Project](https://adrian-andersson.github.io/ModuleForge/tutorials/azureDevOps/azureDevOps-securing-your-repository.html)
 
 ## Concepts
 

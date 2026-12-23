@@ -322,5 +322,6 @@ Ready to go further?
 | Choose what a pull request must pass | [Deciding What a Pull Request Must Pass](../pull-request-checks.md) |
 | Test the published module after each release | [Testing the Published Module](../build-test.md) |
 | Release from a pull request, rather than from the Pipelines page | [Releasing from a Pull Request](../release-handover.md#on-azure-devops) |
+| Lock the project down: who can merge, release and change the pipelines | [Locking Down Your Azure DevOps Project](./azureDevOps-securing-your-repository.md) |
 | How Azure DevOps and GitHub differ | [GitHub and Azure DevOps](../../Concepts/GitHubAndAzureDevOps.md) |
 
