@@ -7,7 +7,8 @@
         the change makes to the rules, as a decision to check rather than a fault:
 
           Suppression  a SuppressMessageAttribute that's new, or whose Justification changed, with its rule, where it
-                       applies, and its Justification
+                       applies, and its Justification. Not the one New-MFFunction starts every test file with, for
+                       PSUseDeclaredVarsMoreThanAssignments, as it comes with the file and nobody decided it
           Skip         a test newly skipped: -Skip on an It, Context or Describe, or Set-ItResult -Skipped, -Pending or
                        -Inconclusive, with its condition or reason. Also a test file removed while the file it tested is
                        still there
@@ -91,6 +92,9 @@ $checkDefaults = [ordered]@{
     lintMustPass                = $false
     projectRulesMustPass        = @()
 }
+
+#The Justification of the suppression New-MFFunction's test template starts a test file with. A test checks the two agree
+$templateJustification = 'PSScriptAnalyzer cannot see Pester BeforeAll scoping'
 
 $exceptions = [Collections.Generic.List[psobject]]::new()
 $newException = {
@@ -275,6 +279,10 @@ try
         {
             $was = $before[$suppression.Key]
             if($was -and $was.Justification -eq $suppression.Justification){ continue }
+            #The line New-MFFunction's test template starts every test file with, word for word, on the whole file. It comes
+            #with the file, so listing it for each new test hides the suppressions someone decided. Reworded, or in any
+            #other file, it's listed
+            if($file.Path -match '\.Tests\.ps1$' -and $suppression.Key -eq 'the whole file|PSUseDeclaredVarsMoreThanAssignments|||' -and $suppression.Justification -eq $templateJustification){ continue }
             if(!$was -and $movedSuppressions.Contains("$($suppression.Key)|$($suppression.Justification)")){ continue }
             $detail = if($was){ "Justification changed from '$($was.Justification)' to '$($suppression.Justification)'" }
                 elseif($suppression.Justification){ "Justification: $($suppression.Justification)" }

@@ -147,6 +147,30 @@ class Thing
             (Get-Exception $root).Exceptions.Name | Should -Be 'PSUseDeclaredVarsMoreThanAssignments in the whole file'
         }
 
+        It 'leaves out the suppression New-MFFunction starts every test file with, as each of its templates writes it' {
+            $root = New-ExceptionRepo
+            foreach($template in 'Function.Tests.ps1.txt', 'Type.Tests.ps1.txt')
+            {
+                #The template's own first lines, so this fails if the template's wording and the script's ever differ
+                $templateText = Get-Content -Raw -LiteralPath (Join-Path $projectRoot "source/resource/newFunction/$template")
+                $firstLines = ($templateText -split '\r?\n' | Select-Object -First 2) -join "`n"
+                $firstLines | Should -BeLike '*SuppressMessageAttribute(*PSUseDeclaredVarsMoreThanAssignments*'
+                Set-RepoFile $root "source/functions/$($template.Replace('.txt', ''))" ($firstLines + "`n" + $tests)
+            }
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
+        }
+
+        It 'still lists that suppression reworded, on a function, or in a file that isn''t a test' {
+            $root = New-ExceptionRepo
+            $templateLine = "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]"
+            Set-RepoFile $root 'tests/Reworded.Tests.ps1' ($templateLine.Replace('cannot see Pester BeforeAll scoping', 'gets this wrong') + "`nparam()`n" + $tests)
+            Set-RepoFile $root 'tests/OnFunction.Tests.ps1' ("function Get-Helper`n{`n    $templateLine`n    param()`n}`n" + $tests)
+            Set-RepoFile $root 'source/functions/Get-Other.ps1' ("$templateLine`nparam()`n" + $function)
+            $exceptions = @((Get-Exception $root).Exceptions)
+            $exceptions | Should -HaveCount 3
+            $exceptions.Path | Sort-Object | Should -Be @('source/functions/Get-Other.ps1', 'tests/OnFunction.Tests.ps1', 'tests/Reworded.Tests.ps1')
+        }
+
         It 'counts the work committed on the branch, as CI sees it' {
             $start = @{ 'moduleForgeConfig.xml' = Get-ConfigText; 'source/functions/Get-Thing.ps1' = $function }
             $root = New-MFTestGitRepo -History @(
