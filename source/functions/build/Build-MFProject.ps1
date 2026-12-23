@@ -178,6 +178,11 @@ function Build-MFProject
 
         write-verbose 'Getting all the Script Details'
         $folderItemDetails = get-mfFolderItemDetails -path $sourceFolder
+        #A project New-MFProject has just made has folders and no code. Invoke-MFPreFlight reads the start of this message
+        if(!$folderItemDetails)
+        {
+            throw "Nothing to build yet, as there are no .ps1 files to build under $sourceFolder. New-MFFunction -Name Get-Thing adds a first function, with its test"
+        }
         Write-Information "File Dependency Tree:`n`n$($(get-mfdependencyTree ($folderItemDetails|Select-Object relativePath,dependencies)) -join "`n")`n" -tags 'DependencyTree'
         #Start compiling the module file and associated content
         write-verbose "`n`n`n==========================================`n`n"
@@ -211,7 +216,7 @@ function Build-MFProject
             #manifest whose notes are over 10,600 characters, and a whole series' can be. The GitHub release keeps them in full
             #The manifest's copy is read as plain text, such as on the PowerShell Gallery, so what the changelog escaped for
             #Markdown, a commit's < > and @, goes back to how it was typed
-            $plainNotes = $ReleaseNotes -replace '&lt;','<' -replace '&gt;','>' -replace "@$([char]0x200B)",'@'
+            $plainNotes = $ReleaseNotes -replace '&lt;','<' -replace '&gt;','>' -replace "@$([char]0x200B)",'@' -replace "<$([char]0x200B)!--",'<!--'
             $manifestNotes = Limit-MFReleaseNote -ReleaseNotes $plainNotes -Version $Version -ProjectUri $config.projectUri
             $splatManifest.releaseNotes = $manifestNotes
             if($IncludeReleaseNotesInDescription)
