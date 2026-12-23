@@ -12,7 +12,9 @@ function Add-MFProjectRules
             into that folder:
 
               - CLM             PSScriptAnalyzer settings that check for Constrained Language Mode compatibility,
-                                with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer
+                                with the PSUseConstrainedLanguageMode rule. Needs PSScriptAnalyzer 1.25.0 or newer.
+                                Only added when -RuleSet names it, as it's for a module that has to run in
+                                Constrained Language Mode
               - HelpExamples    Custom rules that warn when a public function has no .EXAMPLE in its help, as the
                                 docs are generated from it, when an example uses a parameter its function
                                 doesn't have, when a .PARAMETER entry names a parameter the function doesn't have,
@@ -88,18 +90,23 @@ function Add-MFProjectRules
             still needs a pipeline creating for the file. It also adds any missing project scripts, as the workflow
             calls scripts/Invoke-MFProjectRules.ps1, which you can also run locally.
 
-            Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again. With no
-            -RuleSet, every set is added, so one the project had removed comes back: on a project that already has rule
+            Existing files are skipped unless -Force is used. Remove-MFProjectRules takes a set out again, and records
+            it in the project's settings. With no -RuleSet, a set on that record is left out, with a warning naming it.
+            Naming it with -RuleSet adds it back, and takes it off the record. Get-MFProject shows the record, as
+            RemovedProjectRules.
+
+            A set deleted by hand is on no record, so with no -RuleSet it comes back: on a project that already has rule
             sets, it warns, naming each set it added.
 
         .EXAMPLE
             Add-MFProjectRules
 
             #### DESCRIPTION
-            Adds every rule set to the PSScriptAnalyzer folder, and enables Project Rules in the CI folders that exist.
+            Adds every rule set but CLM to the PSScriptAnalyzer folder, and enables Project Rules in the CI folders
+            that exist.
 
             #### OUTPUT
-            PSScriptAnalyzer/clm.psd1, PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
+            PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1,
             PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1,
             PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1,
             PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1,
@@ -118,7 +125,7 @@ function Add-MFProjectRules
             Add-MFProjectRules -RuleSet CLM
 
             #### DESCRIPTION
-            Adds only the Constrained Language Mode check.
+            Adds only the Constrained Language Mode check, which is left out unless it's named.
 
         .EXAMPLE
             .\scripts\Invoke-MFProjectRules.ps1 -InstallPSScriptAnalyzer
@@ -134,10 +141,11 @@ function Add-MFProjectRules
     [CmdletBinding()]
     [Diagnostics.CodeAnalysis.SuppressMessage("PSUseSingularNouns", "", Justification = "Plural 'Rules' matches the Project Rules feature it sets up.")]
     PARAM(
-        #Which rule sets to add. Adds all of them by default
+        #Which rule sets to add. By default, every set but CLM, which is only added when it's named here, and any
+        #Remove-MFProjectRules took out of the project, which naming it here adds back
         [Parameter()]
         [ValidateSet('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity')]
-        [string[]]$RuleSet = @('CLM','HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity'),
+        [string[]]$RuleSet = @('HelpExamples','ArrayAddition','NestedFunctions','CrossPlatform','SecretsScan','Suppressions','Placeholders','Pitfalls','ErrorHygiene','Contract','Compatibility','Modernize','DynamicCode','Complexity','Verbosity','PesterIntegrity'),
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [alias('Path')]
@@ -201,7 +209,26 @@ function Add-MFProjectRules
         $rulesFolder = Join-Path $ModulePath 'PSScriptAnalyzer'
         $hadRuleSets = [bool]@($ruleSetFiles.Values | ForEach-Object { $_ } | Where-Object { Test-Path -LiteralPath (Join-Path $rulesFolder $_) }).Count
         $added = [Collections.Generic.List[string]]::new()
-        foreach($set in @($RuleSet | Select-Object -Unique))
+
+        #The sets Remove-MFProjectRules took out of this project, which it records in the project's settings. A config
+        #that can't be read records none, as this only needs the file to be there
+        $configPath = Join-Path $ModulePath $ConfigFile
+        $config = try{ Read-MFProjectConfig -Path $configPath -ErrorAction Stop }catch{ write-verbose "Unable to read $configPath, so no removed rule sets are known: $($_.Exception.Message)" }
+        $removed = @($config.removedProjectRules | Where-Object { $_ } | ForEach-Object { "$_" })
+        $named = $PSBoundParameters.ContainsKey('RuleSet')
+        $sets = @($RuleSet | Select-Object -Unique)
+        if(!$named)
+        {
+            #Left out for good, until one is asked for by name
+            $leftOut = @($sets.Where({ $_ -in $removed }))
+            $sets = @($sets.Where({ $_ -notin $removed }))
+            if($leftOut)
+            {
+                write-warning "Left out $($leftOut -join ', '), as Remove-MFProjectRules took $(if($leftOut.Count -eq 1){ 'it' }else{ 'them' }) out of this project. Add-MFProjectRules -RuleSet $($leftOut[0]) adds $(if($leftOut.Count -eq 1){ 'it' }else{ 'one' }) back"
+            }
+        }
+
+        foreach($set in $sets)
         {
             foreach($relativePath in $ruleSetFiles[$set])
             {
@@ -223,11 +250,20 @@ function Add-MFProjectRules
                 if(!$existed -and $set -notin $added){ $added.Add($set) }
             }
         }
-        #With no -RuleSet every set is added, so one the project had removed, such as CLM, comes back. Name each set
-        #added, so that's seen
-        if(!$PSBoundParameters.ContainsKey('RuleSet') -and $hadRuleSets -and $added.Count)
+        #With no -RuleSet every set but CLM is added, so one deleted by hand, which nothing records, comes back. Name each
+        #set added, so that's seen
+        if(!$named -and $hadRuleSets -and $added.Count)
         {
-            write-warning "Added the rule sets this project didn't have: $($added -join ', '). If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again"
+            write-warning "Added the rule sets this project didn't have: $($added -join ', '). If it had removed one on purpose, Remove-MFProjectRules -RuleSet takes it out again, and keeps it out"
+        }
+        #A removed set that's asked for by name is wanted again, so it comes off the record
+        $backAgain = @($removed.Where({ $named -and $_ -in $sets }))
+        if($backAgain)
+        {
+            write-verbose "Taking $($backAgain -join ', ') off the record of removed rule sets"
+            [string[]]$stillRemoved = @($removed.Where({ $_ -notin $sets }))
+            $config | Add-Member -NotePropertyName 'removedProjectRules' -NotePropertyValue $stillRemoved -Force
+            Save-MFProjectConfig -Path $configPath -Config $config
         }
 
         #Turn on the Project Rules workflow for each platform the project uses, as Add-MFProjectWorkflow does
@@ -247,7 +283,7 @@ function Add-MFProjectRules
         Add-MFProjectScripts -ModulePath $ModulePath -WarningAction SilentlyContinue
         #A copy from before testRules runs only the rule sets for source, so a set for tests would never run
         $projectScript = Join-Path $ModulePath 'scripts/Invoke-MFProjectRules.ps1'
-        if('PesterIntegrity' -in $RuleSet -and (Test-Path -LiteralPath $projectScript) -and !(Select-String -LiteralPath $projectScript -Pattern 'testRules' -SimpleMatch -Quiet))
+        if('PesterIntegrity' -in $sets -and(Test-Path -LiteralPath $projectScript) -and !(Select-String -LiteralPath $projectScript -Pattern 'testRules' -SimpleMatch -Quiet))
         {
             write-warning 'PesterIntegrity checks tests from PSScriptAnalyzer/testRules, which this project''s scripts/Invoke-MFProjectRules.ps1 is too old to run. Update-MFProjectTemplate brings it up to date'
         }

@@ -86,6 +86,14 @@ Describe 'Get-MFProjectFacts' {
         $facts.Platforms | Should -Be @('GitHub')
         $facts.OptionalWorkflows | Should -Be @('BuildTest')
         $facts.RuleSets | Should -Be @('CLM','HelpExamples')
+        $facts.RemovedProjectRules | Should -BeNullOrEmpty
+    }
+
+    It 'Should give the rule sets the project has recorded as removed' {
+        $root = & $newProject 'removedRules' -Config @{ removedProjectRules = [string[]]@('Complexity', 'Verbosity') } -Files 'PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1'
+        $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog
+        $facts.RemovedProjectRules | Should -Be @('Complexity', 'Verbosity')
+        $facts.RuleSets | Should -Be @('HelpExamples')
     }
 
     It 'Should give the prefixes, with the project''s changes' {

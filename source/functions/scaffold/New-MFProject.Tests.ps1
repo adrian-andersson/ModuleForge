@@ -234,23 +234,28 @@ Describe 'New-MFProject -ProjectRules' {
         $null = new-item -ItemType Directory -path $testPath -force
         Set-Location $currentPath
     }
-    It 'Should add every rule set and enable Project Rules on both platforms, in one step' {
+    It 'Should add every rule set but CLM and enable Project Rules on both platforms, in one step' {
         $allPath = join-path $testPath -ChildPath 'everything'
         $null = new-item -ItemType Directory -Path $allPath -Force
         New-MFProject -ModuleName 'EverythingModule' -description 'Everything' -ModulePath $allPath -Scaffold GitHub,AzureDevOps -ProjectRules
-        foreach($rule in 'clm.psd1','rules/HelpExamples/HelpExamples.psm1','rules/ArrayAddition/ArrayAddition.psm1','rules/NestedFunctions/NestedFunctions.psm1','rules/CrossPlatform/CrossPlatform.psm1','rules/SecretsScan/SecretsScan.psm1','rules/Suppressions/Suppressions.psm1','rules/Placeholders/Placeholders.psm1','rules/Pitfalls/Pitfalls.psm1','rules/ErrorHygiene/ErrorHygiene.psm1','rules/Contract/Contract.psm1','compatibility.psd1','rules/Modernize/Modernize.psm1','rules/DynamicCode/DynamicCode.psm1','rules/Complexity/Complexity.psm1','rules/Verbosity/Verbosity.psm1','testRules/PesterIntegrity/PesterIntegrity.psm1')
+        foreach($rule in 'rules/HelpExamples/HelpExamples.psm1','rules/ArrayAddition/ArrayAddition.psm1','rules/NestedFunctions/NestedFunctions.psm1','rules/CrossPlatform/CrossPlatform.psm1','rules/SecretsScan/SecretsScan.psm1','rules/Suppressions/Suppressions.psm1','rules/Placeholders/Placeholders.psm1','rules/Pitfalls/Pitfalls.psm1','rules/ErrorHygiene/ErrorHygiene.psm1','rules/Contract/Contract.psm1','compatibility.psd1','rules/Modernize/Modernize.psm1','rules/DynamicCode/DynamicCode.psm1','rules/Complexity/Complexity.psm1','rules/Verbosity/Verbosity.psm1','testRules/PesterIntegrity/PesterIntegrity.psm1')
         {
             Test-Path (join-path $allPath 'PSScriptAnalyzer' -AdditionalChildPath ($rule -split '/')) | Should -Be $true
         }
+        #Only when it's named, as it's for a module that has to run in Constrained Language Mode
+        Test-Path (join-path $allPath 'PSScriptAnalyzer' -AdditionalChildPath 'clm.psd1') | Should -Be $false
         Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','projectRules.yml') | Should -Be $true
         Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','projectRules.yml.example') | Should -Be $false
         Test-Path (join-path $allPath '.azuredevops' -AdditionalChildPath 'pipelines','projectRules.yml') | Should -Be $true
+        #A new project's scaffold has the Release Handover, which releases nothing until someone asks on a pull request
+        Test-Path (join-path $allPath '.github' -AdditionalChildPath 'workflows','releaseHandover.yml') | Should -Be $true
+        Test-Path (join-path $allPath '.azuredevops' -AdditionalChildPath 'pipelines','releaseHandover.yml') | Should -Be $true
     }
     It 'Should add the rules without a CI scaffold' {
         $rulesOnlyPath = join-path $testPath -ChildPath 'rulesOnly'
         $null = new-item -ItemType Directory -Path $rulesOnlyPath -Force
         New-MFProject -ModuleName 'RulesOnlyModule' -description 'Rules only' -ModulePath $rulesOnlyPath -ProjectRules
-        Test-Path (join-path $rulesOnlyPath 'PSScriptAnalyzer' -AdditionalChildPath 'clm.psd1') | Should -Be $true
+        Test-Path (join-path $rulesOnlyPath 'PSScriptAnalyzer' -AdditionalChildPath 'compatibility.psd1') | Should -Be $true
         Test-Path (join-path $rulesOnlyPath '.github') | Should -Be $false
         Test-Path (join-path $rulesOnlyPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1') | Should -Be $true
     }

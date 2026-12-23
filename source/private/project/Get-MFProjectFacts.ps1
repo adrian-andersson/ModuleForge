@@ -90,6 +90,8 @@ function Get-MFProjectFacts
             Platforms                 = $platforms
             OptionalWorkflows         = $workflows
             RuleSets                  = @($ruleSets)
+            #The sets Remove-MFProjectRules took out, which Add-MFProjectRules leaves out unless one is named
+            RemovedProjectRules       = @($config.removedProjectRules | Where-Object { $_ } | ForEach-Object { "$_" })
             ChangeLogPrefixes         = $prefixes
             ChangelogAttribution      = [bool]($config.changelogAttribution -eq $true)
             #The branches Build and Release can release from. Empty means any branch

@@ -17,9 +17,15 @@ function Remove-MFProjectRules
               - projectRulesMustPass names it, as the Project Rules check would then fail with it not run
             -Force removes it anyway, and takes it out of projectRulesMustPass too.
 
+            Each of ModuleForge's sets it removes is recorded in the project's settings, as removedProjectRules, so it
+            stays out: Add-MFProjectRules with no -RuleSet leaves it out, with a warning naming it. One of ModuleForge's
+            sets that isn't there is recorded too, so a set deleted by hand, or never added, stays out the same way.
+            Add-MFProjectRules -RuleSet adds a set back by name, and takes it off the record. Get-MFProject shows the
+            record, as RemovedProjectRules.
+
             Removing the last set leaves the Project Rules workflow in place, with nothing to run, and says so.
-            Add-MFProjectRules adds a set back. CONVENTIONS.md lists the rule sets, so its block of facts is brought
-            up to date. In a pull request, the exceptions report lists each set removed.
+            CONVENTIONS.md lists the rule sets, so its block of facts is brought up to date. In a pull request, the
+            exceptions report lists each set removed.
 
         .EXAMPLE
             Remove-MFProjectRules -RuleSet Modernize, DynamicCode
@@ -116,6 +122,9 @@ function Remove-MFProjectRules
         $mustPass = @((Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).ProjectRulesMustPass)
         $droppedFromMustPass = [System.Collections.Generic.List[string]]::new()
         $removedAny = $false
+        #ModuleForge's sets to record as removed, by the name it ships them under, so Add-MFProjectRules leaves them out
+        $toRecord = [System.Collections.Generic.List[string]]::new()
+        $recordChanged = $false
 
         #A set is a settings file in PSScriptAnalyzer or testRules, or a folder or module in rules or testRules. Names are
         #matched without regard to case, as Linux file names aren't
@@ -148,15 +157,21 @@ function Remove-MFProjectRules
         foreach($name in @($RuleSet | Select-Object -Unique))
         {
             $items = @(& $findSet $name)
+            $shippedName = @($shipped.Keys).Where({ $_ -ieq $name }) | Select-Object -First 1
             if(!$items)
             {
                 $reason = "There's no rule set named $name in PSScriptAnalyzer, so there's nothing to remove"
+                #One of ModuleForge's that was deleted by hand, or never added, is still one to keep out
+                if($shippedName -and $PSCmdlet.ShouldProcess($ConfigFile, "Record the $shippedName rule set as removed"))
+                {
+                    $toRecord.Add($shippedName)
+                    $reason = "$reason. It's recorded as removed, so Add-MFProjectRules leaves it out unless it's named"
+                }
                 write-warning $reason
                 & $result $name $false @() $reason
                 continue
             }
             $paths = @($items | ForEach-Object { & $relativePath $_.FullName })
-            $shippedName = @($shipped.Keys).Where({ $_ -ieq $name }) | Select-Object -First 1
             $leaveAlone = $null
 
             if(!$shippedName)
@@ -203,6 +218,8 @@ function Remove-MFProjectRules
                 Remove-Item -LiteralPath $item.FullName -Recurse:$item.PSIsContainer -Force
             }
             $removedAny = $true
+            #Only ModuleForge's, as Add-MFProjectRules can't add back a set written for this project
+            if($shippedName){ $toRecord.Add($shippedName) }
             if($mustPassName){ $droppedFromMustPass.Add($mustPassName) }
             & $result $name $true $paths $(if($mustPassName){ 'Also taken out of projectRulesMustPass' })
         }
@@ -215,7 +232,23 @@ function Remove-MFProjectRules
             write-verbose "Taking $($droppedFromMustPass -join ', ') out of projectRulesMustPass"
             $null = Update-MFProject -ModulePath $root -ConfigFile $ConfigFile -ProjectRulesMustPass $remaining -Confirm:$false
         }
-        if(!$removedAny){ return }
+        #After projectRulesMustPass, which writes the settings too, so this reads what it wrote
+        if($toRecord.Count)
+        {
+            $configPath = Join-Path $root $ConfigFile
+            $config = Read-MFProjectConfig -Path $configPath
+            $already = @($config.removedProjectRules | Where-Object { $_ } | ForEach-Object { "$_" })
+            $new = @($toRecord | Select-Object -Unique).Where({ $_ -notin $already })
+            if($new)
+            {
+                write-verbose "Recording $($new -join ', ') as removed"
+                [string[]]$record = @($already + $new | Sort-Object)
+                $config | Add-Member -NotePropertyName 'removedProjectRules' -NotePropertyValue $record -Force
+                Save-MFProjectConfig -Path $configPath -Config $config
+                $recordChanged = $true
+            }
+        }
+        if(!$removedAny -and !$recordChanged){ return }
 
         $left = @(
             Get-ChildItem -LiteralPath $rulesFolder -File -ErrorAction Ignore | Where-Object { $_.Extension -eq '.psd1' }
@@ -226,11 +259,11 @@ function Remove-MFProjectRules
                 }
             }
         )
-        if(!$left)
+        if($removedAny -and !$left)
         {
             write-warning 'No rule sets are left in PSScriptAnalyzer, so the Project Rules workflow has nothing to run. It''s left in place: Add-MFProjectRules adds a set back'
         }
-        #CONVENTIONS.md lists the rule sets, so bring it up to date
+        #CONVENTIONS.md lists the rule sets, and the ones removed, so bring it up to date
         $null = Update-MFConventionsBlock -ModulePath $root -ConfigFile $ConfigFile -Confirm:$false
     }
 

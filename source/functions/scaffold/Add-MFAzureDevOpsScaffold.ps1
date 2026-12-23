@@ -11,6 +11,12 @@ function Add-MFAzureDevOpsScaffold
             It will create Azure DevOps pipeline files for Pester testing, linting and Build and Release. Optional
             pipelines, such as Build Test, which installs the published module and checks it exports what source/functions
             or source/public declares, are turned on by name with Add-MFProjectWorkflow.
+            A project's first scaffold adds one of them, the Release Handover, which is still being tested on Azure
+            DevOps: it runs Build and Release when a pull request merges, only if someone with Contribute asked for that
+            on the pull request. It does nothing until it has a pipeline, a build validation and two permissions, which
+            its header lists. To go without it, create no pipeline for it, or delete
+            .azuredevops/pipelines/releaseHandover.yml. A project that already has Build and Release is left as it is,
+            so running this again doesn't add it.
             It will create 1 Pull Request template.
             It will also add any missing project scripts, as some pipeline templates call them, and the buildTest folder.
 
@@ -103,13 +109,20 @@ function Add-MFAzureDevOpsScaffold
             write-verbose "$moduleAzdFolder already exists"
         }
 
+        #A project's first scaffold, as it has no Build and Release yet. Matched in any case, as Linux file names aren't
+        $firstScaffold = !@(get-childitem -LiteralPath (join-path $moduleAzdFolder 'pipelines') -File -ErrorAction Ignore).Where({ $_.Name -ieq 'buildAndRelease.yml' })
+        $handoverOn = $firstScaffold -and !(test-path (join-path $moduleAzdFolder 'pipelines' -AdditionalChildPath 'releaseHandover.yml'))
+
         $childItemSource = get-childitem $resourceFolderAzd -Recurse
         $childItemSource.foreach{
-            #Optional workflows, ending .example in ModuleForge, are turned on by name with Add-MFProjectWorkflow
-            if($_.Name -like '*.example'){ write-verbose "Not adding the optional $($_.Name)"; return }
+            #Optional pipelines, ending .example in ModuleForge, are turned on by name with Add-MFProjectWorkflow. A first
+            #scaffold adds the Release Handover, which does nothing until it has a pipeline and someone asks for a release
+            $turnOn = $firstScaffold -and $_.Name -eq 'releaseHandover.yml.example'
+            if($_.Name -like '*.example' -and !$turnOn){ write-verbose "Not adding the optional $($_.Name)"; return }
             write-verbose "Checking file: $($_.name)`n Need to replace $resourceFolderAzd with $moduleAzdFolder"
-            #Need to not use .replace method as it is case sensitive. 
+            #Need to not use .replace method as it is case sensitive.
             $destinationPath = $_.FullName -replace [regex]::Escape($resourceFolderAzd), $moduleAzdFolder
+            if($turnOn){ $destinationPath = $destinationPath -replace '\.example$', '' }
             if($destinationPath -eq $_.FullName)
             {
                 throw "Destination path matches original file path. Replace has not worked `n$($destinationPath) -> $($_.FullName)"
@@ -161,7 +174,11 @@ function Add-MFAzureDevOpsScaffold
         #CONVENTIONS.md lists the platforms and their workflows, so bring it up to date
         $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
         $warning = "We've added the pipeline YAML files to your repo, however Azure DevOps will not automatically create the pipelines.`n`nYou will need to create the pipelines manually and point them to the provided YAML files.`n`nSee https://learn.microsoft.com/en-us/azure/devops/pipelines/create-first-pipeline or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional pipelines, such as Build Test, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
-        Write-Warning $warning 
+        if($handoverOn)
+        {
+            $warning = "$warning`n`nThe Release Handover pipeline, releaseHandover.yml, is there too, and is still being tested on Azure DevOps. It does nothing until it has a pipeline. Its header lists what else it needs: a build validation set to Optional on the default branch, and Queue builds and Edit queue build configuration set to Allow for the build service on Build and Release. To go without it, create no pipeline for it, or delete the file"
+        }
+        Write-Warning $warning
 
     }
 }

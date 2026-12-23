@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 6
+    Version = 7
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -18,6 +18,7 @@
             Platforms = @{ type = 'array'; items = @{ type = 'string' }; description = 'GitHub, AzureDevOps, or both' }
             OptionalWorkflows = @{ type = 'array'; items = @{ type = 'string' } }
             RuleSets = @{ type = 'array'; items = @{ type = 'string' }; description = 'The Project Rules sets the project has' }
+            RemovedProjectRules = @{ type = 'array'; items = @{ type = 'string' }; description = 'The Project Rules sets Remove-MFProjectRules took out, which Add-MFProjectRules leaves out unless -RuleSet names one' }
             ChangeLogPrefixes = @{
                 type = 'array'
                 description = 'The commit prefixes the project knows, and whether each is listed in the release notes'

@@ -127,9 +127,64 @@ Describe 'Remove-MFProjectRules' {
 
     It 'Should say when there''s no set by that name' {
         $path = & $newRulesProject -RuleSet Verbosity
-        $result = Remove-MFProjectRules -ModulePath $path -RuleSet Complexity
+        $result = Remove-MFProjectRules -ModulePath $path -RuleSet HouseStyle
         $result.Removed | Should -BeFalse
-        $result.Reason | Should -Be "There's no rule set named Complexity in PSScriptAnalyzer, so there's nothing to remove"
+        $result.Reason | Should -Be "There's no rule set named HouseStyle in PSScriptAnalyzer, so there's nothing to remove"
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).removedProjectRules | Should -BeNullOrEmpty
+    }
+
+    It 'Should record each of ModuleForge''s sets it removes, so Add-MFProjectRules leaves them out and says so' {
+        $path = & $newRulesProject -RuleSet Modernize, DynamicCode, Verbosity
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet verbosity
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Modernize
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).removedProjectRules | Should -Be @('Modernize', 'Verbosity')
+
+        Add-MFProjectRules -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Left out*' }) | Should -Be 'Left out Modernize, Verbosity, as Remove-MFProjectRules took them out of this project. Add-MFProjectRules -RuleSet Modernize adds one back'
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Modernize') | Should -BeFalse
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity') | Should -BeFalse
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Complexity/Complexity.psm1') | Should -BeTrue
+    }
+
+    It 'Should keep the settings it has when it records a set, and record a set once' {
+        $path = & $newRulesProject -RuleSet SecretsScan, Verbosity -MustPass SecretsScan
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Verbosity
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Verbosity -WarningAction SilentlyContinue
+        $config = Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')
+        $config.removedProjectRules | Should -Be @('Verbosity')
+        $config.moduleName | Should -Be 'RulesTest'
+        $config.projectRulesMustPass | Should -Be @('SecretsScan')
+    }
+
+    It 'Should take a set off the record when Add-MFProjectRules is asked for it by name' {
+        $path = & $newRulesProject -RuleSet Modernize, Verbosity
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Modernize, Verbosity
+        Add-MFProjectRules -ModulePath $path -RuleSet Verbosity -WarningVariable warned -WarningAction SilentlyContinue
+        @($warned).Where({ "$_" -like 'Left out*' }) | Should -BeNullOrEmpty
+        Test-Path (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1') | Should -BeTrue
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).removedProjectRules | Should -Be @('Modernize')
+    }
+
+    It 'Should record one of ModuleForge''s sets that isn''t there, so one deleted by hand stays out' {
+        $path = & $newRulesProject -RuleSet Verbosity, Complexity
+        Remove-Item -LiteralPath (Join-Path $path 'PSScriptAnalyzer/rules/Complexity') -Recurse
+        $result = Remove-MFProjectRules -ModulePath $path -RuleSet complexity -WarningVariable warned -WarningAction SilentlyContinue
+        $result.Removed | Should -BeFalse
+        $result.Reason | Should -Be "There's no rule set named complexity in PSScriptAnalyzer, so there's nothing to remove. It's recorded as removed, so Add-MFProjectRules leaves it out unless it's named"
+        "$warned" | Should -Be $result.Reason
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).removedProjectRules | Should -Be @('Complexity')
+    }
+
+    It 'Should record nothing with -WhatIf, for a set left alone, or for a set ModuleForge doesn''t ship' {
+        $path = & $newRulesProject -RuleSet Modernize, Verbosity
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Modernize, Complexity -WhatIf
+        Add-Content -LiteralPath (Join-Path $path 'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1') -Value '#A local change'
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet Verbosity -WarningAction SilentlyContinue
+        $custom = Join-Path $path 'PSScriptAnalyzer/rules/HouseStyle'
+        $null = New-Item -ItemType Directory -Path $custom
+        Set-Content -LiteralPath (Join-Path $custom 'HouseStyle.psm1') -Value 'function Measure-HouseStyle {}'
+        $null = Remove-MFProjectRules -ModulePath $path -RuleSet HouseStyle -Force
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).removedProjectRules | Should -BeNullOrEmpty
     }
 
     It 'Should refuse a set projectRulesMustPass names, unless -Force, which also takes it out of the setting' {
