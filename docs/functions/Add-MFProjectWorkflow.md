@@ -37,8 +37,8 @@ Adds an optional workflow, or pipeline on Azure DevOps, for each platform the pr
   PSGalleryRelease              publishes a release to PSGallery, on GitHub
   ProjectRules                  runs the project's own PSScriptAnalyzer rules on pull requests.
 See Add-MFProjectRules
-  ReleaseHandover               beta, and testing on Azure DevOps: releases when a pull request merges, if someone with write access asked
-                                for it on the pull request, on GitHub.
+  ReleaseHandover               releases when a pull request merges, if someone with write access asked
+                                for it on the pull request.
 See the workflow's header.
 A new project's
                                 scaffold already has it, so this is for a project made before that, or one

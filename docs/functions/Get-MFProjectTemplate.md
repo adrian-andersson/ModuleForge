@@ -40,7 +40,11 @@ pull request templates, and only the rule sets in its PSScriptAnalyzer folder.
 Each file has a Status:
   Current      the same as the template this ModuleForge has
   Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely
-  Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else
+  Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else.
+Every
+               update keeps it as it is, so it can predate a setting.
+When a workflow doesn't name a
+               setting the project has set, and ModuleForge's template reads, Note names the setting
   Missing      not there, though the project should have it
   NotEnabled   an optional workflow the project hasn't turned on.
 Add-MFProjectWorkflow turns one on
