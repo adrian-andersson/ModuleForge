@@ -303,12 +303,12 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
         #Where the pipeline finds the audit, set before the shared block, as ModuleForge's own workflow differs
         $auditPathLine = @((Get-Content -Path $Path) | Where-Object { $_ -match '^\s*\$auditScript = ' })
         $newSizeProject = {
-            param([string]$Audit)
+            param([string]$Audit, [int]$TestLines = 60)
             $project = Join-Path $folder "size-$([guid]::NewGuid().Guid.Substring(0,8))"
             $null = New-Item -ItemType Directory -Path (Join-Path $project 'source/public'), (Join-Path $project 'scripts'), (Join-Path $project 'source/resource/scripts') -Force
             @{ moduleName = 'size' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
             "function Get-Thing {`n1`n}" | Set-Content (Join-Path $project 'source/public/Get-Thing.ps1')
-            (1..60 | ForEach-Object { "Get-Thing | Should -Be $_" }) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
+            (1..$TestLines | ForEach-Object { "Get-Thing | Should -Be $_" }) | Set-Content (Join-Path $project 'source/public/Get-Thing.Tests.ps1')
             #Where a project keeps it, and where ModuleForge's own workflow reads it, as its scripts/ is git-ignored
             if($Audit){ foreach($folder in 'scripts', 'source/resource/scripts'){ Set-Content -LiteralPath (Join-Path $project "$folder/Invoke-MFModuleAudit.ps1") -Value $Audit } }
             $project
@@ -329,6 +329,8 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
                 {
                     @{ Key = "$at/$audit"; Location = (& $newSizeProject $audits[$audit]); Script = "$auditLine`n$(& $getMarked $AllPaths[$at] 'test size')`n`$testSize" }
                 }
+                #The audit that ships, in a project whose test is short, so it finds nothing
+                @{ Key = "$at/clean"; Location = (& $newSizeProject $audits.real 3); Script = "$auditLine`n$(& $getMarked $AllPaths[$at] 'test size')`n`$testSize" }
             })
         }
         $index = [array]::IndexOf($AllPaths, $Path)
@@ -341,6 +343,13 @@ Describe 'Test size in the <Name>' -ForEach $pipelines {
         $testSize.count | Should -Be 1
         $testSize.tests[0].file | Should -Be 'source/public/Get-Thing.Tests.ps1'
         $testSize.tests[0].reason | Should -BeLike '60 code lines, 20 times the 3 in source/public/Get-Thing.ps1*'
+    }
+
+    It 'Should count none when the audit runs and finds no long test' {
+        $clean = & $measure 'clean'
+        $clean.value.count | Should -Be 0
+        $clean.value.tests | Should -BeNullOrEmpty
+        $clean.messages | Should -BeNullOrEmpty
     }
 
     It 'Should read the project''s scripts/, or for ModuleForge''s own workflow the shipped copy, as its scripts/ is git-ignored' {

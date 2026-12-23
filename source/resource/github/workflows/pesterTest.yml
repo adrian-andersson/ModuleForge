@@ -310,8 +310,9 @@ jobs:
             #What the comment shows, from the run: the counts, the first few failed and skipped tests and test files that didn't
             #run, as the log has them all, and coverage from the coverage runner
             $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath((Get-Location).Path, "$Path") -replace '\\','/' } }
-            #The error's first line, and the Expected, But was and Actual lines Pester puts under it, as for two strings that differ
-            $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3)) -join "`n" } }
+            #The error's first line, and the Expected:, But was: and Actual: lines Pester puts under it, as for two strings that differ.
+            #Only those, as its Expected length: and Actual length: lines would take the place of But was:
+            $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual):' } | Select-Object -First 3)) -join "`n" } }
             #Describe › Context › It, and the error of the block whose setup failed when the test has none of its own
             $testName = { param($Test) $names = [System.Collections.Generic.List[string]]::new(); $block = $Test.Block; while($block -and !$block.IsRoot){ $names.Insert(0, "$($block.ExpandedName)"); $block = $block.Parent }; $names.Add("$($Test.ExpandedName)"); $names -join ' › ' }
             $testError = { param($Test) $message = & $errorText $Test.ErrorRecord; $block = $Test.Block; while(!$message -and $block){ $message = & $errorText $block.ErrorRecord; $block = $block.Parent }; if($message){ $message }else{ 'Didn''t run, as its setup failed' } }
@@ -358,7 +359,7 @@ jobs:
               #BEGIN test size
               #Tests many times longer than the code they test, from the project's audit, as a hint. Nothing when the project's
               #audit has no TestSize check yet, or there's no audit
-              $longTests = @(try{ if(Test-Path -LiteralPath $auditScript){ (& $auditScript -Check TestSize -ErrorAction Stop).Checks.Findings } }catch{ Write-Warning "Couldn't measure the tests' size: $($_.Exception.Message)" })
+              $longTests = @(try{ if(Test-Path -LiteralPath $auditScript){ (& $auditScript -Check TestSize -ErrorAction Stop).Checks.Findings | Where-Object { $_ } } }catch{ Write-Warning "Couldn't measure the tests' size: $($_.Exception.Message)" })
               $testSize = [ordered]@{
                 count = $longTests.Count
                 tests = @($longTests | Select-Object -First 10 | ForEach-Object { [ordered]@{ file = "$($_.Path)"; reason = "$($_.Reason)" } })

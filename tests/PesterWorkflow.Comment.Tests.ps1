@@ -39,7 +39,7 @@ BeforeAll{ . $PSCommandPath.Replace('.Tests.ps1','.ps1') }
 Describe 'Get-A' {
     It 'passes' { Get-A | Should -Be 1 }
     It 'fails with | a pipe and @someone' { Get-A | Should -Be 2 }
-    It 'compares strings' { 'a<b>c' | Should -Be 'a<b>d' }
+    It 'compares strings' { 'a<b>c' | Should -Be 'a<b>longer' }
     It 'is skipped' -Skip { }
 }
 '@
@@ -85,10 +85,11 @@ Describe 'Pester comment in the <Name>' -ForEach $workflows {
         $comment.Contains('| Get-A › fails with \| a pipe and @') | Should -BeTrue
         $comment.Contains('| source/functions/Get-A.Tests.ps1 | Expected 2, but got 1. |') | Should -BeTrue
     }
-    It 'Should add the Expected and But was lines under an error, a line each, escaped' {
-        $comment.Contains("| Get-A › compares strings | source/functions/Get-A.Tests.ps1 | Expected strings to be the same, but they were different.<br>Expected: 'a&lt;b&gt;d'<br>But was:  'a&lt;b&gt;c' |") | Should -BeTrue
+    It 'Should add the Expected and But was lines under an error, a line each, escaped, for strings of different lengths too' {
+        $comment.Contains("| Get-A › compares strings | source/functions/Get-A.Tests.ps1 | Expected strings to be the same, but they were different.<br>Expected: 'a&lt;b&gt;longer'<br>But was:  'a&lt;b&gt;c' |") | Should -BeTrue
     }
-    It 'Should leave out the lines between, such as where the strings differ' {
+    It 'Should leave out the lines between, such as the lengths and where the strings differ' {
+        $comment.Contains('Expected length') | Should -BeFalse
         $comment.Contains('Strings differ at index') | Should -BeFalse
         $comment.Contains('--^') | Should -BeFalse
     }
