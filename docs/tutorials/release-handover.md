@@ -10,7 +10,7 @@ Normally a release is two visits: you merge the pull request, then you go to Act
 
 It's new in ModuleForge 1.6, and a new project's scaffold comes with it. Using it is optional: if nobody asks for a release on a pull request, nothing is released.
 
-> **On GitHub this is beta.** ModuleForge releases itself this way, but few other projects have tried it yet. **On Azure DevOps it's marked "testing: use at your own risk"**: it has been tested by one person on one project. Read [the Azure DevOps section](#on-azure-devops) before turning it on there.
+> **ModuleForge releases itself this way.** On Azure DevOps the file does nothing until you create its pipeline and let it start Build and Release: read [the Azure DevOps section](#on-azure-devops) before turning it on there.
 
 ---
 
@@ -98,10 +98,15 @@ Two more cases to know:
 
 - **A pull request from a fork** gets no release comment. GitHub gives a fork's pull request a read-only token, so the handover can't comment or label. Release it by hand after merging.
 - **A draft pull request** gets its release comment when it's marked ready for review.
+- **A pull request into a branch other than `main`** gets no release comment, so there's nothing to label or react to, and merging it releases nothing. To release from another branch, name it in both `branches` lists at the top of `releaseHandover.yml`, the one for pull requests and the one for pushes, and in `limitReleasesToBranches` if you've set it.
 
-### A known gap: the workflows after the release
+### The workflows after the release
 
-Build Test and Docs Update start when a Build and Release run completes. After a run the handover started, they may not: in ModuleForge's own repository, Docs Update didn't start after such a release. Until that's settled, check the Actions tab after a handover release, and start them by hand if they haven't run. The PSGallery publish isn't affected, as Build and Release starts it directly.
+Build Test and Docs Update normally start when a Build and Release run completes. GitHub doesn't start them after a run the handover started: a workflow started with the repository's own token can't set off another by finishing. So after a handover release, Build and Release starts them itself, as its last steps, where the project has them. Its run summary says which it started, and each tests or documents exactly the version that run released.
+
+A `buildTest.yml` or `docsUpdate.yml` you've changed, and kept from before 1.6.0, doesn't take the run's ID. Build and Release then starts it without one, with a warning: Build Test tests the newest version on the feed, and Docs Update documents the latest release. `Update-MFProjectTemplate -WriteNew` writes the current template beside yours, to bring the change across.
+
+The PSGallery publish was never affected, as Build and Release has always started it directly.
 
 ---
 

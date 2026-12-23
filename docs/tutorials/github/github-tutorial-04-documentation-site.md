@@ -179,12 +179,12 @@ git push -u origin enable-docs-workflow
 
 Once it is on `main`, the workflow has two triggers:
 
-- **Automatic:** it starts when a `Build and Release` run finishes successfully, prerelease or stable, and opens a docs pull request for that release. After a release the [Release Handover](../release-handover.md#a-known-gap-the-workflows-after-the-release) started, it may not start: check, and run it by hand if it hasn't. It documents the release that run made, read from the run's [`release.json`](../../build-and-release.md#the-release-identity), not whichever release is newest when it starts. If you do not want a particular update, just close the PR; nothing is forced on you. In practice that PR is a useful nudge, a standing reminder to keep your documentation from drifting away from your code.
+- **Automatic:** it starts when a `Build and Release` run finishes successfully, prerelease or stable, and opens a docs pull request for that release. After a release the [Release Handover](../release-handover.md#the-workflows-after-the-release) started, Build and Release starts it instead. It documents the release that run made, read from the run's [`release.json`](../../build-and-release.md#the-release-identity), not whichever release is newest when it starts. If you do not want a particular update, just close the PR; nothing is forced on you. In practice that PR is a useful nudge, a standing reminder to keep your documentation from drifting away from your code.
 - **Manual:** you can also run it on demand from **Actions → Docs Update → Run workflow**, choosing which release to document: `latest-stable`, the default, `latest-release` or `latest-prerelease`.
 
 When it runs it installs your released module from GitHub Packages, imports it, regenerates the function reference into the `docs` branch with `Write-MFModuleDocs -StampAllDocs`, and opens a pull request titled `docs: update for <tag>` against `docs`. No code is ever changed, only documentation, and nothing lands until you review and merge (or close).
 
-> **A release started by the [Release Handover](../release-handover.md) may not start Docs Update.** Until that's settled, check the Actions tab after such a release, and run Docs Update by hand if it hasn't started. See [the known gap](../release-handover.md#a-known-gap-the-workflows-after-the-release).
+> **After a release the [Release Handover](../release-handover.md) started, Build and Release starts Docs Update itself**, for the version it just released, as GitHub doesn't start one workflow when a run its own token started finishes. See [the workflows after the release](../release-handover.md#the-workflows-after-the-release).
 
 ---
 

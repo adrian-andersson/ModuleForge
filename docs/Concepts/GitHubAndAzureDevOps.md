@@ -36,7 +36,7 @@ They can't be identical, because the platforms aren't. This page lists where the
 | **Release notes** | A GitHub Release, with notes from your commits, the checksums and the package | None. The run tags the commit, and shows a build summary with the version, exports and checksums |
 | **Where a run's summary is** | The run's **Summary** tab | The run's **Extensions** tab |
 | **How a run is named** | After the Release choice, with `- DRY RUN` for a dry run | After the version, with `-dryrun` for a dry run |
-| **Release Handover** | A `release` label, or a 🚀 reaction on the release comment. Beta | A 🚀 reply under the release comment. The tag counts only if you allow it. Marked as testing |
+| **Release Handover** | A `release` label, or a 🚀 reaction on the release comment | A 🚀 reply under the release comment. The tag counts only if you allow it. Its pipeline is created by hand |
 | **Source provenance, with `Auto`** | The repository, branch and run URL are recorded when the repository is public | Always the shorter form, as Azure Pipelines doesn't say whether a repository is public |
 | **Build Test results** | Added to the release's notes | On the run's **Extensions** tab |
 | **Publishing to PSGallery** | An optional workflow, which a Promote to Stable can start by itself | No template. Publish from GitHub, or by hand |

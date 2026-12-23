@@ -57,7 +57,7 @@ It adds `buildTest.yml` to `.github/workflows`, `.azuredevops/pipelines`, or bot
 
 That's all. It starts when a **Build and Release** run finishes successfully, and reads your repository's own GitHub Packages feed with the built-in token, so it needs no secrets.
 
-> **After a release the [Release Handover](./release-handover.md) started, check it ran.** A Build and Release run the handover started may not start Build Test, which is [a known gap](./release-handover.md#a-known-gap-the-workflows-after-the-release). If it hasn't run, start it by hand from the Actions tab. The release itself was still tested, by Build and Release's test job.
+> **After a release the [Release Handover](./release-handover.md) started, Build and Release starts Build Test itself.** GitHub doesn't start one workflow when a run its own token started finishes, so Build and Release does it as a last step, and says so in its run summary. See [the workflows after the release](./release-handover.md#the-workflows-after-the-release).
 
 It tests exactly the version that run released. Build and Release leaves a small file, `release.json`, as an artifact, and Build Test reads it from the run that started it, installs that version, and checks the installed `.psd1` and `.psm1` against the hashes in the file. Before 1.6 it tested the newest version on the feed, which could be another release when two runs finished close together. Started by hand, it still tests the newest.
 
