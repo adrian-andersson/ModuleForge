@@ -8,16 +8,20 @@ nav_order: 5
 
 Your Pester tests load your functions straight from `source/`. That is the right way to unit test, but it can't see what the build changes: the manifest's export lists, the compiled `.psm1`, and how the package installs. A function can pass every unit test and still be missing from the published module.
 
-The tests in your project's `buildTest` folder close that gap. They run against the built module, installed as a user would install it. From ModuleForge 1.6 they run at two points:
+The tests in your project's `buildTest` folder close that gap. They run against the built module, installed as a user would install it.
 
-| When | Where | Tests | On by default |
-| --- | --- | --- | --- |
-| **Before the release** | Build and Release's **test** job | The finished package, from a local repository holding only that package | Yes. Nothing to enable |
-| **After the release** | The **Build Test** workflow | The version just published, installed by name from your real package feed | No. This page shows how to enable it |
+**From ModuleForge 1.6, Build and Release runs them itself.** Its **test** job installs the finished package from a local repository holding only that package, and runs every test in `buildTest/` against it. A package that fails is never tagged or published. There's nothing to enable: a project with 1.6's Build and Release has it, on GitHub and Azure DevOps.
 
-The first means a package that fails its build tests is never tagged or published. The second proves the published package arrived on your feed and installs from it, and checks the installed files against the hashes the release recorded.
+**For more testing, after the release, you turn on the Build Test workflow yourself.** It's optional and off until you enable it. It installs the version just published, by name, from your real package feed, so it proves the package arrived there and installs from it, and it checks the installed files against the hashes the release recorded.
 
-Most projects want both. If you only have time for one thing, you already have the first: update your workflows to 1.6, and it's there.
+| | Build and Release's test job | The Build Test workflow |
+| --- | --- | --- |
+| **When** | Before anything is tagged or released | After the release |
+| **Tests** | The finished package, from a local repository | The published version, from your package feed |
+| **If it fails** | Nothing is released | The release is already out. Its notes say the test failed |
+| **To get it** | Nothing. It's part of Build and Release | Enable it, as [below](#enable-the-build-test-workflow) |
+
+The first is the one that protects a release. The second is worth adding when the feed matters as much as the package: a private feed with its own permissions, or a module other pipelines install straight after a release.
 
 ---
 
@@ -51,7 +55,9 @@ It adds `buildTest.yml` to `.github/workflows`, `.azuredevops/pipelines`, or bot
 1. Run `Add-MFProjectWorkflow -Name BuildTest`.
 2. Commit `buildTest.yml`, and merge it to `main`.
 
-That's all. It runs after every successful **Build and Release**, and reads your repository's own GitHub Packages feed with the built-in token, so it needs no secrets.
+That's all. It starts when a **Build and Release** run finishes successfully, and reads your repository's own GitHub Packages feed with the built-in token, so it needs no secrets.
+
+> **After a release the [Release Handover](./release-handover.md) started, check it ran.** A Build and Release run the handover started may not start Build Test, which is [a known gap](./release-handover.md#a-known-gap-the-workflows-after-the-release). If it hasn't run, start it by hand from the Actions tab. The release itself was still tested, by Build and Release's test job.
 
 It tests exactly the version that run released. Build and Release leaves a small file, `release.json`, as an artifact, and Build Test reads it from the run that started it, installs that version, and checks the installed `.psd1` and `.psm1` against the hashes in the file. Before 1.6 it tested the newest version on the feed, which could be another release when two runs finished close together. Started by hand, it still tests the newest.
 
@@ -64,7 +70,7 @@ If you renamed your Build and Release workflow, change the `workflows:` entry ne
 3. Make sure your Build and Release pipeline is named exactly **Build and Release**. Build Test finds it by name, in its `resources` section. If yours has another name or is in a folder, rename it, or change `source:` in `buildTest.yml` to match, including the folder, such as `'\MyModule\Build and Release'`.
 4. If your feed isn't named `psPackages`, change the `feed_name` default in `buildTest.yml`.
 
-It then runs after every successful Build and Release. It needs no branch policy, as it tests what was published, not a pull request.
+It then starts when a Build and Release run finishes successfully. It needs no branch policy, as it tests what was published, not a pull request.
 
 ---
 
