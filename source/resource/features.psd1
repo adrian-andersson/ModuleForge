@@ -46,6 +46,7 @@
     'Release.Checksum'                 = @{ Command = 'Test-MFReleaseChecksum' }
     'Release.Identity'                 = @{ Command = 'New-MFReleaseIdentity' }
     'Release.Sbom'                     = @{ Command = 'New-MFReleaseSbom' }
+    'Settings.Clear'                   = @{ Command = 'Update-MFProject'; Parameter = 'Clear' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Settings.AutoSignReleases'        = @{ Command = 'Update-MFProject'; Parameter = 'AutoSignReleases' }

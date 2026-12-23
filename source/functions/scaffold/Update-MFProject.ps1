@@ -11,11 +11,11 @@ function Update-MFProject
             
         ------------
         .EXAMPLE
-            Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -DefaultCommandPrefix "UpdMod" -PrivateData @{}
+            Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -PrivateData @{}
 
             #### DESCRIPTION
             This example demonstrates how to use the `Update-MFProject` function to update multiple parameters of an existing module project. 
-            It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+            It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
             #### OUTPUT
             The function will update the specified parameters in the module project configuration file.
@@ -53,6 +53,16 @@ function Update-MFProject
             The function will update limitReleasesToBranches in the module project configuration file.
 
         .EXAMPLE
+            Update-MFProject -Clear RequiredModules, IconUri
+
+            #### DESCRIPTION
+            Empties both settings, as they are in a project that never set them, so moduleForgeConfig.xml needn't be edited
+            by hand. The other settings stay as they are.
+
+            #### OUTPUT
+            The function will empty requiredModules and iconUri in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
             #### DESCRIPTION
@@ -64,6 +74,10 @@ function Update-MFProject
             
         .NOTES
             Author: Adrian Andersson
+
+            -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+            It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
+            prefix into each function's name instead, such as Get-ABCThing.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -192,11 +206,16 @@ function Update-MFProject
         [Parameter()]
         [String[]]$ExternalModuleDependencies,
         #If you are specifying a Default Command Prefix via your manifest, this will update that prefix
-        [Parameter()]
+        [Parameter(DontShow)]
         [String]$DefaultCommandPrefix,
         #If you have any additional Private Data you want to add to your module manifest, add it here. Must be a hashtable - it is forwarded directly to New-ModuleManifest, which requires a hashtable
         [Parameter()]
         [hashtable]$PrivateData,
+        #Settings to empty, as in a project that never set them, such as RequiredModules. The settings that are always on, off
+        #or a number aren't here: give those their value instead
+        [Parameter()]
+        [ValidateSet('CompanyName','ModuleTags','ProjectUri','IconUri','LicenseUri','RequiredModules','ExternalModuleDependencies','DefaultCommandPrefix','PrivateData','ChangeLogTypes','LimitReleasesToBranches','PesterAdditionalRunners','ProjectRulesMustPass')]
+        [string[]]$Clear,
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [Alias('path')]
@@ -231,6 +250,10 @@ function Update-MFProject
         }
 
         $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
+
+        #Set and cleared in one go is a mistake, and which was meant isn't clear
+        $both = @($Clear | Where-Object { $_ -and $PSBoundParameters.ContainsKey($_) })
+        if($both){ throw "Unable to both set and clear $($both -join ', '). Give a value, or -Clear, not both" }
         
 
     }
@@ -474,6 +497,8 @@ function Update-MFProject
             write-verbose "Updating Module PrivateData from: $($config.PrivateData|convertTo-json -depth 4)`n`n`t ->`n $($PrivateData|convertTo-json -depth 4)"
             $config.PrivateData = $PrivateData
         }
+
+        if($Clear){ Clear-MFProjectSetting -Config $config -Setting $Clear }
 
         write-verbose "Exporting config to: $configPath"
         if($PSCmdlet.ShouldProcess($configPath, 'Update ModuleForge project configuration'))
