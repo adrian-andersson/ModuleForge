@@ -45,7 +45,8 @@ If Semvers are identified, choose the latest
 If the latest version folder (As identified above) has a manifest, get the manifest name
 Case-Compare the manifest name with the folder name.
 If the name does not match, try and rename the folder
-On rename, sleep for 4 seconds, then proceed to other found locations and repeat if necessary
+If the rename fails, try it again up to 3 more times, waiting 1, 2 and then 4 seconds, as something else can hold the folder for a moment
+Then proceed to other found locations and repeat if necessary
 
 ------------
 

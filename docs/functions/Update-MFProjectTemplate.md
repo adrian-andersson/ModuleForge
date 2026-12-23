@@ -20,8 +20,8 @@ Brings the workflows, scripts and Project Rules ModuleForge gave a project up to
 ### All parameter sets
 
 ```
-Update-MFProjectTemplate [[-ModulePath] <string>] [[-ConfigFile] <string>] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+Update-MFProjectTemplate [[-ModulePath] <string>] [[-ConfigFile] <string>] [-WriteNew] [-WhatIf]
+ [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -34,8 +34,10 @@ This cmdlet has the following aliases,
 Updates each file Get-MFProjectTemplate reports, by its Status:
   Outdated     replaced with this ModuleForge's template, as it's unchanged from an earlier one
   Missing      added
-  Customised   left as it is, with this ModuleForge's template written beside it as a .new file, such as
-               buildandrelease.yml.new, to compare and bring across what you need.
+  Customised   kept as it is, as it's yours.
+With -WriteNew, this ModuleForge's template is written beside
+               it as a .new file, such as buildandrelease.yml.new, to compare and bring across what you
+               need.
 Then delete the .new file
   Leftover     a .example file from an earlier ModuleForge, left alone with a warning saying whether to
                delete it, or turn its workflow on with Add-MFProjectWorkflow
@@ -68,23 +70,35 @@ What an update would change, without changing anything.
 
 #### OUTPUT
 What if: Performing the operation "Update to ModuleForge's template" on target ".github/workflows/pesterTest.yml".
-What if: Performing the operation "Write ModuleForge's template beside it, as a .new file" on target ".github/workflows/buildandrelease.yml".
+What if: Performing the operation "Add ModuleForge's template" on target "scripts/Get-MFTestDependency.ps1".
 
 ### EXAMPLE 2
 
 Update-MFProjectTemplate
 
 #### DESCRIPTION
-Updates the project in the current folder.
+Updates the project in the current folder, keeping the workflow that has your changes as it is.
 
 #### OUTPUT
-WARNING: .github/workflows/buildandrelease.yml has your changes, so ModuleForge's template is beside it as buildandrelease.yml.new.
+Path                                    Action  Was
+----                                    ------  ---
+.github/workflows/buildandrelease.yml   Kept    Customised
+.github/workflows/pesterTest.yml        Updated Outdated (1.5.2)
+scripts/Get-MFTestDependency.ps1        Added   Missing
 
-Path                                    Action
-----                                    ------
-.github/workflows/buildandrelease.yml   WroteNew
-.github/workflows/pesterTest.yml        Updated
-scripts/Get-MFTestDependency.ps1        Added
+### EXAMPLE 3
+
+Update-MFProjectTemplate -WriteNew
+
+#### DESCRIPTION
+Also writes ModuleForge's template beside each file that has your changes, to compare with yours.
+Bring
+across what you need, then delete the .new files.
+
+#### OUTPUT
+Path                                    Action         Was
+----                                    ------         ---
+.github/workflows/buildandrelease.yml   WroteNewBeside Customised
 
 ## PARAMETERS
 
@@ -164,6 +178,27 @@ DefaultValue: ''
 SupportsWildcards: false
 Aliases:
 - wi
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -WriteNew
+
+Write ModuleForge's template beside each file that has your changes, as a .new file, to compare
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
 ParameterSets:
 - Name: (All)
   Position: Named
