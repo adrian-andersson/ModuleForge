@@ -28,6 +28,17 @@ Describe 'Save-MFProjectConfig' {
         $config.changeLogTypes.perf | Should -Be 'Performance'
     }
 
+    It 'Should save settings it read as the plain object they were, with every value' {
+        $path = Join-Path $TestDrive 'plain.xml'
+        Save-MFProjectConfig -Path $path -Config ([PSCustomObject]@{ moduleName = 'Plain'; minimumPsVersion = [version]'7.2'; tags = @('one'); changeLogTypes = @{ ci = $true } })
+        Save-MFProjectConfig -Path $path -Config (Read-MFProjectConfig -Path $path)
+        (Get-Content -LiteralPath $path -Raw).Contains('Deserialized.System.Management.Automation.PSCustomObject') | Should -BeFalse
+        $config = Read-MFProjectConfig -Path $path
+        $config.minimumPsVersion | Should -BeOfType [version]
+        $config.changeLogTypes.ci | Should -BeTrue
+        $config.tags | Should -Be 'one'
+    }
+
     It 'Should replace an existing file' {
         $path = Join-Path $TestDrive 'replaced.xml'
         Save-MFProjectConfig -Path $path -Config ([PSCustomObject]@{ moduleName = 'Before' })
