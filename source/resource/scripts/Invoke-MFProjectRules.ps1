@@ -362,6 +362,13 @@ function New-MFReport
         ''
         '_This comment was generated automatically by the CI pipeline._'
     ) -join "`n"
+    #Said wherever SecretsScan ran, clean or not, so a clean result isn't read as the repository having no secrets: the
+    #rules read the module's PowerShell code, not its resources, data files, tests, workflows or history
+    $secretsScope = if($RuleSet.Name -contains 'SecretsScan')
+    {
+        "_⚠️ Warning: SecretsScan only covers the module's PowerShell code. Use a second secret scanner for the whole repository._"
+        ''
+    }
 
     if(!($RuleSet.Where{$_.Status -ne 'Clean'}))
     {
@@ -374,6 +381,7 @@ function New-MFReport
             ''
             #Such as Compatibility with nothing to check, so clean isn't read as checked
             $RuleSet.Where{ $_.Detail }.ForEach{ "_$($_.Name): $(ConvertTo-MFTableCell $_.Detail)._"; '' }
+            $secretsScope
             $footer
             ''
         ) -join "`n"
@@ -421,6 +429,7 @@ function New-MFReport
         ''
         "_Up to $Top items per table. See the workflow output for line numbers._"
         ''
+        $secretsScope
         $footer
         ''
     ) -join "`n"

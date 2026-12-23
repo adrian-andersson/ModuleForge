@@ -32,7 +32,9 @@ function Add-MFProjectRules
               - SecretsScan     Custom rules that flag secrets in the code: tokens and API keys, such as GitHub, AWS,
                                 Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
                                 strings, as Errors, and literal values given to something named like a password,
-                                secret or token, as Warnings. Findings describe a secret without showing it
+                                secret or token, as Warnings. Findings describe a secret without showing it. It
+                                reads only the module's PowerShell code, so use a second secret scanner for the
+                                whole repository
               - Suppressions    A custom rule that warns when a suppressed rule doesn't say why: a SuppressMessage
                                 attribute with no Justification, an empty one, or one such as 'TODO' or 'n/a'
               - Placeholders    Custom rules that flag unfinished work: a throw saying it isn't implemented, a

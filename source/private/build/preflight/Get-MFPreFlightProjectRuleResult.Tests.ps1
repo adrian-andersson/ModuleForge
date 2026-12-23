@@ -96,6 +96,16 @@ Describe 'Get-MFPreFlightProjectRuleResult' {
         (Get-MFPreFlightProjectRuleResult -Context (& $newContext)).Summary | Should -BeLike "*. Fails the check, as projectRulesMustPass names SecretsScan, which didn't run"
     }
 
+    It 'Should say what SecretsScan covers whenever it ran, even when it''s clean' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $true; Scoped = $false; Files = 0; RuleSets = @(
+            [PSCustomObject]@{ Name = 'Pitfalls'; Status = 'Clean'; Findings = 0; All = @() }
+            [PSCustomObject]@{ Name = 'SecretsScan'; Status = 'Clean'; Findings = 0; All = @() }
+        ) } }
+        $result = Get-MFPreFlightProjectRuleResult -Context (& $newContext)
+        $result.Status | Should -Be 'Passed'
+        $result.Summary | Should -Be "Pitfalls Clean, SecretsScan Clean. SecretsScan only covers the module's PowerShell code: use a second secret scanner for the whole repository"
+    }
+
     It 'Should skip when the project has no rule sets' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ HasRuleSets = $false } }
         (Get-MFPreFlightProjectRuleResult -Context (& $newContext)).Summary | Should -Be 'The project has no Project Rules. Add-MFProjectRules adds them'
