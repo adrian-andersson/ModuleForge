@@ -373,7 +373,8 @@ Describe 'New-MFProject trims a trailing path separator' {
     It 'Should start with the coverage runner on Linux, no other runners, and every check able to fail' {
         $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
         $saved.pesterCoverageRunner | Should -Be 'Linux'
-        $saved.pesterAdditionalRunners | Should -BeNullOrEmpty
+        #Counted, as an empty object where the list should be passes BeNullOrEmpty, and the workflows read one as a name
+        @($saved.pesterAdditionalRunners).Count | Should -Be 0
         $saved.PSObject.Properties.Name | Should -Contain 'pesterAdditionalRunners'
         $saved.pesterCoverageTestsMustPass | Should -BeTrue
         $saved.pesterAdditionalMustPass | Should -BeTrue
@@ -383,7 +384,7 @@ Describe 'New-MFProject trims a trailing path separator' {
         $saved.fileCoverageMustPass | Should -BeTrue
         $saved.noFilesWithZeroCoverage | Should -BeFalse
         $saved.lintMustPass | Should -BeFalse
-        $saved.projectRulesMustPass | Should -BeNullOrEmpty
+        @($saved.projectRulesMustPass).Count | Should -Be 0
     }
     It 'Should let any branch release by default' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty

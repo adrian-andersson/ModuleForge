@@ -65,8 +65,9 @@ function Get-MFCheckSetting
         [PSCustomObject][ordered]@{
             #The runner that measures coverage and posts the Pester comment: Linux, Windows or None
             PesterCoverageRunner        = "$(& $setting 'pesterCoverageRunner' 'Linux')"
-            #The other runners the tests run on, without coverage
-            PesterAdditionalRunners     = @(& $setting 'pesterAdditionalRunners' $null | Where-Object { $_ } | ForEach-Object { "$_" })
+            #The other runners the tests run on, without coverage. Both lists are filtered as text, as 1.6.0 saved an empty
+            #list as an empty object
+            PesterAdditionalRunners     = @(& $setting 'pesterAdditionalRunners' $null | Where-Object { "$_" } | ForEach-Object { "$_" })
             PesterCoverageTestsMustPass = [bool](& $setting 'pesterCoverageTestsMustPass' $true)
             PesterAdditionalMustPass    = [bool](& $setting 'pesterAdditionalMustPass' $true)
             CoverageTarget              = [int](& $setting 'coverageTarget' 75)
@@ -77,7 +78,7 @@ function Get-MFCheckSetting
             #Whether lint findings fail the lint check
             LintMustPass                = [bool](& $setting 'lintMustPass' $false)
             #The Project Rules sets whose findings fail the Project Rules check. The rest are advisory
-            ProjectRulesMustPass        = @(& $setting 'projectRulesMustPass' $null | Where-Object { $_ } | ForEach-Object { "$_" })
+            ProjectRulesMustPass        = @(& $setting 'projectRulesMustPass' $null | Where-Object { "$_" } | ForEach-Object { "$_" })
             #Whether any of them is set, rather than all missing
             Set                         = [bool]@($settings.Where({ $names -contains $_ })).Count
         }

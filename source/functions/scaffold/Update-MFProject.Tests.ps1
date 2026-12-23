@@ -185,9 +185,11 @@ Describe 'Update-MFProject' {
         $saved = Import-Clixml -Path $moduleConfig
         $saved.pesterAdditionalRunners | Should -Be 'Windows'
         $saved.coverageTarget | Should -Be 90
-        Update-MFProject -PesterAdditionalRunners @()
+        Update-MFProject -PesterAdditionalRunners @() -ProjectRulesMustPass @()
         $saved = Import-Clixml -Path $moduleConfig
-        $saved.pesterAdditionalRunners | Should -BeNullOrEmpty
+        #Counted, as an empty object where the list should be passes BeNullOrEmpty, and the workflows read one as a name
+        @($saved.pesterAdditionalRunners).Count | Should -Be 0
+        @($saved.projectRulesMustPass).Count | Should -Be 0
         $saved.PSObject.Properties.Name | Should -Contain 'pesterAdditionalRunners'
     }
 

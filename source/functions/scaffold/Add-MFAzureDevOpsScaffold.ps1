@@ -11,12 +11,11 @@ function Add-MFAzureDevOpsScaffold
             It will create Azure DevOps pipeline files for Pester testing, linting and Build and Release. Optional
             pipelines, such as Build Test, which installs the published module and checks it exports what source/functions
             or source/public declares, are turned on by name with Add-MFProjectWorkflow.
-            A project's first scaffold adds one of them, the Release Handover, which is still being tested on Azure
-            DevOps: it runs Build and Release when a pull request merges, only if someone with Contribute asked for that
-            on the pull request. It does nothing until it has a pipeline, a build validation and two permissions, which
-            its header lists. To go without it, create no pipeline for it, or delete
-            .azuredevops/pipelines/releaseHandover.yml. A project that already has Build and Release is left as it is,
-            so running this again doesn't add it.
+            A project's first scaffold adds one of them, the Release Handover: it runs Build and Release when a pull
+            request merges, only if someone with Contribute asked for that on the pull request. It does nothing until it
+            has a pipeline, a build validation and two permissions, which its header lists. To go without it, create no
+            pipeline for it, or delete .azuredevops/pipelines/releaseHandover.yml. A project that already has
+            Build and Release is left as it is, so running this again doesn't add it.
             It will create 1 Pull Request template.
             It will also add any missing project scripts, as some pipeline templates call them, and the buildTest folder.
 
@@ -176,7 +175,7 @@ function Add-MFAzureDevOpsScaffold
         $warning = "We've added the pipeline YAML files to your repo, however Azure DevOps will not automatically create the pipelines.`n`nYou will need to create the pipelines manually and point them to the provided YAML files.`n`nSee https://learn.microsoft.com/en-us/azure/devops/pipelines/create-first-pipeline or `nhttps://adrian-andersson.github.io/ModuleForge/ for guidance, examples and tutorials.`n`nTurn on optional pipelines, such as Build Test, with Add-MFProjectWorkflow. Get-MFProjectTemplate shows whether these files are up to date, and Update-MFProjectTemplate updates them"
         if($handoverOn)
         {
-            $warning = "$warning`n`nThe Release Handover pipeline, releaseHandover.yml, is there too, and is still being tested on Azure DevOps. It does nothing until it has a pipeline. Its header lists what else it needs: a build validation set to Optional on the default branch, and Queue builds and Edit queue build configuration set to Allow for the build service on Build and Release. To go without it, create no pipeline for it, or delete the file"
+            $warning = "$warning`n`nThe Release Handover pipeline, releaseHandover.yml, is there too. It runs Build and Release when a pull request merges, only if someone with Contribute asked for that on the pull request. It does nothing until it has a pipeline. Its header lists what else it needs: a build validation set to Optional on the default branch, and Queue builds and Edit queue build configuration set to Allow for the build service on Build and Release. To go without it, create no pipeline for it, or delete the file"
         }
         Write-Warning $warning
 

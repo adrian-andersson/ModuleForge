@@ -32,6 +32,11 @@ Describe 'Check Clean Environment' {
 }
 
 Describe 'Get-MFCheckSetting' {
+    It 'Should read the empty object ModuleForge 1.6.0 saved for an empty list as no names' {
+        $settings = Get-MFCheckSetting -ModulePath (& $newProject 'emptyObject' -Config @{ pesterAdditionalRunners = [PSCustomObject]@{}; projectRulesMustPass = [PSCustomObject]@{} })
+        @($settings.PesterAdditionalRunners).Count | Should -Be 0
+        @($settings.ProjectRulesMustPass).Count | Should -Be 0
+    }
     It 'Should give what the Pester templates did before the settings, for a config without them: Ubuntu only, with coverage advisory' {
         $settings = Get-MFCheckSetting -ModulePath (& $newProject 'github' -Files '.github/workflows/pesterTest.yml')
         $settings.PesterCoverageRunner | Should -Be 'Linux'
