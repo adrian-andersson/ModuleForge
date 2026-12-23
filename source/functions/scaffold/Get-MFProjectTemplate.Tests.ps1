@@ -11,6 +11,7 @@ BeforeAll{
         'Read-MFProjectConfig.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
         'Get-MFChangeLogPrefix.ps1'
@@ -241,8 +242,59 @@ Describe 'Get-MFProjectTemplate leftover .example files' {
         @($results.Where({ $_.Status -eq 'Leftover' })).Count | Should -Be 3
     }
 
-    It 'Should give every row a Note, empty unless it''s a leftover' {
+    It 'Should give every row a Note, empty when there''s nothing to do' {
         @($results | Where-Object { $_.PSObject.Properties.Name -notcontains 'Note' }).Count | Should -Be 0
         (& $statusOf $results '.github/workflows/pesterTest.yml').Note | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Get-MFProjectTemplate and a changed workflow that predates a setting' {
+    BeforeAll{
+        #Templates that read settings, as the real ones do
+        $mockPsScriptRoot = New-MFTemplateFixture -Root (Join-Path $TestDrive 'mf-settings')
+        $pesterTemplate = "name: pester v3`nrun: |`n  & `$flag 'coverageMustPass'`n  `$config.coverageTarget`n"
+        [IO.File]::WriteAllText((Join-Path $mockPsScriptRoot 'resource/github/workflows/pesterTest.yml'), $pesterTemplate)
+        [IO.File]::WriteAllText((Join-Path $mockPsScriptRoot 'resource/scripts/Invoke-MFPester.ps1'), "#pester script v3 `$config.coverageMustPass`n")
+
+        $newProject = {
+            param([string]$Name, [hashtable]$Config, [string]$Workflow)
+            $path = New-MFTemplateProject -Root $TestDrive -Name $Name -Files @{
+                '.github/workflows/pesterTest.yml' = $Workflow
+                'scripts/Invoke-MFPester.ps1'      = '#my own runner'
+            }
+            $Config | Export-Clixml -LiteralPath (Join-Path $path 'moduleForgeConfig.xml')
+            $path
+        }
+        $ownWorkflow = "name: my pester`nrun: |`n  `$config.coverageTarget`n"
+    }
+
+    It 'Should name a setting the project sets, that the template reads and its own workflow doesn''t' {
+        $project = & $newProject 'unread' @{ moduleName = 'x'; coverageMustPass = $true; coverageTarget = 80 } $ownWorkflow
+        $row = & $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml'
+        $row.Status | Should -Be 'Customised'
+        $row.Note | Should -BeLike "Doesn't read coverageMustPass, which this project sets and ModuleForge's template reads, so it does nothing here.*Update-MFProjectTemplate -WriteNew*"
+        $row.Note | Should -Not -BeLike '*coverageTarget*'
+    }
+
+    It 'Should have no Note when the project hasn''t set it' -ForEach @(
+        @{ Name = 'unset'; Config = @{ moduleName = 'x'; coverageTarget = 80 } }
+        @{ Name = 'emptied'; Config = @{ moduleName = 'x'; coverageMustPass = @() } }
+    ) {
+        $project = & $newProject $Name $Config $ownWorkflow
+        $row = & $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml'
+        $row.Status | Should -Be 'Customised'
+        $row.Note | Should -BeNullOrEmpty
+    }
+
+    It 'Should have no Note when its own workflow reads the setting' {
+        $project = & $newProject 'reads' @{ moduleName = 'x'; coverageMustPass = $true } "$ownWorkflow  & `$flag 'coverageMustPass'`n"
+        (& $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml').Note | Should -BeNullOrEmpty
+    }
+
+    It 'Should only check workflows, not a changed script' {
+        $project = & $newProject 'script' @{ moduleName = 'x'; coverageMustPass = $true } $pesterTemplate
+        $row = & $statusOf @(Get-MFProjectTemplate -ModulePath $project) 'scripts/Invoke-MFPester.ps1'
+        $row.Status | Should -Be 'Customised'
+        $row.Note | Should -BeNullOrEmpty
     }
 }

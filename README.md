@@ -2,7 +2,7 @@
 
 <img src="img/icon/ModuleForge-icon-256.png" alt="ModuleForge icon: a PowerShell prompt being forged on an anvil" width="112" align="right">
 
-[![PowerShell 7+](https://img.shields.io/badge/PowerShell-7%2B-blue?logo=powershell&logoColor=white)](https://github.com/PowerShell/PowerShell)
+[![PowerShell 7.6+](https://img.shields.io/badge/PowerShell-7.6%2B-blue?logo=powershell&logoColor=white)](https://github.com/PowerShell/PowerShell)
 [![Cross-Platform](https://img.shields.io/badge/Cross--Platform-Yes-brightgreen)](https://adrian-andersson.github.io/ModuleForge/)
 [![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-CI%2FCD-2088FF?logo=github-actions&logoColor=white)](https://github.com/features/actions)
 [![Azure DevOps](https://img.shields.io/badge/Azure%20DevOps-Pipelines-0078D7?logo=azuredevops&logoColor=white)](https://azure.microsoft.com/en-us/products/devops)
@@ -38,8 +38,8 @@ Spin up a standardised, ready-to-build module structure in seconds. No more blan
 Add production-grade pipelines with full feature parity across both platforms:
 
 - **Pester tests** are hard-fail -> broken code doesn't ship
-- **Code coverage** is soft-fail -> tracked without blocking releases
-- **PSScriptAnalyzer** runs in advisory mode -> keeping your code clean without the noise
+- **Code coverage** below 75%, in total or in any one file, fails the check in a new project -> the targets, and whether they fail, are settings
+- **PSScriptAnalyzer** runs in advisory mode by default -> keeping your code clean without the noise, until you choose to make findings fail
 - **Auto-generated PR comments** surface lint and test results directly in your review workflow
 
 ![PR Comments](/img/moduleForge_pr_comments.png)
@@ -97,7 +97,7 @@ ModuleForge was built around a clear set of principles:
 | **Cross-platform** | Fully OS agnostic; Windows, macOS, Linux |
 | **Semantic versioning** | Easy pre-release support and version incrementing |
 | **Orchestrator agnostic** | Works with GitHub Actions, Azure DevOps, or your own tooling |
-| **Modern stack** | PowerShell 7+, Pester, and PSResourceGet |
+| **Modern stack** | PowerShell 7.6+, Pester, and PSResourceGet |
 | **Scalable** | Handles simple scripts and complex multi-dependency modules alike |
 
 ## 🔍 Dependency Visualisation
@@ -141,13 +141,14 @@ flowchart TD
 
 ## Getting Started
 
-Install ModuleForge, scaffold a project, and wire up CI/CD in three commands:
+ModuleForge runs on PowerShell 7.6 or newer. Install it, then make the project and its CI/CD in one command, from the folder of a cloned, empty repository:
 
 ```powershell
-Install-PSResource -Name ModuleForge
-New-MFProject -ModuleName 'MyModule' -Description 'What my module does'
-Add-MFGithubScaffold   # or Add-MFAzureDevOpsScaffold
+Install-PSResource -Name Pester, PSScriptAnalyzer, ModuleForge
+New-MFProject -ModuleName 'MyModule' -Description 'What my module does' -Scaffold GitHub   # or -Scaffold AzureDevOps
 ```
+
+Add `-ProjectRules -AddConventions` for the ready-made rule sets and a conventions file for your team and AI assistants. `Add-MFGithubScaffold` and `Add-MFAzureDevOpsScaffold` add the workflows to a project that already exists.
 
 Commit the scaffold to your default branch and you have a module that builds, tests, and releases itself. Full tutorials, function reference, and examples are available in the **[ModuleForge documentation](https://adrian-andersson.github.io/ModuleForge/)**.
 

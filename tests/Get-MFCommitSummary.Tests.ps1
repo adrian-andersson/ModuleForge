@@ -137,6 +137,33 @@ Describe 'Get-MFCommitSummary.ps1' {
         $report.Contains('@someone') | Should -BeFalse
     }
 
+    It 'leaves a code span in the release notes preview as it was written' {
+        $root = New-SummaryRepo -Commit 'feat: takes `Get-Thing <name>`, and returns <int>'
+        (Get-Summary $root).Report.Contains('- takes `Get-Thing <name>`, and returns &lt;int&gt;') | Should -BeTrue
+    }
+
+    It 'previews each line as the release notes will write it, as ConvertTo-MFChangeLogMarkdown does' {
+        . (join-path -path $projectRoot -childPath 'source/private/versioning/ConvertFrom-MFCommitMessage.ps1')
+        . (join-path -path $projectRoot -childPath 'source/private/versioning/ConvertTo-MFChangeLogMarkdown.ps1')
+        $subjects = @(
+            'feat: returns List<string> to @someone'
+            'feat: keeps `Get-Thing <name> @splat` as typed, and <b>bold</b> as text'
+            'feat: a ```<b>``` run'
+            'feat: an escaped \`<i>\` tick'
+            'feat: a lone ` before <u>'
+            'feat(Get-Thing<T>): scoped, for @here'
+            'fix: `one` span <and> `another`'
+        )
+        $root = New-SummaryRepo -Commit $subjects
+        $preview = @((Get-Summary $root).Report -split "`r?`n" | Where-Object { $_ -match '^\s*- ' })
+        #git gives the newest first, which is the order the summary lists them in
+        $commits = @($subjects | ForEach-Object { [PSCustomObject]@{ Subject = $_; Body = '' } })
+        [array]::Reverse($commits)
+        $notes = @(ConvertTo-MFChangeLogMarkdown -Commit $commits -ChangeLogTypes @{ feat = 'New Features'; fix = 'Bug Fixes' } | Where-Object { $_ -match '^\s*- ' })
+        $notes.Count | Should -Be 8
+        $preview | Should -Be $notes
+    }
+
     It 'names at most -Top commits to check, and says how many more' {
         $root = New-SummaryRepo -Commit 'one', 'two', 'three'
         $report = (Get-Summary $root -Top 2).Report

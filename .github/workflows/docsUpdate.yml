@@ -15,6 +15,11 @@ on:
           - latest-release
           - latest-stable
           - latest-prerelease
+      run_id:
+        description: 'Set by Build and Release after a Release Handover: the run whose release to document. Leave empty to use release_selector'
+        required: false
+        default: ''
+        type: string
 
 # Three jobs, so DOCS_PAT and the write tokens never share a machine with the module's code:
 #   release       finds the release to document, and reports that the docs update has started. Runs no module code
@@ -48,14 +53,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_SELECTOR: ${{ inputs.release_selector }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
 
-          #Started by Build and Release: the release that run made, from its release.json, rather than the newest in the list,
-          #which can be another release when two runs are close together
-          if($env:EVENT_NAME -eq 'workflow_run')
+          #Started by Build and Release, by finishing or, after a Release Handover, with its run id: the release that run
+          #made, from its release.json, rather than the newest in the list, which can be another release when two runs are
+          #close together
+          if($env:RUN_ID)
           {
             $identityPath = if(Test-Path -LiteralPath ./source/resource/scripts/Get-MFReleaseIdentity.ps1){
               ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
@@ -74,7 +80,7 @@ jobs:
           }
 
           #Otherwise the newest release, prerelease or stable, or when run by hand, the one release_selector names
-          $releaseSelector = if($env:EVENT_NAME -eq 'workflow_dispatch'){ $env:RELEASE_SELECTOR }else{ 'latest-release' }
+          $releaseSelector = if($env:EVENT_NAME -eq 'workflow_dispatch' -and !$env:RUN_ID){ $env:RELEASE_SELECTOR }else{ 'latest-release' }
           write-verbose "Release selector: $releaseSelector"
 
           write-verbose 'Getting release list'
@@ -161,8 +167,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           tagName: ${{ needs.release.outputs.tag_name }}
-          EVENT_NAME: ${{ github.event_name }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
         run: |
           #Shortened version of Resolve-MFModuleCase from the ModuleForge source, to attempt to resolve
           #any case issues with the module folder after installation from GitHub Packages.
@@ -281,7 +286,7 @@ jobs:
           if($moduleFound)
           {
             write-verbose "Module found at: $($moduleFound.moduleBase)"
-            if($env:EVENT_NAME -eq 'workflow_run')
+            if($env:RUN_ID)
             {
               #The module installed is the release as it was released, checked before any of its code runs
               $identityPath = ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')

@@ -125,6 +125,8 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
         $summary = ($sets | ForEach-Object { if($_.Status -eq 'Findings'){ "$($_.Name) $($_.Findings)" }else{ "$($_.Name) $($_.Status)" } }) -join ', '
         if($blocking){ $summary += ". Fails the check, as projectRulesMustPass names $($blocking -join ', ')" }
         if($missing){ $summary += ". Fails the check, as projectRulesMustPass names $($missing -join ', '), which didn't run" }
-        & $newResult $step $status "$summary$scopeNote" $sets
+        #Said whenever SecretsScan ran, clean or not, so a clean result isn't read as the repository having no secrets
+        $secretsNote = if($sets.Name -contains 'SecretsScan'){ ". SecretsScan only covers the module's PowerShell code: use a second secret scanner for the whole repository" }
+        & $newResult $step $status "$summary$scopeNote$secretsNote" $sets
     }
 }

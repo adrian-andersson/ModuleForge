@@ -14,6 +14,8 @@ function ConvertTo-MFChangeLogMarkdown
               - Commits with no scope are listed as they are. Commits with a scope are listed under a bullet for the scope,
                 one sub-bullet each
               - Only the subject is shown. The body is only read for the lines above
+              - A subject's < and > are written as &lt; and &gt;, and an @ can't mention anyone, so it reads as it was typed
+                and adds no HTML. Text in a `code span` is left as it is
 
             With -Attribution, each commit's lowest bullet ends with who wrote it and the pull request it came in through,
             or its commit when there isn't one, linked when ProjectUri is a GitHub or Azure DevOps repository.
@@ -86,6 +88,17 @@ function ConvertTo-MFChangeLogMarkdown
             write-verbose "ProjectUri $ProjectUri isn't a GitHub or Azure DevOps repository address, so references won't be linked"
         }
 
+        #A commit's words are shown as text: they can't add HTML or mention anyone. Without this, GitHub drops what it reads
+        #as a tag, so 'returns List<string>' loses '<string>'. A code span is left as written, as Markdown shows what's in it
+        #as it is: one opened by a single backtick that nothing escapes, so text can't pass as a span Markdown doesn't see.
+        #scripts/Get-MFCommitSummary.ps1 escapes its release notes preview the same way, and a test checks the two agree
+        $escapeText = {
+            param([string]$Text)
+            (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object {
+                if($_ -match '^`[^`]+`$'){ $_ }else{ $_ -replace '<','&lt;' -replace '>','&gt;' -replace '@',"@$([char]0x200B)" }
+            }) -join ''
+        }
+
         $attributionFor = {
             param($item)
             #Plain text, as names can hold Markdown characters
@@ -132,7 +145,7 @@ function ConvertTo-MFChangeLogMarkdown
             [PSCustomObject]@{
                 Section = $section
                 Scope   = $scope
-                Text    = $message + $(if($Attribution){ & $attributionFor $item })
+                Text    = (& $escapeText $message) + $(if($Attribution){ & $attributionFor $item })
             }
         }
 
@@ -147,7 +160,7 @@ function ConvertTo-MFChangeLogMarkdown
             $inSection.Where{ !$_.Scope }.ForEach{ "- $($_.Text)" }
             foreach($scopeGroup in ($inSection.Where{ $_.Scope } | Group-Object -Property { $_.Scope.ToLowerInvariant() } | Sort-Object -Property Name))
             {
-                "- $($scopeGroup.Group[0].Scope)"
+                "- $(& $escapeText $scopeGroup.Group[0].Scope)"
                 $scopeGroup.Group.ForEach{ "  - $($_.Text)" }
             }
         }

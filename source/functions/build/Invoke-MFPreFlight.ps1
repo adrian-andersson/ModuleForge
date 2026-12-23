@@ -253,7 +253,7 @@ function Invoke-MFPreFlight
 $failedTestLines = {
     param($Run)
     $relative = { param($Path) if("$Path"){ [IO.Path]::GetRelativePath($PWD.ProviderPath, "$Path").Replace('\', '/') } }
-    $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual)\b' } | Select-Object -First 3) | ForEach-Object { $_.Trim() }) -join ' | ' } }
+    $errorText = { param($ErrorRecord) if($ErrorRecord){ $messageLines = @("$(@($ErrorRecord)[0].Exception.Message)" -split '\r?\n' | Where-Object { $_.Trim() }); @(@($messageLines | Select-Object -First 1) + @($messageLines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*(Expected|But was|Actual):' } | Select-Object -First 3) | ForEach-Object { $_.Trim() }) -join ' | ' } }
     foreach($test in $Run.Failed)
     {
         $message = & $errorText $test.ErrorRecord

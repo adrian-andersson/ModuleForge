@@ -153,6 +153,15 @@ Describe 'Get-ReleaseHandoverDecision' {
             $result.Notes | Should -Contain "Not counted: a $rocket from bob, on the release comment for an earlier commit, bbbbbbb"
         }
 
+        It 'Doesn''t read a comment that only quotes the marker, such as a commit summary, as the release comment' {
+            $quoting = [PSCustomObject]@{ Id = 2; Author = 'github-actions[bot]'; CreatedAt = $posted; Reactions = @(Get-TestReaction -Login 'alice')
+                Body = "### Commit Summary`n| abc1234 | chore: <!-- moduleforge:release-handover sha=$headSha --> |" }
+            $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($quoting); Permission = (Get-TestAccess @{ alice = 'write' }) }
+            $result.Release | Should -BeFalse
+            $result.Asked | Should -BeFalse
+            $lookups | Should -BeNullOrEmpty
+        }
+
         It 'Ignores a rocket added after the merge' {
             $comment = Get-TestReleaseComment -Reactions @(Get-TestReaction -Login 'alice' -At $after)
             $result = Get-Decision @{ PullRequest = (Get-TestPullRequest); Comments = @($comment); Permission = (Get-TestAccess @{ alice = 'write' }) }
@@ -377,11 +386,25 @@ Describe 'Release Handover workflow template' {
         $runBlocks = [regex]::Matches($template, '(?ms)^\s+run: \|\n(.*?)(?=^\s{0,6}- name:|^\s{2}[a-z]+:|\z)') | ForEach-Object { $_.Groups[1].Value }
     }
 
-    It 'Should be marked as beta, and say how to turn it on' {
-        $template | Should -Match '# BETA'
+    It 'Should say how to turn it on, and not call itself beta' {
         $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover'
         $template | Should -Match 'CODEOWNERS'
-        $template | Should -Match '_For commit ``\$short``\. Beta\._'
+        $template | Should -Match '_For commit ``\$short``\._'
+        $template | Should -Not -Match '(?i)\bbeta\b'
+    }
+
+    It 'Should only post the release comment on a pull request into a branch whose merge it acts on' {
+        $triggers = [regex]::Match($template, '(?ms)^on:\n(.*?)^jobs:').Groups[1].Value
+        $pullRequest = [regex]::Match($triggers, '(?ms)^  pull_request:\n(.*?)^  push:').Groups[1].Value
+        $push = $triggers.Substring($triggers.IndexOf('  push:'))
+        $branches = '(?m)^    branches: (\[[^\]]+\])'
+        [regex]::Match($pullRequest, $branches).Groups[1].Value | Should -Be '[main]'
+        [regex]::Match($pullRequest, $branches).Groups[1].Value | Should -Be ([regex]::Match($push, $branches).Groups[1].Value)
+    }
+
+    It 'Should only read a comment that starts with the marker as a release comment' {
+        [regex]::Matches($template, 'startswith\("<!-- moduleforge:release-handover"\)').Count | Should -Be 2
+        $template | Should -Not -Match 'contains\("<!-- moduleforge:release-handover'
     }
 
     It 'Should run on pull_request, never pull_request_target' {
@@ -454,13 +477,12 @@ Describe 'Release Handover Azure DevOps pipeline template' {
         }
     }
 
-    It 'Should be marked as testing, at your own risk, and say what isn''t tested, how to turn it on and set it up' {
-        $template | Should -Match '# TESTING: USE AT YOUR OWN RISK'
-        $template | Should -Match 'Not yet tested:'
+    It 'Should say how to turn it on and set it up, and not call itself testing' {
         $template | Should -Match 'Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps'
         $template | Should -Match 'build validation'
         $template | Should -Match 'Queue builds and Edit\s+#?\s*queue build configuration to Allow'
-        $template | Should -Match '_For commit ``\$short``\. Testing: use at your own risk\._'
+        $template | Should -Match '_For commit ``\$short``\._'
+        $template | Should -Not -Match '(?i)use at your own risk'
     }
 
     It 'Should have prepare, decide and start, each with a script that parses' {

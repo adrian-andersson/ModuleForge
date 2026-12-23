@@ -12,7 +12,10 @@
                       .skip.ps1 or .test.ps1 name, or listed in that folder's .mfignore. *.Tests.ps1 files are tests, as
                       expected, so they're not listed
           Untested    built files with no <Name>.Tests.ps1 anywhere in source or tests. Coverage then shows how well the
-                      ones with tests are covered
+                      ones with tests are covered. A file tested in another file's test, such as a function only ever
+                      tested with its pair, says so with a suppression for MFAuditUntested whose Justification names
+                      that test file, and isn't listed. It's listed again, saying why, if that test file isn't there or
+                      no longer mentions it
           Uncalled    private functions nothing calls as a command: not another built file, and not their own file outside
                       the function, such as a call at its end that runs when the module is imported. One whose name
                       appears elsewhere, but not as a command, such as in a string, may be called by a name built at
@@ -43,6 +46,12 @@
         (.\scripts\Invoke-MFModuleAudit.ps1 -Check Uncalled).Checks.Findings
 
         Lists the private functions nothing calls, with why each is listed.
+
+    .EXAMPLE
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditUntested', '', Justification = 'Tested with its pair, in Remove-Thing.Tests.ps1')]
+
+        Put above a function's param block, in a file with no test of its own name, this tells the Untested check which
+        test file tests it. The check then leaves the file out, while Remove-Thing.Tests.ps1 is there and names it.
 
     .OUTPUTS
         [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize)
@@ -147,6 +156,29 @@ $findTests = {
     }
     $cache.Tests
 }
+#A file with no test of its own name can say which test file tests it, such as a function only ever tested with its
+#pair: a SuppressMessageAttribute for MFAuditUntested whose Justification names that test file. The claim is checked, so
+#it can't outlive the test: the file named must be in source or tests, and must name what it's said to test
+$testedElsewhere = {
+    param([IO.FileInfo]$File, $Tests)
+    $tokens = $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseFile($File.FullName, [ref]$tokens, [ref]$errors)
+    $attribute = $ast.FindAll({
+        $args[0] -is [Management.Automation.Language.AttributeAst] -and
+        $args[0].TypeName.Name -match '^(System\.)?(Diagnostics\.CodeAnalysis\.)?SuppressMessage(Attribute)?$' -and
+        $args[0].PositionalArguments.Count -gt 0 -and
+        $args[0].PositionalArguments[0] -is [Management.Automation.Language.StringConstantExpressionAst] -and
+        $args[0].PositionalArguments[0].Value -eq 'MFAuditUntested'
+    }, $true) | Select-Object -First 1
+    if(!$attribute){ return [PSCustomObject]@{ Claimed = $false; Problem = $null } }
+    $justification = @($attribute.NamedArguments.Where({ $_.ArgumentName -eq 'Justification' -and $_.Argument -is [Management.Automation.Language.StringConstantExpressionAst] }))[0].Argument.Value
+    $named = [regex]::Match("$justification", '[\w.-]+\.Tests\.ps1', 'IgnoreCase')
+    $testPath = $null
+    $problem = if(!$named.Success){ 'Its MFAuditUntested suppression must name the .Tests.ps1 file that tests it, in its Justification' }
+               elseif(!$Tests.TryGetValue(($named.Value -ireplace '\.tests\.ps1$'), [ref]$testPath)){ "Its MFAuditUntested suppression names $($named.Value), which isn't in source or tests" }
+               elseif([IO.File]::ReadAllText($testPath).IndexOf($File.BaseName, [StringComparison]::OrdinalIgnoreCase) -lt 0){ "Its MFAuditUntested suppression names $($named.Value), which doesn't mention $($File.BaseName)" }
+    [PSCustomObject]@{ Claimed = $true; Problem = $problem }
+}
 #Lines holding code: any token but a comment, so blank lines, comments and help don't count
 $codeLines = {
     param([string]$Path)
@@ -199,10 +231,14 @@ $checks = foreach($name in $Check)
             $tests = & $findTests
             foreach($item in $built)
             {
-                if(!$tests.ContainsKey($item.File.BaseName))
+                if($tests.ContainsKey($item.File.BaseName)){ continue }
+                $elsewhere = & $testedElsewhere $item.File $tests
+                if($elsewhere.Claimed -and !$elsewhere.Problem)
                 {
-                    & $newFinding (& $relative $item.File.FullName) $item.File.BaseName "No $($item.File.BaseName).Tests.ps1 in source or tests"
+                    Write-Verbose "$($item.File.BaseName) is tested in another file's test, as its MFAuditUntested suppression says"
+                    continue
                 }
+                & $newFinding (& $relative $item.File.FullName) $item.File.BaseName "No $($item.File.BaseName).Tests.ps1 in source or tests$(if($elsewhere.Problem){ ". $($elsewhere.Problem)" })"
             }
         }
         'TestSize' {

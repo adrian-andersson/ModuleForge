@@ -62,7 +62,8 @@ It installs what `BuildDependencies.psd1` pins: ModuleForge, Pester, PSScriptAna
 | `PSScriptAnalyzer/` | Project Rules: this project's own lint rules |
 | `build/` | Build output. **Don't edit it, don't commit it** |
 | `moduleForgeConfig.xml` | The project's settings. Change them with `Update-MFProject`, not by hand |
-| `BuildDependencies.psd1` | The versions CI installs. Change a pin on purpose, in its own pull request |
+| `BuildDependencies.psd1` | The versions CI installs, and the repository each comes from. Change a pin on purpose, in its own pull request |
+| `BuildRepositories.psd1` | Where a build may take modules from: the repository policy, and the project's own feeds. A project without one builds as it always has, with PSGallery allowed |
 
 ### Dependencies and the manifest
 
@@ -71,8 +72,15 @@ It installs what `BuildDependencies.psd1` pins: ModuleForge, Pester, PSScriptAna
 To depend on another module:
 
 1. **Add it to the manifest's `RequiredModules`**, with `Update-MFProject -RequiredModules`, a module name or `@{ ModuleName = 'Other'; ModuleVersion = '1.2.0' }`. Installing this module then installs it too.
-2. **Pin it in `BuildDependencies.psd1`**, so CI and `./scripts/Install-MFBuildDependencies.ps1` install the same version.
+2. **Pin it in `BuildDependencies.psd1`**, with the repository it comes from, so every build and `./scripts/Install-MFBuildDependencies.ps1` use the same version from the same place.
 3. **For unit tests, mock its commands**, so tests don't need it. If they must call it for real, `Update-MFProject -TestDependencies All` has the Pester workflow install everything in `BuildDependencies.psd1`. Tests that need it working for real belong in `buildTest/`.
+
+What a release does with them:
+
+- **Build and Release saves them into a folder made for the run**, at the pinned version and from the repository the entry names, so nothing already on the runner can stand in for one. It stops, naming the module, if one came from somewhere else.
+- **The released manifest records what the module was built and tested with:** each dependency and build tool, with its version, repository and hashes, under `PrivateData.ModuleForge`. The build writes it, so there's nothing to keep up to date. See [What a Module Was Built With](https://adrian-andersson.github.io/ModuleForge/Concepts/DependencyRecord.html).
+- **`BuildRepositories.psd1` sets the repository policy:** `Default`, where anything may come from PSGallery, or `SemiStrict` or `Strict`, for a project that must build only from feeds it names. See [Where Builds Take Modules From](https://adrian-andersson.github.io/ModuleForge/Concepts/RepositoryPolicy.html).
+- **Locally, `Install-MFProjectDependency` does the same:** it saves what the project pins, checks where each module came from, and puts them first on the session's `PSModulePath`, so tests and the build test import those, not whatever else is installed.
 
 ---
 
@@ -98,7 +106,7 @@ $template = Get-Content -Path (Join-Path $resourceFolder 'welcome.txt') -Raw
 
 `$PSScriptRoot` is the module's folder once it's built. A test sets `$mockPsScriptRoot` to the `source` folder instead.
 
-> **Resources aren't scanned for secrets.** Lint and Project Rules, SecretsScan included, only read the `.ps1` files in `source/`'s code folders, never `source/resource/` or `source/bin/`, which are copied into the module, and published, as they are. Never put a token, key, password or connection string in a resource file: read it at runtime, from an environment variable or a secret store.
+> **Resources aren't scanned for secrets.** Lint and Project Rules, SecretsScan included, only read the `.ps1` files in `source/`'s code folders, never `source/resource/` or `source/bin/`, which are copied into the module, and published, as they are. Never put a token, key, password or connection string in a resource file: read it at runtime, from an environment variable or a secret store. SecretsScan is an added check on the module's PowerShell code, not a replacement for a secret scanner that covers the whole repository, such as the one GitHub or Azure DevOps offers. Use both.
 
 ---
 
@@ -133,20 +141,28 @@ These aren't worth a test, as each re-states the code or tests something else. T
 - **The mocks:** an assertion only on what a mocked command returns, so the function never really runs.
 - **PowerShell itself**, such as that a cmdlet does what its help says.
 
+A function tested in another function's test file, such as one only ever tested with its pair, says so above its `param` block, naming that test file: `[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditUntested', '', Justification = 'Tested with its pair, in Remove-Thing.Tests.ps1')]`. The Audit then doesn't list it as having no test, for as long as that test file is there and names it.
+
 Coverage shows which code no test runs, not whether the tests are good, so don't add tests only to raise the number. A test many times longer than its function is often doing one of the things above: `Invoke-MFPreFlight`'s Audit and the Pester comment list one as a hint.
 
 ### Testing on more platforms
 
-The Pester workflow tests each pull request on Ubuntu, with PowerShell 7. `pesterTest.yml` has an optional Windows and macOS job, commented out, and a module whose **Runs on** is lower than 7 needs a job on that version too: see the [FAQ](https://adrian-andersson.github.io/ModuleForge/faq.html#cicd-and-runners). A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` keeps it as it is, and `-WriteNew` writes ModuleForge's next version beside it, as a `.new` file, to compare.
+**Which runners test a pull request is a setting**, shown in the [Project facts](#project-facts) as **Pester runs on**. One runner runs every test and measures coverage, Linux unless the project says otherwise. The tests can run on others as well, without coverage: `Update-MFProject -PesterAdditionalRunners Windows, macOS`. Without a **Pester runs on** row, the project hasn't set them, and the tests run on Linux only.
 
-**In this project, aim for at least 75% code coverage**, as `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report it, and for every new or changed function to be covered. *Change the figure to suit the project.* Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there.
+A module whose **Runs on** is lower than 7 needs a job on that version too, added to the workflow by hand: see the [FAQ](https://adrian-andersson.github.io/ModuleForge/faq.html#cicd-and-runners). A workflow changed like this is the project's own from then on: `Update-MFProjectTemplate` keeps it as it is, and `-WriteNew` writes ModuleForge's next version beside it, as a `.new` file, to compare.
+
+### Coverage
+
+**The coverage targets are settings too**, shown in the [Project facts](#project-facts) as **Coverage**: one for the module in total and one for each file, 75% unless changed, and whether missing one fails the pull request's check or is a warning. `./scripts/Invoke-MFPester.ps1` and `Invoke-MFPreFlight` report coverage against them. Without a **Coverage** row, the project hasn't set them: both targets are 75%, and missing one is a warning.
+
+Change them with `Update-MFProject`, such as `-CoverageTarget 80` or `-FileCoverageMustPass $true`. A lowered target shows on the pull request as an exception, for the reviewer to check. Every new or changed function should be covered either way. Coverage counts the functions in `source/`, not classes, enums or resources. Tests beside classes, enums and validation attributes still run, as `New-MFFunction` puts them there. See [Pull Request Checks](https://adrian-andersson.github.io/ModuleForge/tutorials/pull-request-checks.html).
 
 ### Testing the published module
 
 Unit tests load functions straight from `source/`, so they can't see what the build changes, or how the module behaves once installed with the modules it depends on. Those tests go in `buildTest/`:
 
 - **What they're for:** integration tests that call the module as a user would, tests that need its real dependencies, such as another module in `RequiredModules`, and checks of what the build produced.
-- **How they run:** on GitHub, Build and Release runs every `*.Tests.ps1` in `buildTest/` against the package it built, before it tags or releases anything, and releases nothing if one fails. The Build Test workflow or pipeline runs them again against the version just published, installed from the feed, and adds the result to its release notes. Turn it on with `Add-MFProjectWorkflow -Name BuildTest`. On Azure DevOps, the Build Test pipeline is the only place they run in CI. `buildTest/Module.Build.Tests.ps1` already checks the module exports what the source declares, and ships its about topics, and ModuleForge keeps it up to date.
+- **How they run:** Build and Release runs every `*.Tests.ps1` in `buildTest/` against the package it built, in a job of its own, before it tags or releases anything, and releases nothing if one fails. The Build Test workflow or pipeline runs them again against the version just published, installed from the feed, and adds the result to its release notes. Turn it on with `Add-MFProjectWorkflow -Name BuildTest`. `buildTest/Module.Build.Tests.ps1` already checks the module exports what the source declares, and ships its about topics, and ModuleForge keeps it up to date.
 - **How to write them:** as a user would, with `Import-Module` and the module's commands, never by dot-sourcing files from `source/`. Add your own beside `Module.Build.Tests.ps1`, in files of your own, as ModuleForge only manages that one.
 - **Locally:** `Invoke-MFPreFlight` builds the module and runs `buildTest/` against the build.
 
@@ -166,7 +182,7 @@ Unit tests load functions straight from `source/`, so they can't see what the bu
 
 ## Commits and pull requests
 
-Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line, and `Test-MFCommitMessage` checks a message before you commit it.
+Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>)!: <description>`, with an optional body. ModuleForge reads them to write the release notes, so the types it lists, and what it does with scopes and `!`, are in the [Project facts](#commit-prefixes). `Get-MFGitPrefixHelp` shows them from the command line. `Test-MFCommitMessage` checks a message before you commit it, and `Test-MFCommitMessage -Range main..HEAD` checks a branch's commits together, before a pull request.
 
 - **Describe the result, as it will read in the release notes:** `feat(Get-Thing): returns objects with a Name property`. 120 characters or fewer reads best, with detail in the body.
 - **Scope:** `feat(Get-Thing):` says what part of the module a change is about. See [Scopes](#scopes).
@@ -222,17 +238,39 @@ Versions follow [Semantic Versioning](https://semver.org/): `major.minor.patch`,
 - **Commit prefixes don't choose the version.** They write the release notes, and guide the Release choice a person makes.
 - **The first release starts at the project's start version**, `1.0.0-prev001` unless it was set otherwise, whatever the Release choice. Before the first release, change it with `Update-MFProject -StartVersion`, such as `0` for `0.0.0-prev001`, or a higher major version for a project moved from another code base.
 
-### Build and Release is run by hand
+### A person decides when to release
 
-Nothing is built, tagged, released or published when a pull request merges. A person decides when a version is ready, and runs **Build and Release**: on GitHub from the Actions tab, with **Run workflow**, and on Azure DevOps by running its pipeline. AI assistants don't run it.
+Merging a pull request doesn't, by itself, build, tag, release or publish anything. A person decides when a version is ready, and runs **Build and Release**: on GitHub from the Actions tab, with **Run workflow**, and on Azure DevOps by running its pipeline. AI assistants don't run it.
 
-Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need:
+Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight` say which the changes need, or that no release is needed:
 
 - **New Prerelease Series: major** or **minor**, once, on the first breaking change or feature since the last stable release.
 - **Next Prerelease**, for each build after that, as often as you like.
 - **Promote to Stable**, when the latest prerelease is tested and ready. It stops if anything has been merged since that prerelease.
 
-Pester must have passed on the commit being released, or Build and Release stops. Dry runs, the release plan and promoting are in the [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html).
+What a run does, in three jobs:
+
+1. **Build:** on GitHub, it first checks Pester passed on what it's releasing, the commit itself or the merged pull request's last commit, and stops if it didn't. Azure DevOps has no such check, so make the Pester pipeline a required branch policy there. Then it works out the version and builds the package.
+2. **Test:** it runs `buildTest/` against that package, and stops if a test fails.
+3. **Release:** only then does it tag, release and publish.
+
+Two settings change who and what can release, and the [Project facts](#project-facts) show each when it's set:
+
+- **Releases:** the branches Build and Release releases from, set with `Update-MFProject -LimitReleasesToBranches main`. A run from any other branch stops before it builds. A dry run works from any branch.
+- **PSGallery:** with `Update-MFProject -PublishStableToPSGallery $true`, Promote to Stable also publishes the stable release to PSGallery. A version published there can be unlisted, never taken back.
+
+Dry runs, the release plan and promoting are in the [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html).
+
+### The Release Handover
+
+Where the Project facts' **Workflows** list `ReleaseHandover`, the decision can be made on the pull request instead. A new project's scaffold has it, and `Add-MFProjectWorkflow -Name ReleaseHandover` adds it to an older one. On Azure DevOps it does nothing until its pipeline is created and allowed to start Build and Release.
+
+- **To ask for a release**, someone with write access adds the `release` label to the pull request, or reacts with 🚀 to the release comment the handover posts on it. On Azure DevOps, it's a reply to that comment holding a 🚀, from someone with Contribute.
+- **When the pull request merges**, Build and Release starts by itself, with the Release choice the merged commits need.
+- **It only ever runs a prerelease.** Promote to Stable stays a run by hand.
+- **If nobody asks, merging releases nothing.**
+
+The label, the reaction and the reply are each a decision to release, so they're a person's to give. AI assistants never add them, and never open a pull request with the label. See [Releasing from a Pull Request](https://adrian-andersson.github.io/ModuleForge/tutorials/release-handover.html).
 
 ---
 
@@ -241,8 +279,7 @@ Pester must have passed on the commit being released, or Build and Release stops
 Each pull request runs two kinds of lint, and each posts its own comment:
 
 - **Lint:** PSScriptAnalyzer's built-in rules, over `source/`. Its findings are advice on common PowerShell mistakes and style.
-- **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, listed in the [Project facts](#project-facts):
-  - **CLM**: code that won't run in Constrained Language Mode
+- **Project Rules:** this project's own rules, from the `PSScriptAnalyzer/` folder. ModuleForge provides rule sets to start from, and the [Project facts](#project-facts) list the ones this project has:
   - **HelpExamples**: public functions without a help example, examples that use a parameter their function doesn't have, help for a parameter that isn't there, and public parameters with no help
   - **ArrayAddition**: `+=` on an array, which copies it each time
   - **NestedFunctions**: a function defined inside another
@@ -259,12 +296,15 @@ Each pull request runs two kinds of lint, and each posts its own comment:
   - **Complexity**: a function with more than 150 lines of logic, or ifs, loops, switches and trys nested more than 4 deep. The numbers come from measuring real projects, where most functions sit well below them, so a finding is a prompt to check whether the function does more than one job, not a limit
   - **Verbosity**: a function over 10 statements, or a loop over 15, that writes no message, so running it with `-Verbose` shows nothing. A `Write-Verbose` at each step, saying what it's about to do and with what, is enough, and reads as a comment too
   - **PesterIntegrity**: tests that pass without checking anything, such as a test with no assertion, or `Should -Throw` with no expected error, and tests that check the wrong thing, such as parameter declarations, a mock's own output, or that a command which only reads was called
+  - **CLM**: code that won't run in Constrained Language Mode. For a module that has to run there, so it's only added by name
 
-  `Add-MFProjectRules` adds them, all or by name with `-RuleSet`, and turns on the Project Rules workflow. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`, or in `PSScriptAnalyzer/testRules/<Name>/` to check the `*.Tests.ps1` files instead of the source. `Remove-MFProjectRules` takes a set out again, and leaves alone one the project wrote or changed, unless `-Force`.
+  `Add-MFProjectRules` adds them and turns on the Project Rules workflow: every set but CLM, or the ones named with `-RuleSet`. You can write rules of your own too: a module of `Measure-*` functions in `PSScriptAnalyzer/rules/<Name>/`, or in `PSScriptAnalyzer/testRules/<Name>/` to check the `*.Tests.ps1` files instead of the source.
+
+  `Remove-MFProjectRules -RuleSet <Name>` takes a set out again. It leaves alone one the project wrote or changed, or one whose findings must pass, unless `-Force`. It also records the set as removed, which the Project facts show, so `Add-MFProjectRules` without `-RuleSet` leaves it out from then on, and says so. Adding it by name brings it back.
 
 On a pull request, the Project Rules comment starts with the exceptions the change makes to the checks: new or changed suppressions with their `Justification`, tests newly skipped, and checks loosened, such as a coverage target lowered or a rule set removed. Each is a decision for the reviewer to check, not a fault. `Invoke-MFPreFlight` lists the same in its Exceptions step, so they can be checked before the pull request.
 
-**In this project, Lint and Project Rules findings are: advisory.** They comment on a pull request, and never block it, but explain or fix any you add. *Change this line to **binding**, and say which, such as lint Errors or particular rule sets, if their findings must be fixed or suppressed before a pull request merges.*
+**Whether findings fail a check is a setting**, shown in the [Project facts](#project-facts) as **Findings**. Findings are advice unless the settings say otherwise: `Update-MFProject -LintMustPass $true` makes lint findings fail the lint check, and `-ProjectRulesMustPass SecretsScan` makes that rule set's findings fail the Project Rules check, leaving the other sets' as advice. Without a **Findings** row, the project hasn't set them, and all are advice. Either way, explain or fix any you add.
 
 To keep a finding on purpose, suppress it on the function, by the rule's name, with a reason:
 
@@ -290,15 +330,22 @@ Upgrade in a branch and pull request of its own, moving the pin in `BuildDepende
 
 ## Definition of done
 
-A change is ready for a pull request when `Invoke-MFPreFlight` shows:
+A change is ready for a pull request when `Invoke-MFPreFlight` shows what the **Done when** column says.
 
-- [ ] **Tests** passed, with each new or changed function tested, and coverage at the figure in [Tests](#tests)
-- [ ] **Commits** passed, with each subject in the release notes
-- [ ] **Lint** and **ProjectRules** have nothing new you didn't mean
-- [ ] **Build** and **BuildTest** passed, with tests in `buildTest/` for anything that needs the installed module or its dependencies
-- [ ] **Templates** has nothing outdated or missing
+**This list asks for more than the checks enforce.** Preflight reports every line of it, but only some lines can fail a pull request or stop a release, and several of those only where this project's settings say so. The last column says which, as ModuleForge 1.6 ships. The rest is this project's own standard: nothing stops a change that misses it, so it's for you to meet and a reviewer to check.
 
-and each new public function has help with an `.EXAMPLE`.
+| Preflight step | Done when | What enforces it |
+| --- | --- | --- |
+| **Tests** | Passed, with each new or changed function tested, and coverage at the [targets](#coverage) | A failing test fails the pull request's Pester check, and on GitHub stops Build and Release. Coverage fails that check only where the Project facts' **Coverage** row says so, and is a warning otherwise. Nothing checks that a new function has a test: **Audit** only lists one that hasn't |
+| **Commits** | Passed, with each subject in the release notes | Nothing. Preflight, and the Commit Summary on the pull request, warn about a subject the notes would leave out |
+| **Lint** and **ProjectRules** | Nothing new you didn't mean | Only where the Project facts' **Findings** row says findings fail the check. Otherwise they're advice, in a comment on the pull request |
+| **Exceptions** | Lists only what you meant, each with a reason: a new suppression, a skipped test, or a loosened setting | Nothing. It's never a failure. The pull request's Project Rules comment starts with the same list, for the reviewer |
+| **Audit** | No loose end you didn't mean: a file the build leaves out, a function with no test, a private function nothing calls, or a command nothing provides | Nothing. It runs in preflight and `Get-MFProject -Audit`, and is never a failure. A pull request shows only its test-size hint, in the Pester comment |
+| **Build** and **BuildTest** | Passed, with tests in `buildTest/` for anything that needs the installed module or its dependencies | Not checked on a pull request. Build and Release builds the package and runs `buildTest/` against it, and releases nothing if either fails |
+| **Templates** | Nothing outdated or missing | Nothing. A warning |
+| Help | Each new public function has help with an `.EXAMPLE` | The HelpExamples rule set, where the project has it, as a finding |
+
+To make more of it binding, change the settings, such as `Update-MFProject -CoverageMustPass $true`, `-LintMustPass $true` or `-ProjectRulesMustPass HelpExamples, SecretsScan`. Whether a failing check then blocks a merge is the platform's side: a required status check on GitHub, or a required build validation on Azure DevOps.
 
 ---
 
@@ -308,7 +355,7 @@ and each new public function has help with an `.EXAMPLE`.
 - `docs/functions/`, if the project has a docs site: generated from the help in your functions, so change the help instead
 - the files ModuleForge manages, such as the workflows and `scripts/`, except deliberately. `Update-MFProjectTemplate` updates them, and keeps any you've changed as they are
 - the Project facts block in this file: change the settings instead, with `Update-MFProject`
-- the pins in `BuildDependencies.psd1`, unless that's the change
+- the pins in `BuildDependencies.psd1`, and the policy and feeds in `BuildRepositories.psd1`, unless that's the change
 - version tags
 
 ---
@@ -320,7 +367,8 @@ and each new public function has help with an `.EXAMPLE`.
 - **Pester discovery runs before `BeforeAll`.** Variables set at the top of a test file aren't there when the tests run.
 - **`.Add()` returns a value.** Use `$null = $list.Add($item)`.
 - **`Write-Host` can't be captured or silenced** the way the other streams can, which is why the [Rules](#rules) avoid it.
-- **Merging two pull requests in a row stops Build and Release** at its Pester check. See [Build and Release is run by hand](#build-and-release-is-run-by-hand).
+- **Several pull requests can merge before one Build and Release.** On GitHub, its Pester check reads the run on the newest merge's pull request. A branch that was behind `main` was tested without what merged since, so bring it up to date first when the changes touch the same code. See [A person decides when to release](#a-person-decides-when-to-release).
+- **A rule set taken out with `Remove-MFProjectRules` stays out.** `Add-MFProjectRules` leaves it out, with a warning, until it's added by name.
 - **A file that can't be parsed fails the build**, naming the file and line.
 
 ---
@@ -433,11 +481,14 @@ Describe 'Get-Thing' {
 ## For AI coding assistants
 
 - Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
-- Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Report what it says, including Findings and Warnings.
+- Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Both take `-AsJson`, to read the result as data. Report what preflight says, including Findings and Warnings.
 - While you work, `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, and for the files that use them. `-TestScope Changed` is quicker still, without the files that use them. Neither measures coverage, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
+- Add `-Snapshot` to keep working while preflight runs. It checks a copy of the project made when it starts, so its result is for that state. Without it, change nothing until the run ends.
+- Read preflight's **Exceptions** and **Audit** steps as well as the failures. Exceptions lists what the work loosened: a suppression, a skipped test, a lowered target or a removed rule set. Don't loosen a check so that a change passes. Where one is right, say why, so the reviewer can check it. Audit lists loose ends, such as a call to a command nothing provides.
 - Use the commands in the [Project facts](#commands), rather than doing their work by hand, and copy the [samples](#samples) rather than writing from scratch. Both match what the build, the docs and Project Rules expect.
-- Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope.
-- Don't release or publish, or run Build and Release. A person runs it by hand, when they decide a version is ready: see [Build and Release is run by hand](#build-and-release-is-run-by-hand). Say which Release choice the changes need, from `Invoke-MFPreFlight`, instead.
+- Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope. Check a branch's commit subjects together with `Test-MFCommitMessage -Range main..HEAD`.
+- Don't release or publish, or run Build and Release. A person decides when a version is ready: see [A person decides when to release](#a-person-decides-when-to-release). Say which Release choice the changes need, from `Invoke-MFPreFlight`, or that none is needed.
+- Never ask for a release on a pull request. The `release` label, and a 🚀 on its release comment, start Build and Release when it merges, so they're a person's to add: see [The Release Handover](#the-release-handover). Don't open a pull request with the label either.
 - If a rule here seems wrong for the task, ask rather than work around it.
 
 ---

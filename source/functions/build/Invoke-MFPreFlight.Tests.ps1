@@ -255,7 +255,7 @@ Describe 'Invoke-MFPreFlight when checks fail, continued' {
         Set-Content -Path (Join-Path $project 'tests/Get-Thing.Tests.ps1') -Value @'
 Describe 'Get-Thing' {
     It 'adds' { 1 + 1 | Should -Be 3 }
-    It 'names' { 'abc' | Should -Be 'abd' }
+    It 'names' { 'abc' | Should -Be 'abdef' }
 }
 Describe 'Setup' {
     BeforeAll { throw 'setup broke' }
@@ -266,7 +266,8 @@ Describe 'Setup' {
         $tests = @(Invoke-MFPreFlight -ModulePath $project -Skip (& $skipAllBut 'Tests'))[0]
         $tests.Status | Should -Be 'Failed'
         $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:2 Get-Thing.adds: Expected 3, but got 2.'
-        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:3 Get-Thing.names: Expected strings to be the same, but they were different. | Expected: ''abd'' | But was:  ''abc'''
+        #Strings of different lengths, where Pester gives both lengths before Expected and But was
+        $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:3 Get-Thing.names: Expected strings to be the same, but they were different. | Expected: ''abdef'' | But was:  ''abc'''
         $tests.Detail | Should -Contain 'tests/Get-Thing.Tests.ps1:7 Setup.never runs: setup broke'
         @($tests.Detail | Where-Object { $_ -like "Test file that didn't run: tests/Broken.Tests.ps1: cannot load*" }).Count | Should -Be 1
         #Get-Thing.Tests.ps1 only has failing tests, already listed, so it isn't listed again as a file
@@ -306,7 +307,7 @@ Describe 'Setup' {
         (& $statusOf $results 'Lint').Status | Should -Be 'Failed'
         (& $statusOf $results 'Lint').Summary | Should -Be '1 errors, 2 warnings, 0 information, in 4 files. Fails the check, as lintMustPass is on'
         (& $statusOf $results 'ProjectRules').Status | Should -Be 'Failed'
-        (& $statusOf $results 'ProjectRules').Summary | Should -Be 'CrossPlatform 3, SecretsScan 1, HelpExamples Clean. Fails the check, as projectRulesMustPass names SecretsScan'
+        (& $statusOf $results 'ProjectRules').Summary | Should -Be "CrossPlatform 3, SecretsScan 1, HelpExamples Clean. Fails the check, as projectRulesMustPass names SecretsScan. SecretsScan only covers the module's PowerShell code: use a second secret scanner for the whole repository"
     }
 
     It 'Should keep findings advisory in the sets projectRulesMustPass doesn''t name' {

@@ -23,6 +23,7 @@ function Register-MFLocalPsResourceRepository
                     
     #>
 
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditUntested', '', Justification = 'Tested with its pair, Remove-MFLocalPsResourceRepository, which needs a repository registered first: Remove-MFLocalPsResourceRepository.Tests.ps1')]
     [CmdletBinding()]
     PARAM(
         #Name of the repository

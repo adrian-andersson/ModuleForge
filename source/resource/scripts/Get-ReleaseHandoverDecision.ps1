@@ -102,8 +102,9 @@ function Get-ReactionKind($Reaction)
 }
 
 #The release comment for the pull request's last commit. The workflow replaces it on each new commit, so any other
-#is for an earlier commit, and only this one shows a signal came after the last commit
-$marker = '<!-- moduleforge:release-handover sha=([0-9a-f]{40}) -->'
+#is for an earlier commit, and only this one shows a signal came after the last commit. The marker must start the
+#comment, as another comment from the same account can quote one, such as a commit summary showing a commit's subject
+$marker = '^<!-- moduleforge:release-handover sha=([0-9a-f]{40}) -->'
 $releaseComments = @($Comments | Where-Object { $_.Author -eq $CommentAuthor -and $_.Body -match $marker })
 $comment = $releaseComments | Select-Object -Last 1
 $current = $null

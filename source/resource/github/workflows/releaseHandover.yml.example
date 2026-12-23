@@ -1,5 +1,5 @@
 # =============================================================================
-# BETA — OPTIONAL WORKFLOW. ModuleForge releases itself this way, but few other projects have tried it yet
+# OPTIONAL WORKFLOW. ModuleForge releases itself this way
 # Release Handover: decide on the pull request to release, and Build and Release runs when it merges
 # =============================================================================
 #
@@ -10,7 +10,8 @@
 #   1. Run Add-MFProjectWorkflow -Name ReleaseHandover, which adds this file as releaseHandover.yml
 #   2. Bring Build and Release and scripts/ up to date with Update-MFProjectTemplate, as this needs Build and
 #      Release's handover input, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1
-#   3. If your default branch isn't main, change the push trigger below to it
+#   3. If your default branch isn't main, change both branches lists in the triggers below to it. They must match:
+#      a pull request into a branch the push trigger doesn't name would get a release comment nothing acts on
 #   4. Consider a CODEOWNERS entry for .github/, so a change to a workflow needs a review: a workflow changed in a
 #      pull request runs its new code when the pull request merges, as any workflow triggered by a push does
 #
@@ -21,7 +22,8 @@
 # On a pull request, this posts a release comment. To release when the pull request merges, someone with
 # write access either adds the release label, or reacts to that comment with 🚀, after the comment appears.
 # When it merges, Build and Release runs the Release choice the Commit Summary recommends, worked out again on
-# the merged commit, as a run of its own, so everything after it, such as Build Test and the PSGallery publish, runs as usual.
+# the merged commit, as a run of its own. GitHub starts no workflow for a run its own token started, so Build and
+# Release starts Build Test and Docs Update itself after a handover release, where the project has them.
 # It only ever recommends a prerelease, so Promote to Stable, and PSGallery after it, stay manual.
 #
 # A new commit removes the label and replaces the comment, so the decision is always made after the last commit.
@@ -41,6 +43,7 @@ name: Release Handover
 on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
+    branches: [main] #The branch merged into. The same list as push below, so the comment is only posted where a merge is acted on
   push:
     branches: [main]
 
@@ -86,7 +89,8 @@ jobs:
           }
 
           #Deleting the old comment deletes its reactions, so a 🚀 for an earlier commit can't count
-          $old = @(gh api --paginate "repos/$repo/issues/$pr/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- moduleforge:release-handover"))) | .id')
+          #Only a comment that starts with the marker, as another workflow's comment can quote one, such as from a commit subject
+          $old = @(gh api --paginate "repos/$repo/issues/$pr/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- moduleforge:release-handover"))) | .id')
           #gh prints an error's body to the output too, so check it failed before using what came back
           if($LASTEXITCODE -ne 0){ throw "Unable to read the comments on pull request #$pr" }
           foreach($id in @($old | Where-Object { $_ -match '^\d+$' })){ gh api -X DELETE "repos/$repo/issues/comments/$id" --silent }
@@ -108,7 +112,7 @@ jobs:
             '- A new commit removes the label and replaces this comment, so the decision is always made after the last commit.'
             '</details>'
             ''
-            "_For commit ``$short``. Beta._"
+            "_For commit ``$short``._"
           ) -join "`n"
           gh api "repos/$repo/issues/$pr/comments" -f "body=$body" --silent
           write-host "Posted the release comment for $short"
@@ -156,7 +160,7 @@ jobs:
           $pullRequest = [PSCustomObject]@{ Number = $pr.number; HeadSha = $pr.head.sha; MergedAt = [datetime]$pr.merged_at; Labels = @($pr.labels.name) }
           $labelEvents = @(gh api --paginate "repos/$repo/issues/$($pr.number)/timeline" --jq '.[] | select(.event == "labeled") | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object { [PSCustomObject]@{ Label = $_.label.name; Login = $_.actor.login; CreatedAt = $_.created_at } })
           #The workflow's own release comments, with their reactions. Usually one, as each push replaces it
-          $comments = @(gh api --paginate "repos/$repo/issues/$($pr.number)/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains("<!-- moduleforge:release-handover"))) | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object {
+          $comments = @(gh api --paginate "repos/$repo/issues/$($pr.number)/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- moduleforge:release-handover"))) | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object {
             $reactions = @(gh api --paginate "repos/$repo/issues/comments/$($_.id)/reactions" --jq '.[] | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object { [PSCustomObject]@{ Content = $_.content; Login = $_.user.login; CreatedAt = $_.created_at } })
             [PSCustomObject]@{ Id = $_.id; Author = $_.user.login; Body = $_.body; CreatedAt = $_.created_at; Reactions = $reactions }
           })
@@ -242,8 +246,9 @@ jobs:
             write-host $env:REASON
             return
           }
-          #Its own run, rather than a called workflow, so its run name, its summary and the workflows that follow it work as usual.
-          #A dispatch is one of the few things GITHUB_TOKEN may start
+          #Its own run, rather than a called workflow, so its run name and its summary work as usual.
+          #A dispatch is one of the few things GITHUB_TOKEN may start. Nothing starts by itself when that run finishes, so
+          #Build and Release, given the handover input, starts Build Test and Docs Update itself
           #Its actor is github-actions, so the run's name says which pull request and who asked
           $handover = "pull request #$($env:PR_NUMBER), asked for by $($env:REQUESTED)"
           gh workflow run buildandrelease.yml --ref $env:REF -f "release=$($env:OPTION)" -f "handover=$handover"

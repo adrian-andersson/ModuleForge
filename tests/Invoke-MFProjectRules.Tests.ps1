@@ -615,6 +615,21 @@ Describe 'Invoke-MFProjectRules report' {
         $named.Report.Contains("_Your project's own standards. Findings in ``zeta`` fail the check, as projectRulesMustPass names them. The rest are advisory._") | Should -BeTrue
         ($named.RuleSets | Where-Object MustPass).Name | Should -Be 'zeta'
     }
+    It 'Should say what SecretsScan covers whenever it ran, <Name>' -ForEach @(
+        #Stand-ins for the rule set, by its name: one with nothing to find, and one with a finding
+        @{ Name = 'clean'; Status = 'Clean'; Settings = "@{ IncludeRules = @('PSUseDeclaredVarsMoreThanAssignments'); Rules = @{ PSUseDeclaredVarsMoreThanAssignments = @{ Enable = `$true } } }" }
+        @{ Name = 'with findings'; Status = 'Findings'; Settings = $null }
+    ) {
+        $text = if($Settings){ $Settings }else{ $clmSettings }
+        $ran = Invoke-TestProject (New-TestProject @{ 'PSScriptAnalyzer/SecretsScan.psd1' = $text })
+        $ran.RuleSets.Status | Should -Be $Status
+        $line = "_⚠️ Warning: SecretsScan only covers the module's PowerShell code. Use a second secret scanner for the whole repository._"
+        $ran.Report.Contains("`n$line`n`n<details>") | Should -BeTrue
+    }
+    It 'Should not mention SecretsScan when the project doesn''t have it' {
+        $mixed.Report.Contains('SecretsScan') | Should -BeFalse
+        $clean.Report.Contains('SecretsScan') | Should -BeFalse
+    }
 }
 
 Describe 'Project Rules template for <Name>' -ForEach $templates {
