@@ -49,7 +49,7 @@ function New-MFProject
 
             -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
             It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
-            prefix into each function's name instead, such as Get-ABCThing.
+            prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -172,6 +172,11 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('Functions','Public')]
         [string]$PreferredPublicFolder = 'Public',
+        #A few letters that start each function's noun, such as ABC for Get-ABCThing, so the module's commands don't clash with
+        #another's. New-MFFunction writes it into each new function's name. None by default
+        [Parameter()]
+        [ValidatePattern('^[A-Za-z][A-Za-z0-9]{0,9}$', ErrorMessage = "'{0}' can't be a function prefix. Use up to 10 letters and digits, starting with a letter, such as ABC")]
+        [string]$FunctionPrefix,
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -234,6 +239,8 @@ function New-MFProject
             $ModulePath = $ModulePath.Substring(0,$($ModulePath.Length-1))
             Write-Verbose "New path = $ModulePath"
         }
+
+        if($FunctionPrefix -and $DefaultCommandPrefix){ throw 'Unable to use FunctionPrefix with DefaultCommandPrefix, as callers would get both, as in Get-ABCABCThing. FunctionPrefix is written into each name, and DefaultCommandPrefix is added when the module is imported' }
 
         $configPath = join-path -path $ModulePath -childpath $configFile
 
@@ -325,6 +332,7 @@ function New-MFProject
             allowAZDTagRelease = $AllowAZDTagRelease
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
+            functionPrefix = $FunctionPrefix
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags

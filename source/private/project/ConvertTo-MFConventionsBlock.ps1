@@ -74,6 +74,8 @@ function ConvertTo-MFConventionsBlock
         if($Facts.MinimumPsVersion){ $lines.Add("| Runs on | PowerShell $($Facts.MinimumPsVersion) or newer, the manifest's ``PowerShellVersion``. Building and working on it needs PowerShell 7.6 or newer |") }
         $lines.Add("| Exported functions | $exported |")
         $lines.Add('| Private functions | `source/private` |')
+        #Only when set, so a project that hasn't set it keeps the block it has
+        if($Facts.FunctionPrefix){ $lines.Add("| Function names | Start with ``$($Facts.FunctionPrefix)`` after the hyphen, as in ``Get-$($Facts.FunctionPrefix)Thing``. ``New-MFFunction`` writes it in |") }
         $lines.Add("| Tests | $tests |")
         $lines.Add("| CI | $ci |")
         #Only when set, so a project that hasn't set it keeps the block it has

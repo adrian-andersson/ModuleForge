@@ -369,6 +369,10 @@ Describe 'Update-MFProject' {
             PrivateData = @{ a = 1 }; ChangeLogTypes = @{ ci = $true }; LimitReleasesToBranches = 'main'; PesterAdditionalRunners = 'Windows'
             ProjectRulesMustPass = 'SecretsScan'
         }
+        #Not beside DefaultCommandPrefix, as a project can't set both
+        Update-MFProject -FunctionPrefix 'Abc' -Clear DefaultCommandPrefix
+        Update-MFProject -Clear FunctionPrefix
+        (Import-Clixml $moduleConfig).functionPrefix | Should -BeNullOrEmpty
         $fields = @{}
         foreach($name in $given.Keys){ $fields[$name] = if($name -eq 'ModuleTags'){ 'tags' }else{ $name } }
         Update-MFProject @given
@@ -409,6 +413,19 @@ Describe 'Update-MFProject' {
         }
         Update-MFProject -DefaultCommandPrefix 'Old'
         (Import-Clixml $moduleConfig).DefaultCommandPrefix | Should -Be 'Old'
+    }
+
+    It 'Should set the function prefix, moving from DefaultCommandPrefix in one go, and refuse to have both' {
+        Update-MFProject -DefaultCommandPrefix 'Old'
+        { Update-MFProject -FunctionPrefix 'ABC' } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        (Import-Clixml $moduleConfig).functionPrefix | Should -BeNullOrEmpty
+        Update-MFProject -FunctionPrefix 'ABC' -Clear DefaultCommandPrefix
+        $config = Import-Clixml $moduleConfig
+        $config.functionPrefix | Should -BeExactly 'ABC'
+        $config.DefaultCommandPrefix | Should -BeNullOrEmpty
+        { Update-MFProject -DefaultCommandPrefix 'Old' } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        { Update-MFProject -FunctionPrefix 'A-B' } | Should -Throw "*'A-B' can't be a function prefix*"
+        Update-MFProject -Clear FunctionPrefix
     }
 
     It 'Should refuse to clear a setting that has to have a value' {

@@ -364,6 +364,16 @@ Describe 'New-MFProject trims a trailing path separator' {
         join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Exist
         join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Not -Exist
     }
+    It 'Should have no function prefix unless it is given one, and refuse it with DefaultCommandPrefix' {
+        $config = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
+        $config.PSObject.Properties['functionPrefix'] | Should -Not -BeNullOrEmpty
+        $config.functionPrefix | Should -Be '' -Because 'an if with no else would be saved as an empty object, which counts as set'
+        $prefixPath = join-path $TestDrive -ChildPath 'prefixed'
+        $null = New-Item -ItemType Directory -Path $prefixPath -Force
+        { New-MFProject -ModuleName 'Prefixed' -Description 'A test' -ModulePath $prefixPath -FunctionPrefix ABC -DefaultCommandPrefix ABC } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        New-MFProject -ModuleName 'Prefixed' -Description 'A test' -ModulePath $prefixPath -FunctionPrefix ABC
+        (Import-Clixml -Path (join-path $prefixPath -ChildPath 'moduleForgeConfig.xml')).functionPrefix | Should -BeExactly 'ABC'
+    }
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'
     }

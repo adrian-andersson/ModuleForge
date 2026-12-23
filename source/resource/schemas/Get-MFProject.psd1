@@ -15,6 +15,7 @@
             ExportFolders = @{ type = 'array'; items = @{ type = 'string' }; description = 'The folders under source whose functions are exported' }
             PreferredPublicFolder = @{ type = 'string' }
             PreferredTestFileLocation = @{ type = 'string'; description = 'SideBySide, beside each function, or a tests folder' }
+            FunctionPrefix = @{ type = 'string', 'null'; description = 'Written into each function''s name by New-MFFunction, such as ABC in Get-ABCThing. Null for a project without one' }
             Platforms = @{ type = 'array'; items = @{ type = 'string' }; description = 'GitHub, AzureDevOps, or both' }
             OptionalWorkflows = @{ type = 'array'; items = @{ type = 'string' } }
             RuleSets = @{ type = 'array'; items = @{ type = 'string' }; description = 'The Project Rules sets the project has' }
@@ -93,6 +94,8 @@
             CommandPrefix = @{
                 type = 'object'
                 properties = @{
+                    Prefix = @{ type = 'string', 'null'; description = 'The prefix callers see, such as ABC in Get-ABCThing. Null without one' }
+                    Kind = @{ enum = 'Static', 'Dynamic', $null; description = 'Static is written into each function''s name, by FunctionPrefix or by hand. Dynamic is added at import, by DefaultCommandPrefix, so never written into a name' }
                     Setting = @{ type = 'string', 'null'; description = 'DefaultCommandPrefix from the settings, which the manifest adds to every exported name when the module is imported' }
                     Shared = @{ type = 'string', 'null'; description = 'The capitals every exported function''s noun starts with, written into the names, such as MF in Get-MFProject. Null with fewer than two exported functions, or none shared' }
                     Functions = @{ type = 'integer'; description = 'How many exported functions there are' }

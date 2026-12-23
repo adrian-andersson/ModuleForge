@@ -87,6 +87,8 @@ function Get-MFProjectFacts
             ExportFolders             = $exportFolders
             PreferredPublicFolder     = $(if($config.preferredPublicFolder){ "$($config.preferredPublicFolder)" }else{ 'Functions' })
             PreferredTestFileLocation = $(if($config.preferredTestFileLocation){ "$($config.preferredTestFileLocation)" }else{ 'SideBySide' })
+            #Written into each function's name by New-MFFunction. Null for a project without one
+            FunctionPrefix            = $(if("$($config.functionPrefix)".Trim()){ "$($config.functionPrefix)".Trim() })
             Platforms                 = $platforms
             OptionalWorkflows         = $workflows
             RuleSets                  = @($ruleSets)

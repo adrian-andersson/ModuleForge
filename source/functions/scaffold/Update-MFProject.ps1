@@ -77,7 +77,7 @@ function Update-MFProject
 
             -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
             It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
-            prefix into each function's name instead, such as Get-ABCThing.
+            prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -172,6 +172,11 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
         [string]$PreferredTestFileLocation,
+        #A few letters that start each function's noun, such as ABC for Get-ABCThing, which New-MFFunction writes into each new
+        #function's name. The functions already there keep their names. -Clear FunctionPrefix for none. See New-MFProject
+        [Parameter()]
+        [ValidatePattern('^[A-Za-z][A-Za-z0-9]{0,9}$', ErrorMessage = "'{0}' can't be a function prefix. Use up to 10 letters and digits, starting with a letter, such as ABC")]
+        [string]$FunctionPrefix,
         #The folder New-MFFunction puts exported functions in: Functions or Public. The build reads both. See New-MFProject
         [Parameter()]
         [ValidateSet('Functions','Public')]
@@ -214,7 +219,7 @@ function Update-MFProject
         #Settings to empty, as in a project that never set them, such as RequiredModules. The settings that are always on, off
         #or a number aren't here: give those their value instead
         [Parameter()]
-        [ValidateSet('CompanyName','ModuleTags','ProjectUri','IconUri','LicenseUri','RequiredModules','ExternalModuleDependencies','DefaultCommandPrefix','PrivateData','ChangeLogTypes','LimitReleasesToBranches','PesterAdditionalRunners','ProjectRulesMustPass')]
+        [ValidateSet('CompanyName','ModuleTags','ProjectUri','IconUri','LicenseUri','RequiredModules','ExternalModuleDependencies','FunctionPrefix','DefaultCommandPrefix','PrivateData','ChangeLogTypes','LimitReleasesToBranches','PesterAdditionalRunners','ProjectRulesMustPass')]
         [string[]]$Clear,
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
@@ -285,7 +290,7 @@ function Update-MFProject
             $config|Add-Member -NotePropertyName 'testDependencies' -NotePropertyValue $TestDependencies -Force
         }
 
-        #The test runners, coverage targets and findings that fail a check. ContainsKey, as $false, 0 and @() are values too. Configs made before these
+        #The test runners, coverage targets, findings that fail a check, and function prefix. ContainsKey, as $false, 0 and @() are values too. Configs made before these
         #settings existed don't have the properties yet
         $checkSettings = [ordered]@{
             PesterCoverageRunner = 'pesterCoverageRunner'
@@ -299,6 +304,7 @@ function Update-MFProject
             NoFilesWithZeroCoverage = 'noFilesWithZeroCoverage'
             LintMustPass = 'lintMustPass'
             ProjectRulesMustPass = 'projectRulesMustPass'
+            FunctionPrefix = 'functionPrefix'
         }
         #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
         $runnerName = { param($name) foreach($known in 'Linux','Windows','macOS','None'){ if($known -eq $name){ return $known } } }
@@ -499,6 +505,12 @@ function Update-MFProject
         }
 
         if($Clear){ Clear-MFProjectSetting -Config $config -Setting $Clear }
+
+        #Checked only when one of the two is given, so a project that has both already can still change its other settings
+        if(($FunctionPrefix -or $DefaultCommandPrefix) -and $config.functionPrefix -and $config.DefaultCommandPrefix)
+        {
+            throw 'Unable to use FunctionPrefix with DefaultCommandPrefix, as callers would get both, as in Get-ABCABCThing. FunctionPrefix is written into each name, and DefaultCommandPrefix is added when the module is imported. -Clear empties the other one'
+        }
 
         write-verbose "Exporting config to: $configPath"
         if($PSCmdlet.ShouldProcess($configPath, 'Update ModuleForge project configuration'))

@@ -45,6 +45,11 @@ Describe 'ConvertTo-MFConventionsBlock' {
         $block = ConvertTo-MFConventionsBlock -Facts (& $factsWith)
     }
 
+    It 'Should give the function prefix only when the project has one' {
+        $block.Contains('| Function names |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ FunctionPrefix = 'ABC' })).Contains('| Function names | Start with `ABC` after the hyphen, as in `Get-ABCThing`. `New-MFFunction` writes it in |') | Should -BeTrue
+    }
+
     It 'Should start and end with the markers, so it can be found and replaced' {
         $block | Should -BeLike '<!-- moduleforge:start*'
         $block | Should -BeLike '*<!-- moduleforge:end -->'
