@@ -51,7 +51,10 @@ function Get-MFPreFlightModuleForgeResult
                 [PSCustomObject]@{ Status = 'Passed'; Summary = "PSGallery not checked: $($_.Exception.Message)" }
             }
             $status = if('Warning' -in $pinStatus.Status, $galleryStatus.Status){ 'Warning' }else{ $pinStatus.Status }
-            & $newResult $step $status "$($pinStatus.Summary). $($galleryStatus.Summary)"
+            #Which of the two differs says what to change. The pin comes first, as it decides what CI builds with
+            $suggestion = if($pinStatus.Status -eq 'Warning'){ 'Check the ModuleForge entry in BuildDependencies.psd1' }
+                elseif($galleryStatus.Status -eq 'Warning'){ 'Update-PSResource ModuleForge' }
+            & $newResult $step $status "$($pinStatus.Summary). $($galleryStatus.Summary)" -Suggestion $suggestion
         }
     }
 }

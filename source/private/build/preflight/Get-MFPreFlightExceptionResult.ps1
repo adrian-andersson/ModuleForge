@@ -43,7 +43,7 @@ function Get-MFPreFlightExceptionResult
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Get-MFRuleException.ps1'
         if(!(Test-Path -LiteralPath $script))
         {
-            & $newResult $step 'Skipped' 'scripts/Get-MFRuleException.ps1 is missing. Update-MFProjectTemplate adds it'
+            & $newResult $step 'Skipped' 'scripts/Get-MFRuleException.ps1 is missing. Update-MFProjectTemplate adds it' -Suggestion 'Update-MFProjectTemplate'
             return
         }
         try{

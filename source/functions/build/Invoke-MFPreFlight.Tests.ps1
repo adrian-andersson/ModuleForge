@@ -35,6 +35,8 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
+        'Get-MFSharedChange.ps1'
+        'Expand-MFPreFlightScope.ps1'
         'Get-MFCheckSetting.ps1'
         'ConvertTo-MFJson.ps1'
         'Get-MFLinkItem.ps1'
@@ -531,6 +533,27 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%, from 2 test files for the 1 files changed since v1.2.0, and 2 files that use them. Only these, so no coverage'
         Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Affected }
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Get-A.Tests.ps1*Get-R.Tests.ps1*' }
+    }
+
+    It 'Should run every test, and check every file, when a shared file changed with -TestScope Affected, and say why' {
+        Mock Get-MFSharedChange { 'scripts/Invoke-MFPester.ps1', 'moduleForgeConfig.xml' }
+        Mock Get-MFChangedTest {}
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'affectedShared') -Skip (& $skipAllBut 'Tests','ProjectRules') -TestScope Affected)
+        $tests = & $statusOf $results 'Tests'
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%. Every test, not only the affected ones, as any of them could depend on a shared file, and scripts/Invoke-MFPester.ps1 and 1 more changed'
+        $tests.Detail | Should -Be 'Shared, so every test ran: scripts/Invoke-MFPester.ps1', 'Shared, so every test ran: moduleForgeConfig.xml'
+        (& $statusOf $results 'ProjectRules').Summary | Should -Be 'HelpExamples Clean'
+        Should -Invoke Get-MFSharedChange -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
+        Should -Invoke Get-MFChangedTest -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' -and $Script -notlike '*-TestPath*' }
+    }
+
+    It 'Should keep to the changed files with -TestScope Changed, whatever they are' {
+        Mock Get-MFSharedChange { 'scripts/Invoke-MFPester.ps1' }
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('scripts/Invoke-MFPester.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @() } }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'changedShared') -Skip (& $skipAllBut 'Tests') -TestScope Changed
+        Should -Invoke Get-MFSharedChange -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-TestPath*' }
     }
 
     It 'Should only ask for what uses the changes with -TestScope Affected' {

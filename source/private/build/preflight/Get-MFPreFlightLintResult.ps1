@@ -64,7 +64,7 @@ $result = @{
 }
 '@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
-        if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; return }
+        if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it' -Suggestion 'Install-PSResource PSScriptAnalyzer'; return }
         $total = $run.Errors + $run.Warnings + $run.Informations
         #Advisory, unless the project's lintMustPass setting makes findings fail the lint check
         $lintMustPass = (Get-MFCheckSetting -ModulePath $root -ConfigFile $ConfigFile).LintMustPass

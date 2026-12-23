@@ -28,7 +28,7 @@ BeforeAll{
             Root = $Root; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; OnOutput = {}
             GetSince = { @{ Base = 'abc123'; From = 'since it left main' } }
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
-            NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+            NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
     }
     $sets = [PSCustomObject]@{ HasRuleSets = $true; Scoped = $false; Files = 0; RuleSets = @(

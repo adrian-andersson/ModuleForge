@@ -52,7 +52,7 @@ function Get-MFPreFlightProjectRuleResult
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFProjectRules.ps1'
         if(!(Test-Path -LiteralPath $script))
         {
-            & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it'
+            & $newResult $step 'Skipped' 'scripts/Invoke-MFProjectRules.ps1 is missing. Update-MFProjectTemplate adds it' -Suggestion 'Update-MFProjectTemplate'
             return
         }
         #-TestScope Changed or Affected: only the files changed, as each rule looks at one file at a time
@@ -91,8 +91,8 @@ if(`$scoped){ `$arguments.Path = [string[]]`$pathList }
 `$result = @{ HasRuleSets = [bool]`$r.HasRuleSets; Scoped = `$scoped; Files = `$r.Files; RuleSets = @(`$r.RuleSets | ForEach-Object { @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = @(`$_.Findings).Count; All = @(`$_.Findings | ForEach-Object { & `$entry `$_ }) } }) }
 "@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
-        if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it'; return }
-        if(!$run.HasRuleSets){ & $newResult $step 'Skipped' 'The project has no Project Rules. Add-MFProjectRules adds them'; return }
+        if($run.NotAvailable){ & $newResult $step 'Skipped' 'PSScriptAnalyzer isn''t installed. Install-PSResource PSScriptAnalyzer adds it' -Suggestion 'Install-PSResource PSScriptAnalyzer'; return }
+        if(!$run.HasRuleSets){ & $newResult $step 'Skipped' 'The project has no Project Rules. Add-MFProjectRules adds them' -Suggestion 'Add-MFProjectRules'; return }
         $scopeNote = if($TestScope -notin 'Changed','Affected'){ '' }
             elseif(!$since.Base){ '. Every file, as there was nothing to compare the changes with' }
             elseif(!$run.Scoped){ '. Every file, as scripts/Invoke-MFProjectRules.ps1 is from before -Path. Update-MFProjectTemplate brings it up to date' }

@@ -22,7 +22,7 @@ BeforeAll{
         param([scriptblock]$GetSince = { @{ Base = 'abc123'; From = 'since it left main' } })
         @{
             Root = $TestDrive; KnownPrefixes = @('feat', 'fix', 'chore'); GetSince = $GetSince
-            NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+            NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
     }
     $commit = { param($Subject) [PSCustomObject]@{ ShortHash = 'abc1234'; Subject = $Subject; Body = '' } }
