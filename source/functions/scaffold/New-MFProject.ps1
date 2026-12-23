@@ -11,11 +11,11 @@ function New-MFProject
             
         ------------
         .EXAMPLE
-            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -DefaultCommandPrefix "MyMod" -PrivateData @{}
+            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -PrivateData @{}
 
             #### DESCRIPTION
             This example demonstrates how to use the 'new-mfProject' function to create a scaffold for a new PowerShell module named "MyModule". 
-            It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+            It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
             #### OUTPUT
             The function will create the directory structure and essential files for the new module "MyModule" in the current working directory. 
@@ -46,7 +46,10 @@ function New-MFProject
 
         .NOTES
             Author: Adrian Andersson
-            
+
+            -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+            It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
+            prefix into each function's name instead, such as Get-ABCThing.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -200,7 +203,7 @@ function New-MFProject
         [Parameter()]
         [String[]]$ExternalModuleDependencies,
         #Default command prefix applied to all exported function names in the module manifest
-        [Parameter()]
+        [Parameter(DontShow)]
         [String]$DefaultCommandPrefix,
         #Additional private data to include in the module manifest PrivateData section. Must be a hashtable - it is forwarded directly to New-ModuleManifest, which requires a hashtable
         [Parameter()]
