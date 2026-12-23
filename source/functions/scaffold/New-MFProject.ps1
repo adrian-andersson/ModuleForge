@@ -283,7 +283,8 @@ function New-MFProject
         $uniqueNames = {
             param($names)
             $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
-            [string[]]@($names | Where-Object { $_ -and $seen.Add($_) })
+            #The comma keeps an empty list a list. Without it, none is nothing, which is saved as an empty object
+            ,[string[]]@($names | Where-Object { $_ -and $seen.Add($_) })
         }
 
         write-verbose 'Create config file'
