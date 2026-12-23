@@ -161,9 +161,12 @@ foreach($version in $versions)
         $endMarker
     ) -join "`n"
 
+    #A marker counts only on a line of its own, as this section's are. One quoted in a commit's subject is inside that
+    #commit's line of the notes, and taking it for the section's would write over the notes in between
     $body = "$($release.body)"
-    $start = $body.IndexOf($startMarker)
-    $end = $body.IndexOf($endMarker)
+    $ownLine = { param([string]$Marker, [int]$From) $found = [regex]::Match($body.Substring($From), "(?m)^$([regex]::Escape($Marker))\r?$"); if($found.Success){ $From + $found.Index }else{ -1 } }
+    $start = & $ownLine $startMarker 0
+    $end = if($start -ge 0){ & $ownLine $endMarker $start }else{ -1 }
     if($start -ge 0 -and $end -gt $start)
     {
         $body = $body.Substring(0,$start) + $section + $body.Substring($end + $endMarker.Length)

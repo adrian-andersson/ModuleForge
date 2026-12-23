@@ -164,6 +164,35 @@ Describe 'Build Test release notes (GitHub)' {
         } -Times 1 -Exactly
     }
 
+    It 'Should leave a commit''s line that quotes both markers as it is, and add its section at the end' {
+        $quoting = '- fix(Build Test): reads `<!-- buildtest:start -->` and `<!-- buildtest:end -->` only on their own lines'
+        $releaseBody = "## Bug Fixes`n`n$quoting`n- fix: something else"
+        & $releaseNotesScript 6>$null
+        Should -Invoke Invoke-RestMethod -ParameterFilter {
+            #As text, as the request that reads the release has no body, and these are method calls
+            $body = "$(& $patchedBody $Body)"
+            $body.StartsWith("## Bug Fixes`n`n$quoting`n- fix: something else`n`n<!-- buildtest:start -->`n## Build Test") -and
+            $body -like '*Passed**: 5 of 5 tests passed*' -and
+            $body.EndsWith('<!-- buildtest:end -->')
+        } -Times 1 -Exactly
+    }
+
+    It 'Should replace its own section, not the text between a quoted marker and it, with <name> line endings' -ForEach @(
+        @{ name = 'LF'; newLine = "`n" }
+        @{ name = 'CRLF'; newLine = "`r`n" }
+    ) {
+        $quoting = '- fix: `<!-- buildtest:start -->` quoted in a subject'
+        $releaseBody = @('## Bug Fixes', '', $quoting, '- fix: kept', '', '<!-- buildtest:start -->', 'old result', '<!-- buildtest:end -->', 'After') -join $newLine
+        & $releaseNotesScript 6>$null
+        Should -Invoke Invoke-RestMethod -ParameterFilter {
+            $body = "$(& $patchedBody $Body)"
+            $body.StartsWith((@('## Bug Fixes', '', $quoting, '- fix: kept', '', '<!-- buildtest:start -->') -join $newLine)) -and
+            $body -notlike '*old result*' -and
+            $body -like '*Passed**: 5 of 5 tests passed*' -and
+            $body.TrimEnd().EndsWith('After')
+        } -Times 1 -Exactly
+    }
+
     It 'Should report a failure, with its counts and test files that failed to load' {
         Add-TestEnvironment @{ JOB_RESULT = 'failure'; TEST_RESULT = 'Failed'; PASSED = '5'; FAILED = '2'; TOTAL = '7'; FAILED_FILES = '1' }
         & $releaseNotesScript 6>$null
