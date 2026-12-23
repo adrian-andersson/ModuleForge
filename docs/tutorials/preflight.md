@@ -136,6 +136,14 @@ The **Audit** check finds things no test or lint rule looks for:
 
 It also notes tests at least five times as long as the code they test, as a hint that never changes the status.
 
+**A file tested in another file's test.** "No test" means no test file with the file's name. Some functions are only ever tested with their pair: you can't test removing a thing without adding it first, so `Add-Thing` is tested in `Remove-Thing.Tests.ps1`. From ModuleForge 1.6.0, say so on the function, above its `param` block, naming the test file in the Justification:
+
+```powershell
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditUntested', '', Justification = 'Tested with its pair, in Remove-Thing.Tests.ps1')]
+```
+
+The audit then leaves the file out, and it checks the claim: if `Remove-Thing.Tests.ps1` is deleted, or no longer mentions `Add-Thing`, the file is listed again, saying why. Like any suppression, it shows under **Exceptions** on the pull request that adds it, with its Justification, for a reviewer to read.
+
 The same audit is on the project report:
 
 ```powershell

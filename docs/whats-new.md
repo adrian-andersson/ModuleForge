@@ -35,9 +35,11 @@ It's about trust in what gets released: a package that's tested before it's rele
 - **[Verifying a Release](./Concepts/VerifyingARelease.md)** shows how to check an installed module against its release, by hand, in four steps.
 
 **Release from the pull request**
-- **The Release Handover**, optional and in beta: a `release` label on a pull request, or a 🚀 on its release comment, runs Build and Release when the pull request merges. It only ever runs a prerelease, the one the Commit Summary recommends. On Azure DevOps, where it's still marked as testing, it's a 🚀 reply by someone who can contribute. A new project's scaffold comes with it, and it releases nothing until someone asks. An existing project turns it on with `Add-MFProjectWorkflow -Name ReleaseHandover`. See [Releasing from a Pull Request](./tutorials/release-handover.md).
+- **The Release Handover**, which is optional: a `release` label on a pull request, or a 🚀 on its release comment, runs Build and Release when the pull request merges. It only ever runs a prerelease, the one the Commit Summary recommends. On Azure DevOps it's a 🚀 reply by someone who can contribute. A new project's scaffold comes with it, and it releases nothing until someone asks. An existing project turns it on with `Add-MFProjectWorkflow -Name ReleaseHandover`. See [Releasing from a Pull Request](./tutorials/release-handover.md).
 - **Promote to Stable can publish to PSGallery itself**, with `Update-MFProject -PublishStableToPSGallery $true`. A private repository never does, unless `-AllowPSGalleryPublishForPrivateRepo` says so.
+- **After a handover release, Build and Release starts Build Test and Docs Update itself**, as GitHub doesn't start them when a run its own token started finishes.
 - **`Update-MFProject -LimitReleasesToBranches main`** stops Build and Release on any other branch, before it installs anything. A dry run still works from any branch.
+- **Release notes show a commit subject as it was typed.** `returns List<string>` keeps its `<string>`, and an `@name` notifies nobody. A `` `code span` `` is left as it is.
 - **"No release needed."** `Get-MFProject` and `Invoke-MFPreFlight` say so when nothing since the latest release would go in the release notes, rather than naming a Release choice.
 
 **Decide what a pull request must pass**
@@ -63,6 +65,7 @@ It's about trust in what gets released: a package that's tested before it's rele
 - **Messages say which fix fits**, written so a person or an AI assistant can act on one without guessing.
 - **`Remove-MFProjectRules`** removes a rule set, leaving any you wrote or changed, and it stays out: `Add-MFProjectRules` leaves it out, and says so, until you ask for it by name.
 - **CLM is only added by name**, with `Add-MFProjectRules -RuleSet CLM`. `Add-MFProjectRules` and `New-MFProject -ProjectRules` add the other sixteen. A project that has CLM keeps it.
+- **SecretsScan says what it covers** wherever it runs: the module's PowerShell code, not the whole repository. Use a second scanner for that. See [what SecretsScan covers](./Concepts/ProjectRuleSets.md#what-secretsscan-covers-and-what-it-doesnt).
 - **Large projects' rule sets run several at once**, in about half the time.
 - See [Project Rule Sets](./Concepts/ProjectRuleSets.md).
 
@@ -75,11 +78,14 @@ It's about trust in what gets released: a package that's tested before it's rele
 
 **Templates that leave your changes alone**
 - **`Update-MFProjectTemplate` keeps a file you've changed as it is**, and writes nothing beside it. `-WriteNew` writes ModuleForge's version there as a `.new` file, when you want to compare.
+- **A kept workflow that doesn't read a setting you've set is named**, by `Get-MFProjectTemplate`'s Note and a Warning from preflight's Templates step, as the setting does nothing in it.
 
 ### Upgrading from 1.5
 
 - **Run `Update-MFProjectTemplate`**, then move the ModuleForge pin in `BuildDependencies.psd1` to 1.6.0 or newer. The three jobs come with the new Build and Release template, and the dependency record needs ModuleForge 1.6.0 to build with. With an older pin the run warns, and the manifest has no record.
+- **The update also hardens two workflows, so don't put it off.** In 1.5.x, the PSGallery Release and Docs Update workflows wrote the value chosen on their run form straight into the script they ran, in the jobs that hold the PSGallery key and the docs token. The form only offers a fixed list, so it was a weakness, not an open door, but a value from outside should never become script text. The 1.6 templates pass it as data instead. If you've changed either workflow, the update keeps your copy, so bring this change across from the `.new` file: see [step 5 of updating](./tutorials/updating-scaffold.md#5-compare-the-files-youve-changed).
 - **A customised Build and Release isn't updated**, like any file you've changed. `Update-MFProjectTemplate -WriteNew` writes the new one beside it. Bring your changes across to the new file, rather than the three jobs into yours.
+- **A workflow you've kept may not read the new settings.** A Pester or lint workflow from 1.5 doesn't know `CoverageMustPass` or `LintMustPass`, so setting them changes nothing in it, with no error. `Get-MFProjectTemplate` and `Invoke-MFPreFlight` name each setting a kept workflow doesn't read. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md#5-compare-the-files-youve-changed).
 - **Build tests now run before every release.** Every module in your manifest's `RequiredModules` must be listed in `BuildDependencies.psd1`, as that's what the test job installs. One that isn't fails the run, naming it.
 - **Dependencies must come from the repository their entry names.** A module that has been arriving from another feed stops the run. See [the FAQ](./faq.md#build-and-release-stops-at-a-module-from-another-repository).
 - **Your checks stay as they were** until you set them. A project from before 1.6 tests on Linux, and coverage and findings are advisory, as before. New projects start with coverage at 75% and must pass. See [Deciding What a Pull Request Must Pass](./tutorials/pull-request-checks.md).

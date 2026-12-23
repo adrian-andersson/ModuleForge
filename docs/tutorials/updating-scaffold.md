@@ -154,6 +154,14 @@ Some changes no longer need a changed file. Since ModuleForge 1.6, the runners t
 
 A file stays Customised once you've changed it, so it's kept at each update. If you didn't mean to keep a change, copy the `.new` file over it, and it's Current again.
 
+> **A kept workflow can ignore a setting, without an error.** A workflow from before a setting was added doesn't read it. So `Update-MFProject -CoverageMustPass $true` can be set, and shown by `Get-MFProject`, while your own Pester workflow, kept from 1.5, never fails a pull request for coverage. From 1.6.0, ModuleForge looks for this: `Get-MFProjectTemplate` gives a Customised workflow a **Note** naming each setting the project has set that the file doesn't read, and `Invoke-MFPreFlight`'s Templates step is a **Warning** until it does.
+>
+> ```text
+> Templates  Warning  21 current, 1 changed by you, 1 of them not reading a setting this project sets. The Detail names each
+> ```
+>
+> It compares names, so it finds a workflow that never mentions the setting. It can't tell whether a workflow that does mention it uses it the way the template does, so after changing what a pull request must pass, open a pull request that should fail, and see that it does.
+
 ## 6. Move the ModuleForge pin
 
 `BuildDependencies.psd1` decides the ModuleForge version CI builds with. It's yours, so the update never changes it. Move the ModuleForge pin to the version you installed:

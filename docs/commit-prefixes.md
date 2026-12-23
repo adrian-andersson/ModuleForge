@@ -55,6 +55,8 @@ rather than what you did to the code, such as `fix: handle IOException in file l
 
 **120 characters or fewer reads best**, as one line in the release notes. It's a suggestion, not a limit: `Invoke-MFPreFlight`'s Commits check notes a longer subject, but never fails it. The body is yours for the detail, and the notes can [link to each change](./tutorials/releases.md#after-the-run), so readers can find it.
 
+**A subject is shown as you typed it.** From ModuleForge 1.6.0, the release notes write a subject's `<` and `>` so they show, and keep an `@name` from notifying anyone. Before, GitHub read `<string>` in `returns List<string>` as a tag, and dropped it. Text in a `` `code span` `` is left exactly as it is, so that's still the clearest way to write a type, a command or a parameter. The pull request's Commit Summary previews each line the same way.
+
 > Older ModuleForge guidance asked for the imperative mood, "If applied, this commit will…", in under 72 characters, the git convention. It suits a commit log, but release notes read better when each line says what's different.
 
 ---
