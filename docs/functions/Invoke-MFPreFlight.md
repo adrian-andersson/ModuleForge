@@ -33,6 +33,11 @@ This cmdlet has the following aliases,
 ## DESCRIPTION
 
 Runs each check the project's pipelines run, from anywhere inside the project, and reports them together:
+  Git            only in a project with no git history to read, as a new one often is: a Warning that says
+                 whether git, the repository or a first commit is missing, and what to do.
+Without a
+                 repository, Commits, Exceptions, NextRelease and ReleaseNotes are Skipped, and the other
+                 checks still run
   ModuleForge    the ModuleForge doing the build, against the version BuildDependencies.psd1 pins for CI.
                  A Warning when CI would build with a different one, such as a prerelease the pin doesn't
                  allow, as PSResourceGet reads it: a range needs prerelease = 'true' to install prereleases.
@@ -53,6 +58,9 @@ A subject over 120 characters is noted in the Detail, as
   Tests          the project's own scripts/Invoke-MFPester.ps1, with code coverage, as the Pester pipeline runs it.
                  The Detail gives each failed test's file and line, its name, and its error, with the Expected
                  and But was lines under it, then each test file that failed outside a test.
+                 Skipped in a project with no tests yet.
+A file at 0% that's still as New-MFFunction made
+                 it is named as not written yet, as that's why nothing in it ran.
                  The Summary gives coverage against the coverageTarget setting, the average for each file,
                  how many are below fileCoverageTarget, and the three least covered.
 The Detail lists the
@@ -99,7 +107,8 @@ Findings, never Failed, as each is for a person to
                  decide on.
 Tests at least 5 times as long as the code they test are a hint in the
                  summary, which never changes the status
-  Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has
+  Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has.
+                 Skipped in a project with nothing under source to build yet
   BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
   NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
                  release: New Prerelease Series: major for a breaking change, minor for a new feature, or
