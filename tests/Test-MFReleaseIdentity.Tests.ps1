@@ -162,6 +162,21 @@ Describe 'Test-MFReleaseIdentity' {
         (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -Contain "TestModule.psm1 isn't in $moduleBase"
     }
 
+    It 'compares a signed copy''s manifest and header with the run that built it, not the one that signed it' {
+        $signature = [ordered]@{ Thumbprint = 'a1' * 32; SignedFrom = 'v1.2.0-prev002'; SignedFromRunId = '42'; UnsignedPackageSHA256 = 'b1' * 32 }
+        $path = & $identityFor $folder -RunId '77' -Change @{ Signed = $true; Tag = 'v1.2.0-prev003+signed'; Signature = $signature }
+        (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -BeNullOrEmpty
+        $signature.SignedFromRunId = '41'
+        $path = & $identityFor $folder -RunId '77' -Change @{ Signed = $true; Tag = 'v1.2.0-prev003+signed'; Signature = $signature }
+        (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -Be 'The manifest records RunId 42, but release.json has 41', 'The .psm1 header records RunId 42, but release.json has 41'
+    }
+
+    It 'finds a manifest that says it''s a copy of another release' {
+        $manifestPath = Join-Path $moduleBase 'TestModule.psd1'
+        Set-Content -LiteralPath $manifestPath -NoNewline -Value ((Get-Content -LiteralPath $manifestPath -Raw) -replace 'ModuleForge = @\{', "ModuleForge = @{ SignedFrom = 'v1.0.0'; ")
+        (& $scriptPath -Path (& $identityFor $folder) -ModuleBase $moduleBase).Problems | Should -Be 'The manifest says it''s a signed copy of v1.0.0, but release.json has '''''
+    }
+
     It 'finds a signed release whose tag doesn''t say so, or that doesn''t say what signed it' {
         $result = & $scriptPath -Path (& $identityFor $folder -Change @{ Signed = $true })
         $result.Problems | Should -Contain 'Tag v1.2.0-prev003 isn''t v1.2.0-prev003+signed, its version, signed'

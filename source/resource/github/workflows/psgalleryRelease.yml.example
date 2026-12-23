@@ -92,13 +92,14 @@ jobs:
           }
           elseif($releaseSelector -eq 'latest-stable')
           {
+            #A signed copy, whose tag ends +signed, is only published when tag names it
             write-verbose 'Filtering to latest stable release'
-            $release = $releases | Where-Object { -not $_.isPrerelease } | Select-Object -First 1
+            $release = $releases | Where-Object { -not $_.isPrerelease -and $_.tagName -notlike '*+*' } | Select-Object -First 1
           }
           else
           {
             write-verbose 'Filtering to latest prerelease'
-            $release = $releases | Where-Object { $_.isPrerelease } | Select-Object -First 1
+            $release = $releases | Where-Object { $_.isPrerelease -and $_.tagName -notlike '*+*' } | Select-Object -First 1
           }
           if(!$release)
           {
@@ -179,7 +180,7 @@ jobs:
           )
           $versionString = $env:tagName
           write-verbose "Version from tag: $versionString"
-          $version = $versionString.Substring(1)
+          $version = $versionString.Substring(1) -replace '\+.*$' #A signed copy's tag ends +signed, which isn't part of its version
           $semver = [semver]::New($version)
           write-verbose "Parsed version: $semver"
           $fetchSplat = @{

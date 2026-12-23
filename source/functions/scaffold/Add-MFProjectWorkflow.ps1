@@ -14,6 +14,9 @@ function Add-MFProjectWorkflow
                                             for it on the pull request. See the workflow's header. A new project's
                                             scaffold already has it, so this is for a project made before that, or one
                                             that deleted it
+              SignRelease                   signs a copy of a release with the organisation's code signing certificate, on
+                                            GitHub. It needs the certificate as secrets first. See the workflow's header.
+                                            Most projects don't need it
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
               PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
 
@@ -59,7 +62,7 @@ function Add-MFProjectWorkflow
     PARAM(
         #The workflows to turn on
         [Parameter(Mandatory)]
-        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','ReleaseHandover','DetailedPullRequestTemplate','PullRequestTemplate')]
+        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','ReleaseHandover','SignRelease','DetailedPullRequestTemplate','PullRequestTemplate')]
         [string[]]$Name,
         #The platforms to add them for. By default, each platform the project already has ModuleForge's workflows for
         [Parameter()]

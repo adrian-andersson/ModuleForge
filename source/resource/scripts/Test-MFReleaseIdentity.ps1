@@ -21,7 +21,8 @@
         from ModuleForge 1.7, each one is checked, resource/ included, so a file that was changed, added or removed
         after the release is found by name. A project that doesn't record its source,
         as sourceProvenance allows, has no commit in the manifest or header to compare, and Checked says so.
-        If anything differs, something changed the release after it was made.
+        If anything differs, something changed the release after it was made. A signed copy, from Sign Release, still
+        records the run that built it, so for one that's compared with the run its Signature says it's a copy from.
 
         Manifests are read as data, so nothing in them runs. Needs only PowerShell: it does not import or depend
         on ModuleForge.
@@ -110,9 +111,10 @@ if(!$semver)
 #Only in a release.json from ModuleForge 1.7 or newer. One from before has no Files, and never says it's signed
 if($identity.Signed -eq $true)
 {
-    foreach($field in 'Thumbprint', 'UnsignedPackageSHA256')
+    $signatureShapes = [ordered]@{ Thumbprint = '^[0-9a-f]{64}$'; SignedFrom = '^v.'; SignedFromRunId = '^\d+$'; UnsignedPackageSHA256 = '^[0-9a-f]{64}$' }
+    foreach($field in $signatureShapes.Keys)
     {
-        if("$($identity.Signature.$field)" -notmatch '^[0-9a-f]{64}$'){ $problems.Add("Signed is true, but Signature has no $field") }
+        if("$($identity.Signature.$field)" -notmatch $signatureShapes[$field]){ $problems.Add("Signed is true, but Signature has no $field") }
     }
 }
 if($identity.Sbom -and ("$($identity.Sbom.SHA256)" -notmatch '^[0-9a-f]{64}$' -or !$identity.Sbom.Name)){ $problems.Add('Sbom should have a Name and a SHA256') }
@@ -181,14 +183,16 @@ if($ModuleBase)
         foreach($name in $files.Keys | Where-Object { !$seen.Contains($_) -and $_ -notin "$moduleName.psd1", "$moduleName.psm1" }){ $problems.Add("$name is in the release, but isn't in $ModuleBase") }
         $checked.Add('EveryFile')
     }
-    #Where each of the three records the release. Only what the build recorded is compared
+    #Where each of the three records the release. Only what the build recorded is compared. Signing a copy leaves the
+    #build's record as it is, so that names the run that built it, not the one that signed it
+    $built = @{ Commit = $identity.Commit; Repository = $identity.Repository; RunId = $(if($identity.Signed -eq $true){ $identity.Signature.SignedFromRunId }else{ $identity.RunId }) }
     $compare = {
         param([string]$Where, [hashtable]$Recorded)
         foreach($field in 'Commit', 'RunId', 'Repository')
         {
-            if($Recorded[$field] -and "$($Recorded[$field])" -ne "$($identity[$field])")
+            if($Recorded[$field] -and "$($Recorded[$field])" -ne "$($built[$field])")
             {
-                $problems.Add("The $Where records $field $($Recorded[$field]), but release.json has $($identity[$field])")
+                $problems.Add("The $Where records $field $($Recorded[$field]), but release.json has $($built[$field])")
             }
         }
     }
@@ -199,6 +203,7 @@ if($ModuleBase)
             $checked.Add('Manifest')
             $manifestVersion = "$($manifest.ModuleVersion)$(if($manifest.PrivateData.PSData.Prerelease){ "-$($manifest.PrivateData.PSData.Prerelease)" })"
             if($semver -and $manifestVersion -ne "$semver"){ $problems.Add("The manifest is version $manifestVersion, but release.json has $semver") }
+            if($manifest.PrivateData.ModuleForge.SignedFrom -and "$($manifest.PrivateData.ModuleForge.SignedFrom)" -cne "$($identity.Signature.SignedFrom)"){ $problems.Add("The manifest says it's a signed copy of $($manifest.PrivateData.ModuleForge.SignedFrom), but release.json has '$($identity.Signature.SignedFrom)'") }
             $source = $manifest.PrivateData.ModuleForge.Source
             if($source -is [Collections.IDictionary] -and $source.Commit)
             {

@@ -114,6 +114,8 @@ jobs:
 
           write-verbose 'Getting release list'
           $releases = gh release list --limit 100 --json tagName,name,isPrerelease,createdAt | ConvertFrom-Json -ErrorAction Stop
+          #A signed copy's tag ends +signed. It documents the same as the release it's a copy of
+          $releases = @($releases | Where-Object { $_.tagName -notlike '*+*' })
 
           if($releaseSelector -eq 'latest-release')
           {
@@ -184,7 +186,7 @@ jobs:
             (ConvertTo-SecureString $env:GH_TOKEN -AsPlainText -Force)
           )
 
-          $versionString = $env:tagName.Substring(1)
+          $versionString = $env:tagName.Substring(1) -replace '\+.*$'
           $semver        = [semver]::New($versionString)
           write-verbose "Version: $semver"
 

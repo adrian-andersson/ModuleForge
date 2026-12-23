@@ -116,10 +116,12 @@ LONG DESCRIPTION
         date, leaving the rest of that file alone.
     Add-MFProjectWorkflow -Name BuildTest
         Turns on an optional workflow. Others are DocsUpdate,
-        PSGalleryRelease, ProjectRules and ReleaseHandover, which
-        releases when a pull request merges, if someone with write access
-        asked for it on the pull request. A new project's scaffold already
-        has ReleaseHandover: delete releaseHandover.yml to go without it.
+        PSGalleryRelease, ProjectRules, SignRelease and ReleaseHandover,
+        which releases when a pull request merges, if someone with write
+        access asked for it on the pull request. A new project's scaffold
+        already has ReleaseHandover: delete releaseHandover.yml to go
+        without it. SignRelease signs a copy of a release, for a project
+        with a code signing certificate.
         DetailedPullRequestTemplate and PullRequestTemplate switch between
         the long and short templates.
     Add-MFProjectRules -RuleSet Verbosity

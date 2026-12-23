@@ -68,19 +68,21 @@ Describe 'New-MFReleaseIdentity' {
         $result.Signature | Should -BeNullOrEmpty
     }
 
-    It 'ends a signed release''s tag with +signed, keeps its version, and records the certificate and the package before signing' {
-        $result = & $scriptPath @values -Signed -SigningThumbprint ('A1' * 32) -UnsignedPackageSHA256 ('B1' * 32)
+    It 'ends a signed copy''s tag with +signed, and records the certificate and the release it''s a copy of' {
+        $result = & $scriptPath @values -Signed -SigningThumbprint ('A1' * 32) -SignedFrom 'v1.2.0-prev002' -SignedFromRunId '41' -UnsignedPackageSHA256 ('B1' * 32)
         $result.Version | Should -BeExactly '1.2.0-prev003'
         $result.Tag | Should -BeExactly 'v1.2.0-prev003+signed'
         $result.Signed | Should -BeTrue
         $result.Signature.Thumbprint | Should -BeExactly ('a1' * 32)
+        $result.Signature.SignedFrom | Should -BeExactly 'v1.2.0-prev002'
+        $result.Signature.SignedFromRunId | Should -BeExactly '41'
         $result.Signature.UnsignedPackageSHA256 | Should -BeExactly ('b1' * 32)
         $check = & $testScriptPath -Path $values.Path -Tag 'v1.2.0-prev003+signed'
         $check.Problems | Should -BeNullOrEmpty
     }
 
-    It 'won''t call a release signed without the certificate and the package before signing' {
-        { & $scriptPath @values -Signed } | Should -Throw -ExpectedMessage '*SigningThumbprint*UnsignedPackageSHA256*'
+    It 'won''t call a release signed without the certificate and what it''s a copy of' {
+        { & $scriptPath @values -Signed } | Should -Throw -ExpectedMessage '*SigningThumbprint*UnsignedPackageSHA256*SignedFrom *SignedFromRunId*'
         Test-Path -LiteralPath $values.Path | Should -BeFalse
     }
 

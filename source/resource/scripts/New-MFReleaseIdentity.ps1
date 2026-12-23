@@ -23,9 +23,9 @@
 
         With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
 
-        A signed release's tag ends +signed, such as v1.2.0+signed. The version doesn't change, as SemVer has it that
-        what follows a + isn't part of the version. Signature then holds the signing certificate's thumbprint and the
-        SHA256 of the package as it was built, before signing.
+        Sign Release writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed. Signature then
+        holds the signing certificate's thumbprint, and what it's a copy of: the release's tag, the run that made it, and
+        the SHA256 of its package. RunId is Sign Release's own run, and Commit is the one that was built.
 
         Each value is checked before anything is written, so a malformed value fails the release job rather than
         a later workflow. Needs only PowerShell: it does not import or depend on ModuleForge.
@@ -86,13 +86,19 @@ PARAM(
     #The release's SBOM, bom.json, to name with its hash
     [Parameter()]
     [string]$SbomPath,
-    #The release's package is signed. Needs SigningThumbprint and UnsignedPackageSHA256
+    #The package is a signed copy. Needs SigningThumbprint, SignedFrom, SignedFromRunId and UnsignedPackageSHA256
     [Parameter()]
     [switch]$Signed,
     #SHA256 thumbprint of the signing certificate
     [Parameter()]
     [string]$SigningThumbprint,
-    #SHA256 of the package as it was built, before it was signed
+    #The tag of the release it's a copy of
+    [Parameter()]
+    [string]$SignedFrom,
+    #The Build and Release run that made that release
+    [Parameter()]
+    [string]$SignedFromRunId,
+    #SHA256 of that release's package
     [Parameter()]
     [string]$UnsignedPackageSHA256
 )
@@ -132,6 +138,8 @@ if([uri]::TryCreate($Repository.Trim(), [UriKind]::Absolute, [ref]$repositoryUri
 }
 if($RunId -notmatch '^\d+$'){ $problems.Add("RunId '$RunId' isn't a number") }
 if($RunAttempt -notmatch '^\d+$'){ $problems.Add("RunAttempt '$RunAttempt' isn't a number") }
+if($Signed -and (!$SignedFrom.StartsWith('v') -or !($SignedFrom.Substring(1) -as [semver]))){ $problems.Add("SignedFrom '$SignedFrom' isn't a release's tag") }
+if($Signed -and $SignedFromRunId -notmatch '^\d+$'){ $problems.Add("SignedFromRunId '$SignedFromRunId' isn't a number") }
 
 #Every file in the module, from the package that's released
 $files = $null
@@ -202,7 +210,7 @@ $identity = [ordered]@{
     ContentSHA256 = $contentHash
     Files = $files
     Sbom = $sbom
-    Signature = if($Signed){ [ordered]@{ Thumbprint = $SigningThumbprint.ToLower(); UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
+    Signature = if($Signed){ [ordered]@{ Thumbprint = $SigningThumbprint.ToLower(); SignedFrom = $SignedFrom; SignedFromRunId = $SignedFromRunId; UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
     Repository = $Repository
     RunId = $RunId
     RunAttempt = $RunAttempt
