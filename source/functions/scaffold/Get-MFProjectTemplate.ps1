@@ -13,7 +13,9 @@ function Get-MFProjectTemplate
             Each file has a Status:
               Current      the same as the template this ModuleForge has
               Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely
-              Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else
+              Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else. Every
+                           update keeps it as it is, so it can predate a setting. When a workflow doesn't name a
+                           setting the project has set, and ModuleForge's template reads, Note names the setting
               Missing      not there, though the project should have it
               NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
               Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
@@ -136,6 +138,20 @@ function Get-MFProjectTemplate
             )
             write-verbose "Platforms: $($platforms -join ', '). Rule sets: $($ruleSets -join ', ')"
 
+            #The settings the project has set, to check a workflow it has changed still reads them. A config that can't be
+            #read is another command's to report
+            $setSettings = @(
+                try{
+                    $config = Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile) -ErrorAction Stop
+                    #A config saved from a hashtable reads back as one, whose names are its keys
+                    $names = if($config -is [Collections.IDictionary]){ @($config.Keys) }else{ @($config.PSObject.Properties.Name) }
+                    #An empty list or text is the same as not set
+                    $names.Where({ "$($config.$_)" -ne '' })
+                }catch{
+                    write-verbose "Couldn't read the settings, so customised workflows aren't checked against them: $($_.Exception.Message)"
+                }
+            )
+
             foreach($template in $catalog)
             {
                 if($template.Platform -notin $platforms){ continue }
@@ -148,6 +164,7 @@ function Get-MFProjectTemplate
                 #The template an update would write: the alternative, such as the detailed pull request template, if that's
                 #the one the project has
                 $source = $template.Source
+                $templateNote = $null
 
                 if(!(Test-Path -LiteralPath $fullPath -PathType Leaf))
                 {
@@ -176,6 +193,14 @@ function Get-MFProjectTemplate
                     }
                 }
 
+                #A workflow the project changed is kept as it is by every update, so it may be from before a setting was
+                #added, which then does nothing in it, with no error
+                $unread = @(if($status -eq 'Customised' -and $template.Kind -eq 'Workflow'){ Get-MFTemplateUnreadSetting -Path $fullPath -Source $template.Source -Setting $setSettings })
+                if($unread)
+                {
+                    $templateNote = "Doesn't read $($unread -join ', '), which this project sets and ModuleForge's template reads, so $(if($unread.Count -eq 1){ 'it does' }else{ 'they do' }) nothing here. Update-MFProjectTemplate -WriteNew writes the template beside it, to bring the change across"
+                }
+
                 [PSCustomObject]@{
                     PSTypeName = 'ModuleForge.ProjectTemplate'
                     Path       = $template.ProjectPath
@@ -187,7 +212,7 @@ function Get-MFProjectTemplate
                     FullPath   = $fullPath
                     Source     = $source
                     Block      = $null
-                    Note       = $null
+                    Note       = $templateNote
                 }
 
                 #An earlier ModuleForge put optional workflows, and the detailed pull request template, in the project as

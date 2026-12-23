@@ -49,6 +49,18 @@ Describe 'Get-MFPreFlightTemplateResult' {
         $result.Summary | Should -BeLike '*1 .example left from an earlier ModuleForge. The Detail says*'
     }
 
+    It 'Should warn when a workflow the project changed doesn''t read a setting it sets' {
+        Mock Get-MFProjectTemplate {
+            [PSCustomObject]@{ Path = 'a.yml'; Status = 'Current'; Note = $null }
+            [PSCustomObject]@{ Path = 'b.yml'; Status = 'Customised'; Note = "Doesn't read coverageMustPass" }
+            [PSCustomObject]@{ Path = 'c.yml'; Status = 'Customised'; Note = $null }
+        }
+        $result = Get-MFPreFlightTemplateResult -Context $context
+        $result.Status | Should -Be 'Warning'
+        $result.Summary | Should -Be '1 current, 2 changed by you, 1 of them not reading a setting this project sets. The Detail names each'
+        $result.Detail | Should -Be @("b.yml: Customised. Doesn't read coverageMustPass", 'c.yml: Customised')
+    }
+
     It 'Should fail the check, not the run, when the templates cannot be read' {
         Mock Get-MFProjectTemplate { throw 'no config' }
         $result = Get-MFPreFlightTemplateResult -Context $context

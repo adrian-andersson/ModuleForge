@@ -48,6 +48,8 @@ function Get-MFPreFlightTemplateResult
         $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
         $current = $templates.Where({ $_.Status -eq 'Current' }).Count
         $leftover = $templates.Where({ $_.Status -eq 'Leftover' }).Count
+        #A workflow the project changed, whose Note names a setting it doesn't read
+        $unread = $templates.Where({ $_.Status -eq 'Customised' -and $_.Note }).Count
         $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised','Leftover' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$(if($_.Note){ ". $($_.Note)" })" })
         #A leftover .example changes nothing CI does, but it's clutter, and can be mistaken for the real workflow
         $leftoverText = if($leftover){ ", $leftover .example left from an earlier ModuleForge" }
@@ -56,6 +58,9 @@ function Get-MFPreFlightTemplateResult
             & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them" $attention
         }elseif($leftover){
             & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText. The Detail says what to do with each" $attention
+        }elseif($unread){
+            #Kept by every update, so nothing else brings it up to date, and the setting does nothing in it with no error
+            & $newResult $step 'Warning' "$current current, $customised changed by you, $unread of them not reading a setting this project sets. The Detail names each" $attention
         }else{
             & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
         }
