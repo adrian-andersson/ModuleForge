@@ -27,11 +27,11 @@ PowerShell development deserves the same. Nothing about a PowerShell module make
 
 ## The idea
 
-ModuleForge is an opinionated build and release tool for PowerShell modules. It makes the boring decisions for you, scaffolds a project that already has CI/CD, versioning, and documentation wired in, and then gets out of your way so you can write functions.
+ModuleForge is a build and release tool for PowerShell modules. It makes the boring decisions for you, scaffolds a project that already has CI/CD, versioning, and documentation wired in, and then gets out of your way so you can write functions.
 
 Three convictions shape it:
 
-- **Opinionated beats configurable.** The questions every project must answer (where do classes go? what is the prerelease format? what counts as a breaking change?) all have defensible answers most projects can live with. ModuleForge answers them so you do not have to. You can still override; you rarely need to.
+- **Configurable, on rails.** The questions every project must answer (where do classes go? what is the prerelease format? what counts as a breaking change?) all have defensible answers most projects can live with. ModuleForge answers them the same way in every project: those are the rails. What teams really differ on, such as how strict the checks are, where releases come from and what gets published, is a setting, and the pipeline files are yours to change. It began more opinionated than that, and has been opening up since.
 - **Pure PowerShell.** No external build runner, no DSL to learn. If you know PowerShell, you can read, modify, and trust every part of the pipeline. More on that choice in [From Bartender to ModuleForge](./Concepts/Origin.md).
 - **It builds itself.** Every release of ModuleForge is built and published by a previous release. If the tool cannot build and ship itself, the build is broken before it ever reaches you. See [ModuleForge Builds Itself](./Concepts/SelfBuild.md).
 
@@ -59,7 +59,7 @@ And because the tool builds itself, none of this is theoretical: the workflow yo
 
 ## Where it is going
 
-ModuleForge is deliberately scoped: it targets GitHub and Azure DevOps, it does not compile binaries, and it stays opinionated rather than growing endless configuration. Within that scope, two directions matter most.
+ModuleForge is deliberately scoped: it targets GitHub and Azure DevOps, it does not compile binaries, and it keeps its layout and release cycle fixed while it makes more of the rest a setting. Within that scope, two directions matter most.
 
 **Security and supply-chain confidence.** Release integrity is already part of the pipeline; published checksums let you prove an installed module is exactly the one that was built (see [Release Integrity and Checksums](./Concepts/ReleaseIntegrity.md) and [Verifying a Release](./Concepts/VerifyingARelease.md)). Since 1.6, a package is tested before it's released, by jobs that can't each do the other's work ([How a Release Is Built](./Concepts/HowAReleaseIsBuilt.md)), and its manifest records every dependency it was built with, and where each came from ([What a Module Was Built With](./Concepts/DependencyRecord.md)). Project Rules already flag code that will not run under Constrained Language Mode, and secrets written into code, before it ships. The next step is making artifact signing a first-class, documented step.
 

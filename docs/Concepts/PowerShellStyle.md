@@ -6,7 +6,7 @@ nav_order: 14
 ---
 # PowerShell Style Recommendations
 
-ModuleForge is deliberately opinionated about *structure* and *workflow*: where files live, how versions increment, how the pipeline runs. It is far less opinionated about *how you write the PowerShell inside your functions*.
+ModuleForge fixes *structure* and the *release cycle*: where files live, how versions increment, how a release is made. It has far less to say about *how you write the PowerShell inside your functions*.
 
 This page is **not** a rulebook. It is a set of style preferences collected as a convenient starting point for teams who want a house style but would rather not write one from scratch. Adopt what fits, ignore what doesn't, and document any deliberate deviations in your function's `.NOTES` so the next reader knows it was a choice rather than an accident.
 
