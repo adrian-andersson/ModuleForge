@@ -65,7 +65,7 @@ jobs:
           $coverageOS = if($coverageOS -eq 'None'){ '' }else{ & $osName $coverageOS 'pesterCoverageRunner' }
           #The other runners, once each, leaving out the coverage runner, which already runs every test
           $additional = [Collections.Generic.List[string]]::new()
-          foreach($name in @(& $setting 'pesterAdditionalRunners' $null | Where-Object { $_ })){ $os = & $osName $name 'pesterAdditionalRunners'; if($os -ne $coverageOS -and !$additional.Contains($os)){ $additional.Add($os) } }
+          foreach($name in @(& $setting 'pesterAdditionalRunners' $null | Where-Object { "$_" })){ $os = & $osName $name 'pesterAdditionalRunners'; if($os -ne $coverageOS -and !$additional.Contains($os)){ $additional.Add($os) } }
           #What each runner's jobs do: coverage, other (the tests without coverage) or none, when they're skipped
           $roleOf = { param($Os) if($Os -eq $coverageOS){ 'coverage' }elseif($additional.Contains($Os)){ 'other' }else{ 'none' } }
           $settings = [ordered]@{

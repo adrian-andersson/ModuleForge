@@ -68,6 +68,8 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
                 none = [PSCustomObject]@{ moduleName = 'None'; pesterCoverageRunner = 'None'; pesterAdditionalRunners = [string[]]@('Windows') }
                 twice = [PSCustomObject]@{ moduleName = 'Twice'; pesterCoverageRunner = 'Linux'; pesterAdditionalRunners = [string[]]@('linux', 'Windows') }
                 nothing = [PSCustomObject]@{ moduleName = 'Nothing'; pesterCoverageRunner = 'None' }
+                #As ModuleForge 1.6.0 saved a project with no additional runners
+                emptyObject = [PSCustomObject]@{ moduleName = 'EmptyObject'; pesterAdditionalRunners = [PSCustomObject]@{} }
                 hashtable = @{ moduleName = 'Hashtable'; coverageTarget = 90; coverageMustPass = $true }
                 badRunner = [PSCustomObject]@{ moduleName = 'Bad'; pesterAdditionalRunners = [string[]]@('FreeBSD') }
                 badTarget = [PSCustomObject]@{ moduleName = 'Bad'; coverageTarget = 101 }
@@ -157,6 +159,12 @@ Describe 'The test settings the <Name> reads' -ForEach $pipelines {
         $settings = (& $plan 'hashtable').value
         $settings.coverageTarget | Should -Be 90
         $settings.coverageMustPass | Should -Be 'true'
+    }
+
+    It 'Should run on the coverage runner alone for the empty object ModuleForge 1.6.0 saved in place of an empty list' {
+        $result = & $plan 'emptyObject'
+        $result.error | Should -BeNullOrEmpty
+        $result.value.runners | Should -Be 'Linux'
     }
 
     It 'Should stop, naming the setting, for a runner it doesn''t know or a target that isn''t a percent' {
