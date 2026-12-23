@@ -15,6 +15,16 @@
         repository, run and attempt that made it. Azure DevOps hands over no change log, so its ChangeLogSHA256 is
         empty. Any user name or password in the repository's address is left out. Nothing in it is secret.
 
+        With -PackagePath, it reads the package itself, and ties release.json to it: the package, .psd1 and .psm1 have
+        to have the SHA256 given for each, and it records the SHA256 of every file in the module, resource/ included,
+        in Files. ContentSHA256 is one hash over all of them, worked out as Get-MFDependencyRecord.ps1 does for a
+        dependency, so it's also what another project's build records for this module. The files a .nupkg has of its
+        own, such as its .nuspec, are left out, as they aren't the module's.
+
+        A signed release's tag ends +signed, such as v1.2.0+signed. The version doesn't change, as SemVer has it that
+        what follows a + isn't part of the version. Signature then holds the signing certificate's thumbprint and the
+        SHA256 of the package as it was built, before signing.
+
         Each value is checked before anything is written, so a malformed value fails the release job rather than
         a later workflow. Needs only PowerShell: it does not import or depend on ModuleForge.
 
@@ -68,9 +78,18 @@ PARAM(
     #The attempt of that run
     [Parameter(Mandatory)]
     [string]$RunAttempt,
-    #The release's package is signed
+    #The package itself, to check against the hashes given, and to record every file in it
     [Parameter()]
-    [switch]$Signed
+    [string]$PackagePath,
+    #The release's package is signed. Needs SigningThumbprint and UnsignedPackageSHA256
+    [Parameter()]
+    [switch]$Signed,
+    #SHA256 thumbprint of the signing certificate
+    [Parameter()]
+    [string]$SigningThumbprint,
+    #SHA256 of the package as it was built, before it was signed
+    [Parameter()]
+    [string]$UnsignedPackageSHA256
 )
 
 $problems = [Collections.Generic.List[string]]::new()
@@ -82,6 +101,11 @@ foreach($hash in @(
     @{ Name = 'Psd1SHA256'; Value = $Psd1SHA256 }
     @{ Name = 'Psm1SHA256'; Value = $Psm1SHA256 }
     if($ChangeLogSHA256){ @{ Name = 'ChangeLogSHA256'; Value = $ChangeLogSHA256 } }
+    if($Signed)
+    {
+        @{ Name = 'SigningThumbprint'; Value = $SigningThumbprint }
+        @{ Name = 'UnsignedPackageSHA256'; Value = $UnsignedPackageSHA256 }
+    }
 ))
 {
     if($hash.Value -notmatch '^[0-9a-fA-F]{64}$'){ $problems.Add("$($hash.Name) '$($hash.Value)' isn't a SHA256") }
@@ -103,6 +127,48 @@ if([uri]::TryCreate($Repository.Trim(), [UriKind]::Absolute, [ref]$repositoryUri
 }
 if($RunId -notmatch '^\d+$'){ $problems.Add("RunId '$RunId' isn't a number") }
 if($RunAttempt -notmatch '^\d+$'){ $problems.Add("RunAttempt '$RunAttempt' isn't a number") }
+
+#Every file in the module, from the package that's released
+$files = $null
+$contentHash = $null
+if($PackagePath)
+{
+    $package = Get-Item -LiteralPath $PackagePath -ErrorAction Stop
+    $actual = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash
+    if($actual -ne $PackageSHA256){ $problems.Add("PackageSHA256 is '$PackageSHA256', but $($package.Name) has $($actual.ToLower())") }
+    if($package.Name -cne $PackageName){ $problems.Add("PackageName is '$PackageName', but the package is $($package.Name)") }
+    $found = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+    $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+    try{
+        foreach($entry in $zip.Entries)
+        {
+            $name = $entry.FullName.Replace('\', '/')
+            #A name ending in a slash is a folder. The rest are what a .nupkg has of its own
+            if($name.EndsWith('/') -or $name -in "$ModuleName.nuspec", '[Content_Types].xml', '_rels/.rels' -or $name -match '^package/services/metadata/core-properties/[^/]+\.psmdcp$'){ continue }
+            $stream = $entry.Open()
+            try{
+                #Add, not an index, so a package holding one name twice is an error, as which copy installs isn't clear
+                $found.Add($name, [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLower())
+            }finally{
+                $stream.Dispose()
+            }
+        }
+    }finally{
+        $zip.Dispose()
+    }
+    foreach($file in @{ Name = "$ModuleName.psd1"; Value = $Psd1SHA256 }, @{ Name = "$ModuleName.psm1"; Value = $Psm1SHA256 })
+    {
+        if(!$found.ContainsKey($file.Name)){ $problems.Add("$($package.Name) has no $($file.Name)") }
+        elseif($found[$file.Name] -ne $file.Value){ $problems.Add("$($file.Name) in $($package.Name) has SHA256 $($found[$file.Name]), not $($file.Value)") }
+    }
+    #Typed, as sorting an untyped array sorts a copy of it
+    [string[]]$names = @($found.Keys)
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $files = [ordered]@{}
+    foreach($name in $names){ $files[$name] = $found[$name] }
+    $lines = foreach($name in $names){ "$($found[$name])  $name" }
+    $contentHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n")))).ToLower()
+}
 if($problems.Count)
 {
     throw "Unable to write the release identity:`n$($problems -join "`n")"
@@ -112,7 +178,7 @@ $identity = [ordered]@{
     SchemaVersion = 1
     ModuleName = $ModuleName
     Version = "$semver"
-    Tag = "v$semver"
+    Tag = "v$semver$(if($Signed){ '+signed' })"
     Prerelease = [bool]$semver.PreReleaseLabel
     Signed = [bool]$Signed
     Commit = $Commit
@@ -120,6 +186,9 @@ $identity = [ordered]@{
     Psd1SHA256 = $Psd1SHA256.ToLower()
     Psm1SHA256 = $Psm1SHA256.ToLower()
     ChangeLogSHA256 = if($ChangeLogSHA256){ $ChangeLogSHA256.ToLower() }else{ $null }
+    ContentSHA256 = $contentHash
+    Files = $files
+    Signature = if($Signed){ [ordered]@{ Thumbprint = $SigningThumbprint.ToLower(); UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
     Repository = $Repository
     RunId = $RunId
     RunAttempt = $RunAttempt

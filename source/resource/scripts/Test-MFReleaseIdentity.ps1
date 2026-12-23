@@ -17,7 +17,9 @@
           - the module's manifest: its version and prerelease, and the commit, run and repository its
             PrivateData.ModuleForge.Source records
           - the .psm1's header comment: the same commit, run and repository
-        and the SHA256 of the .psd1 and .psm1 against release.json. A project that doesn't record its source,
+        and the SHA256 of the .psd1 and .psm1 against release.json. Where release.json records every file, as it does
+        from ModuleForge 1.7, each one is checked, resource/ included, so a file that was changed, added or removed
+        after the release is found by name. A project that doesn't record its source,
         as sourceProvenance allows, has no commit in the manifest or header to compare, and Checked says so.
         If anything differs, something changed the release after it was made.
 
@@ -100,8 +102,34 @@ if(!$semver)
 {
     $problems.Add("Version '$($identity.Version)' isn't a semantic version")
 }else{
-    if($identity.Tag -cne "v$semver"){ $problems.Add("Tag $($identity.Tag) isn't v$semver, its version") }
+    #A signed release's tag ends +signed. The version is the same either way
+    $expectedTag = "v$semver$(if($identity.Signed -eq $true){ '+signed' })"
+    if($identity.Tag -cne $expectedTag){ $problems.Add("Tag $($identity.Tag) isn't $expectedTag, its version$(if($identity.Signed -eq $true){ ', signed' })") }
     if($identity.Prerelease -is [bool] -and $identity.Prerelease -ne [bool]$semver.PreReleaseLabel){ $problems.Add("Prerelease is $($identity.Prerelease), but version $semver $(if($semver.PreReleaseLabel){ 'is' }else{ 'isn''t' }) a prerelease") }
+}
+#Only in a release.json from ModuleForge 1.7 or newer. One from before has no Files, and never says it's signed
+if($identity.Signed -eq $true)
+{
+    foreach($field in 'Thumbprint', 'UnsignedPackageSHA256')
+    {
+        if("$($identity.Signature.$field)" -notmatch '^[0-9a-f]{64}$'){ $problems.Add("Signed is true, but Signature has no $field") }
+    }
+}
+$files = if($identity.Files -is [Collections.IDictionary]){ $identity.Files }
+if($files)
+{
+    foreach($name in $files.Keys){ if("$($files[$name])" -notmatch '^[0-9a-f]{64}$'){ $problems.Add("Files has '$($files[$name])' for $name, which isn't a SHA256") } }
+    #The names and hashes agree with the one hash over them, and with the two recorded on their own
+    [string[]]$names = @($files.Keys)
+    [Array]::Sort($names, [StringComparer]::Ordinal)
+    $lines = foreach($name in $names){ "$($files[$name])  $name" }
+    $contentHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n")))).ToLower()
+    if($identity.ContentSHA256 -cne $contentHash){ $problems.Add("ContentSHA256 is '$($identity.ContentSHA256)', but the files listed come to $contentHash") }
+    foreach($extension in 'Psd1', 'Psm1')
+    {
+        $name = "$($identity.ModuleName).$($extension.ToLower())"
+        if("$($files[$name])" -cne "$($identity["$($extension)SHA256"])"){ $problems.Add("$($extension)SHA256 isn't the hash Files has for $name") }
+    }
 }
 if($Tag)
 {
@@ -112,20 +140,46 @@ if($Tag)
 if($ModuleBase)
 {
     $moduleName = "$($identity.ModuleName)"
-    $files = @{}
+    $moduleFiles = @{}
     foreach($extension in 'psd1', 'psm1')
     {
         $found = Get-ChildItem -LiteralPath $ModuleBase -File -ErrorAction Ignore | Where-Object { $_.Name -ieq "$moduleName.$extension" } | Select-Object -First 1
-        if($found){ $files[$extension] = $found }else{ $problems.Add("$moduleName.$extension isn't in $ModuleBase") }
+        if($found){ $moduleFiles[$extension] = $found }else{ $problems.Add("$moduleName.$extension isn't in $ModuleBase") }
     }
     #The files, against the hashes the release recorded
-    foreach($extension in $files.Keys | Sort-Object)
+    foreach($extension in $moduleFiles.Keys | Sort-Object)
     {
         $expected = $identity["$((Get-Culture).TextInfo.ToTitleCase($extension))SHA256"]
-        $actual = (Get-FileHash -LiteralPath $files[$extension].FullName -Algorithm SHA256).Hash.ToLower()
-        if($actual -ne $expected){ $problems.Add("$($files[$extension].Name) has SHA256 $actual, but release.json has $expected") }
+        $actual = (Get-FileHash -LiteralPath $moduleFiles[$extension].FullName -Algorithm SHA256).Hash.ToLower()
+        if($actual -ne $expected){ $problems.Add("$($moduleFiles[$extension].Name) has SHA256 $actual, but release.json has $expected") }
     }
-    if($files.Count){ $checked.Add('Files') }
+    if($moduleFiles.Count){ $checked.Add('Files') }
+    #And every other file, where the release recorded them
+    if($files)
+    {
+        $root = (Resolve-Path -LiteralPath $ModuleBase -ErrorAction Stop).ProviderPath.TrimEnd('\', '/')
+        #Older packaging wrote some characters in a name with escapes, such as %20 for a space, which an install can undo
+        $recordedNames = [Collections.Generic.Dictionary[string,string]]::new([StringComparer]::Ordinal)
+        foreach($name in $files.Keys){ $recordedNames[[uri]::UnescapeDataString($name)] = $name }
+        foreach($name in $files.Keys){ $recordedNames[$name] = $name }
+        $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+        #-Force, as a file whose name starts with a dot is hidden on Linux and macOS
+        foreach($item in Get-ChildItem -LiteralPath $root -File -Recurse -Force)
+        {
+            $relative = $item.FullName.Substring($root.Length + 1).Replace('\', '/')
+            #Never in the release: what an install writes, and the package's own .nuspec, which one from GitHub Packages keeps
+            if($relative -in 'PSGetModuleInfo.xml', "$($identity.ModuleName).nuspec"){ continue }
+            if(!$recordedNames.ContainsKey($relative)){ $problems.Add("$relative is in $ModuleBase, but isn't in the release"); continue }
+            $recordedName = $recordedNames[$relative]
+            $null = $seen.Add($recordedName)
+            #The .psd1 and .psm1 were compared above
+            if($item.FullName -in @($moduleFiles.Values.FullName)){ continue }
+            $actual = (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash.ToLower()
+            if($actual -ne $files[$recordedName]){ $problems.Add("$relative has SHA256 $actual, but release.json has $($files[$recordedName])") }
+        }
+        foreach($name in $files.Keys | Where-Object { !$seen.Contains($_) -and $_ -notin "$moduleName.psd1", "$moduleName.psm1" }){ $problems.Add("$name is in the release, but isn't in $ModuleBase") }
+        $checked.Add('EveryFile')
+    }
     #Where each of the three records the release. Only what the build recorded is compared
     $compare = {
         param([string]$Where, [hashtable]$Recorded)
@@ -137,10 +191,10 @@ if($ModuleBase)
             }
         }
     }
-    if($files.psd1)
+    if($moduleFiles.psd1)
     {
         try{
-            $manifest = Import-PowerShellDataFile -LiteralPath $files.psd1.FullName -ErrorAction Stop
+            $manifest = Import-PowerShellDataFile -LiteralPath $moduleFiles.psd1.FullName -ErrorAction Stop
             $checked.Add('Manifest')
             $manifestVersion = "$($manifest.ModuleVersion)$(if($manifest.PrivateData.PSData.Prerelease){ "-$($manifest.PrivateData.PSData.Prerelease)" })"
             if($semver -and $manifestVersion -ne "$semver"){ $problems.Add("The manifest is version $manifestVersion, but release.json has $semver") }
@@ -151,13 +205,13 @@ if($ModuleBase)
                 & $compare 'manifest' @{ Commit = $source.Commit; RunId = $source.RunId; Repository = $source.Repository }
             }
         }catch{
-            $problems.Add("$($files.psd1.Name) isn't a manifest this script can read: $($_.Exception.Message)")
+            $problems.Add("$($moduleFiles.psd1.Name) isn't a manifest this script can read: $($_.Exception.Message)")
         }
     }
-    if($files.psm1)
+    if($moduleFiles.psm1)
     {
         #The header is the comment the build writes at the top of the .psm1
-        $header = @(Get-Content -LiteralPath $files.psm1.FullName -TotalCount 40)
+        $header = @(Get-Content -LiteralPath $moduleFiles.psm1.FullName -TotalCount 40)
         $end = [array]::FindIndex($header, [Predicate[string]]{ param($l) $l.Trim() -eq '#>' })
         $recorded = @{}
         if($header.Count -and $header[0].Trim() -eq '<#' -and $end -gt 0)
