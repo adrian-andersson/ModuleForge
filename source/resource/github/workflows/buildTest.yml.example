@@ -46,6 +46,12 @@ on:
     types:
       - completed
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Set by Build and Release after a Release Handover: the run whose release to test. Leave empty to test the newest release'
+        required: false
+        default: ''
+        type: string
 
 jobs:
   buildTest:
@@ -98,8 +104,7 @@ jobs:
         if: success()
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_NAME: ${{ github.event_name }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
         run: |
           $VerbosePreference = 'Continue'
 
@@ -227,11 +232,12 @@ jobs:
           $moduleName = (Import-Clixml ./moduleForgeConfig.xml).moduleName
           Write-Verbose "Module under test: $moduleName"
 
-          # Started by Build and Release: the version that run released, from its release.json,
-          # rather than the newest in the feed, which can be another release when two runs are
-          # close together. Run by hand, or without a release.json: the newest, prereleases included
+          # Started by Build and Release, by finishing or, after a Release Handover, with its run id:
+          # the version that run released, from its release.json, rather than the newest in the feed,
+          # which can be another release when two runs are close together. Run by hand, or without a
+          # release.json: the newest, prereleases included
           $identityPath = $null
-          if($env:EVENT_NAME -eq 'workflow_run'){
+          if($env:RUN_ID){
             $identityPath = if(Test-Path -LiteralPath ./scripts/Get-MFReleaseIdentity.ps1){
               ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
             }else{

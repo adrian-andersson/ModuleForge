@@ -335,6 +335,60 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $code | Should -Match ([regex]::Escape('-f "tag=$ver" -f "run_id=$($env:GITHUB_RUN_ID)"'))
             $code.IndexOf('gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"' + "`n") | Should -BeGreaterThan $code.IndexOf('run_id=')
         }
+
+        It 'Should start Build Test and Docs Update itself only after a Release Handover, once the release identity is uploaded' {
+            $step = $jobs.release.Substring($jobs.release.IndexOf('- name: Start Build Test and Docs Update'))
+            $step | Should -Match "(?m)^        if: inputs\.handover != ''$"
+            $jobs.release.IndexOf('- name: Start Build Test and Docs Update') | Should -BeGreaterThan $jobs.release.IndexOf('- name: Upload the release identity')
+            $header.release | Should -Match 'actions: write'
+        }
+
+        Context 'Starting Build Test and Docs Update' {
+            BeforeAll{
+                $startFollowing = & $getStep 'release' 'Start Build Test and Docs Update'
+                $followEnv = @{ NEXT_VERSION = '1.2.0-prev002'; GH_REPO = 'owner/repo'; REF = 'main'; GITHUB_RUN_ID = '42' }
+                $calls = [Collections.Generic.List[string]]::new()
+                #Stands in for gh: lists $active as the repository's workflows, and refuses any start $refuse matches
+                $active = @()
+                $refuse = $null
+                function gh
+                {
+                    $line = $args -join ' '
+                    $calls.Add($line)
+                    if($args[0] -eq 'api'){ $global:LASTEXITCODE = 0; return $active }
+                    $global:LASTEXITCODE = [int]($refuse -and $line -like $refuse)
+                }
+            }
+
+            BeforeEach{
+                $calls.Clear()
+            }
+
+            It 'Should start each one the project has, with this run''s id, and leave out one it hasn''t' {
+                $active = @('.github/workflows/buildTest.yml', '.github/workflows/pesterTest.yml')
+                $result = & $runStep $startFollowing $followEnv
+                $calls | Should -Contain 'workflow run buildTest.yml --ref main -f run_id=42'
+                @($calls | Where-Object { $_ -like '*docsUpdate.yml*' }) | Should -BeNullOrEmpty
+                $result.Summary | Should -Match 'Started buildTest\.yml for v1\.2\.0-prev002'
+                $result.Log | Should -Match 'docsUpdate\.yml isn''t on in this project'
+            }
+
+            It 'Should start a copy from before run_id without it, giving Docs Update the newest release' {
+                $active = @('.github/workflows/buildTest.yml', '.github/workflows/docsUpdate.yml')
+                $refuse = '*run_id=*'
+                $result = & $runStep $startFollowing $followEnv
+                $calls | Should -Contain 'workflow run buildTest.yml --ref main'
+                $calls | Should -Contain 'workflow run docsUpdate.yml --ref main -f release_selector=latest-release'
+                $result.Summary | Should -Match 'Started docsUpdate\.yml'
+            }
+
+            It 'Should warn, and not fail the release, when one doesn''t start' {
+                $active = @('.github/workflows/buildTest.yml')
+                $refuse = '*workflow run*'
+                $result = & $runStep $startFollowing $followEnv
+                $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but buildTest\.yml didn''t start\. Run it by hand'
+            }
+        }
     }
 
     Context 'The test job' {

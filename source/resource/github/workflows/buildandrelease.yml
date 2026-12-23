@@ -727,7 +727,7 @@ jobs:
     permissions:
       contents: write #Creating the tag and the GitHub release
       packages: write #Publishing to GitHub Packages
-      actions: write #Starting the PSGallery workflow, when the build job decided a stable release goes there
+      actions: write #Starting the PSGallery workflow, when the build job decided a stable release goes there, and Build Test and Docs Update after a Release Handover
     env:
       NEXT_VERSION: ${{ needs.build.outputs.next_version }}
       COMMIT: ${{ needs.build.outputs.commit }}
@@ -895,3 +895,45 @@ jobs:
           }
           if($LASTEXITCODE -ne 0){ throw "❌ $ver is released, but $($env:PSGALLERY_WORKFLOW) didn't start. Run it by hand, with tag $ver" }
           "Started $($env:PSGALLERY_WORKFLOW) to publish $ver to PSGallery. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Start Build Test and Docs Update #After a Release Handover only: GitHub starts no workflow when a run its own token started finishes
+        if: inputs.handover != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          $ver = "v$($env:NEXT_VERSION)"
+          #Run by hand, Build and Release finishing starts both, through their workflow_run trigger. The Release Handover
+          #starts it with GITHUB_TOKEN, and what that token starts sets nothing else off, so both are started here instead
+          #Only the ones this project has turned on, under the names Add-MFProjectWorkflow gives them
+          $active = @(gh api --paginate "repos/$($env:GH_REPO)/actions/workflows" --jq '.workflows[] | select(.state == "active") | .path')
+          if($LASTEXITCODE -ne 0)
+          {
+            write-warning "Unable to list this repository's workflows, so Build Test and Docs Update aren't started for $ver. Run them by hand if the project has them"
+            "⚠️ $ver is released, but Build Test and Docs Update couldn't be started. Run them by hand if the project has them.`n" >> $env:GITHUB_STEP_SUMMARY
+            return
+          }
+          #What each is given when its copy is from before run_id: Docs Update's own default is the last stable release
+          $follows = [ordered]@{ 'buildTest.yml' = @(); 'docsUpdate.yml' = @('-f', 'release_selector=latest-release') }
+          foreach($workflow in $follows.Keys)
+          {
+            if(".github/workflows/$workflow" -notin $active){ write-host "$workflow isn't on in this project, so it isn't started"; continue }
+            #With this run's id, so it works on the release this run made, whatever is newest by the time it runs
+            gh workflow run $workflow --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"
+            if($LASTEXITCODE -ne 0)
+            {
+              #A copy from before run_id refuses it, so start it the way it knows, on the newest release
+              write-warning "$workflow didn't take run_id, so it's started without it. Run Update-MFProjectTemplate to bring it up to date"
+              $older = $follows[$workflow]
+              gh workflow run $workflow --ref $env:REF @older
+            }
+            if($LASTEXITCODE -ne 0)
+            {
+              #The release is made, so this is a warning, not a failed run
+              write-warning "$ver is released, but $workflow didn't start. Run it by hand"
+              "⚠️ $ver is released, but $workflow didn't start. Run it by hand.`n" >> $env:GITHUB_STEP_SUMMARY
+              continue
+            }
+            "Started $workflow for $ver, as a Release Handover run doesn't start it by finishing. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+          }
