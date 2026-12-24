@@ -265,9 +265,23 @@ A signature tells every machine that trusts you to run this code. So decide, as 
 
 - **Who can merge to `main`.** They can now release code your machines will trust. [Secure the repository](./github/github-securing-your-repository.md) first.
 - **Who looks after the certificate,** and who renews it. The Sign job warns when it has less than 30 days left.
-- **What you'll do if the key leaks.** Ask your authority to revoke the certificate, take it out of Trusted Publishers, and release again with a new one.
+- **What you'll do if the key leaks.** It's easier to plan now than on the day: see [If the key leaks](#if-the-key-leaks).
 
 ModuleForge gives you the workflow. The certificate, the key and what they're used to sign are your organization's responsibility.
+
+---
+
+## If the key leaks
+
+Whoever has your key can sign code that your machines will trust. How to respond is for your organization, and whoever runs its certificates, to decide. This is what's worth knowing when you do:
+
+- **Revoking may not be enough by itself.** Only the authority that issued the certificate can revoke it, and it should. But don't count on PowerShell noticing: it may not check for revocation before it runs a script.
+- **Your own machines are where you can block it.** Under `AllSigned`, a script needs its certificate in Trusted Publishers to run unattended, and one in **Untrusted Certificates** is refused. Group Policy or Intune can change both everywhere. App Control has its own policy, so a rule there that trusts the certificate needs changing too.
+- **Blocking it blocks your good releases as well.** They were signed with the same certificate. So it helps to have a new certificate, and a release signed with it, ready to go out at about the same time.
+- **The date of the revocation matters.** Signatures are timestamped, and one made before that date can stay valid. That can keep your good releases working, but also anything signed with the stolen key before then. The date to ask for is before the leak, not the day you found it.
+- **The new key can leak the same way.** Find out how the first one got out before you replace it.
+
+**A bad release isn't a leaked key.** If you signed something you shouldn't have, and the key is safe, revoking the certificate punishes every other release. It's usually better to take that version out of your feed and release a fix. Copies already installed stay trusted until they're removed.
 
 ---
 
