@@ -48,7 +48,9 @@ An
                  unreachable gallery is noted in the Summary, and gives up after 10 seconds
   Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                  reports.
-A Warning when any are outdated or missing
+A Warning when any are outdated or missing, or when a workflow, changed ones
+                 included, calls a script that isn't there.
+The Detail names the script and what calls it
   Commits        the branch's commits, since it left the default branch, or since the last release on the
                  default branch.
 A Warning for a subject with no prefix, or one the project doesn't know, as
@@ -72,7 +74,12 @@ Failing tests, and coverage below a
                  default branch, without coverage: a quicker check while you work, but the full run is the one
                  that counts, as a test that only uses a changed function through another isn't found.
                  -TestScope Affected finds those too: the tests for every source file that uses a changed one,
-                 directly or through others, from Get-MFDependencyTree's reading of the source
+                 directly or through others, from Get-MFDependencyTree's reading of the source.
+It runs every
+                 test, with coverage, and checks every file against the Project Rules, when a file any test
+                 could depend on has changed: scripts/, PSScriptAnalyzer/, the settings, or what the tests
+                 share under tests/.
+The Tests summary then says which
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
 The Detail gives the commonest
                  rules, then each finding's file and line, up to 50, and when there are more, the file that
@@ -141,6 +148,8 @@ without running any checks.
 
 Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
 Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+Suggestion is what to run or change next, such as Update-MFProjectTemplate for outdated templates, and is empty
+where that's a judgement, as for most findings.
 -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
 -AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
 assistant, before -FailOnError stops.

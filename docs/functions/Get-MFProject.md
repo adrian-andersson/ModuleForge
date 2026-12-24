@@ -54,9 +54,11 @@ Empty when the project isn't a repository
   its agent files          in AgentFiles: whether AGENTS.md is there, and CONVENTIONS.md's status: Current or
                            Outdated when its Project facts block is ModuleForge's, Own when it has none, as the
                            file is all the project's own, or Missing
-  its command prefix       in CommandPrefix: the DefaultCommandPrefix setting, which the manifest adds to every
-                           exported name, the prefix the exported functions share in their names, and how
-                           many exported functions there are
+  its command prefix       in CommandPrefix: the prefix callers see, and its Kind: Static, written into each
+                           function's name, or Dynamic, added when the module is imported by the
+                           DefaultCommandPrefix setting, in Setting.
+Then the prefix the exported functions
+                           share in their names, and how many exported functions there are
   the ModuleForge CI uses  in ModuleForgePinStatus: whether CI builds with the ModuleForge running this, from
                            BuildDependencies.psd1's pin, as Invoke-MFPreFlight's ModuleForge step says, without
                            asking PSGallery for the newest.
@@ -149,7 +151,7 @@ call starts a session.
   ...
   "Git": { "Branch": "feat/thing", "DefaultBranch": "main", "OnDefaultBranch": false, "Upstream": "origin/feat/thing", "Ahead": 1, "Behind": 0, "Staged": 0, "Unstaged": 1, "Untracked": 1 },
   "AgentFiles": { "AgentsMd": true, "Conventions": "Current" },
-  "CommandPrefix": { "Setting": null, "Shared": "ABC", "Functions": 12 },
+  "CommandPrefix": { "Prefix": "ABC", "Kind": "Static", "Setting": null, "Shared": "ABC", "Functions": 12 },
   "ModuleForgePinStatus": { "Loaded": "1.6.0", "Status": "Passed", "Summary": "1.6.0, in BuildDependencies.psd1's [1.6.0, 2.0.0) pin for CI" },
   "IgnoredOutputs": { "Build": true, "Coverage": true }
 }

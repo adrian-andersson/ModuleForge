@@ -28,13 +28,13 @@ Update-MFProject [[-ModuleName] <string>] [[-Description] <string>] [[-MinimumPs
  [[-LintMustPass] <bool>] [[-ProjectRulesMustPass] <string[]>] [[-StartVersion] <string>]
  [[-SourceProvenance] <string>] [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
  [[-LimitReleasesToBranches] <string[]>] [[-PublishStableToPSGallery] <bool>]
- [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AllowAZDTagRelease] <bool>]
- [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
- [[-ChangeLogTypes] <hashtable>] [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>]
- [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
- [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
- [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-ModulePath] <string>]
- [[-ConfigFile] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
+ [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AutoSignReleases] <string>]
+ [[-AllowAZDTagRelease] <bool>] [[-PreferredTestFileLocation] <string>] [[-FunctionPrefix] <string>]
+ [[-PreferredPublicFolder] <string>] [[-ChangeLogTypes] <hashtable>] [[-ModuleAuthors] <string[]>]
+ [[-CompanyName] <string>] [[-ModuleTags] <string[]>] [[-ProjectUri] <string>] [[-IconUri] <string>]
+ [[-LicenseUri] <string>] [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
+ [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-Clear] <string[]>]
+ [[-ModulePath] <string>] [[-ConfigFile] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -53,12 +53,12 @@ having to recreate the whole project file from scratch.
 
 ### EXAMPLE 1
 
-Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -DefaultCommandPrefix "UpdMod" -PrivateData @{}
+Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -PrivateData @{}
 
 #### DESCRIPTION
 This example demonstrates how to use the `Update-MFProject` function to update multiple parameters of an existing module project.
 
-It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
 #### OUTPUT
 The function will update the specified parameters in the module project configuration file.
@@ -105,6 +105,18 @@ The function will update limitReleasesToBranches in the module project configura
 
 ### EXAMPLE 5
 
+Update-MFProject -Clear RequiredModules, IconUri
+
+#### DESCRIPTION
+Empties both settings, as they are in a project that never set them, so moduleForgeConfig.xml needn't be edited
+by hand.
+The other settings stay as they are.
+
+#### OUTPUT
+The function will empty requiredModules and iconUri in the module project configuration file.
+
+### EXAMPLE 6
+
 Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
 #### DESCRIPTION
@@ -130,7 +142,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 22
+  Position: 23
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -153,6 +165,28 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: 21
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -AutoSignReleases
+
+Which releases are signed once they're out, where the project has Sign Release.
+See New-MFProject
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 22
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -221,7 +255,30 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 25
+  Position: 27
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Clear
+
+Settings to empty, as in a project that never set them, such as RequiredModules.
+The settings that are always on, off
+or a number aren't here: give those their value instead
+
+```yaml
+Type: System.String[]
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 38
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -243,7 +300,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 27
+  Position: 29
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -264,7 +321,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 37
+  Position: 40
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -351,7 +408,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 34
+  Position: 36
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -394,7 +451,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 33
+  Position: 35
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -448,6 +505,31 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -FunctionPrefix
+
+A few letters that start each function's noun, such as ABC for Get-ABCThing, which New-MFFunction writes into each new
+function's name.
+The functions already there keep their names.
+-Clear FunctionPrefix for none.
+See New-MFProject
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 25
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -IconUri
 
 A URL to an icon representing this module.
@@ -459,7 +541,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 30
+  Position: 32
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -481,7 +563,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 31
+  Position: 33
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -571,7 +653,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 26
+  Position: 28
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -615,7 +697,7 @@ Aliases:
 - path
 ParameterSets:
 - Name: (All)
-  Position: 36
+  Position: 39
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -637,7 +719,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 28
+  Position: 30
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -771,7 +853,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 24
+  Position: 26
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -793,7 +875,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 23
+  Position: 24
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -815,7 +897,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 35
+  Position: 37
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -860,7 +942,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 29
+  Position: 31
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -903,7 +985,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 32
+  Position: 34
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -1016,6 +1098,11 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## NOTES
 
 Author: Adrian Andersson
+
+-DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+It adds a prefix when the module is imported, so the names in the source aren't the ones callers use.
+Write the
+prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
 
 
 ## RELATED LINKS

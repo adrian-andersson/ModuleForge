@@ -28,11 +28,12 @@ New-MFProject [-ModuleName] <string> [-Description] <string> [[-MinimumPsVersion
  [[-LintMustPass] <bool>] [[-ProjectRulesMustPass] <string[]>] [[-SourceProvenance] <string>]
  [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
  [[-LimitReleasesToBranches] <string[]>] [[-PublishStableToPSGallery] <bool>]
- [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AllowAZDTagRelease] <bool>]
- [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
- [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>] [[-ModuleTags] <string[]>]
- [[-ModulePath] <string>] [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>]
- [[-ConfigFile] <string>] [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
+ [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AutoSignReleases] <string>]
+ [[-AllowAZDTagRelease] <bool>] [[-PreferredTestFileLocation] <string>]
+ [[-PreferredPublicFolder] <string>] [[-FunctionPrefix] <string>] [[-ModuleAuthors] <string[]>]
+ [[-CompanyName] <string>] [[-ModuleTags] <string[]>] [[-ModulePath] <string>]
+ [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>] [[-ConfigFile] <string>]
+ [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
  [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>]
  [-ProjectRules] [-AddConventions] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
@@ -54,12 +55,12 @@ Think of it as laying the foundation for your module project.
 
 ### EXAMPLE 1
 
-New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -DefaultCommandPrefix "MyMod" -PrivateData @{}
+New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -PrivateData @{}
 
 #### DESCRIPTION
 This example demonstrates how to use the 'new-mfProject' function to create a scaffold for a new PowerShell module named "MyModule".
 
-It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
 #### OUTPUT
 The function will create the directory structure and essential files for the new module "MyModule" in the current working directory.
@@ -131,7 +132,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 22
+  Position: 23
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -155,6 +156,30 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: 21
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -AutoSignReleases
+
+Which releases Build and Release has signed once they're out, by starting Sign Release: Stable, the default, All to
+sign prereleases too, or None to only sign by hand.
+It does nothing until the project has that workflow, from
+Add-MFProjectWorkflow -Name SignRelease, and most projects never need it
+
+```yaml
+Type: System.String
+DefaultValue: Stable
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 22
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -223,7 +248,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 26
+  Position: 28
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -245,7 +270,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 32
+  Position: 34
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -333,7 +358,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 35
+  Position: 37
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -376,7 +401,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 34
+  Position: 36
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -432,6 +457,30 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -FunctionPrefix
+
+A few letters that start each function's noun, such as ABC for Get-ABCThing, so the module's commands don't clash with
+another's.
+New-MFFunction writes it into each new function's name.
+None by default
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 26
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -IconUri
 
 A URL to an icon representing this module
@@ -443,7 +492,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 30
+  Position: 32
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -465,7 +514,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 31
+  Position: 33
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -558,7 +607,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 25
+  Position: 27
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -602,7 +651,7 @@ Aliases:
 - Path
 ParameterSets:
 - Name: (All)
-  Position: 28
+  Position: 30
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -624,7 +673,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 27
+  Position: 29
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -764,7 +813,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 24
+  Position: 25
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -786,7 +835,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 23
+  Position: 24
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -808,7 +857,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 36
+  Position: 38
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -876,7 +925,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 29
+  Position: 31
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -923,7 +972,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 33
+  Position: 35
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -946,7 +995,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 37
+  Position: 39
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -1070,6 +1119,11 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 ## NOTES
 
 Author: Adrian Andersson
+
+-DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+It adds a prefix when the module is imported, so the names in the source aren't the ones callers use.
+Write the
+prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
 
 
 ## RELATED LINKS

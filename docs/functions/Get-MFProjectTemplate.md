@@ -45,13 +45,25 @@ Every
                update keeps it as it is, so it can predate a setting.
 When a workflow doesn't name a
                setting the project has set, and ModuleForge's template reads, Note names the setting
-  Missing      not there, though the project should have it
+  Missing      not there, though the project should have it.
+A script in a subfolder of scripts/ is one only a
+               workflow runs, so it's listed only when it's there, or when one of the project's workflows
+               calls it, once that workflow is up to date
+  Moved        a script that's now in another folder, named in MovedTo.
+Update-MFProjectTemplate moves it
   NotEnabled   an optional workflow the project hasn't turned on.
 Add-MFProjectWorkflow turns one on
-  Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
-               name.
-Note says what to do: delete it if its workflow is on, or turn the workflow on with
-               Add-MFProjectWorkflow, which keeps any changes made to it
+  Leftover     a file an earlier ModuleForge left, with what to do in Note.
+Either a .example file, from before
+               optional workflows were turned on by name: delete it if its workflow is on, or turn the workflow
+               on with Add-MFProjectWorkflow, which keeps any changes made to it.
+Or a script this ModuleForge
+               has moved, or doesn't need.
+Removable says whether Update-MFProjectTemplate deletes it, as
+               it does when it's unchanged and nothing calls it
+  Merge        a .new file Update-MFProjectTemplate -WriteNew wrote beside one with your changes.
+Bring across
+               what you need from it, then delete it
 
 CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
 its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers.
@@ -60,7 +72,9 @@ project's settings, and Outdated when they've changed, such as a workflow turned
 
 Line endings and white space at the end of a file are ignored, as git and editors change them.
 Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
-It leaves Leftover files alone, warning about each, as deleting them is the project's choice.
+It moves a Moved script, and deletes a Leftover one only when it's Removable.
+It leaves any other Leftover file,
+and each Merge one, alone, as deleting it is the project's choice, and warns about each Leftover.
 -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
 ## EXAMPLES
