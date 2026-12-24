@@ -164,6 +164,10 @@ function New-MFProject
         #release is put down to whoever completed the pull request, who vouches for a tag someone else may have added
         [Parameter()]
         [bool]$AllowAZDTagRelease = $false,
+        #Whether a build is made beside the last one, in build/.staging, and replaces it only once it has worked, so a build
+        #that fails leaves the last good one in build/. Off by default, so a failed build leaves nothing to use by mistake
+        [Parameter()]
+        [bool]$StageBuilds = $false,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
         #project's tests folder
         [Parameter()]
@@ -342,6 +346,7 @@ function New-MFProject
             allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
             autoSignReleases = $AutoSignReleases
             allowAZDTagRelease = $AllowAZDTagRelease
+            stageBuilds = $StageBuilds
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
             functionPrefix = $FunctionPrefix

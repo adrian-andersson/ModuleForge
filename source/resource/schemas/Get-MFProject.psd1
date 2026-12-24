@@ -34,6 +34,7 @@
             AllowPSGalleryPublishForPrivateRepo = @{ type = 'boolean' }
             AllowAZDTagRelease = @{ type = 'boolean' }
             AutoSignReleases = @{ type = 'string'; enum = 'Stable', 'All', 'None'; description = 'Which releases are signed once they''re out, where OptionalWorkflows has SignRelease. A signed copy''s tag ends +signed' }
+            StageBuilds = @{ type = 'boolean'; description = 'Whether a build replaces the last one in build/ only once it has worked' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }
             ModuleForgePinPrerelease = @{ type = 'boolean' }
             PesterCoverageRunner = @{ type = 'string'; enum = 'Linux', 'Windows', 'None'; description = 'The runner that measures coverage and posts the Pester comment' }

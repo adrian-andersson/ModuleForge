@@ -12,6 +12,10 @@ function Initialize-MFBuildFolder
             name comes from a config that can be edited by hand, so a name holding . or .. could otherwise point the
             delete somewhere else.
 
+            With -BuildFolder, the module's folder goes there instead. Nothing says what else that folder is for, so a folder
+            of the module's name already in it is only replaced when it's empty or an earlier build. A project often has its
+            module's name, so one in the way is refused, not deleted.
+
         .EXAMPLE
             $moduleOutputFolder = Initialize-MFBuildFolder -ModulePath 'C:\repos\MyModule' -ModuleName 'MyModule'
 
@@ -30,11 +34,15 @@ function Initialize-MFBuildFolder
         [string]$ModulePath,
         #The module's name, which names its folder inside the build folder
         [Parameter(Mandatory)]
-        [string]$ModuleName
+        [string]$ModuleName,
+        #The folder to put the module's folder in. The project's build folder by default
+        [Parameter()]
+        [string]$BuildFolder
     )
     process{
         write-verbose 'Checking for a build and module folder'
-        $buildFolder = join-path -path $ModulePath -childPath 'build'
+        $isProjectFolder = !$BuildFolder
+        if($isProjectFolder){ $BuildFolder = join-path -path $ModulePath -childPath 'build' }
         if(!(test-path -LiteralPath $buildFolder))
         {
             write-verbose "Build folder not found at: $($buildFolder), creating"
@@ -55,6 +63,16 @@ function Initialize-MFBuildFolder
         if([IO.Path]::GetDirectoryName($fullModuleFolder) -ne $fullBuildFolder)
         {
             throw "The module folder, $fullModuleFolder, isn't directly inside the build folder, $fullBuildFolder, so the build won't create or delete it"
+        }
+
+        #The project's own build folder only ever holds builds. Anywhere else could hold a project with the module's name
+        if(!$isProjectFolder -and @(Get-ChildItem -LiteralPath $moduleOutputFolder -Force -ErrorAction Ignore).Count)
+        {
+            $has = { param([string]$Name) Test-Path -LiteralPath (Join-Path -Path $moduleOutputFolder -ChildPath $Name) }
+            if(!(& $has "$ModuleName.psm1") -or (& $has '.git') -or (& $has 'source') -or (& $has 'moduleForgeConfig.xml'))
+            {
+                throw "$fullModuleFolder isn't an earlier build of $ModuleName, so the build won't replace it"
+            }
         }
 
         if(!(test-path -LiteralPath $moduleOutputFolder))

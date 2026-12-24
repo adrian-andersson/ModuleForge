@@ -16,6 +16,7 @@
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
     'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
     'PreFlight.FailOnError'            = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'FailOnError' }
+    'PreFlight.LastPass'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Since' }
     'PreFlight.RemoveSnapshots'        = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'RemoveSnapshots' }
     'PreFlight.Snapshot'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Snapshot' }
     'Project.AgentFiles'               = @{ Command = 'Get-MFProject'; Output = 'AgentFiles' }
@@ -53,6 +54,7 @@
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Settings.AutoSignReleases'        = @{ Command = 'Update-MFProject'; Parameter = 'AutoSignReleases' }
+    'Settings.StageBuilds'             = @{ Command = 'Update-MFProject'; Parameter = 'StageBuilds' }
     'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
     'Settings.CoverageTargets'         = @{ Command = 'Update-MFProject'; Parameter = 'FileCoverageTarget' }
     'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }

@@ -39,6 +39,28 @@ Describe 'Initialize-MFBuildFolder' {
         Test-Path -LiteralPath $other | Should -BeTrue
     }
 
+    It 'Uses the folder given with -BuildFolder, replacing an earlier build there and leaving the project''s build folder alone' {
+        $project = Join-Path $TestDrive 'elsewhere'
+        $output = Join-Path $TestDrive 'elsewhereOutput'
+        $old = Join-Path $output 'MyModule' -AdditionalChildPath 'MyModule.psm1'
+        $null = New-Item -ItemType File -Path $old -Force
+        $result = Initialize-MFBuildFolder -ModulePath $project -ModuleName 'MyModule' -BuildFolder $output
+        $result | Should -Be (Join-Path $output 'MyModule')
+        Test-Path -LiteralPath $old | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $project 'build') | Should -BeFalse
+    }
+
+    It 'Refuses to replace a folder in -BuildFolder that isn''t an earlier build: <Case>' -ForEach @(
+        @{ Case = 'some other folder'; Files = @('notes.txt') }
+        @{ Case = 'the project itself'; Files = @('MyModule.psm1', 'moduleForgeConfig.xml') }
+        @{ Case = 'a repository'; Files = @('MyModule.psm1', '.git/HEAD') }
+    ) {
+        $output = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+        foreach($file in $Files){ $null = New-Item -ItemType File -Path (Join-Path $output 'MyModule' -AdditionalChildPath $file) -Force }
+        { Initialize-MFBuildFolder -ModulePath $TestDrive -ModuleName 'MyModule' -BuildFolder $output } | Should -Throw "*isn't an earlier build of MyModule*"
+        foreach($file in $Files){ Test-Path -LiteralPath (Join-Path $output 'MyModule' -AdditionalChildPath $file) | Should -BeTrue }
+    }
+
     It 'Refuses a module name that points outside the build folder, deleting nothing' {
         $project = Join-Path $TestDrive 'escape'
         $outside = Join-Path $project 'precious.txt'

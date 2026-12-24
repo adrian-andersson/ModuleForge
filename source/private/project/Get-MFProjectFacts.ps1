@@ -105,6 +105,8 @@ function Get-MFProjectFacts
             AutoSignReleases          = $(if($config.autoSignReleases -in 'Stable','All','None'){ "$($config.autoSignReleases)" }else{ 'Stable' })
             #Whether the release tag alone releases a pull request on Azure DevOps, put down to whoever completed it
             AllowAZDTagRelease        = [bool]($config.allowAZDTagRelease -eq $true)
+            #Whether a build replaces the last one only once it has worked
+            StageBuilds               = [bool]($config.stageBuilds -eq $true)
             ModuleForgePin            = $(if($pin.version){ "$($pin.version)" })
             ModuleForgePinPrerelease  = "$($pin.prerelease)" -eq 'true'
             #The runner that measures coverage and posts the Pester comment, and the others, from Get-MFCheckSetting
