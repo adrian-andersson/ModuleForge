@@ -48,6 +48,7 @@ Based on the above:
 - Load **validators** via `ScriptsToProcess` - this is the only reliable mechanism for making them visible to functions
 - If you want special types available outside the module scope (e.g. for a DSL), use `ScriptsToProcess`
 - Avoid mixing custom validators with DSC resources in the same module
+- Avoid custom validators in a module you'll [sign for locked-down machines](../tutorials/signing-releases.md#on-locked-down-machines) - signing doesn't make them work in Constrained Language Mode
 - **Validator classes cannot load resources from the module's `resource` folder** - do not attempt file-based lookups inside a validator class; the path context is not available when `ScriptsToProcess` runs
 
 This is the default behaviour ModuleForge implements when building your module - enums and classes are injected at the top of the root `.psm1`, and validator classes are wired up via `ScriptsToProcess` automatically.

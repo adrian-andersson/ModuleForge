@@ -244,7 +244,10 @@ Machines with App Control for Business or AppLocker run PowerShell in [Constrain
 
 It's an idea, not proof, as it reads the code without running it. Try the module on a locked-down machine if it matters.
 
-**A module with validation classes always says Fail.** ModuleForge loads validators through `ScriptsToProcess`, which runs them in the caller's session, and that's one finding. Each validator adds another, for the `EngineIntrinsics` parameter its `Validate` method has to have. Neither is a mistake in your code.
+> **Avoid validators in a module you sign.** A module with [validation classes](../Concepts/Classes_Enums_And_Validators.md) always says Fail, and don't expect it to work on a locked-down machine, signed or not. ModuleForge has to load validators through `ScriptsToProcess`, which runs them in the caller's session, where Constrained Language Mode still applies. Signing doesn't change that. Use PowerShell's own attributes, such as `[ValidateSet()]`, `[ValidatePattern()]` and `[ValidateScript()]`, or an enum, or check the value at the start of the function.
+>
+> Signed validators do load on a machine that only asks for signed scripts, with the `AllSigned` policy.
+
 ---
 
 ## What a signed release has
