@@ -287,7 +287,7 @@ jobs:
       $packagePath = Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME
       $hashOf = @{}
       foreach($file in $signed.Files){ $hashOf[$file.Name] = $file.SHA256 }
-      $sbom = ./scripts/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json')
+      $sbom = ./scripts/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json') -SignedFrom $env:SOURCE_TAG -UnsignedPackageSHA256 $env:RELEASED_SHA256
       $identitySplat = @{
         Path = Join-Path -Path $handover -ChildPath 'release.json'
         SbomPath = $sbom.Path

@@ -4,7 +4,7 @@
 
     .DESCRIPTION
         An SBOM, a software bill of materials, is a file other tools read, such as a vulnerability scanner or an
-        inventory. This one is a conversion, not a scan: everything in it comes from the package itself. ModuleForge
+        inventory. This one is a conversion, not a scan: everything about the module comes from the package itself. ModuleForge
         records what each release was built with in the manifest, and this writes that record in the CycloneDX 1.6
         format.
 
@@ -16,6 +16,8 @@
             component that isn't there at runtime. A scanner can leave them out by it
           - each file under bin/, inside the module, with its SHA256. For a .NET assembly, its name and version, and
             who its signature names, too. Nothing records where a binary came from, so its origin is 'unknown'
+          - for a signed copy, the release it's a copy of, as its ancestor in CycloneDX's pedigree, with the SHA256 of
+            that release's package
 
         A module from PSGallery has a package URL, which is how a scanner looks it up. One from another feed has only
         the feed's name, as its address can name an organisation. The released module has none either: a NuGet package
@@ -38,7 +40,7 @@
     .NOTES
         Author: Adrian Andersson
 #>
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Release')]
 [OutputType([PSCustomObject])]
 PARAM(
     #The .nupkg being released: the signed one, when the release is signed
@@ -50,7 +52,15 @@ PARAM(
     [string]$ModuleName,
     #Where to write it, such as bom.json in the folder handed to the release job
     [Parameter(Mandatory)]
-    [string]$Path
+    [string]$Path,
+    #For a signed copy: the tag of the release it's a copy of
+    [Parameter(Mandatory, ParameterSetName = 'Signed')]
+    [ValidatePattern('^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$')]
+    [string]$SignedFrom,
+    #For a signed copy: the SHA256 of that release's package
+    [Parameter(Mandatory, ParameterSetName = 'Signed')]
+    [ValidatePattern('^[0-9a-fA-F]{64}$')]
+    [string]$UnsignedPackageSHA256
 )
 
 $ErrorActionPreference = 'Stop'
@@ -201,6 +211,24 @@ $main.properties = @(
     & $property 'package' $package.Name
     & $property 'contentSHA256' $contentHash
 )
+if($SignedFrom)
+{
+    #Sign Release puts it in the manifest too, where there's a record to put it in
+    if($record.SignedFrom -and "$($record.SignedFrom)" -cne $SignedFrom){ throw "$($package.Name) says it's a signed copy of $($record.SignedFrom), not $SignedFrom" }
+    $parentVersion = $SignedFrom.Substring(1)
+    $main.pedigree = [ordered]@{
+        ancestors = @(
+            [ordered]@{
+                type = 'library'
+                'bom-ref' = "$ModuleName@$parentVersion"
+                name = $ModuleName
+                version = $parentVersion
+                hashes = @([ordered]@{ alg = 'SHA-256'; content = $UnsignedPackageSHA256.ToLower() })
+            }
+        )
+        notes = "A signed copy of $SignedFrom. The code is the same. Only the version, the Signed tag and the signatures differ"
+    }
+}
 if($binFiles.Count)
 {
     $main.components = @(foreach($file in $binFiles)

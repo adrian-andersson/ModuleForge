@@ -161,6 +161,28 @@ Describe 'New-MFReleaseSbom.ps1' {
         $read.metadata.component.version | Should -Be '1.0.0'
     }
 
+    It 'gives a signed copy the release it''s of as its ancestor, with that package''s hash, and any other release none' {
+        $main.PSObject.Properties.Name | Should -Not -Contain 'pedigree'
+        $copy = & $newPackage 'copy' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.7.1'; PrivateData = @{ ModuleForge = @{ Version = '1.7.0'; Dependencies = @(); SignedFrom = 'v1.7.0' } } }"; 'SbomModule.psm1' = '#' }
+        $copyPath = Join-Path $TestDrive 'copy.json'
+        $signed = @{ PackagePath = $copy; ModuleName = 'SbomModule'; Path = $copyPath; UnsignedPackageSHA256 = 'AB' * 32 }
+        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.7.0'
+        $read = Get-Content -LiteralPath $copyPath -Raw | ConvertFrom-Json
+        $read.metadata.component.version | Should -Be '1.7.1'
+        $ancestors = @($read.metadata.component.pedigree.ancestors)
+        $ancestors.Count | Should -Be 1
+        $ancestors[0].name, $ancestors[0].version, $ancestors[0].hashes[0].content | Should -Be 'SbomModule', '1.7.0', ('ab' * 32)
+        $ancestors[0].'bom-ref' | Should -Not -Be $read.metadata.component.'bom-ref'
+        { & (Join-Path $scripts 'New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.6.0' } | Should -Throw '*says it''s a signed copy of v1.7.0, not v1.6.0*'
+    }
+
+    It 'names the ancestor of a signed copy whose manifest has no record, as an older ModuleForge built it' {
+        $old = & $newPackage 'old' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.7.1' }"; 'SbomModule.psm1' = '#' }
+        $oldPath = Join-Path $TestDrive 'old.json'
+        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $old -ModuleName 'SbomModule' -Path $oldPath -SignedFrom 'v1.7.0' -UnsignedPackageSHA256 ('ab' * 32) -WarningAction SilentlyContinue
+        (Get-Content -LiteralPath $oldPath -Raw | ConvertFrom-Json).metadata.component.pedigree.ancestors[0].version | Should -Be '1.7.0'
+    }
+
     It 'stops for a package without the module''s manifest' {
         $empty = & $newPackage 'empty' @{ 'Other.psd1' = '@{}' }
         { & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $empty -ModuleName 'SbomModule' -Path (Join-Path $TestDrive 'x.json') } | Should -Throw '*empty.nupkg has no SbomModule.psd1*'
