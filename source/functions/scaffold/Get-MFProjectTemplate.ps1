@@ -16,12 +16,16 @@ function Get-MFProjectTemplate
               Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else. Every
                            update keeps it as it is, so it can predate a setting. When a workflow doesn't name a
                            setting the project has set, and ModuleForge's template reads, Note names the setting
-              Missing      not there, though the project should have it. A script only an optional workflow uses, such as
-                           Sign Release's, is listed only when it's there, or when one of the project's workflows calls it
+              Missing      not there, though the project should have it. A script in a subfolder of scripts/ is one only a
+                           workflow runs, so it's listed only when it's there, or when one of the project's workflows
+                           calls it, once that workflow is up to date
+              Moved        a script that's now in another folder, named in MovedTo. Update-MFProjectTemplate moves it
               NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
-              Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
-                           name. Note says what to do: delete it if its workflow is on, or turn the workflow on with
-                           Add-MFProjectWorkflow, which keeps any changes made to it
+              Leftover     a file an earlier ModuleForge left, with what to do in Note. Either a .example file, from before
+                           optional workflows were turned on by name: delete it if its workflow is on, or turn the workflow
+                           on with Add-MFProjectWorkflow, which keeps any changes made to it. Or a script this ModuleForge
+                           has moved, or doesn't need. Removable says whether Update-MFProjectTemplate deletes it, as
+                           it does when it's unchanged and nothing calls it
 
             CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
             its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers. That block is Current when it matches the
@@ -29,7 +33,8 @@ function Get-MFProjectTemplate
 
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
-            It leaves Leftover files alone, warning about each, as deleting them is the project's choice.
+            It moves a Moved script, and deletes a Leftover one only when it's Removable. It leaves any other Leftover file
+            alone, with a warning, as deleting it is the project's choice.
             -AsJson returns them as one JSON array, with every field, for a script or an AI assistant.
 
         .EXAMPLE
@@ -153,16 +158,26 @@ function Get-MFProjectTemplate
                 }
             )
 
-            $called = @((Get-MFWorkflowScript -ModulePath $root -Catalog $catalog).Path)
-            foreach($template in $catalog)
+            #Each workflow as an update would leave it: ModuleForge's template for an outdated one, and the project's own file
+            #otherwise. What they call, not what the old ones did, is what the project needs. So the scripts come last
+            $workflowText = @{}
+            foreach($file in Get-MFWorkflowFile -ModulePath $root){ $workflowText[$file.Path] = $file.FullName }
+            $called = $null
+            $moved = @()
+            foreach($template in $catalog.Where({ $_.Kind -ne 'Script' }) + $catalog.Where({ $_.Kind -eq 'Script' }))
             {
+                if($template.Kind -eq 'Script' -and $null -eq $called)
+                {
+                    $called = @(if($workflowText.Count){ Get-MFWorkflowScript -ModulePath $root -Catalog $catalog -WorkflowPath @($workflowText.Values) })
+                    $moved = @(Get-MFMovedScript -ModulePath $root -Catalog $catalog -History $history -Called $called)
+                }
                 if($template.Platform -notin $platforms){ continue }
                 if($template.Kind -eq 'ProjectRule' -and $template.RuleSet -notin $ruleSets){ continue }
                 Write-Verbose "Checking template: $($template.ProjectPath)"
 
                 $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
-                #Not this project's to have, so not missing either
-                if($template.ForWorkflow -and $template.ProjectPath -notin $called -and !(Test-Path -LiteralPath $fullPath -PathType Leaf)){ continue }
+                #Not this project's to have, or about to be moved there, so not missing either
+                if(!(Test-Path -LiteralPath $fullPath -PathType Leaf) -and (($template.OnlyIfCalled -and $template.ProjectPath -notin $called.Path) -or $template.ProjectPath -in $moved.MovedTo)){ continue }
                 $status = $null
                 $version = $null
                 #The template an update would write: the alternative, such as the detailed pull request template, if that's
@@ -197,6 +212,8 @@ function Get-MFProjectTemplate
                     }
                 }
 
+                if($status -in 'Outdated','Missing' -and $template.Kind -eq 'Workflow'){ $workflowText[$template.ProjectPath] = $source }
+
                 #A workflow the project changed is kept as it is by every update, so it may be from before a setting was
                 #added, which then does nothing in it, with no error
                 $unread = @(if($status -eq 'Customised' -and $template.Kind -eq 'Workflow'){ Get-MFTemplateUnreadSetting -Path $fullPath -Source $template.Source -Setting $setSettings })
@@ -215,6 +232,8 @@ function Get-MFProjectTemplate
                     Name       = $template.Name
                     FullPath   = $fullPath
                     Source     = $source
+                    MovedTo    = $null
+                    Removable  = $false
                     Block      = $null
                     Note       = $templateNote
                 }
@@ -243,11 +262,15 @@ function Get-MFProjectTemplate
                         Name       = $turnOn
                         FullPath   = $leftover
                         Source     = $null
+                        MovedTo    = $null
+                        Removable  = $false
                         Block      = $null
                         Note       = $note
                     }
                 }
             }
+
+            $moved
 
             #CONVENTIONS.md is the project's own, apart from the block of facts between ModuleForge's markers, which is
             #checked against what the project's settings give now
@@ -270,6 +293,8 @@ function Get-MFProjectTemplate
                         Name       = $null
                         FullPath   = $conventions
                         Source     = $null
+                        MovedTo    = $null
+                        Removable  = $false
                         Block      = $block
                         Note       = $null
                     }

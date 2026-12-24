@@ -10,11 +10,11 @@ function Add-MFProjectScripts
             subfolder at the project root. Skips existing files by default.
 
             Includes Invoke-MFPester.ps1  - a standalone Pester runner that does not depend on
-            the ModuleForge module, safe for use in clean CI environments. And Get-MFCommitSummary.ps1,
-            which the lint pipeline runs to summarise a pull request's commits as the release notes will read them.
+            the ModuleForge module, safe for use in clean CI environments.
 
-            A script only an optional workflow uses, such as Sign Release's, is copied only when one of the project's
-            workflows calls it. Add-MFProjectWorkflow adds those along with the workflow.
+            The scripts at the top of the folder run on your machine as well as in CI. Each subfolder holds scripts only
+            workflows run: pull-request, release-checks and signing. One of those is copied only when one of the project's workflows
+            calls it. Add-MFProjectWorkflow adds the ones a workflow calls along with it.
 
             Also adds BuildDependencies.psd1 to the project root if it is missing. It pins the modules the CI
             templates install, with ModuleForge pinned to the version running this command, so the templates
@@ -110,7 +110,7 @@ function Add-MFProjectScripts
 
         $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder)
         $called = @((Get-MFWorkflowScript -ModulePath $ModulePath -Catalog $catalog).Path)
-        $notNeeded = @($catalog.Where({ $_.ForWorkflow -and $_.ProjectPath -notin $called }).Source)
+        $notNeeded = @($catalog.Where({ $_.OnlyIfCalled -and $_.ProjectPath -notin $called }).Source)
         $childItemSource = (Get-ChildItem $resourceFolderScripts -Recurse -File).Where({ $_.FullName -notin $notNeeded })
         $childItemSource.foreach{
             $destinationPath = $_.FullName -replace [regex]::Escape($resourceFolderScripts), $moduleScriptsFolder

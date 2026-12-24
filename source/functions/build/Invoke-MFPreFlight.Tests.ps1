@@ -786,7 +786,7 @@ Describe 'Invoke-MFPreFlight Templates' {
         ) }
         $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverTemplates') -Skip (& $skipAllBut 'Templates'))[0]
         $templates.Status | Should -Be 'Warning'
-        $templates.Summary | Should -Be '1 current, 0 changed by you, 1 .example left from an earlier ModuleForge. The Detail says what to do with each'
+        $templates.Summary | Should -Be '1 current, 0 changed by you, 1 left from an earlier ModuleForge. The Detail says what to do with each'
         $templates.Detail | Should -Be '.github/workflows/buildTest.yml.example: Leftover. Add-MFProjectWorkflow -Name BuildTest turns it on, keeping any changes made to it. Or delete it'
     }
 
@@ -796,7 +796,7 @@ Describe 'Invoke-MFPreFlight Templates' {
             [PSCustomObject]@{ Path = '.github/workflows/docsUpdate.yml.example'; Status = 'Leftover'; Note = 'Unused, as .github/workflows/docsUpdate.yml is there. Delete it' }
         ) }
         $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverAndOutdated') -Skip (& $skipAllBut 'Templates'))[0]
-        $templates.Summary | Should -Be '1 outdated, 0 missing, 0 changed by you, 1 .example left from an earlier ModuleForge. Update-MFProjectTemplate updates them'
+        $templates.Summary | Should -Be '1 outdated, 0 missing, 0 changed by you, 1 left from an earlier ModuleForge. Update-MFProjectTemplate updates them'
         $templates.Detail.Count | Should -Be 2
     }
 }

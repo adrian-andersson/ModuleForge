@@ -9,6 +9,7 @@ BeforeAll{
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -84,7 +85,7 @@ Describe 'Get-MFTemplateCatalog' {
     }
 }
 
-Describe 'Get-MFTemplateCatalog ForWorkflow' {
+Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
     BeforeAll{
         #Each workflow in a project of its own, with none of the scripts, so what it calls is read from the templates
         $callsOf = @{}
@@ -98,14 +99,21 @@ Describe 'Get-MFTemplateCatalog ForWorkflow' {
         }
         $signing = $callsOf['.github/workflows/signRelease.yml'] + $callsOf['.azuredevops/pipelines/signRelease.yml'] | Select-Object -Unique
         $others = $callsOf.Keys.Where({ $_ -notlike '*/signRelease.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
-        $marked = $catalog.Where({ $_.ForWorkflow })
+        $marked = $catalog.Where({ $_.OnlyIfCalled })
     }
 
-    It 'Should mark every script only Sign Release calls, and no script another workflow calls' {
+    It 'Should mark each script in a subfolder, and only those' {
+        $marked.ProjectPath | Sort-Object | Should -Be @($catalog.Where({ $_.ProjectPath -like 'scripts/*/*' }).ProjectPath | Sort-Object)
+        $catalog.Where({ $_.ProjectPath -eq 'scripts/Invoke-MFPester.ps1' })[0].OnlyIfCalled | Should -BeFalse
+    }
+
+    It 'Should have a workflow that calls each marked one, or no project would ever get it' {
+        foreach($path in $marked.ProjectPath){ $signing + $others | Should -Contain $path }
+    }
+
+    It 'Should keep in signing/ only what no workflow but Sign Release calls' {
         $signing | Should -Not -BeNullOrEmpty
-        $others | Should -Contain 'scripts/New-MFReleaseIdentity.ps1'
-        $marked.ProjectPath | Sort-Object | Should -Be @($signing.Where({ $_ -notin $others }) | Sort-Object)
-        $marked.ForWorkflow | Select-Object -Unique | Should -Be 'SignRelease'
+        $others | Where-Object { $_ -like 'scripts/signing/*' } | Should -BeNullOrEmpty
     }
 
     It 'Should have a template for every script a workflow calls' {

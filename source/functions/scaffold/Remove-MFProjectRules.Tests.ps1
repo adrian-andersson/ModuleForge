@@ -35,7 +35,9 @@ BeforeAll{
         'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
         'Update-MFProject.ps1'
+        'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

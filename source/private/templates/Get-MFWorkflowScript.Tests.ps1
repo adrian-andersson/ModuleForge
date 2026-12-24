@@ -6,6 +6,8 @@ BeforeAll{
     $functionName = 'Get-MFWorkflowScript'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
 
+    . (Join-Path $PSScriptRoot 'Get-MFWorkflowFile.ps1')
+
     #A script of ModuleForge's, which runs another beside it
     $templateFolder = Join-Path $TestDrive 'templates'
     $null = New-Item -ItemType Directory -Path $templateFolder

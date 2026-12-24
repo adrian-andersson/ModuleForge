@@ -66,12 +66,7 @@ function Get-MFWorkflowScript
         $templates = @{}
         foreach($template in $Catalog.Where({ $_.Kind -eq 'Script' })){ $templates[$template.ProjectPath] = $template }
 
-        $files = if($WorkflowPath){ $WorkflowPath }else{
-            foreach($folder in '.github/workflows', '.azuredevops/pipelines')
-            {
-                (Get-ChildItem -LiteralPath (Join-Path -Path $root -ChildPath $folder) -File -Force -ErrorAction Ignore).Where({ $_.Extension -in '.yml','.yaml' }).FullName
-            }
-        }
+        $files = if($WorkflowPath){ $WorkflowPath }else{ (Get-MFWorkflowFile -ModulePath $root).FullName }
         $found = [ordered]@{}
         $toRead = [Collections.Generic.Queue[psobject]]::new()
         $add = {

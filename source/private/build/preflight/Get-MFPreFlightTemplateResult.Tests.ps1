@@ -13,7 +13,9 @@ BeforeAll{
         'Get-MFProjectTemplate.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     $context = @{
@@ -71,7 +73,7 @@ Describe 'Get-MFPreFlightTemplateResult' {
         Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'a.yml.example'; Status = 'Leftover'; Note = 'Remove it' } }
         $result = Get-MFPreFlightTemplateResult -Context $context
         $result.Status | Should -Be 'Warning'
-        $result.Summary | Should -BeLike '*1 .example left from an earlier ModuleForge. The Detail says*'
+        $result.Summary | Should -BeLike '*1 left from an earlier ModuleForge. The Detail says*'
     }
 
     It 'Should warn when a workflow the project changed doesn''t read a setting it sets' {

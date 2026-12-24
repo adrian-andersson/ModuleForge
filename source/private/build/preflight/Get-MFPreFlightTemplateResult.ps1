@@ -52,6 +52,9 @@ function Get-MFPreFlightTemplateResult
         $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
         $current = $templates.Where({ $_.Status -eq 'Current' }).Count
         $leftover = $templates.Where({ $_.Status -eq 'Leftover' }).Count
+        #A script this ModuleForge has in another folder, which an update moves
+        $moved = $templates.Where({ $_.Status -eq 'Moved' }).Count
+        $movedText = if($moved){ ", $moved to move" }
         #A workflow the project changed, whose Note names a setting it doesn't read
         $unread = $templates.Where({ $_.Status -eq 'Customised' -and $_.Note }).Count
         #A script a workflow calls that isn't there: ModuleForge's own is Missing above too, and an update adds it. Any other
@@ -64,16 +67,16 @@ function Get-MFPreFlightTemplateResult
         $lostText = if($lost){ "$($lost.Count) script$(if($lost.Count -ne 1){ 's' }) a workflow calls $(if($lost.Count -eq 1){ 'isn''t' }else{ 'aren''t' }) there. The Detail names each" }
         $attention = @(
             $lost | ForEach-Object { "$($_.Path): not there, and $($_.UsedBy) calls it" }
-            $templates.Where({ $_.Status -in 'Outdated','Missing','Customised','Leftover' }) | ForEach-Object {
+            $templates.Where({ $_.Status -in 'Outdated','Missing','Moved','Customised','Leftover' }) | ForEach-Object {
                 $why = if($_.Status -eq 'Missing' -and $calledBy.ContainsKey($_.Path)){ ". $($calledBy[$_.Path]) calls it" }
                 "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$why$(if($_.Note){ ". $($_.Note)" })"
             }
         )
-        #A leftover .example changes nothing CI does, but it's clutter, and can be mistaken for the real workflow
-        $leftoverText = if($leftover){ ", $leftover .example left from an earlier ModuleForge" }
-        if($outdated -or $missing)
+        #A leftover changes nothing CI does, but it's clutter, and a .example can be mistaken for the real workflow
+        $leftoverText = if($leftover){ ", $leftover left from an earlier ModuleForge" }
+        if($outdated -or $missing -or $moved)
         {
-            & $newResult $step 'Warning' "$outdated outdated, $missing missing$neededText, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them$(if($lost){ ". $lostText" })" $attention
+            & $newResult $step 'Warning' "$outdated outdated, $missing missing$neededText$movedText, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them$(if($lost){ ". $lostText" })" $attention
         }elseif($lost){
             & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText. $lostText" $attention
         }elseif($leftover){
