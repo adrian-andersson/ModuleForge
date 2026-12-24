@@ -53,6 +53,9 @@ BeforeAll{
     #Stand-ins, mocked in each test, for what the release notes check calls
     function Get-MFGitChangeLog { param([switch]$FromLastTag, [switch]$FromLastStable) }
     function Get-MFProjectTemplate { param([string]$ModulePath, [string]$ConfigFile) }
+    #For the Templates check. Get-MFPreFlightTemplateResult's own tests cover a script that isn't there
+    function Get-MFTemplateCatalog { param([string]$ResourceFolder) [PSCustomObject]@{ ProjectPath = 'scripts/Invoke-MFPester.ps1' } }
+    function Get-MFWorkflowScript { param([string]$ModulePath, [PSCustomObject[]]$Catalog) }
 
     #Load This File
     $functionName = 'Invoke-MFPreFlight'

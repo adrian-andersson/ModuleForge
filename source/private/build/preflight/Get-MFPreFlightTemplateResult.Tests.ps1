@@ -11,6 +11,9 @@ BeforeAll{
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFProjectTemplate.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     $context = @{
@@ -26,6 +29,28 @@ Describe 'Check Clean Environment' {
 }
 
 Describe 'Get-MFPreFlightTemplateResult' {
+    BeforeAll{
+        Mock Get-MFTemplateCatalog { [PSCustomObject]@{ ProjectPath = 'scripts/A.ps1' } }
+        Mock Get-MFWorkflowScript { [PSCustomObject]@{ Path = 'scripts/A.ps1'; UsedBy = 'a.yml'; Exists = $true } }
+    }
+
+    It 'Should warn about a script a workflow calls that isn''t there, naming both' {
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'a.yml'; Status = 'Current' } }
+        Mock Get-MFWorkflowScript { [PSCustomObject]@{ Path = 'scripts/Own.ps1'; UsedBy = '.github/workflows/a.yml'; Exists = $false } }
+        $result = Get-MFPreFlightTemplateResult -Context $context
+        $result.Status | Should -Be 'Warning'
+        $result.Summary | Should -Be '1 current, 0 changed by you. 1 script a workflow calls isn''t there. The Detail names each'
+        $result.Detail | Should -Be 'scripts/Own.ps1: not there, and .github/workflows/a.yml calls it'
+    }
+
+    It 'Should count one of ModuleForge''s own once, as missing, and say what calls it' {
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'scripts/A.ps1'; Status = 'Missing' }; [PSCustomObject]@{ Path = 'scripts/B.ps1'; Status = 'Missing' } }
+        Mock Get-MFWorkflowScript { [PSCustomObject]@{ Path = 'scripts/A.ps1'; UsedBy = '.github/workflows/a.yml'; Exists = $false } }
+        $result = Get-MFPreFlightTemplateResult -Context $context
+        $result.Summary | Should -Be '0 outdated, 2 missing (1 called by a workflow), 0 changed by you. Update-MFProjectTemplate updates them'
+        $result.Detail | Should -Be @('scripts/A.ps1: Missing. .github/workflows/a.yml calls it', 'scripts/B.ps1: Missing')
+    }
+
     It 'Should pass when every template is current or changed by the project' {
         Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'a.yml'; Status = 'Current' }; [PSCustomObject]@{ Path = 'b.yml'; Status = 'Customised' } }
         $result = Get-MFPreFlightTemplateResult -Context $context

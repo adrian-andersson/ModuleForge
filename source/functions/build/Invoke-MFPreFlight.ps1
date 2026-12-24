@@ -17,7 +17,8 @@ function Invoke-MFPreFlight
                              Update-PSResource command to catch up. Ahead, as a build from source is, is fine. An
                              unreachable gallery is noted in the Summary, and gives up after 10 seconds
               Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
-                             reports. A Warning when any are outdated or missing
+                             reports. A Warning when any are outdated or missing, or when a workflow, changed ones
+                             included, calls a script that isn't there. The Detail names the script and what calls it
               Commits        the branch's commits, since it left the default branch, or since the last release on the
                              default branch. A Warning for a subject with no prefix, or one the project doesn't know, as
                              it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
