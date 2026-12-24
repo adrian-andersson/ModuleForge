@@ -232,10 +232,19 @@ Each signature has a timestamp from DigiCert's public server, so it stays valid 
 
 ### On locked-down machines
 
-With App Control for Business or AppLocker, a signed file the policy trusts runs in Full Language mode, so most of what [Constrained Language Mode](../Concepts/ProjectRuleSets.md#clm) blocks doesn't matter. A few things still do: dot-sourcing, parameters of unusual types, wildcard exports, and scripts the manifest loads into the caller's session. The Test job looks for those in the signed files, and lists what it finds in the run's summary. It's advice, and never stops a release.
+Machines with App Control for Business or AppLocker run PowerShell in [Constrained Language Mode](../Concepts/ProjectRuleSets.md#clm), which blocks a lot of ordinary code. Signing gets a module out of most of that, where the machine's policy trusts your certificate. The Test job checks whether it's enough for yours, by running the same rule on the files before and after signing. The signed release's notes have the answer:
 
-**A module with validation classes always has one finding.** ModuleForge loads validators through `ScriptsToProcess`, which runs them in the caller's session. If your module has any, try it on a locked-down machine before you rely on it there.
+| The notes say | Meaning |
+| --- | --- |
+| `CLMCheck: Pass, with 14 findings unsigned and none signed` | It needs to be signed, and signing is enough |
+| `CLMCheck: Pass, signed or not` | It doesn't need signing for this |
+| `CLMCheck: Fail, with 14 findings unsigned and 1 signed` | Something would still go wrong once it's signed |
 
+**A Fail never stops a release.** The run's summary lists what's left: usually dot-sourcing, a parameter of an unusual type, a wildcard export, or a script the manifest loads into the caller's session. On Azure DevOps, which has no release notes page, the summary has the result too.
+
+It's an idea, not proof, as it reads the code without running it. Try the module on a locked-down machine if it matters.
+
+**A module with validation classes always says Fail.** ModuleForge loads validators through `ScriptsToProcess`, which runs them in the caller's session, and that's one finding. Each validator adds another, for the `EngineIntrinsics` parameter its `Validate` method has to have. Neither is a mistake in your code.
 ---
 
 ## What a signed release has
@@ -244,7 +253,7 @@ With App Control for Business or AppLocker, a signed file the policy trusts runs
 | --- | --- | --- |
 | Tag | `v1.7.0` | `v1.7.1+signed`, on the same commit |
 | Release title, on GitHub | Release v1.7.0 | Release v1.7.1, signed copy of v1.7.0 |
-| Notes | What changed | Who signed it, and a link to the release it's a copy of |
+| Notes | What changed | Who signed it, a link to the release it's a copy of, and whether [CLMCheck](#on-locked-down-machines) passed |
 | Attached | The package, `release.json`, `bom.json` | The same, for the signed package, and `signing-certificates.p7b`, the public half of your certificate |
 
 On GitHub, **Latest** stays on the release whose notes say what changed. PSGallery and Docs Update use that one too, unless you name a signed one by its tag.
