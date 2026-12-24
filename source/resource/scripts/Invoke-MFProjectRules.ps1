@@ -416,10 +416,20 @@ function New-MFReport
         $topFiles.ForEach{ "|$($_.Name)|$($_.Count)|" }
     }
 
+    #First, as a possible secret matters whatever the settings say, and the check itself is green when they don't name it
+    $secrets = @($RuleSet.Where{ $_.Name -eq 'SecretsScan' }.ForEach{ $_.Findings }).Count
+    $secretsLead = if($secrets)
+    {
+        $outcome = if('SecretsScan' -in $named){ 'They fail the check.' }else{ 'The check still passes. To have them fail it, run `Update-MFProject -ProjectRulesMustPass SecretsScan`.' }
+        "⚠️ **SecretsScan found $secrets possible secret$(if($secrets -ne 1){ 's' }) in the code.** $outcome Revoke any that's real, as removing it leaves it in the history."
+        ''
+    }
+
     @(
         $marker
         $title
         ''
+        if($secretsLead){ $secretsLead }
         $(if($named){ "_Your project's own standards. Findings in $(($named | ForEach-Object { '`{0}`' -f $_ }) -join ', ') fail the check, as projectRulesMustPass names them. The rest are advisory._" }else{ "_Your project's own standards. Advisory only._" })
         ''
         '|Rule set|Type|Status|Findings|'

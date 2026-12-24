@@ -112,12 +112,30 @@ Describe 'projectRulesMustPass in <Name>' -ForEach $rules {
     It 'Should fail for a set it names that didn''t run at all' {
         & $failFor 'SecretScan' 'SecretsScan' '' | Should -Be 'SecretScan didn''t run. projectRulesMustPass names them, so they fail the check'
     }
+
+    It 'Should warn about possible secrets where they don''t fail the check, and only there' {
+        $warning = [scriptblock]::Create((& $getMarked $Path 'secrets warning'))
+        $warnFor = {
+            param([string]$Named, [int]$Count)
+            $env:MUST_PASS = $Named
+            $result = [PSCustomObject]@{ RuleSets = @([PSCustomObject]@{ Name = 'SecretsScan'; Status = $(if($Count){ 'Findings' }else{ 'Clean' }); Findings = @(1..3 | Select-Object -First $Count) }, [PSCustomObject]@{ Name = 'Pitfalls'; Status = 'Findings'; Findings = @(1,2) }) }
+            . $warning
+            $secretsWarning
+        }
+        & $warnFor '' 2 | Should -Be '2 possible secrets in the code. The check passes, as projectRulesMustPass doesn''t name SecretsScan'
+        & $warnFor 'Pitfalls' 1 | Should -BeLike '1 possible secret in the code.*'
+        #Azure DevOps gives a dash for none
+        & $warnFor '-' 1 | Should -BeLike '1 possible secret in the code.*'
+        & $warnFor 'Pitfalls,secretsscan' 2 | Should -BeNullOrEmpty
+        & $warnFor '' 0 | Should -BeNullOrEmpty
+        Get-Content -Path $Path -Raw | Should -Match '(::warning title=SecretsScan::|##vso\[task\.logissue type=warning\]SecretsScan: )\$secretsWarning'
+    }
 }
 
 Describe 'The settings and checks' {
     It 'Should be the same in every <Kind> pipeline, so they read and judge alike' -ForEach @(
         @{ Kind = 'lint'; Paths = @($lint.Path); Blocks = @('lint setting', 'lint check') }
-        @{ Kind = 'Project Rules'; Paths = @($rules.Path); Blocks = @('project rules setting', 'project rules check') }
+        @{ Kind = 'Project Rules'; Paths = @($rules.Path); Blocks = @('project rules setting', 'project rules check', 'secrets warning') }
     ) {
         foreach($block in $Blocks)
         {

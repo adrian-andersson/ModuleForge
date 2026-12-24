@@ -32,7 +32,8 @@ function Add-MFProjectRules
               - SecretsScan     Custom rules that flag secrets in the code: tokens and API keys, such as GitHub, AWS,
                                 Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
                                 strings, as Errors, and literal values given to something named like a password,
-                                secret or token, as Warnings. Findings describe a secret without showing it. It
+                                secret or token, or a password in a web address, as Warnings. Findings describe a
+                                secret without showing any of it. In a new project they fail the check. It
                                 reads only the module's PowerShell code, so use a second secret scanner for the
                                 whole repository
               - Suppressions    A custom rule that warns when a suppressed rule doesn't say why: a SuppressMessage
@@ -265,6 +266,17 @@ function Add-MFProjectRules
             write-verbose "Taking $($backAgain -join ', ') off the record of removed rule sets"
             [string[]]$stillRemoved = @($removed.Where({ $_ -notin $sets }))
             $config | Add-Member -NotePropertyName 'removedProjectRules' -NotePropertyValue $stillRemoved -Force
+            Save-MFProjectConfig -Path $configPath -Config $config
+        }
+
+        #In a new project nobody has chosen what must pass for, SecretsScan's findings fail the check, as a secret in the history
+        #can't be taken back. New-MFProject leaves the setting there with no value. One made before that, or with a choice, even
+        #of none, keeps what it has
+        $unchosen = $config -and $config.PSObject.Properties['projectRulesMustPass'] -and $null -eq $config.projectRulesMustPass
+        if($unchosen -and !$hadRuleSets -and 'SecretsScan' -in $added)
+        {
+            write-verbose 'SecretsScan findings fail the Project Rules check. Update-MFProject -ProjectRulesMustPass @() leaves them as advice'
+            $config.projectRulesMustPass = [string[]]@('SecretsScan')
             Save-MFProjectConfig -Path $configPath -Config $config
         }
 

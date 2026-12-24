@@ -128,6 +128,12 @@ jobs:
           $threadStatus|out-file -FilePath (join-path -path $env:BUILD_ARTIFACTSTAGINGDIRECTORY -childPath 'threadStatus.txt') -encoding UTF8
           write-output '##vso[task.setvariable variable=hasReport;isOutput=true]true'
         }
+        #BEGIN secrets warning
+        #A secret in the code matters whatever the settings say, so where SecretsScan doesn't fail the check, the run still says so
+        $secrets = @($result.RuleSets | Where-Object { $_.Name -eq 'SecretsScan' -and $_.Status -eq 'Findings' } | ForEach-Object { $_.Findings }).Count
+        $secretsWarning = if($secrets -and 'SecretsScan' -notin @("$env:MUST_PASS" -split ',')){ "$secrets possible secret$(if($secrets -ne 1){ 's' }) in the code. The check passes, as projectRulesMustPass doesn't name SecretsScan" }
+        #END secrets warning
+        if($secretsWarning){ write-output "##vso[task.logissue type=warning]SecretsScan: $secretsWarning" }
         #The sets that ran, and those with findings or that couldn't run, for ProjectRulesCheck. A dash for none
         write-output "##vso[task.setvariable variable=ran;isOutput=true]$(@(@($result.RuleSets | ForEach-Object Name) + '-') -join ',')"
         write-output "##vso[task.setvariable variable=notClean;isOutput=true]$(@(@($result.RuleSets | Where-Object Status -ne 'Clean' | ForEach-Object Name) + '-') -join ',')"

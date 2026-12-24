@@ -626,6 +626,14 @@ Describe 'Invoke-MFProjectRules report' {
         $line = "_⚠️ Warning: SecretsScan only covers the module's PowerShell code. Use a second secret scanner for the whole repository._"
         $ran.Report.Contains("`n$line`n`n<details>") | Should -BeTrue
     }
+    It 'Should lead with possible secrets, and say whether they fail the check' {
+        $project = New-TestProject @{ 'PSScriptAnalyzer/SecretsScan.psd1' = $clmSettings }
+        $advisory = Invoke-TestProject $project
+        $count = @($advisory.RuleSets.Findings).Count
+        $lead = "### 🧭 Project Rules`n`n⚠️ **SecretsScan found $count possible secret$(if($count -ne 1){ 's' }) in the code.**"
+        $advisory.Report.Contains("$lead The check still passes. To have them fail it, run ``Update-MFProject -ProjectRulesMustPass SecretsScan``.") | Should -BeTrue
+        (Invoke-TestProject $project @{ MustPass = @('SecretsScan') }).Report.Contains("$lead They fail the check.") | Should -BeTrue
+    }
     It 'Should not mention SecretsScan when the project doesn''t have it' {
         $mixed.Report.Contains('SecretsScan') | Should -BeFalse
         $clean.Report.Contains('SecretsScan') | Should -BeFalse

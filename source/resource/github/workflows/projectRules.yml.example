@@ -135,6 +135,12 @@ jobs:
             #Base64 so nothing in a rule message can break out of the job output
             "report=$([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($report)))" >> $env:GITHUB_OUTPUT
           }
+          #BEGIN secrets warning
+          #A secret in the code matters whatever the settings say, so where SecretsScan doesn't fail the check, the run still says so
+          $secrets = @($result.RuleSets | Where-Object { $_.Name -eq 'SecretsScan' -and $_.Status -eq 'Findings' } | ForEach-Object { $_.Findings }).Count
+          $secretsWarning = if($secrets -and 'SecretsScan' -notin @("$env:MUST_PASS" -split ',')){ "$secrets possible secret$(if($secrets -ne 1){ 's' }) in the code. The check passes, as projectRulesMustPass doesn't name SecretsScan" }
+          #END secrets warning
+          if($secretsWarning){ "::warning title=SecretsScan::$secretsWarning" }
           #The sets that ran, and those with findings or that couldn't run, for projectRulesCheck
           "ran=$(@($result.RuleSets | ForEach-Object Name) -join ',')" >> $env:GITHUB_OUTPUT
           "notClean=$(@($result.RuleSets | Where-Object Status -ne 'Clean' | ForEach-Object Name) -join ',')" >> $env:GITHUB_OUTPUT

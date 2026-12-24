@@ -26,6 +26,8 @@ $script:MFConnectionStringPattern = @(
     @{ Name = 'Azure shared access key'; Pattern = '(?i)SharedAccessKey=[A-Za-z0-9+/]{40,}={0,2}'; Severity = 'Error' }
     @{ Name = 'Azure SAS signature'; Pattern = '[?&]sig=[A-Za-z0-9%+/]{40,}'; Severity = 'Error' }
     @{ Name = 'password'; Pattern = '(?i)(?<![A-Za-z])(password|pwd)\s*=\s*(?<value>[^;''"\s$]{4,})'; Severity = 'Warning' }
+    #user:password@host. Not a value built at runtime, which has a $ or a brace in it, or one that's plainly an example
+    @{ Name = 'password in a web address'; Pattern = '(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@''"<>{}$`]+:(?!(password|pass|pwd)@)(?<value>[^\s/@''"<>{}$`]+)@[\w\[]'; Severity = 'Warning' }
 )
 #Names that end by saying a value is a secret: $password, $apiKey, $clientSecret, $GitHubToken, Password = ...
 #Only the end, so $tokenType or $passwordPolicy aren't read as secrets. Not pwd, which is also $PWD, the current folder
@@ -73,12 +75,8 @@ function Get-MFSecretsScanAnalysis
                 Severity = $Severity
             })
         }
-        #The start of a value and its length, never the value
-        $describe = {
-            param([string]$Value)
-            $start = if($Value.Length -gt 8){ $Value.Substring(0,4) }else{ '' }
-            if($start){ "starting $start, $($Value.Length) characters" }else{ "$($Value.Length) characters" }
-        }
+        #Only a value's length. Even its first characters are part of the secret
+        $describe = { param([string]$Value) "$($Value.Length) characters" }
 
         #Tokens, so comments are checked as well as strings and bare arguments
         $tokens = $null
@@ -110,6 +108,8 @@ function Get-MFSecretsScanAnalysis
                 foreach($match in [regex]::Matches($text, $part.Pattern))
                 {
                     if($match.Groups['value'].Success -and $match.Groups['value'].Value -match $script:MFPlaceholder){ continue }
+                    #A token in a web address is already reported as what it is
+                    if($match.Groups['value'].Success -and $script:MFSecretPattern.Where({ $match.Groups['value'].Value -match $_.Pattern }, 'First')){ continue }
                     & $addFinding $token.Extent 'ConnectionString' "Connection string with a secret in it: $($part.Name). Build it at runtime from a secret store or an environment variable instead" $part.Severity
                 }
             }
@@ -231,7 +231,7 @@ function Measure-MFSecretsScanConnectionString
 {
     <#
         .SYNOPSIS
-            Connection strings with a secret in them, such as an Azure AccountKey, SharedAccessKey or SAS signature, or a Password.
+            Connection strings with a secret in them, such as an Azure AccountKey, SharedAccessKey or SAS signature, or a Password, and web addresses with a password in them.
     #>
     [CmdletBinding()]
     [OutputType([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]])]
