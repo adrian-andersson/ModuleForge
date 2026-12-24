@@ -76,13 +76,15 @@ Your first release will be `1.0.0-prev001`. To start at another major version, s
 
 > **New to it?** `Get-Help New-MFProject -Full` explains every parameter, and on Windows, `Show-Command New-MFProject` shows them in a form, with the mandatory ones marked.
 
-Commit the scaffolding straight to `main`, and push it, before doing anything else - the CI workflows need to exist on the default branch before they can run. It's the only time you commit to `main` directly: from here on, changes go through pull requests.
+Get the scaffolding onto `main` before doing anything else, as everything after it builds on it. Commit it straight to `main`, as below, or put it on a branch and merge a pull request. Either way is fine, and from here on, changes go through pull requests.
 
 ```powershell
 git add .
 git commit -m "chore: initialise the ModuleForge project, with its workflows"
 git push
 ```
+
+> **Using a pull request on GitHub?** Its Pester and lint checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: merge it anyway. See [the FAQ](./faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks).
 
 ---
 

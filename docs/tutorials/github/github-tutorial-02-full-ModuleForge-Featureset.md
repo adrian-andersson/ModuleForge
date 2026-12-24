@@ -45,13 +45,13 @@ New-MFProject -ModuleName 'AstroCmdlets' -description 'A space-themed demonstrat
 
 `-Scaffold GitHub` adds the GitHub Actions workflows in the same step. Optionally, run `Add-MFProjectRules` too, to add the [Project Rules](../../Concepts/ProjectRules.md) checks. This module's functions all have help examples, so the HelpExamples rule is a good one to watch stay clean, and its tests are a fair trial for PesterIntegrity, which looks for tests that can't fail. [Project Rule Sets](../../Concepts/ProjectRuleSets.md) describes each one.
 
-Commit and **push this directly to `main`**:
+Commit and **push this to `main`**, or merge it there from a branch:
 
 ```
 chore: initialise the ModuleForge project, with its workflows
 ```
 
-> **This is the one time you should push straight to `main`.** Get the scaffolding established on the default branch first, *then* create your feature branch from it. From here on, all work happens on branches and lands via pull requests - that is what the Pester and PSScriptAnalyzer workflows gate on. Seeding `main` with the scaffold before you branch ensures every branch and PR has a sensible base to diff against and merge into.
+> **Get the scaffolding onto `main` first,** *then* create your feature branch from it, so every branch and pull request has a sensible base to diff against and merge into. If you do it with a pull request, its Pester and PSScriptAnalyzer checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: [merge it anyway](../../faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks). From here on, all work happens on branches and lands via pull requests, which those workflows check.
 
 Now create the branch the rest of this tutorial works on:
 

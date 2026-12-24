@@ -164,11 +164,34 @@ To check against other versions or platforms as well, give a rule its own `Targe
 
 ---
 
+### The pull request that adds ModuleForge fails its checks
+
+This is expected, and it only happens once. **Merge it anyway.**
+
+Adding the scaffold on a branch, and merging it with a pull request, is a normal way to start, and the only way when `main` is protected. On that pull request, two checks fail within seconds and most of the rest are skipped:
+
+- **Execute Pester Testing / plan**
+- **Execute PSScriptAnalyzer Review / settings**
+
+If you added Project Rules, its **settings** check fails too.
+
+Nothing is wrong with your code, which hasn't been checked yet. Since ModuleForge 1.6, the checks read their settings from `moduleForgeConfig.xml` on the branch you're merging **into**, so that [a pull request can't loosen its own checks](./Concepts/CISecurityModel.md#a-pull-request-cant-loosen-its-own-checks). `main` doesn't have that file until this pull request is merged.
+
+- **Before you merge**, run `Invoke-MFPreFlight` if the pull request has code in it, such as a module you're moving to ModuleForge. It runs the same checks on your machine.
+- **If `main` requires those checks**, someone who can bypass the rule has to merge it, or turn the requirement off for this one merge.
+- **To release before your next pull request**, first run the **Execute Pester Testing** workflow by hand on `main`, from the Actions tab. Build and Release looks for a passing Pester run, and this pull request's failed.
+
+Your next pull request is checked as normal. If **plan** or **settings** still fails there, it's a different problem: the failed job's log says what.
+
+On Azure DevOps, you normally create the pipelines after the files are on `main`, so nothing runs on this pull request. If you've already set up the pipelines and branch policies, they fail for the same reason.
+
+---
+
 ### The Build and Release workflow is blocked - no passing Pester run
 
 On GitHub, Build and Release first checks that Pester passed on the code it's about to release. It looks up Pester runs by commit: the commit being released, and, when that's a pull request's merge commit, the pull request's last commit, which is what the pull request's Pester run tested. The newest finished run on either must have passed. A Pester run on another branch or pull request doesn't count, for or against.
 
-- **`❌ The latest Pester run on <commit> didn't pass`** - fix the failing tests, merge the fix, and run again.
+- **`❌ The latest Pester run on <commit> didn't pass`** - fix the failing tests, merge the fix, and run again. If it was the pull request that added ModuleForge, there's nothing to fix: see [the entry above](#the-pull-request-that-adds-moduleforge-fails-its-checks).
 - **`❌ No finished Pester run for <commit>`** - Pester hasn't finished on it yet, so wait for it. If the commit was pushed straight to `main`, or Pester never ran on it, run the Pester workflow by hand on `main` from the Actions tab, then run Build and Release.
 
 Merging several pull requests before one Build and Release is fine: the newest merge's pull request is the one checked. Its Pester run didn't include the other pull requests' changes unless its branch was up to date with `main`, so turn on GitHub's **Require branches to be up to date before merging** if you want that guaranteed.

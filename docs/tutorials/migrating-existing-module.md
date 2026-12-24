@@ -200,7 +200,12 @@ git commit -m "feat!: builds and releases with ModuleForge" -m "BREAKING CHANGE:
 
 Your older commits have no prefix, so they're left out of the release notes, which only cover what's new since the newest tag anyway. From now on, give each commit a prefix: see [Commit Prefixes](../commit-prefixes.md).
 
-Push, open a pull request, and merge it. Then run **Build and Release**:
+Push, and open a pull request. **On GitHub, its Pester and lint checks fail, which is expected this once**: they read their settings from `main`, which doesn't have them until this merges. Once `Invoke-MFPreFlight` passes on your machine:
+
+1. Merge the pull request anyway.
+2. Run the **Execute Pester Testing** workflow by hand on `main`, from the Actions tab, and wait for it to pass. Build and Release needs a passing run, and this is the first one that can read your settings.
+
+[The FAQ](../faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks) explains why. Then run **Build and Release**:
 
 - **With no tags**, leave **Release** at **Next Prerelease**. The first release is your start version, such as `3.0.0-prev001`.
 - **With tags**, pick **New Prerelease Series: major**, as the pull request's Commit Summary and `Invoke-MFPreFlight` suggest.
