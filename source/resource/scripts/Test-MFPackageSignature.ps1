@@ -166,7 +166,8 @@ try{
                     $refused = $false
                     try{ $null = & $env:MF_UNSIGNED_SCRIPT }catch{ $refused = $true }
                     if(!$refused){ throw 'An unsigned script ran, so the AllSigned execution policy isn''t in force, and this would prove nothing' }
-                    $module = Import-Module -Name $env:MF_SIGNED_MANIFEST -PassThru
+                    #A validators file loads as a module of its own, and -PassThru gives that too
+                    $module = Import-Module -Name $env:MF_SIGNED_MANIFEST -PassThru | Where-Object Name -eq ([IO.Path]::GetFileNameWithoutExtension($env:MF_SIGNED_MANIFEST))
                     "Imported $($module.Name), with $($module.ExportedCommands.Count) commands"
                 } 2>&1
                 if($LASTEXITCODE -eq 0){ $imported = "$($output | Select-Object -Last 1)" }else{
