@@ -115,11 +115,11 @@ function New-MFProject
         #Whether lint findings fail the lint check. Off by default, so they're advisory
         [Parameter()]
         [bool]$LintMustPass = $false,
-        #The Project Rules sets whose findings fail the Project Rules check, such as SecretsScan. The rest are advisory.
-        #None by default
+        #The Project Rules sets whose findings fail the Project Rules check. The rest are advisory. When not given, SecretsScan's
+        #do, from when the project first adds Project Rules, here or later. @() leaves every set advisory
         [Parameter()]
         [AllowEmptyCollection()]
-        [string[]]$ProjectRulesMustPass = @(),
+        [string[]]$ProjectRulesMustPass,
         #How much of the CI source a build records in the module, for builds in GitHub Actions or Azure Pipelines.
         #Auto records the repository, branch and run URL only when the repository is public, on GitHub; Full always
         #records them; Minimal records only the commit, run ID and attempt, which reveal nothing without access to the
@@ -136,10 +136,12 @@ function New-MFProject
         #linked to the repository in ProjectUri. Off by default
         [Parameter()]
         [bool]$ChangelogAttribution = $false,
-        #The branches Build and Release can release from, such as main. A name can use * and ?, such as release/*. Not
-        #set by default, so any branch can release. A run on another branch stops at its first step, unless it's a dry
-        #run, which works from any branch. Change it with Update-MFProject -LimitReleasesToBranches
+        #The branches Build and Release can release from, such as main. A name can use * and ?, such as release/*. The
+        #repository's default branch when not given, or main without one. @() lets any branch release. A run on another
+        #branch stops at its first step, unless it's a dry run, which works from any branch. Change it with Update-MFProject
+        #-LimitReleasesToBranches
         [Parameter()]
+        [AllowEmptyCollection()]
         [ValidateScript({ $_ -match '^[^\s~^:\\\[]+$' -and $_ -notmatch '^-|\.\.|//|/$|\.lock$|^/' }, ErrorMessage = "'{0}' can't be a branch name. Use the branch's name as git shows it, such as main or release/1.6, with * or ? to match several, such as release/*")]
         [string[]]$LimitReleasesToBranches,
         #Whether a Promote to Stable starts the PSGallery Release workflow itself, with the stable release it made. Off by
@@ -289,8 +291,14 @@ function New-MFProject
             $moduleForgeReference = get-module -listavailable 'ModuleForge'|Sort-Object version -Descending|Select-Object -First 1
         }
 
+        #Only the default branch releases, unless told otherwise. main without a repository, as the workflows' pull request triggers name it.
         #Assigned inside the if, as an if's output unrolls a list of one into a single string
         $releaseBranches = $null
+        if(!$PSBoundParameters.ContainsKey('LimitReleasesToBranches'))
+        {
+            $defaultBranch = Get-MFDefaultBranch -ModulePath $ModulePath
+            $LimitReleasesToBranches = @($(if($defaultBranch){ $defaultBranch }else{ 'main' }))
+        }
         if($LimitReleasesToBranches){ $releaseBranches = [string[]]@($LimitReleasesToBranches | Select-Object -Unique) }
 
         #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
@@ -302,6 +310,10 @@ function New-MFProject
             #The comma keeps an empty list a list. Without it, none is nothing, which is saved as an empty object
             ,[string[]]@($names | Where-Object { $_ -and $seen.Add($_) })
         }
+
+        #Nothing, rather than an empty list, when it wasn't given, so Add-MFProjectRules knows nobody has chosen yet
+        $rulesMustPass = $null
+        if($PSBoundParameters.ContainsKey('ProjectRulesMustPass')){ $rulesMustPass = & $uniqueNames $ProjectRulesMustPass }
 
         write-verbose 'Create config file'
         $config = [psCustomObject]@{
@@ -321,7 +333,7 @@ function New-MFProject
             fileCoverageMustPass = $FileCoverageMustPass
             noFilesWithZeroCoverage = $NoFilesWithZeroCoverage
             lintMustPass = $LintMustPass
-            projectRulesMustPass = & $uniqueNames $ProjectRulesMustPass
+            projectRulesMustPass = $rulesMustPass
             sourceProvenance = $SourceProvenance
             buildTestReleaseNotes = $BuildTestReleaseNotes
             changelogAttribution = $ChangelogAttribution
@@ -369,6 +381,7 @@ function New-MFProject
             Write-Host "  Project '$ModuleName' scaffolded." -ForegroundColor Green
             Write-Host "  Docs: $docsUri" -ForegroundColor Gray
             Write-Host "  The first release will be $($start.Version)-prev001. To start elsewhere, run Update-MFProject -StartVersion before it." -ForegroundColor Gray
+            if($releaseBranches){ Write-Host "  Releases come from $($releaseBranches -join ', ') only. Update-MFProject -LimitReleasesToBranches changes that." -ForegroundColor Gray }
             Write-Host '  Start a function, with its test, with New-MFFunction -Name Get-Thing.' -ForegroundColor Gray
             Write-Host '  Run the Get-MFGitPrefixHelp function for git commit message guidance.' -ForegroundColor Gray
             Write-Host '  Keep your workflows current with Get-MFProjectTemplate and Update-MFProjectTemplate.' -ForegroundColor Gray

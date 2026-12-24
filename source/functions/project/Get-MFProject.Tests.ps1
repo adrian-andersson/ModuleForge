@@ -30,6 +30,7 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'ConvertTo-MFJson.ps1'
+        'Get-MFDefaultBranch.ps1'
         'Get-MFGitState.ps1'
         'Get-MFIgnoredOutput.ps1'
         'Get-MFCommandPrefix.ps1'

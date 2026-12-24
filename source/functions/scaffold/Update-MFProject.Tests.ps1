@@ -20,6 +20,7 @@ BeforeAll{
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'New-MFProject.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'

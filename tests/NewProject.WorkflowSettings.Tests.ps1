@@ -27,6 +27,7 @@ BeforeAll{
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
         'Add-MFGithubScaffold.ps1'
@@ -89,7 +90,7 @@ Describe 'The <Name> workflows of a new project, reading the settings it was mad
         & $readSettings "$Folder/scriptAnalyzerLintReport.yml" 'lint setting' 'lintMustPass' | Should -Be 'false'
     }
 
-    It 'Should name no Project Rules sets that must pass' {
-        & $readSettings "$Folder/projectRules.yml" 'project rules setting' 'mustPass' | Should -BeExactly ''
+    It 'Should have SecretsScan''s findings fail the check, and no other set''s' {
+        & $readSettings "$Folder/projectRules.yml" 'project rules setting' 'mustPass' | Should -BeExactly 'SecretsScan'
     }
 }

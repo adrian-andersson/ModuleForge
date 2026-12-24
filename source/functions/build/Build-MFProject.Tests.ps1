@@ -33,6 +33,7 @@ BeforeAll{
         'Get-MFFolderItemDetails.ps1'
         'Get-MFMissingBuildFunction.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'New-MFProject.ps1'
         'Register-MFLocalPsResourceRepository.ps1'
         'Remove-MFLocalPsResourceRepository.ps1'
