@@ -31,7 +31,7 @@
         a later workflow. Needs only PowerShell: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/New-MFReleaseIdentity.ps1 -Path $env:RUNNER_TEMP/release-identity/release.json -ModuleName MyModule -Version 1.2.0-prev003 -Commit $env:COMMIT -PackageName MyModule.1.2.0-prev003.nupkg -PackageSHA256 $env:PACKAGE_SHA256 -Psd1SHA256 $env:PSD1_SHA256 -Psm1SHA256 $env:PSM1_SHA256 -ChangeLogSHA256 $env:CHANGELOG_SHA256 -Repository https://github.com/owner/MyModule -RunId $env:GITHUB_RUN_ID -RunAttempt $env:GITHUB_RUN_ATTEMPT
+        ./scripts/signing/New-MFReleaseIdentity.ps1 -Path $env:RUNNER_TEMP/release-identity/release.json -ModuleName MyModule -Version 1.2.0-prev003 -Commit $env:COMMIT -PackageName MyModule.1.2.0-prev003.nupkg -PackageSHA256 $env:PACKAGE_SHA256 -Psd1SHA256 $env:PSD1_SHA256 -Psm1SHA256 $env:PSM1_SHA256 -ChangeLogSHA256 $env:CHANGELOG_SHA256 -Repository https://github.com/owner/MyModule -RunId $env:GITHUB_RUN_ID -RunAttempt $env:GITHUB_RUN_ATTEMPT
 
         Writes the identity of release v1.2.0-prev003, and returns it.
 

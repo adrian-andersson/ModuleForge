@@ -28,14 +28,14 @@
         on ModuleForge.
 
     .EXAMPLE
-        $path = ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination $env:RUNNER_TEMP/release-identity
-        $release = ./scripts/Test-MFReleaseIdentity.ps1 -Path $path -FailOnProblem
+        $path = ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination $env:RUNNER_TEMP/release-identity
+        $release = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $path -FailOnProblem
         $release.Identity.Tag
 
         Reads the identity of the release the run made, and stops if it isn't one this script reads.
 
     .EXAMPLE
-        ./scripts/Test-MFReleaseIdentity.ps1 -Path ./release.json -Tag v1.2.0 -ModuleBase $installed.ModuleBase -FailOnProblem
+        ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path ./release.json -Tag v1.2.0 -ModuleBase $installed.ModuleBase -FailOnProblem
 
         Checks the module installed is release v1.2.0, exactly as it was released.
 

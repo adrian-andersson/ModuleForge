@@ -65,7 +65,7 @@ Describe 'New-MFReleaseSbom.ps1' {
             'SbomModule.nuspec' = '<package />'; '_rels/.rels' = '<Relationships />'; '[Content_Types].xml' = '<Types />'
         }
         $sbomPath = Join-Path $TestDrive 'out/bom.json'
-        $result = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $package -ModuleName 'SbomModule' -Path $sbomPath
+        $result = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $package -ModuleName 'SbomModule' -Path $sbomPath
         $sbom = Get-Content -LiteralPath $sbomPath -Raw | ConvertFrom-Json
         $main = $sbom.metadata.component
         $component = @{}
@@ -100,7 +100,7 @@ Describe 'New-MFReleaseSbom.ps1' {
             Psd1SHA256 = $files['SbomModule.psd1']; Psm1SHA256 = $files['SbomModule.psm1']; SbomPath = $sbomPath
             Repository = 'https://github.com/owner/SbomModule'; RunId = '1'; RunAttempt = '1'
         }
-        $identity = & (Join-Path $scripts 'New-MFReleaseIdentity.ps1') @identitySplat
+        $identity = & (Join-Path $scripts 'signing/New-MFReleaseIdentity.ps1') @identitySplat
         & $propertyOf $main 'contentSHA256' | Should -Be $identity.ContentSHA256
         $identity.Sbom.Name, $identity.Sbom.Format, $identity.Sbom.SHA256 | Should -Be 'bom.json', 'CycloneDX 1.6', $result.SHA256
     }
@@ -154,7 +154,7 @@ Describe 'New-MFReleaseSbom.ps1' {
     It 'warns, and lists only the module, when the manifest has no record of what built it' {
         $bare = & $newPackage 'bare' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.0.0' }"; 'SbomModule.psm1' = '#' }
         $barePath = Join-Path $TestDrive 'bare.json'
-        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $bare -ModuleName 'SbomModule' -Path $barePath -WarningVariable warned -WarningAction SilentlyContinue
+        $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $bare -ModuleName 'SbomModule' -Path $barePath -WarningVariable warned -WarningAction SilentlyContinue
         "$warned" | Should -Match 'no record of what it was built with'
         $read = Get-Content -LiteralPath $barePath -Raw | ConvertFrom-Json
         @($read.components).Count | Should -Be 0
@@ -166,33 +166,33 @@ Describe 'New-MFReleaseSbom.ps1' {
         $copy = & $newPackage 'copy' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.7.1'; PrivateData = @{ ModuleForge = @{ Version = '1.7.0'; Dependencies = @(); SignedFrom = 'v1.7.0' } } }"; 'SbomModule.psm1' = '#' }
         $copyPath = Join-Path $TestDrive 'copy.json'
         $signed = @{ PackagePath = $copy; ModuleName = 'SbomModule'; Path = $copyPath; UnsignedPackageSHA256 = 'AB' * 32 }
-        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.7.0'
+        $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.7.0'
         $read = Get-Content -LiteralPath $copyPath -Raw | ConvertFrom-Json
         $read.metadata.component.version | Should -Be '1.7.1'
         $ancestors = @($read.metadata.component.pedigree.ancestors)
         $ancestors.Count | Should -Be 1
         $ancestors[0].name, $ancestors[0].version, $ancestors[0].hashes[0].content | Should -Be 'SbomModule', '1.7.0', ('ab' * 32)
         $ancestors[0].'bom-ref' | Should -Not -Be $read.metadata.component.'bom-ref'
-        { & (Join-Path $scripts 'New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.6.0' } | Should -Throw '*says it''s a signed copy of v1.7.0, not v1.6.0*'
+        { & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') @signed -SignedFrom 'v1.6.0' } | Should -Throw '*says it''s a signed copy of v1.7.0, not v1.6.0*'
     }
 
     It 'names the ancestor of a signed copy whose manifest has no record, as an older ModuleForge built it' {
         $old = & $newPackage 'old' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.7.1' }"; 'SbomModule.psm1' = '#' }
         $oldPath = Join-Path $TestDrive 'old.json'
-        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $old -ModuleName 'SbomModule' -Path $oldPath -SignedFrom 'v1.7.0' -UnsignedPackageSHA256 ('ab' * 32) -WarningAction SilentlyContinue
+        $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $old -ModuleName 'SbomModule' -Path $oldPath -SignedFrom 'v1.7.0' -UnsignedPackageSHA256 ('ab' * 32) -WarningAction SilentlyContinue
         (Get-Content -LiteralPath $oldPath -Raw | ConvertFrom-Json).metadata.component.pedigree.ancestors[0].version | Should -Be '1.7.0'
     }
 
     It 'stops for a package without the module''s manifest' {
         $empty = & $newPackage 'empty' @{ 'Other.psd1' = '@{}' }
-        { & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $empty -ModuleName 'SbomModule' -Path (Join-Path $TestDrive 'x.json') } | Should -Throw '*empty.nupkg has no SbomModule.psd1*'
+        { & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $empty -ModuleName 'SbomModule' -Path (Join-Path $TestDrive 'x.json') } | Should -Throw '*empty.nupkg has no SbomModule.psd1*'
     }
 
     It 'names who an assembly''s signature is from, without saying it was checked' -Skip:(!$IsWindows) {
         #PowerShell's own, which is signed on Windows
         $signed = & $newPackage 'signed' @{ 'SbomModule.psd1' = "@{ ModuleVersion = '1.0.0' }"; 'SbomModule.psm1' = '#'; 'bin/Signed.dll' = [IO.File]::ReadAllBytes([psobject].Assembly.Location) }
         $signedPath = Join-Path $TestDrive 'signed.json'
-        $null = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $signed -ModuleName 'SbomModule' -Path $signedPath -WarningAction SilentlyContinue
+        $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $signed -ModuleName 'SbomModule' -Path $signedPath -WarningAction SilentlyContinue
         $read = Get-Content -LiteralPath $signedPath -Raw | ConvertFrom-Json
         & $propertyOf $read.metadata.component.components[0] 'signedBy' | Should -Match 'CN=Microsoft Corporation.*Not verified'
     }

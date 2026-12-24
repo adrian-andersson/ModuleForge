@@ -140,7 +140,7 @@ jobs:
           $pr = gh api "repos/$repo/commits/$sha/pulls" --jq '.[] | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.merged_at -and $_.merge_commit_sha -eq $sha } | Select-Object -First 1
           if(!$pr){ Write-Decision "$sha didn't merge a pull request, so there's nothing to hand over"; return }
           "pr=$($pr.number)" >> $env:GITHUB_OUTPUT
-          #What the decision needs, from the API. source/resource/scripts/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
+          #What the decision needs, from the API. source/resource/scripts/pull-request/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
           $pullRequest = [PSCustomObject]@{ Number = $pr.number; HeadSha = $pr.head.sha; MergedAt = [datetime]$pr.merged_at; Labels = @($pr.labels.name) }
           $labelEvents = @(gh api --paginate "repos/$repo/issues/$($pr.number)/timeline" --jq '.[] | select(.event == "labeled") | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object { [PSCustomObject]@{ Label = $_.label.name; Login = $_.actor.login; CreatedAt = $_.created_at } })
           #The workflow's own release comments, with their reactions. Usually one, as each push replaces it
@@ -150,7 +150,7 @@ jobs:
           })
           #Nothing when the lookup fails, such as for a bot that isn't a collaborator, as gh prints an error's body to the output too
           $permission = { param($Login) $level = gh api "repos/$repo/collaborators/$([uri]::EscapeDataString($Login))/permission" --jq '.permission' 2>$null; if($LASTEXITCODE -eq 0){ $level } }
-          $decision = ./source/resource/scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
+          $decision = ./source/resource/scripts/pull-request/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
           foreach($note in $decision.Notes){ Write-Decision $note }
           if(!$decision.Asked){ Write-Decision "Pull request #$($pr.number) has no release label and no 🚀, so nothing is released"; return }
           if(!$decision.Release)
@@ -164,9 +164,9 @@ jobs:
 
           #The Release choice, worked out with the merged code, as the Commit Summary does: everything since the last stable counts
           #ModuleForge's scripts/ is a local junction, so CI uses the copy that ships
-          $summary = ./source/resource/scripts/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
+          $summary = ./source/resource/scripts/pull-request/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
           $latest = $summary.NextRelease.Latest
-          if($latest){ $sinceLatest = ./source/resource/scripts/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
+          if($latest){ $sinceLatest = ./source/resource/scripts/pull-request/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
           $worthReleasing = ($sinceLatest.Counts.Listed + $sinceLatest.Counts.Breaking) -gt 0
           if(!$worthReleasing)
           {

@@ -187,6 +187,8 @@ jobs:
       Write-Output "##vso[task.setvariable variable=MODULEFORGE_VERSION]$moduleForgeVersion"
       import-module Microsoft.PowerShell.PSResourceGet
       import-module ModuleForge -RequiredVersion $moduleForgeVersion
+      #What the release's record is made with. An older ModuleForge stops the run here, before anything is built
+      foreach($command in 'New-MFReleaseSbom','New-MFReleaseIdentity'){ if(!(Get-Command -Name $command -Module ModuleForge -ErrorAction Ignore)){ throw "❌ ModuleForge $($installed.Version) has no $command, which this workflow needs. Set the ModuleForge pin in BuildDependencies.psd1 to allow 1.7.0 or newer" } }
       $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
       get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
     #The bootstrap: ModuleForge, Pester and the other build tools, from BuildDependencies.psd1 unless asked otherwise.
@@ -565,9 +567,9 @@ jobs:
       }finally{
         $zip.Dispose()
       }
-      foreach($script in 'New-MFReleaseIdentity.ps1', 'New-MFReleaseSbom.ps1'){ if(!(Test-Path -LiteralPath "./scripts/$script")){ throw "❌ scripts/$script is missing, so this release would have no record for the pipelines after it to check. Run Update-MFProjectTemplate" } }
+      import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
       #bom.json first, the SBOM: what the module needs and what built it, for tools that read one. release.json names it
-      $sbom = ./scripts/New-MFReleaseSbom.ps1 -PackagePath $package.FullName -ModuleName $moduleName -Path (Join-Path -Path $handoverPath -ChildPath 'bom.json')
+      $sbom = New-MFReleaseSbom -PackagePath $package.FullName -ModuleName $moduleName -Path (Join-Path -Path $handoverPath -ChildPath 'bom.json')
       Write-Verbose "The SBOM lists $($sbom.Dependencies) dependencies, $($sbom.BuildTools) build tools and $($sbom.BinFiles) files under bin"
       #Azure DevOps sets each of these as an environment variable too, so nothing is written into this script
       $identitySplat = @{
@@ -585,7 +587,7 @@ jobs:
         RunId = $env:BUILD_BUILDID
         RunAttempt = $env:SYSTEM_JOBATTEMPT
       }
-      $null = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
+      $null = New-MFReleaseIdentity @identitySplat
       Write-Output "##vso[task.setvariable variable=next_version;isOutput=true]$($env:NEXT_VERSION)"
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
@@ -661,7 +663,7 @@ jobs:
       Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
       #Each one's content, against the record the build job wrote into the manifest. A module that isn't the one the
       #package was built with stops the run, such as a newer version in a range, or a file changed in its repository
-      $check = ./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+      $check = ./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
       foreach($warning in $check.Warnings){ write-warning $warning }
       if(!$check.Recorded){ return }
       $same = !$check.Problems

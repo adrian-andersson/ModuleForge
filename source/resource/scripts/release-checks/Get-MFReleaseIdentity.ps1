@@ -19,12 +19,12 @@
         Needs only PowerShell and gh: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        $path = ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination $env:RUNNER_TEMP/release-identity
+        $path = ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination $env:RUNNER_TEMP/release-identity
 
         Downloads release.json from the run that started this workflow, and returns its path.
 
     .EXAMPLE
-        $path = ./scripts/Get-MFReleaseIdentity.ps1 -Tag v1.2.0 -Destination $env:RUNNER_TEMP/release-identity
+        $path = ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -Tag v1.2.0 -Destination $env:RUNNER_TEMP/release-identity
 
         Finds the Build and Release run that released v1.2.0, and downloads its release.json.
 

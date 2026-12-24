@@ -13,11 +13,11 @@ BeforeDiscovery{
     #Each reader on GitHub: where its run id comes from, and the step that first runs the module's code, which the check comes before
     $readers = @(
         #Build and Release starts these two by finishing, or, after a Release Handover, with its run id as an input
-        @{ Name = 'Docs Update template'; Path = "$github/docsUpdate.yml.example"; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './scripts/'; FirstRun = 'Import-Module $moduleName' }
-        @{ Name = 'ModuleForge''s own Docs Update'; Path = '.github/workflows/docsUpdate.yml'; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './source/resource/scripts/'; FirstRun = 'Import-Module $moduleName' }
-        @{ Name = 'Build Test template'; Path = "$github/buildTest.yml.example"; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './scripts/'; FirstRun = 'Invoke-Pester -Configuration' }
-        @{ Name = 'PSGallery Release template'; Path = "$github/psgalleryRelease.yml.example"; RunId = 'inputs.run_id'; Scripts = './scripts/'; FirstRun = 'Publish-PSResource @publishSplat' }
-        @{ Name = 'ModuleForge''s own PSGallery Release'; Path = '.github/workflows/psgalleryRelease_NoModuleForge.yml'; RunId = 'inputs.run_id'; Scripts = './source/resource/scripts/'; FirstRun = 'Publish-PSResource @publishSplat' }
+        @{ Name = 'Docs Update template'; Path = "$github/docsUpdate.yml.example"; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './scripts/release-checks/'; FirstRun = 'Import-Module $moduleName' }
+        @{ Name = 'ModuleForge''s own Docs Update'; Path = '.github/workflows/docsUpdate.yml'; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './source/resource/scripts/release-checks/'; FirstRun = 'Import-Module $moduleName' }
+        @{ Name = 'Build Test template'; Path = "$github/buildTest.yml.example"; RunId = 'github.event.workflow_run.id || inputs.run_id'; Scripts = './scripts/release-checks/'; FirstRun = 'Invoke-Pester -Configuration' }
+        @{ Name = 'PSGallery Release template'; Path = "$github/psgalleryRelease.yml.example"; RunId = 'inputs.run_id'; Scripts = './scripts/release-checks/'; FirstRun = 'Publish-PSResource @publishSplat' }
+        @{ Name = 'ModuleForge''s own PSGallery Release'; Path = '.github/workflows/psgalleryRelease_NoModuleForge.yml'; RunId = 'inputs.run_id'; Scripts = './source/resource/scripts/release-checks/'; FirstRun = 'Publish-PSResource @publishSplat' }
     ) | ForEach-Object { $_.Path = Join-Path $projectRoot $_.Path; $_ }
 }
 
@@ -50,7 +50,7 @@ Describe 'The PSGallery Release finds release.json from the tag when it''s run b
         $text = (Get-Content -Path $Path -Raw) -replace '\r\n', "`n"
         $text | Should -Match ([regex]::Escape('Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName'))
         $text | Should -Match 'run_id:\n        description: ''Set by Build and Release'
-        $text.IndexOf('Test-MFReleaseChecksum.ps1 -ModuleName') | Should -BeLessThan $text.IndexOf('Get-MFReleaseIdentity.ps1 -RunId')
+        $text.IndexOf('Test-MFReleaseChecksum -ModuleName') | Should -BeLessThan $text.IndexOf('Get-MFReleaseIdentity.ps1 -RunId')
         $text | Should -Match 'is checked against its release notes alone'
     }
 }
@@ -64,9 +64,9 @@ Describe 'Azure DevOps hands release.json on' {
     }
 
     It 'writes it beside the package, from what Azure DevOps sets as environment variables' {
-        $buildAndRelease | Should -Match ([regex]::Escape('./scripts/New-MFReleaseIdentity.ps1 @identitySplat'))
+        $buildAndRelease | Should -Match ([regex]::Escape('$null = New-MFReleaseIdentity @identitySplat'))
         foreach($name in 'BUILD_REPOSITORY_URI', 'BUILD_BUILDID', 'SYSTEM_JOBATTEMPT'){ $buildAndRelease | Should -Match ([regex]::Escape("`$env:$name")) }
-        $buildAndRelease.IndexOf('New-MFReleaseIdentity.ps1') | Should -BeLessThan $buildAndRelease.IndexOf('artifact: release-package')
+        $buildAndRelease.IndexOf('New-MFReleaseIdentity @identitySplat') | Should -BeLessThan $buildAndRelease.IndexOf('artifact: release-package')
     }
 
     It 'checks it, and publishes it once the package is pushed' {
@@ -81,7 +81,7 @@ Describe 'Azure DevOps hands release.json on' {
         $buildTest | Should -Match ([regex]::Escape('$env:RESOURCES_PIPELINE_BUILDANDRELEASE_RUNID'))
         $buildTest | Should -Match ([regex]::Escape('artifacts?artifactName=release-identity'))
         $buildTest | Should -Match ([regex]::Escape('if($identity){ $findSplat.Version = $identity.Version }'))
-        $moduleCheck = $buildTest.IndexOf('./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase')
+        $moduleCheck = $buildTest.IndexOf('./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase')
         $moduleCheck | Should -BeGreaterThan 0
         $buildTest.IndexOf('Invoke-Pester -Configuration') | Should -BeGreaterThan $moduleCheck
     }

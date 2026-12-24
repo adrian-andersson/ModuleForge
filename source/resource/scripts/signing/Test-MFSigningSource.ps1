@@ -98,7 +98,7 @@ try{
     }
     $identitySplat = @{ Path = $IdentityPath; ModuleBase = $working }
     if($Tag){ $identitySplat.Tag = $Tag }
-    $release = & (Join-Path -Path $PSScriptRoot -ChildPath '../Test-MFReleaseIdentity.ps1') @identitySplat
+    $release = & (Join-Path -Path $PSScriptRoot -ChildPath '../release-checks/Test-MFReleaseIdentity.ps1') @identitySplat
 }finally{
     Remove-Item -LiteralPath $working -Recurse -Force -ErrorAction SilentlyContinue
 }

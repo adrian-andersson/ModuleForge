@@ -260,7 +260,7 @@ jobs:
           $packagePath = Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME
           $hashOf = @{}
           foreach($file in $signed.Files){ $hashOf[$file.Name] = $file.SHA256 }
-          $sbom = ./scripts/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json') -SignedFrom $env:SOURCE_TAG -UnsignedPackageSHA256 $env:RELEASED_SHA256
+          $sbom = ./scripts/signing/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json') -SignedFrom $env:SOURCE_TAG -UnsignedPackageSHA256 $env:RELEASED_SHA256
           $identitySplat = @{
             Path = Join-Path -Path $handover -ChildPath 'release.json'
             SbomPath = $sbom.Path
@@ -281,7 +281,7 @@ jobs:
             SignedFromRunId = $env:SOURCE_RUN_ID
             UnsignedPackageSHA256 = $env:RELEASED_SHA256
           }
-          $identity = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
+          $identity = ./scripts/signing/New-MFReleaseIdentity.ps1 @identitySplat
           $outputs = [ordered]@{
             package_sha256 = $signed.SHA256
             psd1_sha256 = $identity.Psd1SHA256
@@ -396,7 +396,7 @@ jobs:
           $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
           $saved|Format-Table
           "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
-          $check = ./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+          $check = ./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
           foreach($warning in $check.Warnings){ write-warning $warning }
           if($check.Recorded -and $check.Problems){ throw "❌ What was saved here isn't what $($env:VERSION) was built with. Nothing was released:`n$($check.Problems -join "`n")" }
 

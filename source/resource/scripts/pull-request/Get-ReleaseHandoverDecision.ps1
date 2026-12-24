@@ -29,7 +29,7 @@
         service, which never counts: a pull request can change the pipeline that runs as it.
 
     .EXAMPLE
-        ./scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pr -LabelEvents $events -Comments $comments -Permission { param($Login) 'write' }
+        ./scripts/pull-request/Get-ReleaseHandoverDecision.ps1 -PullRequest $pr -LabelEvents $events -Comments $comments -Permission { param($Login) 'write' }
 
         Decides for one pull request, treating everyone as having write access.
 

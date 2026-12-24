@@ -334,7 +334,7 @@ jobs:
         run: |
           #Advisory, so a summary that can't be made is a note in the comment, not a failed check
           try{
-            $null = ./source/resource/scripts/Get-MFCommitSummary.ps1 -Base "origin/$($env:BASE_REF)" -ReportPath commitSummary.md -ErrorAction Stop
+            $null = ./source/resource/scripts/pull-request/Get-MFCommitSummary.ps1 -Base "origin/$($env:BASE_REF)" -ReportPath commitSummary.md -ErrorAction Stop
           }catch{
             "### 📝 Commit Summary`n`n⚠️ Couldn't summarise the commits: $($_.Exception.Message -replace '[<>@]','')`n"|Out-File -FilePath commitSummary.md -Encoding UTF8
           }

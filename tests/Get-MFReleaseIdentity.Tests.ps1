@@ -8,7 +8,7 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Get-MFReleaseIdentity.ps1'
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1'
 
     #Stands in for gh, which may not be installed, and answers from $runs: each run's id and the tag its release.json
     #holds, or $null for a run with no release-identity artifact. $tags maps a tag to its commit

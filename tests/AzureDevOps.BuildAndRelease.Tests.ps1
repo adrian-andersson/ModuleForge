@@ -216,7 +216,7 @@ Describe 'Azure DevOps Build and Release: the test job' {
 
     It 'checks what it saved against the record in the package''s manifest, and stops when they differ' {
         $code = & $getStep test 'Save dependencies'
-        $code | Should -Match ([regex]::Escape('./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath ''mfBuildSetup.json'')'))
+        $code | Should -Match ([regex]::Escape('./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath ''mfBuildSetup.json'')'))
         $code.IndexOf('Test-MFDependencyRecord.ps1') | Should -BeGreaterThan $code.IndexOf('Install-MFBuildDependencies.ps1 -SavePath')
         $code | Should -Match ([regex]::Escape('if(!$check.Recorded){ return }'))
         $code | Should -Match ([regex]::Escape('if(!$same){ throw'))

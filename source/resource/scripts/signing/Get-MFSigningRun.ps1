@@ -86,7 +86,7 @@ if(!$RunId)
         Write-Verbose "The newest release that isn't signed is $Tag"
     }
     #It looks in the runs on the tag's commit, and gives each a folder named for its id
-    $found = & (Join-Path -Path $PSScriptRoot -ChildPath '../Get-MFReleaseIdentity.ps1') -Tag $Tag -Workflow $Workflow -Destination (Join-Path -Path $Destination -ChildPath 'found')
+    $found = & (Join-Path -Path $PSScriptRoot -ChildPath '../release-checks/Get-MFReleaseIdentity.ps1') -Tag $Tag -Workflow $Workflow -Destination (Join-Path -Path $Destination -ChildPath 'found')
     if(!$found){ throw "No Build and Release run with artifacts was found for $Tag. They're kept as long as the repository's retention setting says. Run Build and Release again, and sign that release" }
     $RunId = Split-Path -Path (Split-Path -Path $found -Parent) -Leaf
 }

@@ -92,14 +92,14 @@ jobs:
           #close together
           if($env:RUN_ID)
           {
-            $identityPath = if(Test-Path -LiteralPath ./scripts/Get-MFReleaseIdentity.ps1){
-              ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+            $identityPath = if(Test-Path -LiteralPath ./scripts/release-checks/Get-MFReleaseIdentity.ps1){
+              ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
             }else{
-              write-warning './scripts/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+              write-warning './scripts/release-checks/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
             }
             if($identityPath)
             {
-              $identity = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem
+              $identity = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem
               write-host "Documenting $($identity.Identity.Tag), which Build and Release run $($env:RUN_ID) released"
               "tag_name=$($identity.Identity.Tag)" | Out-File $env:GITHUB_OUTPUT -Append
               "RELEASE_IDENTITY=$identityPath" >> $env:GITHUB_ENV
@@ -215,7 +215,7 @@ jobs:
             if($env:RELEASE_IDENTITY)
             {
               #The module installed is the release as it was released, checked before any of its code runs
-              $check = ./scripts/Test-MFReleaseIdentity.ps1 -Path $env:RELEASE_IDENTITY -Tag $env:tagName -ModuleBase @($moduleFound)[0].ModuleBase -FailOnProblem
+              $check = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $env:RELEASE_IDENTITY -Tag $env:tagName -ModuleBase @($moduleFound)[0].ModuleBase -FailOnProblem
               write-host "✅ $moduleName $($env:tagName) matches its release.json: checked $($check.Checked -join ', ')"
             }
             Import-Module $moduleName

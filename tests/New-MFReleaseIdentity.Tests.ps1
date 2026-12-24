@@ -8,8 +8,8 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/New-MFReleaseIdentity.ps1'
-    $testScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Test-MFReleaseIdentity.ps1'
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/signing/New-MFReleaseIdentity.ps1'
+    $testScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1'
 
     #Made up, in the shapes a release has
     $commit = 'ab' * 20

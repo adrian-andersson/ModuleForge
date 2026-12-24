@@ -16,7 +16,7 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Get-MFCommitSummary.ps1'
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/pull-request/Get-MFCommitSummary.ps1'
     . (join-path -path $projectRoot -childPath 'source/private/versioning/Get-MFChangeLogPrefix.ps1')
 
     #A real repository, outside TestDrive, as git makes its object files read-only

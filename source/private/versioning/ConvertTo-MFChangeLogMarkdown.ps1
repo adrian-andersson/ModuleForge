@@ -94,7 +94,7 @@ function ConvertTo-MFChangeLogMarkdown
         #The one change inside a span is a zero-width space in an HTML comment's opening, which reads the same. Tools find
         #their own section of the notes by a comment, such as Build Test's <!-- buildtest:start -->, so a commit that
         #quotes one must not put a second copy of it in the notes.
-        #scripts/Get-MFCommitSummary.ps1 escapes its release notes preview the same way, and a test checks the two agree
+        #scripts/pull-request/Get-MFCommitSummary.ps1 escapes its release notes preview the same way, and a test checks the two agree
         $escapeText = {
             param([string]$Text)
             (($Text -split '((?<![`\\])`[^`]+`(?!`))') | ForEach-Object {

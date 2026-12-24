@@ -30,7 +30,7 @@
         PowerShell 7: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/New-MFReleaseSbom.ps1 -PackagePath $package.FullName -ModuleName MyModule -Path (Join-Path $env:RUNNER_TEMP 'handover/bom.json')
+        ./scripts/signing/New-MFReleaseSbom.ps1 -PackagePath $package.FullName -ModuleName MyModule -Path (Join-Path $env:RUNNER_TEMP 'handover/bom.json')
 
         Writes bom.json for the package.
 
@@ -254,7 +254,7 @@ $bom = [ordered]@{
     metadata = [ordered]@{
         timestamp = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
         lifecycles = @([ordered]@{ phase = 'build' })
-        tools = [ordered]@{ components = @([ordered]@{ type = 'application'; name = 'ModuleForge New-MFReleaseSbom.ps1' }) }
+        tools = [ordered]@{ components = @([ordered]@{ type = 'application'; name = 'ModuleForge New-MFReleaseSbom' }) }
         component = $main
     }
     components = $components.ToArray()

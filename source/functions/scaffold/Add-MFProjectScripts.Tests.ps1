@@ -27,6 +27,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -123,16 +124,23 @@ AfterAll{
     Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
 }
 
-Describe 'Add-MFProjectScripts and the scripts only Sign Release uses' {
+Describe 'Add-MFProjectScripts and the scripts only a workflow runs' {
     BeforeEach{
         $project = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
         $null = New-Item -ItemType Directory -Path (Join-Path $project '.github/workflows') -Force
     }
 
-    It 'Should leave them out of a project that doesn''t sign' {
+    It 'Should leave them all out of a project with no workflows, which still gets the ones it runs itself' {
         Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
-        Join-Path $project 'scripts/New-MFReleaseSbom.ps1' | Should -Exist
-        Join-Path $project 'scripts/signing' | Should -Not -Exist
+        @(Get-ChildItem (Join-Path $project 'scripts') -Directory).Count | Should -Be 0
+        foreach($name in 'Invoke-MFPester','Get-MFTestDependency','Install-MFBuildDependencies'){ Join-Path $project "scripts/$name.ps1" | Should -Exist }
+    }
+
+    It 'Should copy only what each workflow there calls' {
+        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/buildandrelease.yml') (Join-Path $project '.github/workflows')
+        Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
+        (Get-ChildItem (Join-Path $project 'scripts') -Directory).Name | Should -Be 'release-checks'
+        (Get-ChildItem (Join-Path $project 'scripts/release-checks') -File).Name | Should -Be 'Test-MFDependencyRecord.ps1'
     }
 
     It 'Should copy the ones its platform needs into a project that does' {

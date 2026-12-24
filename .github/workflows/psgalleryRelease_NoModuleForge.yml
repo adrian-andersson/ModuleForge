@@ -312,15 +312,17 @@ jobs:
           #The script needs only PowerShell, not ModuleForge
           $releaseNotes = gh release view $env:tagName --json body --jq .body
           if($LASTEXITCODE -ne 0){ throw "Unable to read the release notes of $($env:tagName)" }
-          $check = ./source/resource/scripts/Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
+          #The command's own file, from this checkout, as this workflow doesn't load the ModuleForge it's about to publish
+          . ./source/functions/release/Test-MFReleaseChecksum.ps1
+          $check = Test-MFReleaseChecksum -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
           $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
           write-host "✅ $moduleName $semver at $($check.ModuleBase) matches the checksums in the release notes of $($env:tagName)"
           #And against release.json, the release's own record of itself, from the run that made it, or found from the tag
           #when this is run by hand. Once that run's artifact has expired, the release notes' checksums are the check
-          $identityPath = ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+          $identityPath = ./source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
           if($identityPath)
           {
-            $identity = ./source/resource/scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase $check.ModuleBase -FailOnProblem
+            $identity = ./source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase $check.ModuleBase -FailOnProblem
             write-host "✅ $moduleName $semver matches release.json from run $($identity.Identity.RunId): checked $($identity.Checked -join ', ')"
           }else{
             write-warning "There's no release.json for $($env:tagName), so $moduleName $semver is checked against its release notes alone"

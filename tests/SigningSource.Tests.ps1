@@ -86,7 +86,7 @@ BeforeAll{
         $package = Join-Path $Folder "package/SignModule.$Version.nupkg"
         & $newPackage $package $File
         Set-Content -LiteralPath (Join-Path $Folder 'package/changelog.md') -Value '# Changes'
-        $sbom = & (Join-Path $scripts 'New-MFReleaseSbom.ps1') -PackagePath $package -ModuleName SignModule -Path (Join-Path $Folder 'package/bom.json')
+        $sbom = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $package -ModuleName SignModule -Path (Join-Path $Folder 'package/bom.json')
         $sha = [Security.Cryptography.SHA256]
         $identitySplat = @{
             Path = Join-Path $Folder 'package/release.json'; SbomPath = $sbom.Path; ModuleName = 'SignModule'; Version = $Version; Commit = $commit
@@ -95,7 +95,7 @@ BeforeAll{
             Psm1SHA256 = [Convert]::ToHexString($sha::HashData([Text.Encoding]::UTF8.GetBytes($File['SignModule.psm1'])))
             ChangeLogSHA256 = & $hashOf (Join-Path $Folder 'package/changelog.md'); Repository = $repository; RunId = '42'; RunAttempt = '1'
         }
-        $identity = & (Join-Path $scripts 'New-MFReleaseIdentity.ps1') @identitySplat
+        $identity = & (Join-Path $scripts 'signing/New-MFReleaseIdentity.ps1') @identitySplat
         $null = New-Item -ItemType Directory -Path (Join-Path $Folder 'identity') -Force
         Copy-Item -LiteralPath $identitySplat.Path -Destination (Join-Path $Folder 'identity')
         $assets = @{}
