@@ -107,7 +107,9 @@ On a branch, from your project's folder:
 Add-MFProjectWorkflow -Name SignRelease
 ```
 
-That adds `.github/workflows/signRelease.yml`, `.azuredevops/pipelines/signRelease.yml`, or both. Don't merge it yet: stable releases start being signed as soon as it's on `main`, and the key isn't there. Do step 3 first.
+That adds `.github/workflows/signRelease.yml`, `.azuredevops/pipelines/signRelease.yml`, or both, and the scripts they call, in `scripts/signing/`. A project that doesn't sign has none of these.
+
+Don't merge it yet: stable releases start being signed as soon as it's on `main`, and the key isn't there. Do step 3 first.
 
 ---
 

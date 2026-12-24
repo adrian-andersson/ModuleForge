@@ -38,7 +38,7 @@ It runs your project's own `scripts/`, the ones the pipelines run, so its answer
 | Check | Is | Can fail? |
 | --- | --- | --- |
 | **ModuleForge** | Whether CI would build with the ModuleForge you're running, from the pin in `BuildDependencies.psd1` | Warning |
-| **Templates** | Whether your workflows, scripts and Project Rules files are current | Warning |
+| **Templates** | Whether your workflows, scripts and Project Rules files are current, and, from 1.7, whether each script a workflow calls is there | Warning |
 | **Commits** | The branch's commit subjects: any the release notes would leave out by mistake | Warning |
 | **Tests** | Every test, with coverage, as the Pester pipeline runs them | **Failed** on a failing test, or coverage below a target your settings say must pass |
 | **Lint** | PSScriptAnalyzer, with the lint pipeline's settings | Findings, or **Failed** if `lintMustPass` is on |
