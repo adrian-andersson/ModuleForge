@@ -13,7 +13,7 @@ function Get-MFPreFlightProjectRuleResult
                 - ConfigFile, the config file name
                 - NewResult, the script block that makes a result
                 - TestScope, All, Changed or Affected
-                - GetSince, the script block that finds where the work began
+                - GetTestSince, the script block that finds what to compare the files with
                 - Quote, the script block that quotes text for a script
                 - OnOutput, the script block that shows a check's last line
                 - ProjectRoot, the project's own root, even when Root is a snapshot. Root when it's missing
@@ -43,7 +43,7 @@ function Get-MFPreFlightProjectRuleResult
         $ConfigFile = $Context.ConfigFile
         $newResult = $Context.NewResult
         $TestScope = $Context.TestScope
-        $getSince = $Context.GetSince
+        $getSince = $Context.GetTestSince
         $quote = $Context.Quote
         $onOutput = $Context.OnOutput
         #The project's own root, not a snapshot's, names the file every finding is saved to
@@ -70,7 +70,7 @@ function Get-MFPreFlightProjectRuleResult
             }
             if($since.Base)
             {
-                $changed = @((Get-MFChangedTest -ModulePath $root -Since $since.Base).ChangedFiles)
+                $changed = @((Get-MFChangedTest -ModulePath $root -Since $since.Base -To $since.To).ChangedFiles)
                 $pathList = "@($(($changed | ForEach-Object { & $quote $_ }) -join ','))"
             }
         }

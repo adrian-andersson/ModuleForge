@@ -23,7 +23,7 @@ BeforeAll{
     $newContext = {
         param($Root = $withTests, $Built = '0.0.0-zprev001')
         @{
-            Root = $Root; Built = $Built; OnOutput = {}; FailedTestLines = '$failedTestLines = {}'
+            Root = $Root; WorkFolder = (Join-Path $TestDrive 'work'); Built = $Built; OnOutput = {}; FailedTestLines = '$failedTestLines = {}'
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
             NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }

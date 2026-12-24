@@ -38,6 +38,9 @@ function Get-MFSharedChange
         #The commit, branch or tag the changes are since
         [Parameter(Mandatory)]
         [string]$Since,
+        #The git tree of the project now, when Since is an earlier one. Without it, the files as they are
+        [Parameter()]
+        [string]$To,
         #The config file name
         [Parameter()]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -45,7 +48,7 @@ function Get-MFSharedChange
     process{
         Write-Verbose "Finding shared files changed since $Since in $ModulePath"
         #Not added ones, and with a rename as the old name removed, so each is a file something could already have used
-        git -C $ModulePath diff --name-only --relative --no-renames --diff-filter=a $Since 2>$null | Where-Object {
+        git -C $ModulePath diff --name-only --relative --no-renames --diff-filter=a $Since @($To | Where-Object { $_ }) 2>$null | Where-Object {
             $_ -match '^(scripts|PSScriptAnalyzer)/' -or $_ -eq $ConfigFile -or ($_ -match '^tests/' -and $_ -notmatch '\.Tests\.ps1$')
         }
     }

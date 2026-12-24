@@ -14,11 +14,12 @@ function Get-MFPreFlightTestResult
                 - NewResult, the script block that makes a result
                 - TestScope, All, Changed or Affected
                 - WidenedBy, the shared files whose changes made an Affected run All
-                - GetSince, the script block that finds where the work began
+                - GetTestSince, the script block that finds what to compare the files with
                 - Quote, the script block that quotes text for a script
                 - Progress, the progress table
                 - OnTestOutput, the script block that shows the tests' progress
                 - FailedTestLines, the script that lists each failed test
+                - WorkFolder, the run's temporary folder, for the coverage report
 
         .EXAMPLE
             Get-MFPreFlightTestResult -Context $context
@@ -43,7 +44,7 @@ function Get-MFPreFlightTestResult
         $ConfigFile = $Context.ConfigFile
         $newResult = $Context.NewResult
         $TestScope = $Context.TestScope
-        $getSince = $Context.GetSince
+        $getSince = $Context.GetTestSince
         $quote = $Context.Quote
         $progress = $Context.Progress
         $onTestOutput = $Context.OnTestOutput
@@ -106,7 +107,7 @@ function Get-MFPreFlightTestResult
             {
                 $scopeNote = ', every test, as there was nothing to compare the changes with'
             }else{
-                $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -Affected:($TestScope -eq 'Affected')
+                $changes = Get-MFChangedTest -ModulePath $root -Since $since.Base -To $since.To -Affected:($TestScope -eq 'Affected')
                 $affectedCount = @($changes.AffectedFiles | Where-Object { $_ }).Count
                 $usedBy = if($affectedCount){ ", and $affectedCount files that use them" }
                 $untested = @($changes.Untested | ForEach-Object { "No test names it: $_" })
@@ -119,12 +120,26 @@ function Get-MFPreFlightTestResult
                 $scopeNote = ", from $($changes.TestFiles.Count) test files for the $(@($changes.ChangedFiles).Count) files changed $($since.From)$usedBy. Only these, so no coverage"
             }
         }
+        #The coverage report goes in the run's own folder. An older script can only write it in the project, so there it's
+        #removed again, unless one was already there
+        $coverageFile = Join-Path -Path $root -ChildPath 'coverage.xml'
+        $removeCoverage = $false
+        $coverageArgument = ''
+        if(!$scopeArguments)
+        {
+            if((Get-Command -Name $script -CommandType ExternalScript).Parameters.ContainsKey('CoveragePath'))
+            {
+                $coverageArgument = " -CoveragePath $(& $quote (Join-Path -Path $Context.WorkFolder -ChildPath 'coverage.xml'))"
+            }else{
+                $removeCoverage = !(Test-Path -LiteralPath $coverageFile)
+            }
+        }
         $progress.Total = 0
         $progress.Failed = 0
         $progress.Files = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         $progress.Detail = 'finding the tests'
         $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onTestOutput -Script @"
-`$r = & $(& $quote $script) -Verbosity Normal$scopeArguments
+`$r = & $(& $quote $script) -Verbosity Normal$scopeArguments$coverageArgument
 $failedTestLines
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
@@ -140,6 +155,7 @@ $failedTestLines
     })
 }
 "@
+        if($removeCoverage -and (Test-Path -LiteralPath $coverageFile)){ Remove-Item -LiteralPath $coverageFile -Force }
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
         #Failing tests, and coverage below its targets, fail the step only where the project's settings say they
         #fail the Pester check, so it predicts the pull request's result. Otherwise they're a warning

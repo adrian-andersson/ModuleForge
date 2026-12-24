@@ -23,7 +23,7 @@ BeforeAll{
     $newContext = {
         param($Root = $withScript, $Scope = 'All', [scriptblock]$GetSince = { @{ Base = 'abc123'; From = 'since it left main' } })
         @{
-            Root = $Root; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; GetSince = $GetSince
+            Root = $Root; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; WorkFolder = (Join-Path $TestDrive 'work'); GetTestSince = $GetSince
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
             Progress = @{}; OnTestOutput = {}; FailedTestLines = '$failedTestLines = {}'
             NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
@@ -43,6 +43,34 @@ Describe 'Get-MFPreFlightTestResult' {
         $result.Status | Should -Be 'Skipped'
         $result.Summary | Should -Be 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
         $result.Suggestion | Should -Be 'Update-MFProjectTemplate'
+    }
+
+    Context 'The coverage report' {
+        BeforeAll{
+            $project = Join-Path $TestDrive 'coverage'
+            $null = New-Item -ItemType Directory -Path (Join-Path $project 'scripts') -Force
+            $pester = Join-Path $project 'scripts/Invoke-MFPester.ps1'
+            $report = Join-Path $project 'coverage.xml'
+            #An older script writes it in the project, whatever it's asked
+            Mock Invoke-MFChildPowerShell { if($Script -notlike '*-CoveragePath*'){ Set-Content -LiteralPath $report -Value 'new' }; [PSCustomObject]@{ Passed = 3; Failed = 0; Result = 'Passed'; FailedContainers = 0; FailedTests = @() } }
+        }
+        BeforeEach{ Remove-Item -LiteralPath $report -ErrorAction Ignore }
+
+        It 'Should go in the run''s own folder' {
+            Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath)'
+            $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
+            Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("-CoveragePath '$(Join-Path $TestDrive 'work' 'coverage.xml')'") }
+            Test-Path -LiteralPath $report | Should -BeFalse
+        }
+
+        It 'Should be removed after an older script has written it in the project, unless one was there before' {
+            Set-Content -LiteralPath $pester -Value 'param([string]$Verbosity)'
+            $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
+            Test-Path -LiteralPath $report | Should -BeFalse
+            Set-Content -LiteralPath $report -Value 'theirs'
+            $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
+            Test-Path -LiteralPath $report | Should -BeTrue
+        }
     }
 
     Context 'A copy of the script from before it ran the tests for classes, enums and validators' {

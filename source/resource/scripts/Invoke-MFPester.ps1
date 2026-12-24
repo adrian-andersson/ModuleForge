@@ -86,6 +86,10 @@ PARAM(
     #Skip code coverage entirely. Required on Constrained Language Mode systems where coverage instrumentation cannot run
     [Parameter()]
     [switch]$SkipCodeCoverage,
+    #Where Pester writes its coverage report. coverage.xml in the current folder by default. Invoke-MFPreFlight gives a
+    #temporary file, so a check leaves nothing in the project
+    [Parameter()]
+    [string]$CoveragePath,
     #Return a JSON summary, rather than Pester's result: the counts, coverage, and each failed or skipped test with its
     #file and error. Pester's own output is off, unless -Verbosity is given, so the JSON is all there is to read
     [Parameter()]
@@ -187,6 +191,7 @@ else
     }.FullName
     Write-Verbose "Coverage files: $($coveragePaths.Count)"
     $pesterHashtable.CodeCoverage = @{Enabled = $true; Path = $coveragePaths; CoveragePercentTarget = $coverageTarget}
+    if($CoveragePath){ $pesterHashtable.CodeCoverage.OutputPath = $CoveragePath }
 }
 
 $pesterConfig = New-PesterConfiguration -hashtable $pesterHashtable

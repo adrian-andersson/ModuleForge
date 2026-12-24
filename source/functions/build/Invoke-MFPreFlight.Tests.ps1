@@ -9,7 +9,14 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFWorkingTree.ps1'
+        'Get-MFPreFlightRecord.ps1'
+        'Save-MFPreFlightRecord.ps1'
+        'Get-MFPreFlightReuse.ps1'
+        'Get-MFPreFlightSince.ps1'
         'Get-MFPreFlightAuditResult.ps1'
+        'Get-MFPreFlightBuildResult.ps1'
+        'Get-MFPreFlightGitResult.ps1'
         'Get-MFPreFlightBuildTestResult.ps1'
         'Get-MFPreFlightCommitResult.ps1'
         'Get-MFPreFlightExceptionResult.ps1'
@@ -988,6 +995,63 @@ Describe 'Invoke-MFPreFlight Templates failing' {
         $results.Step | Should -Be @('Templates','Commits')
         $results[0].Status | Should -Be 'Failed'
         $results[0].Summary | Should -BeLike '*the config could not be read*'
+    }
+}
+
+Describe 'Invoke-MFPreFlight, run again' {
+    BeforeAll{
+        . (Join-Path $projectRoot 'tests/fixtures/GitRepoFixture.ps1')
+        $repo = New-MFTestGitRepo -History @(@{ Message = 'feat: start'; Files = @{ 'source/public/Get-Thing.ps1' = 'function Get-Thing{}'; 'source/public/Get-Thing.Tests.ps1' = '#a test' } })
+        $null = New-Item -ItemType Directory -Path (Join-Path $repo 'scripts'), (Join-Path $repo 'buildTest')
+        $null = New-Item -ItemType File -Path (Join-Path $repo 'scripts/Invoke-MFPester.ps1')
+        @{ moduleName = 'TestModule' } | Export-Clixml (Join-Path $repo 'moduleForgeConfig.xml')
+        Mock Invoke-MFChildPowerShell $passingRun
+        $run = { param([hashtable]$More = @{}) @(Invoke-MFPreFlight -ModulePath $repo -Skip (& $skipAllBut 'Tests','Lint','Build','BuildTest') @More) }
+    }
+    AfterAll{
+        Remove-Item -LiteralPath $repo -Recurse -Force -ErrorAction Ignore
+    }
+
+    It 'Should give the last pass''s results when nothing has changed, running nothing, and run it all with -Force' {
+        $first = & $run
+        $first.Status | Should -Be @('Passed', 'Passed', 'Passed', 'Passed')
+        Should -Invoke Invoke-MFChildPowerShell -Times 4 -Exactly
+        $again = & $run
+        Should -Invoke Invoke-MFChildPowerShell -Times 4 -Exactly
+        $again.Step | Should -Be $first.Step
+        $again[0].Summary | Should -BeLike "$($first[0].Summary) (from the run at *, as nothing has changed since. -Force runs it again)"
+        $null = & $run @{ Force = $true }
+        Should -Invoke Invoke-MFChildPowerShell -Times 8 -Exactly
+    }
+
+    It 'Should run again once a file has changed, and not remember a run that failed' {
+        $null = & $run
+        Set-Content -LiteralPath (Join-Path $repo 'source/public/Get-Thing.ps1') -Value 'function Get-Thing{ 1 }'
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Files = 1; Errors = 1; Error = 'crashed' } } -ParameterFilter { $Script -like '*Invoke-ScriptAnalyzer*' }
+        $failed = & $run
+        (& $statusOf $failed 'Lint').Status | Should -Be 'Failed'
+        (& $statusOf $failed 'Tests').Summary | Should -Not -BeLike '*from the run at*'
+        (& $statusOf (& $run) 'Tests').Summary | Should -Not -BeLike '*from the run at*'
+    }
+
+    It 'Should test only what changed since the last pass with -Since LastPass' {
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/public/Get-Thing.ps1'); AffectedFiles = @(); TestFiles = @('source/public/Get-Thing.Tests.ps1'); Untested = @() } }
+        $null = & $run @{ Force = $true }
+        $passed = (Get-MFPreFlightRecord -ModulePath $repo -ModuleForgeVersion '').Tree
+        Set-Content -LiteralPath (Join-Path $repo 'source/public/Get-Thing.ps1') -Value 'function Get-Thing{ 2 }'
+        $tests = & $statusOf (& $run @{ TestScope = 'Affected'; Since = 'LastPass' }) 'Tests'
+        $tests.Summary | Should -BeLike '*changed since the last pass, at *'
+        Should -Invoke Get-MFChangedTest -Times 1 -Exactly -ParameterFilter { $Since -eq $passed -and $To -and $To -ne $passed }
+    }
+
+    It 'Should refuse -Since without a narrower -TestScope' {
+        { Invoke-MFPreFlight -ModulePath $repo -Since LastPass } | Should -Throw '*-Since needs -TestScope Affected or Changed*'
+    }
+
+    It 'Should leave nothing in the project' {
+        $null = & $run @{ Force = $true }
+        Test-Path -LiteralPath (Join-Path $repo 'build') | Should -BeFalse
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFBuildPreRelease*-OutputFolder*' }
     }
 }
 
