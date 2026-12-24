@@ -8,6 +8,7 @@ BeforeAll{
     $sourcePath = Join-Path -Path $projectRoot -ChildPath 'source'
     $dependencies = & (Join-Path -Path $sourcePath -ChildPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFTemplateHash.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -82,6 +83,32 @@ Describe 'Get-MFMovedScript' {
         $result.Count | Should -Be 1
         $result[0].Status | Should -Be 'Leftover'
         $result[0].Removable | Should -BeTrue
+    }
+
+    It 'Should leave one a script of the project''s own names, <Why>' -ForEach @(
+        @{ Why = 'by its path'; Text = '& ./scripts/Get-Moved.ps1' }
+        @{ Why = 'joined to a folder'; Text = 'Join-Path $ScriptPath ''Get-Moved.ps1''' }
+    ) {
+        $root = & $newProject @{ 'scripts/Get-Moved.ps1' = '#moved v1'; '.github/scripts/Mine.ps1' = $Text }
+        $result = Get-MFMovedScript -ModulePath $root -Catalog $catalog -History $history -Called (& $calls 'scripts/release-checks/Get-Moved.ps1')
+        $result.Status | Should -Be 'Leftover'
+        $result.Removable | Should -BeFalse
+        $result.Note | Should -BeLike '.github/scripts/Mine.ps1 names it*scripts/release-checks/Get-Moved.ps1. Change the path there*'
+    }
+
+    It 'Should not leave one for a script that already has the new path, <Why>' -ForEach @(
+        @{ Why = 'as one path'; Text = 'Join-Path $ScriptPath ''release-checks/Get-Moved.ps1''' }
+        @{ Why = 'in pieces for Join-Path'; Text = 'Join-Path -Path $ScriptPath -ChildPath ''release-checks'' -AdditionalChildPath ''Get-Moved.ps1''' }
+    ) {
+        $root = & $newProject @{ 'scripts/Get-Moved.ps1' = '#moved v1'; 'tools/Mine.ps1' = $Text }
+        $result = Get-MFMovedScript -ModulePath $root -Catalog $catalog -History $history -Called (& $calls 'scripts/release-checks/Get-Moved.ps1')
+        $result.Status | Should -Be 'Moved'
+    }
+
+    It 'Should keep one ModuleForge no longer has, while a script of the project''s own names it' {
+        $result = Get-MFMovedScript -ModulePath (& $newProject @{ 'scripts/Get-Retired.ps1' = '#retired v1'; 'scripts/Mine.ps1' = './scripts/Get-Retired.ps1' }) -Catalog $catalog -History $history
+        $result.Removable | Should -BeFalse
+        $result.Note | Should -BeLike 'scripts/Mine.ps1 names it*no longer has it as a script*'
     }
 
     It 'Should never offer to delete one with changes' {

@@ -15,7 +15,7 @@ function Update-MFProjectTemplate
                            with your changes is moved as it is
               Leftover     a file from an earlier ModuleForge. A script nothing calls any more is deleted if it's unchanged.
                            Anything else is left alone, with a warning saying what to do. That includes a script that one of
-                           your changed workflows still calls at its old path, so that workflow keeps working
+                           your changed workflows, or a script of your own, still uses at its old path, so it keeps working
               Current and NotEnabled files are left alone. Add-MFProjectWorkflow turns on an optional workflow.
 
             In CONVENTIONS.md, only the block of project facts between ModuleForge's markers is updated, so it matches the

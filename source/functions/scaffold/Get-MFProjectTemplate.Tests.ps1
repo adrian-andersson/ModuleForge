@@ -22,6 +22,7 @@ BeforeAll{
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
         'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

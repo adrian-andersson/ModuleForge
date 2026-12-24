@@ -24,6 +24,7 @@ BeforeAll{
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
         'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
         'Move-MFProjectScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
@@ -224,6 +225,17 @@ Describe 'Update-MFProjectTemplate and scripts that have moved' {
         & $textOf $project 'scripts/Test-MFDependencyRecord.ps1' | Should -Be $oldText
         "$warned" | Should -BeLike '*.github/workflows/buildandrelease.yml still calls it here*'
         Join-Path $project 'scripts/Get-MFCommitSummary.ps1' | Should -Not -Exist
+    }
+
+    It 'Should leave a script of the project''s own working, with the old one it uses still there and the new one added' {
+        $project = & $newProject 'moved-own' @{ '.github/scripts/Mine.ps1' = 'Join-Path $ScriptPath ''Test-MFDependencyRecord.ps1''' }
+        $null = Update-MFProjectTemplate -ModulePath $project -WarningVariable warned
+        & $textOf $project 'scripts/Test-MFDependencyRecord.ps1' | Should -Be $oldText
+        Join-Path $project 'scripts/release-checks/Test-MFDependencyRecord.ps1' | Should -Exist
+        "$warned" | Should -BeLike '*.github/scripts/Mine.ps1 names it, so it stays here*'
+        #Once it has the new path, the next run clears the old one
+        [IO.File]::WriteAllText((Join-Path $project '.github/scripts/Mine.ps1'), 'Join-Path $ScriptPath ''release-checks/Test-MFDependencyRecord.ps1''')
+        (Update-MFProjectTemplate -ModulePath $project).Action | Should -Be 'Deleted'
     }
 
     It 'Should keep a script''s changes as it moves' {

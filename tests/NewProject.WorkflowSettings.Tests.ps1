@@ -49,6 +49,7 @@ BeforeAll{
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
         'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #The scaffold commands read their templates from source/resource when not running from the module
