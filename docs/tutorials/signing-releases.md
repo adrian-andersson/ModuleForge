@@ -261,9 +261,10 @@ Send both out with Group Policy or Intune. `signing-certificates.p7b`, which com
 
 ## Keeping the key somewhere else
 
-In the `sign` job, one block of the script fetches the key. It's marked **Where the signing key comes from**. To use a vault, change only that block. It has to leave a `.pfx` at `$certificatePath`, and its password in `$certificatePassword`.
+There are two ways to use a vault:
 
-A service that never hands over the key, such as a cloud signing service or a hardware module, needs more than that, as `Invoke-MFPackageSigning.ps1` signs with a `.pfx`. ModuleForge doesn't support one yet.
+- **The vault stores the `.pfx`, and hands it over.** In the `sign` job, one block of the script fetches the key. It's marked **Where the signing key comes from**. Change only that block. It has to leave a `.pfx` at `$certificatePath`, and its password in `$certificatePassword`. The key is still on the runner while it signs.
+- **The key never leaves the vault, which signs when asked.** This is safer, as there's nothing to steal, but it takes more changes, as `Invoke-MFPackageSigning.ps1` signs with a `.pfx`. [Signing with Azure Key Vault](./signing-azure-key-vault.md) has each step. ModuleForge doesn't do this for you yet, for Azure or any other service.
 
 ---
 
@@ -315,6 +316,7 @@ Whoever has your key can sign code that your machines will trust. How to respond
 
 ## Related
 
+- [Signing with Azure Key Vault](./signing-azure-key-vault.md)
 - [Verifying a Release](../Concepts/VerifyingARelease.md)
 - [How a Release Is Built](../Concepts/HowAReleaseIsBuilt.md)
 - [Making the Most of Releases](./releases.md)

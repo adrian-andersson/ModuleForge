@@ -20,6 +20,8 @@ Key commands: New-MFProject starts a project; New-MFFunction adds a function and
 - [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html): the commit prefixes, scopes and breaking changes that write the release notes, and choosing a project's own
 - [FAQ and Troubleshooting](https://adrian-andersson.github.io/ModuleForge/faq.html): common questions and fixes
 - [Making the Most of Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/releases.html): the prerelease-to-stable rhythm in practice, and reading release notes
+- [Signing Your Releases](https://adrian-andersson.github.io/ModuleForge/tutorials/signing-releases.html): the optional Sign Release, which signs a copy of a release with a code signing certificate
+- [Signing with Azure Key Vault](https://adrian-andersson.github.io/ModuleForge/tutorials/signing-azure-key-vault.html): changing Sign Release to use a key that never leaves the vault
 - [Updating Your Workflows and Templates](https://adrian-andersson.github.io/ModuleForge/tutorials/updating-scaffold.html): upgrading a project's workflows, scripts and Project Rules to a newer ModuleForge
 - [Testing the Published Module](https://adrian-andersson.github.io/ModuleForge/tutorials/build-test.html): the build tests that run before each release, and the optional Build Test that runs after
 - [Using Private Package Feeds](https://adrian-andersson.github.io/ModuleForge/tutorials/private-package-feeds.html): installing from GitHub Packages or Azure Artifacts
