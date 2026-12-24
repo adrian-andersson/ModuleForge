@@ -19,9 +19,9 @@ This page is the short list of what to set, in the order that matters, with a li
 - **Nothing is released by a merge alone.** A person runs Build and Release, or asks for a release on the pull request, with the [Release Handover](../release-handover.md#on-azure-devops).
 - **The access token reaches only the steps that need it**, such as the one that creates the tag. See the [CI Security Model](../../Concepts/CISecurityModel.md).
 
-Two things are different from GitHub, and the steps below cover both:
+Two things are worth knowing, and the steps below cover both:
 
-- **Build and Release doesn't check Pester passed.** A required branch policy does that job, so without one, untested code can be released.
+- **Build and Release checks Pester passed only from ModuleForge 1.7.** Before that, a required branch policy is all that keeps untested code from being released. Set one either way, as it stops the code reaching `main` at all.
 - **Every job of a run has the same build service identity**, and the [prerequisites](./azureDevOps-preRequisites.md) give it **Contribute** on the repository, so that it can tag. A branch policy is what stops any pipeline from pushing commits to `main` with it.
 
 ---
@@ -37,7 +37,7 @@ On **Repos → Branches → `main` → Branch policies**, add:
 | **Require a minimum number of reviewers** | At least 1, with *Allow requestors to approve their own changes* off, once there's a team | Nobody merges their own change unread |
 | **Check for comment resolution** | Required | A review comment can't be merged past |
 | **Limit merge types** | Only *Basic merge (no fast-forward)* | A squash or a rebase loses each commit's prefix and scope from the release notes |
-| **Build validation: Pester** | Required | This is the test gate. Build and Release has none of its own here |
+| **Build validation: Pester** | Required | This is the test gate. From 1.7, Build and Release checks again before it releases |
 | **Build validation: Project Rules** | Optional, or Required if the project's settings make findings fail | See [Deciding What a Pull Request Must Pass](../pull-request-checks.md) |
 
 Microsoft's page: [Branch policies and settings](https://learn.microsoft.com/en-us/azure/devops/repos/git/branch-policies).

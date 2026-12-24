@@ -30,7 +30,7 @@ They can't be identical, because the platforms aren't. This page lists where the
 | | GitHub | Azure DevOps |
 | --- | --- | --- |
 | **A new pipeline file** | Runs as soon as it's merged | Needs a pipeline created for it, and for pull request checks, a build validation in the branch policy |
-| **Tests must pass before a release** | Build and Release checks for a passing Pester run on what it releases | Build and Release doesn't check. Make the Pester pipeline a **Required** branch policy instead |
+| **Checks must pass before a release** | Build and Release looks up the workflow runs for the commit it releases | From 1.7, Build and Release looks up the pipeline runs for the pull request it releases. Before that it doesn't check. Make the Pester pipeline a **Required** branch policy either way |
 | **What each job may do** | Each job has its own permissions, so the build and test jobs are read-only | Every job of a run has the same build service identity. The token is kept off disk and mapped only into the steps that need it |
 | **Where the package goes** | GitHub Packages | An Azure Artifacts feed, `psPackages` unless you set `feed_name` |
 | **Release notes** | A GitHub Release, with notes from your commits, the checksums and the package | None. The run tags the commit, and shows a build summary with the version, exports and checksums |
@@ -45,11 +45,24 @@ They can't be identical, because the platforms aren't. This page lists where the
 
 ---
 
-## Why Azure DevOps doesn't check Pester before a release
+## What's checked before a release
 
-On GitHub, Build and Release looks up the workflow runs for the commit it's about to release, and stops unless Pester passed. Azure DevOps has a stronger tool for the same job: a **Required** build validation means nothing reaches the branch at all without passing. So the Azure DevOps tutorial sets that up, and the pipeline doesn't repeat it.
+On both platforms, Build and Release stops unless every check that has to pass did, on the code it's about to release: the commit itself, or the last commit of the pull request that merged it. That's:
 
-The difference to remember: on GitHub the check is in the release, so it holds even if nobody set up branch rules. On Azure DevOps it's in the branch policy, so it holds only if you set the policy.
+- **Pester**, always
+- **Lint**, when `lintMustPass` is on
+- **Project Rules**, when `projectRulesMustPass` names a rule set
+
+So the settings that decide what a pull request must pass decide what a release must have passed too. Before ModuleForge 1.7, GitHub checked Pester only, and Azure DevOps checked nothing.
+
+Use the branch rules as well: a **Required** check, or a **Required** build validation on Azure DevOps, stops failing code from reaching `main` at all. The check in the release holds when nobody set those up, or someone went past them.
+
+**On Azure DevOps, two things differ:**
+
+- **It finds the runs by pipeline.** Each check needs a pipeline that runs its file, such as `.azuredevops/pipelines/projectRules.yml`, in the same Azure DevOps project. One with no pipeline stops the release, saying which to create.
+- **Old runs go.** Azure DevOps keeps a pull request's runs for a limited time. When a release finds no run, it says to run that pipeline on the branch, then start the release again.
+
+A dry run on Azure DevOps skips the check, as it releases nothing.
 
 ---
 

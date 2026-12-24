@@ -105,7 +105,7 @@ Because step 3 matched the manifest's hash, all of this is as the release wrote 
 | --- | --- |
 | Is this the file the release built? | The hashes match the release |
 | Which source was it built from? | `Source.Commit`, the same commit the release's tag points at |
-| Was it tested before release? | The run at `Source.RunUrl`. Its test job ran the build tests against this exact package, checked by its hash, before the release job ran. On GitHub, the build job also checked that Pester passed on the commit |
+| Was it tested before release? | The run at `Source.RunUrl`. Its test job ran the build tests against this exact package, checked by its hash, before the release job ran. The build job also checked that Pester passed on the commit, on GitHub, and from 1.7 on Azure DevOps |
 | With which dependencies? | `Dependencies` in the manifest, which the test job compared with what it had saved before it ran the tests |
 | Built by which tool? | `Version`, `Psd1SHA256` and `Psm1SHA256` of the ModuleForge that built it, which you can check against ModuleForge's own releases in the same way |
 

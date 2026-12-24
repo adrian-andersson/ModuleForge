@@ -28,11 +28,11 @@ Update-MFProject -LimitReleasesToBranches main, 'release/*'
 
 > **Releasing from a branch other than `main` takes one more change.** The pull request checks, Pester, the lint report and Project Rules, run for pull requests into `main` only, as their workflows' `branches` lists say. A pull request into `release/1.x` then has no Pester run, so Build and Release's test check below stops the release. Add the branch, or a pattern such as `release/*`, to `branches` in each of those workflows. On Azure DevOps, add the same build validations to that branch's policies. A workflow you've edited is yours from then on: `Update-MFProjectTemplate` keeps it, and `-WriteNew` shows what's changed since. The [Release Handover](./tutorials/release-handover.md) has its own two `branches` lists, for the same reason.
 
-**The tests passed.** On GitHub, the workflow checks that your tests passed on the code it's about to release. It looks for a passing Pester run on the commit being released or, when that commit merged a pull request, on the pull request's last commit, which is what the pull request's own Pester run tested. If that run failed, or there isn't one, the workflow stops. If it stops you, see [the FAQ](./faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
+**The checks passed.** Build and Release checks that everything that has to pass did, on the code it's about to release. That's Pester always, and, from 1.7, Lint and Project Rules when your [settings](./tutorials/pull-request-checks.md) say their findings fail the check. It looks for a passing run on the commit being released or, when that commit merged a pull request, on the pull request's last commit, which is what the pull request's own checks ran on. If a run failed, or there isn't one, it stops, naming each. If it stops you, see [the FAQ](./faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
 
 > Merge your PR, confirm its Pester run passed, then trigger Build and Release. Merging several pull requests first is fine, as the newest merge's pull request is the one checked.
 
-The Azure DevOps pipeline doesn't check the Pester run, so make the Pester pipeline a **Required** branch policy on `main`, as the [Azure DevOps tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) does. Then nothing reaches `main` without passing.
+Azure DevOps makes the same check from ModuleForge 1.7. Before that, its pipeline doesn't. Either way, make the Pester pipeline a **Required** branch policy on `main`, as the [Azure DevOps tutorial](./tutorials/azureDevOps/azureDevOps-tutorial-01-getting-started.md) does. Then nothing reaches `main` without passing.
 
 ---
 
@@ -133,7 +133,7 @@ The workflow reads the text before the bracket to decide what to do, so you can 
 
 ```mermaid
 flowchart TD
-    A([Trigger Build and Release]) --> GATE["⚠️ On GitHub, checks automatically\nthat Pester passed on what's released"]
+    A([Trigger Build and Release]) --> GATE["⚠️ Checks automatically that what must pass\ndid, on what's released"]
     GATE --> RT{Tested and ready to\npublish to end users?}
 
     RT -->|Yes - ship it| STA["Promote to Stable\n1.3.0-prev003 → 1.3.0"]
@@ -150,7 +150,7 @@ flowchart TD
 
 ## Dry runs
 
-Turn on **`dry_run`** to see what a run would do without doing it. On GitHub, it checks Pester passed. Then it works out the next version, writes the release plan, builds the module and runs the build tests against the package, as a real run does. The release job is skipped, so nothing is tagged, no release is created and nothing is published. You can run it as often as you like, from any branch.
+Turn on **`dry_run`** to see what a run would do without doing it. On GitHub, it checks what has to pass did. Then it works out the next version, writes the release plan, builds the module and runs the build tests against the package, as a real run does. The release job is skipped, so nothing is tagged, no release is created and nothing is published. You can run it as often as you like, from any branch.
 
 The package it built is attached to the run as an artifact named `release-package`, so you can download it and look at exactly what a real run would have released.
 

@@ -389,16 +389,16 @@ A secret written into your code is in every copy of the repository and every pac
 | --- | --- | --- |
 | `Measure-MFSecretsScanToken` | Tokens and API keys with a recognisable shape: GitHub, AWS, Azure AD and Azure DevOps, NuGet and PowerShell Gallery, npm, PyPI, Slack, Google and Stripe, and JSON web tokens | Error |
 | `Measure-MFSecretsScanPrivateKey` | A private key block, such as `-----BEGIN RSA PRIVATE KEY-----` followed by the key. A header on its own, such as in documentation, isn't reported | Error |
-| `Measure-MFSecretsScanConnectionString` | Azure `AccountKey=`, `SharedAccessKey=` and SAS signatures in a connection string, and `Password=` | Error, and Warning for `Password=` |
+| `Measure-MFSecretsScanConnectionString` | Azure `AccountKey=`, `SharedAccessKey=` and SAS signatures in a connection string, `Password=`, and, from 1.7, a password in a web address, such as `https://user:password@host` | Error, and Warning for `Password=` and a web address |
 | `Measure-MFSecretsScanPassword` | A literal value given to something named like a secret: a variable, parameter default or hashtable key ending in `Password`, `Secret`, `Token`, `ApiKey` or similar, and `ConvertTo-SecureString -AsPlainText` given a literal | Warning |
 
 Placeholders, such as `'<token>'`, `'xxxx'` and `'your-password'`, aren't reported.
 
-**Findings never show the secret.** They're posted in pull request comments, so each one names the kind of secret, its first four characters and its length, and nothing more.
+**Findings never show the secret.** They're posted in pull request comments, so each one names the kind of secret and its length, and nothing more. Before 1.7, it gave the first four characters too.
 
 **If it finds a real secret, removing it isn't enough.** It's in the git history and in any package already built. Revoke or rotate it first, then read it at runtime from a secret store or an environment variable, or pass it in as a `[SecureString]` or `[PSCredential]`.
 
-It's the rule set most worth naming in `ProjectRulesMustPass`, so a finding fails the check.
+It's the rule set most worth naming in `ProjectRulesMustPass`, so a finding fails the check. A project made with 1.7 or newer starts that way once it has Project Rules. In an older one that hasn't chosen, from 1.7 the check shows as a warning when SecretsScan finds something, rather than a plain pass.
 
 ### What SecretsScan covers, and what it doesn't
 

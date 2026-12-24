@@ -78,7 +78,7 @@ Not sure what a choice will give you? Turn on **dry run**. The run's summary pag
 
 A prerelease is for testing something. Merging three related pull requests and then building one prerelease gives you one thing to test, and one entry in your feed, where three builds would give you three versions nobody installed.
 
-On GitHub, Build and Release checks Pester passed on the newest merge's pull request, so several merges before one build is fine. If two branches touch the same code, bring the second up to date with `main` before merging it, so its tests ran against the first.
+Build and Release checks Pester, and anything else that has to pass, on the newest merge's pull request, so several merges before one build is fine. If two branches touch the same code, bring the second up to date with `main` before merging it, so its tests ran against the first.
 
 And when a merge holds nothing for the release notes, such as a `chore` or a test-only change, there's nothing to release. `Get-MFProject` and `Invoke-MFPreFlight` say so.
 
@@ -104,9 +104,9 @@ If you'd rather not come back to the Actions tab after each merge, the optional 
 - **Looking for a version choice when you ship.** The version was decided when the series started, so shipping is always **Promote to Stable**: `1.3.0-prev002` becomes `1.3.0`.
 - **Promoting a version that's already stable.** There's no prerelease to promote, so the run stops and says so. Run Next Prerelease first. If your project really wants stable releases without a prerelease series, the [Build and Release Guide](../build-and-release.md#stable-releases-without-a-prerelease-series) shows how to turn them on.
 - **Merging between the last prerelease and Promote to Stable.** Promote to Stable releases what the last prerelease tested, so if anything has been merged since, it stops and lists those commits. Run Next Prerelease, test that, then promote it. If what was merged can't affect the module, such as a docs or CI change, tick **allow unreleased changes** to promote anyway.
-- **Running Build and Release before Pester has finished.** On GitHub, Build and Release first checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. Merge, wait for the pull request's Pester run, then run it. See [the FAQ](../faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
+- **Running Build and Release before Pester has finished.** Build and Release first checks Pester passed on what it's releasing: the merged pull request's last commit, or the commit itself. Merge, wait for the pull request's Pester run, then run it. See [the FAQ](../faq.md#the-build-and-release-workflow-is-blocked---no-passing-pester-run).
 - **Starting a new run after a failure.** If a run fails partway, use **Re-run failed jobs** on the same run instead. It finishes the version that run started, rather than using up another one. Before ModuleForge 1.7, do it the same day: on GitHub, the package the build job hands on was kept for one day. From 1.7 it's kept as long as your repository keeps artifacts, 90 days unless you change it.
-- **Releasing from the wrong branch.** The form lets you pick any branch. If releases should only come from `main`, say so once, with `Update-MFProject -LimitReleasesToBranches main`, and a run from anywhere else stops before it builds. Dry runs still work from any branch.
+- **Releasing from the wrong branch.** The form lets you pick any branch. If releases should only come from `main`, say so once, with `Update-MFProject -LimitReleasesToBranches main`, and a run from anywhere else stops before it builds. A project made with 1.7 or newer starts with its default branch. Dry runs still work from any branch.
 - **Building a prerelease after every merge.** It works, but it fills your feed with versions nobody tested. Build when there's something to test.
 
 ---

@@ -53,6 +53,19 @@ The workflow reads your PSGallery API key from a repository secret named `PSGALL
 
 Only the step that publishes is given the key.
 
+### Have someone approve each publish
+
+A version on PSGallery can't be taken back. To have a person say yes to each one, keep the key in a GitHub **environment**, rather than in the repository's secrets. From ModuleForge 1.7, the workflow has the line ready to uncomment:
+
+1. Go to **Settings** → **Environments** → **New environment**, and name it `psgallery`.
+2. Turn on **Required reviewers**, and add who may approve. Under **Deployment branches and tags**, allow only the branches you release from.
+3. Add `PSGALLERY` as a secret of the environment, then delete the repository secret of the same name. A workflow on any branch can read a repository secret.
+4. In `psgalleryRelease.yml`, uncomment `environment: psgallery`, and commit it.
+
+Each run then waits for a reviewer before it's given the key, whether you started it or [Promote to Stable did](#publishing-each-stable-release-by-itself). GitHub offers required reviewers on public repositories, and on private ones with a paid plan.
+
+The workflow is then one you've changed, so `Update-MFProjectTemplate` keeps yours when a new version comes: see [Updating Your Workflows and Templates](../updating-scaffold.md).
+
 ---
 
 ## Step 3 - Run the workflow

@@ -17,6 +17,7 @@ Each ends with a short page on locking the repository down: protecting `main`, n
 For both platforms, in the order you'll meet them:
 
 - [Checking Your Work with Preflight](./preflight.md): run what the pipelines will, on your own machine, before you push
+- [Finding Repeated and Similar Code](./repeated-code.md): what to do before adding a function that's already there
 - [Deciding What a Pull Request Must Pass](./pull-request-checks.md): the runners, coverage targets and findings that fail a check, as settings
 - [Making the Most of Releases](./releases.md): what to pick in the Build and Release form, and when
 - [Releasing from a Pull Request](./release-handover.md): the optional Release Handover, where a label or a 🚀 releases a pull request when it merges

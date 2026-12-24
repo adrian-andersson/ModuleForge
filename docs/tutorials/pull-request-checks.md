@@ -106,7 +106,7 @@ A file with nothing to measure, such as one holding only a class or an enum, is 
 | Setting | Decides | New projects |
 | --- | --- | --- |
 | `-LintMustPass` | Whether PSScriptAnalyzer findings fail the lint check | Off |
-| `-ProjectRulesMustPass` | The Project Rules sets whose findings fail the check. The rest stay advisory | None |
+| `-ProjectRulesMustPass` | The Project Rules sets whose findings fail the check. The rest stay advisory | SecretsScan, from 1.7, once the project has Project Rules |
 
 Project Rules is per rule set, as the sets differ in how sure they are. A secret in the code should never merge. A long function is a matter of taste:
 
@@ -122,6 +122,26 @@ Turn `-LintMustPass` on once the lint is clean. Turning it on with findings outs
 
 ---
 
+## What an older project doesn't have on
+
+An upgrade never changes a project's settings, so a project from before these checks existed doesn't have them, and nobody may have decided that. From 1.7, `Get-MFProject` lists each setting that checks less than a new project's does, and how to change it:
+
+```powershell
+(Get-MFProject).DefaultDifferences
+```
+
+```text
+Setting                 Value NewProjectDefault Chosen Change
+-------                 ----- ----------------- ------ ------
+CoverageMustPass        False              True  False Update-MFProject -CoverageMustPass $true
+FileCoverageMustPass    False              True  False Update-MFProject -FileCoverageMustPass $true
+LimitReleasesToBranches {}               {main}  False Update-MFProject -LimitReleasesToBranches main
+```
+
+`Chosen` is `False` when the project has never saved the setting. Those are the ones to look at. One that's `True` may well be deliberate. Preflight's Templates step counts the ones nobody has chosen.
+
+---
+
 ## Making a failed check block the merge
 
 A setting decides whether a check **fails**. Whether a failed check **blocks the merge** is your platform's branch rules:
@@ -129,7 +149,7 @@ A setting decides whether a check **fails**. Whether a failed check **blocks the
 - **GitHub:** require the checks in your branch ruleset, as [the GitHub tutorial](./github/github-tutorial-01-getting-started.md) sets up.
 - **Azure DevOps:** make the pipeline a **Required** build validation in the branch policy, as [the Azure DevOps tutorial](./azureDevOps/azureDevOps-tutorial-01-getting-started.md) does.
 
-Without that, a red check is a strong hint and nothing more.
+Without that, a red check is a strong hint for the merge. It still counts for a release: from 1.7, Build and Release stops unless every check that has to pass did, on both platforms. See [What's checked before a release](../Concepts/GitHubAndAzureDevOps.md#whats-checked-before-a-release).
 
 ---
 

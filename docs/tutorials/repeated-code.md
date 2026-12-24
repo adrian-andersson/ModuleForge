@@ -1,0 +1,89 @@
+---
+layout: default
+title: Finding Repeated and Similar Code
+parent: Tutorials
+nav_order: 2.7
+---
+# Finding Repeated and Similar Code
+
+The same code in two functions gets fixed in one of them. It's an easy thing to add without noticing, and easier still for an AI assistant, which writes a new helper more readily than it looks for the one that's there.
+
+ModuleForge 1.7 has two ways to find it, for two different problems:
+
+| | Finds | When to use it |
+| --- | --- | --- |
+| **The audit's Similar check** | Code that was **copied**, even with its variable names changed | It runs by itself, in `Invoke-MFPreFlight` |
+| **`Find-MFSimilarFunction`** | A function that **does the same job**, even when it's written differently | On each new function, before you commit it |
+
+Neither ever fails a check. Both point at code for a person to read.
+
+---
+
+## Before you commit a new function
+
+```powershell
+Find-MFSimilarFunction -Name Import-ABCWorkbook
+```
+
+```text
+Verb   Function           Source Similarity
+----   --------           ------ ----------
+Export Export-ABCWorkbook Public         75
+```
+
+It compares the function with every other in the module, public and private: the commands each calls, their parameters, the types and members they use, the words in their strings, and their names and help. What few functions have in common counts for more than what they all do. `Similarity` is a percentage, and only functions at 25% or more are listed, up to five. Change those with `-Threshold` and `-First`.
+
+`Format-List -Property *` shows the rest: what the two share, the other function's synopsis, and its file. `-AsJson` gives it all to a script or an AI assistant.
+
+**It's a place to look, not a verdict.** `Import-` and `Export-` above score well because they work on the same thing, and both belong. And it misses some: a rewrite that uses neither the same commands nor the same words scores low. In a trial on a module of 242 functions, 12 were rewritten under new names, and it found the original for 9.
+
+It needs no build, and reads files git doesn't have yet.
+
+---
+
+## Code that's been copied
+
+`Invoke-MFPreFlight`'s [Audit](./preflight.md#audit-loose-ends) lists runs of code that appear in more than one function. It ignores variable names, strings and numbers, so a copy with its names changed is still a copy:
+
+```text
+Audit   Passed   Nothing left out of the build, every file has a test, ... A hint: 2 places where functions repeat the same code
+```
+
+The step's `Detail` names every function in each block, with the line it starts on. Blocks in files your branch changed come first, so you see what you're adding before what was there. Where the copies have different strings or numbers, it says which, as that's often where one was fixed and the other missed:
+
+```text
+Changed on this branch. The same code, but for names and values: 9 lines in Get-One (source/functions/Get-One.ps1:7),
+Get-Two (source/private/Get-Two.ps1:7). Their values differ: 10 at line 9 and 25 at line 9
+```
+
+`Get-MFProject -Audit` gives the same, without running the other checks. It's only a hint, so it never changes the step's status. Short runs, under 40 tokens of code, and plain tables of values aren't listed.
+
+---
+
+## What to do about it
+
+In this order:
+
+1. **Move the shared code into a private function.** Each of the others calls it, with its own values as parameters. Then there's one place to fix, and one place to test.
+2. **Give one function an extra parameter.** When two functions do nearly the same job, a small change to one can do for both.
+3. **Keep both, and say why.** Some code is alike and shouldn't be joined: two platforms' versions of the same step, or code that has to stand alone.
+
+For the third, say so above the function's `param` block, naming the function it's like:
+
+```powershell
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditSimilar', 'Get-Two', Justification = 'Each platform changes on its own')]
+```
+
+One is enough for a pair, on either function. A function that's like several can have several. The audit then lists that block as **justified**, with your reason, rather than as something to look at.
+
+It also checks the claim. When the two stop being alike, or the other function goes, the audit says the suppression is out of date. When a block is shared by three functions and only two are accounted for, it stays listed.
+
+A new justification shows under [Exceptions](./preflight.md#exceptions-what-this-work-loosened) on the pull request that adds it, like any suppression, so a reviewer reads the reason.
+
+---
+
+## Related
+
+- [Checking Your Work with Preflight](./preflight.md)
+- [Working with AI](../working-with-ai.md)
+- [`Find-MFSimilarFunction`](../functions/Find-MFSimilarFunction.md)

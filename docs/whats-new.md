@@ -10,6 +10,48 @@ The headline features of each ModuleForge release. Every release, including prer
 
 ---
 
+## 1.7.0
+
+> **In prerelease.** This section describes 1.7.0 as its prereleases stand, and becomes its release notes when it goes stable.
+
+It's about signing a release, for the places that need it, and about a project that keeps itself honest: checks that hold at the release, and code that isn't written twice. [Upgrading from 1.6](#upgrading-from-16) lists what to change in a project.
+
+**Signed releases, for those who need them**
+- **Sign Release**, an optional workflow for GitHub and Azure DevOps, makes a signed copy of a stable release with your certificate. It's for a module that has to run where scripts must be signed, such as under `AllSigned` or App Control. Most modules never need it. See [Signing Your Releases](./tutorials/signing-releases.md).
+- **Each release has an SBOM**, a list of what's in the module and what built it, as CycloneDX JSON.
+
+**What must pass, must pass before a release**
+- **Build and Release checks every check your settings say must pass**, on the code it's releasing: Pester always, and Lint and Project Rules where their findings fail the check. See [What's checked before a release](./Concepts/GitHubAndAzureDevOps.md#whats-checked-before-a-release).
+- **Azure DevOps makes the check too.** Before, only GitHub did.
+- **A new project is stricter from the start**: it releases only from its default branch, and a SecretsScan finding fails the Project Rules check.
+- **`Get-MFProject` lists an older project's gaps**, in `DefaultDifferences`: each setting that checks less than a new project's, and the command that changes it. An upgrade never changes them for you.
+- **PSGallery Release can wait for a reviewer**, with [one line to uncomment](./tutorials/github/psGallery-Release-Workflow.md#have-someone-approve-each-publish).
+
+**Code that isn't written twice**
+- **`Find-MFSimilarFunction`** finds the functions most like the one you name, by what they call and the words they use, so a new function doesn't repeat one that's there.
+- **The audit finds copied code**, even with its variable names changed, and says where the copies have drifted apart. Where two functions are alike on purpose, say so once, in the code, and it's listed as justified.
+- See [Finding Repeated and Similar Code](./tutorials/repeated-code.md).
+
+**A quicker, tidier preflight**
+- **It remembers its last pass.** Run again with nothing changed, it answers in seconds. `-TestScope Affected -Since LastPass` tests only what's changed since. `-Force` runs everything.
+- **It leaves nothing in the project**, neither a build nor a coverage file.
+- **It warns when your copy is missing a version tag** the remote has, as the next version is worked out from them.
+- **Exceptions lists edits to ModuleForge's own workflows and scripts**, so a reviewer sees them first.
+
+**Smaller things**
+- **SecretsScan finds a password in a web address**, and its findings no longer show any of the secret, only its length.
+- **`Update-MFProject -StageBuilds $true`** makes each build beside the last, so one that fails leaves the last good one in `build/`.
+- **`Update-MFProject -Clear`** puts settings back to unset, and **`-FunctionPrefix`** records the prefix your function names share.
+- **`Add-MFConventions -WriteNew`** writes the current conventions beside yours, as `CONVENTIONS.md.new`, to compare.
+
+### Upgrading from 1.6
+
+1. Move the pin in `BuildDependencies.psd1`, and run `Update-MFProjectTemplate`, as [for any upgrade](./tutorials/updating-scaffold.md). It moves some scripts into subfolders of `scripts/`.
+2. **On Azure DevOps**, Build and Release now looks for a passing run of the Pester pipeline, and of Lint and Project Rules if your settings need them. Each needs its pipeline.
+3. Look at `(Get-MFProject).DefaultDifferences`, and decide which to turn on.
+4. If you've kept your own `CONVENTIONS.md`, run `Add-MFConventions -WriteNew` to see what the new one says about repeated code.
+
+---
 ## 1.6.0
 
 > **In prerelease.** This section describes 1.6.0 as its prereleases stand, and becomes its release notes when it goes stable.

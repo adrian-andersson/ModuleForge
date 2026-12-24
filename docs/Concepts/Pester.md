@@ -39,7 +39,7 @@ The typical flow looks like this:
 1. Commit changes and open a PR
 2. Pester tests run automatically - hard fail if any test fails
 3. Code coverage is reported in the PR, and fails the check if your settings say so
-4. Merge, then run Build and Release. On GitHub, it checks Pester passed on what it's releasing before it builds
+4. Merge, then run Build and Release. It checks Pester passed on what it's releasing before it builds, on GitHub, and from 1.7 on Azure DevOps too
 5. It builds the module with a new prerelease version, and runs your build tests against the package
 6. It publishes to your package feed, to test it
 7. Promote to a stable release when ready

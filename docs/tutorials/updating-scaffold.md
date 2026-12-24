@@ -16,7 +16,7 @@ New ModuleForge versions often improve the files it gave your project: the workf
 
 - **The pins in `BuildDependencies.psd1`**, including the ModuleForge pin's lower bound. CI keeps building with the version the pin allows until you move it, in [step 6](#6-move-the-moduleforge-pin).
 - **`BuildRepositories.psd1`**, the project's [repository policy](../Concepts/RepositoryPolicy.md). A project without one has the `Default` policy, and the update doesn't add one.
-- **`CONVENTIONS.md`, outside its Project facts markers.** It brings the facts between the markers up to date, and leaves your own rules and samples as they are. So a project started on an older ModuleForge can name an older command outside the markers: bring those up to date by hand.
+- **`CONVENTIONS.md`, outside its Project facts markers.** It brings the facts between the markers up to date, and leaves your own rules and samples as they are. So a project started on an older ModuleForge can name an older command outside the markers: bring those up to date by hand. From 1.7, `Add-MFConventions -WriteNew` writes the current version beside yours, as `CONVENTIONS.md.new`, to compare and then delete.
 - **A file you've changed.** It's kept as it is. With `-WriteNew`, ModuleForge's new version is written beside it as a `.new` file, for you to compare, in [step 5](#5-compare-the-files-youve-changed).
 - **Your code, tests and settings:** `source/`, `tests/` and `moduleForgeConfig.xml`.
 
