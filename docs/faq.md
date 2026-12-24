@@ -168,7 +168,7 @@ To check against other versions or platforms as well, give a rule its own `Targe
 
 This is expected, and it only happens once. **Merge it anyway.**
 
-If you bring the scaffold in through a pull request, rather than pushing it straight to `main`, two checks fail within seconds and most of the rest are skipped:
+Adding the scaffold on a branch, and merging it with a pull request, is a normal way to start, and the only way when `main` is protected. On that pull request, two checks fail within seconds and most of the rest are skipped:
 
 - **Execute Pester Testing / plan**
 - **Execute PSScriptAnalyzer Review / settings**

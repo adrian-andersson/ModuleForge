@@ -58,7 +58,7 @@ Set-Location psGetHelloWorld
 
 2. Check you have created a `source` directory and a module config file `moduleForgeConfig.xml`. The source directory should have a number of subfolders. Beside them are `BuildDependencies.psd1`, the versions your workflows install, and `BuildRepositories.psd1`, where they may install from
 3. Check the `.github` directory was created. The workflows run Pester, lint your code, and build and release your module. Optional workflows, such as Build Test, are turned on later by name, with `Add-MFProjectWorkflow`
-4. Commit the new files straight to `main`, and push them. The workflows need to be on `main` before they can run. It's the only time you commit to `main` directly: everything after this goes through a pull request
+4. Get the new files onto `main` before going on, as the rest of this tutorial builds on them. The quickest way is to commit them straight to `main` and push. A branch and a pull request works too. Everything after this goes through a pull request
 
    ```powershell
    git add .
@@ -66,7 +66,7 @@ Set-Location psGetHelloWorld
    git push
    ```
 
-> **Used a pull request for this step?** Its Pester and lint checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: merge it anyway. See [the FAQ](../../faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks).
+> **Using a pull request for this step?** Its Pester and lint checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: merge it anyway. See [the FAQ](../../faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks).
 
 > Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0` to `New-MFProject`.
 
