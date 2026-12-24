@@ -111,7 +111,7 @@ scripts/Invoke-MFBuildTest.ps1         Added   Missing
 
 **Kept** is a file with your changes, left as it is.
 
-> **From before ModuleForge 1.7, some scripts move.** The ones only a workflow runs are now in `scripts/pull-request/`, `scripts/release-checks/` and `scripts/signing/`, and three became ModuleForge commands. The update moves or deletes each old copy. If a workflow you've changed still calls a script at its old path, that script stays where it is, so the workflow keeps working, and a warning names the workflow. Bring the workflow up to date in the next step, then run `Update-MFProjectTemplate` once more to clear the old script.
+> **From before ModuleForge 1.7, some scripts move.** The ones only a workflow runs are now in `scripts/pull-request/`, `scripts/release-checks/` and `scripts/signing/`, and three became ModuleForge commands. The update moves or deletes each old copy. If a workflow you've changed still calls a script at its old path, that script stays where it is, so the workflow keeps working, and a warning names the workflow. The same goes for a script of your own that uses one. Bring each up to date in the next step, then run `Update-MFProjectTemplate` once more to clear the old script.
 
 If the project has a [CONVENTIONS.md](../working-with-ai.md), it also brings its Project facts up to date, leaving the rest of that file alone.
 
