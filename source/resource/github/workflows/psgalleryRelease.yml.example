@@ -10,6 +10,10 @@
 #      (scroll to the API Keys section on your account page)
 #   2. Add the key as a repository secret named PSGALLERY:
 #      Settings > Secrets and variables > Actions > New repository secret
+#      To have someone approve each publish, put it in an environment instead: Settings > Environments, named psgallery,
+#      with the secret, required reviewers, and only the branches you release from. Then uncomment "environment: psgallery"
+#      below, and delete the repository secret, as any workflow on any branch can read that one. A publish then waits for
+#      a reviewer, whoever or whatever started it. Private repositories need a paid plan for environments
 #   3. Run Add-MFProjectWorkflow -Name PSGalleryRelease, which adds this file as psgalleryRelease.yml
 #   4. Optionally, Update-MFProject -PublishStableToPSGallery $true, so each Promote to Stable starts this
 #      workflow itself, once it's released. It runs only from a public repository, unless
@@ -60,6 +64,9 @@ jobs:
       contents: read
       packages: read
       actions: read #release.json, from the Build and Release run that made the release
+    #An environment keeps the key to this job, and can hold each publish for a reviewer. Make it, put PSGALLERY in it, then
+    #uncomment this
+    #environment: psgallery
 
     steps:
 
