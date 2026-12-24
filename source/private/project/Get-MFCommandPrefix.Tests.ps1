@@ -43,6 +43,8 @@ Describe 'Get-MFCommandPrefix' {
     ) {
         $prefix = Get-MFCommandPrefix -ModulePath (& $newProject "shared$($Expected)$($Functions.Count)" $Functions)
         $prefix.Shared | Should -BeExactly $Expected
+        $prefix.Prefix | Should -BeExactly $Expected
+        $prefix.Kind | Should -Be 'Static'
         $prefix.Functions | Should -Be $Functions.Count
         $prefix.Setting | Should -BeNullOrEmpty
     }
@@ -60,6 +62,8 @@ Describe 'Get-MFCommandPrefix' {
     ) {
         $prefix = Get-MFCommandPrefix -ModulePath (& $newProject "none$($Case -replace '\W')" $Functions)
         $prefix.Shared | Should -BeNullOrEmpty
+        $prefix.Prefix | Should -BeNullOrEmpty
+        $prefix.Kind | Should -BeNullOrEmpty
         $prefix.Functions | Should -Be $Functions.Count
     }
 
@@ -67,6 +71,16 @@ Describe 'Get-MFCommandPrefix' {
         $prefix = Get-MFCommandPrefix -ModulePath (& $newProject 'setting' @('Get-Report', 'Set-Owner') @{ DefaultCommandPrefix = 'ABC' })
         $prefix.Setting | Should -Be 'ABC'
         $prefix.Shared | Should -BeNullOrEmpty
+        $prefix.Prefix | Should -Be 'ABC'
+        $prefix.Kind | Should -Be 'Dynamic'
+    }
+
+    It 'Should give the functionPrefix setting, before any function has it and over one they share' {
+        $prefix = Get-MFCommandPrefix -ModulePath (& $newProject 'functionPrefix' @('Get-OldReport', 'Set-OldOwner') @{ functionPrefix = 'ABC' })
+        $prefix.Prefix | Should -BeExactly 'ABC'
+        $prefix.Kind | Should -Be 'Static'
+        $prefix.Shared | Should -Be 'Old'
+        $prefix.Setting | Should -BeNullOrEmpty
     }
 
     It 'Should read source/public, and leave out tests and skipped files' {

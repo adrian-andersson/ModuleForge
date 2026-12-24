@@ -10,6 +10,9 @@ function Save-MFProjectConfig
             reads. Every command in the module writes the settings through this, so the format is written in one
             place.
 
+            Settings read from the file and written back are saved as the same plain object New-MFProject saves, not as
+            the Deserialized one that reading gives.
+
             Throws when the file can't be written. Callers ask ShouldProcess first.
 
         .EXAMPLE
@@ -35,6 +38,12 @@ function Save-MFProjectConfig
     )
     process{
         Write-Verbose "Writing project settings to $Path"
+        if($Config.PSObject.TypeNames[0] -eq 'Deserialized.System.Management.Automation.PSCustomObject')
+        {
+            $plain = [ordered]@{}
+            foreach($property in $Config.PSObject.Properties){ $plain[$property.Name] = $property.Value }
+            $Config = [PSCustomObject]$plain
+        }
         $Config | Export-Clixml -LiteralPath $Path -ErrorAction Stop
     }
 }

@@ -8,8 +8,8 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Test-MFReleaseIdentity.ps1'
-    $newScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/New-MFReleaseIdentity.ps1'
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1'
+    $newScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/signing/New-MFReleaseIdentity.ps1'
 
     #Made up, in the shapes a release has
     $commit = 'ab' * 20
@@ -160,6 +160,67 @@ Describe 'Test-MFReleaseIdentity' {
         $path = & $identityFor $folder
         Remove-Item -LiteralPath (Join-Path $moduleBase 'TestModule.psm1')
         (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -Contain "TestModule.psm1 isn't in $moduleBase"
+    }
+
+    It 'compares a signed copy''s manifest and header with the run that built it, not the one that signed it' {
+        $signature = [ordered]@{ Thumbprint = 'a1' * 32; SignedFrom = 'v1.2.0-prev002'; SignedFromRunId = '42'; UnsignedPackageSHA256 = 'b1' * 32 }
+        $path = & $identityFor $folder -RunId '77' -Change @{ Signed = $true; Tag = 'v1.2.0-prev003+signed'; Signature = $signature }
+        (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -BeNullOrEmpty
+        $signature.SignedFromRunId = '41'
+        $path = & $identityFor $folder -RunId '77' -Change @{ Signed = $true; Tag = 'v1.2.0-prev003+signed'; Signature = $signature }
+        (& $scriptPath -Path $path -ModuleBase $moduleBase).Problems | Should -Be 'The manifest records RunId 42, but release.json has 41', 'The .psm1 header records RunId 42, but release.json has 41'
+    }
+
+    It 'finds a manifest that says it''s a copy of another release' {
+        $manifestPath = Join-Path $moduleBase 'TestModule.psd1'
+        Set-Content -LiteralPath $manifestPath -NoNewline -Value ((Get-Content -LiteralPath $manifestPath -Raw) -replace 'ModuleForge = @\{', "ModuleForge = @{ SignedFrom = 'v1.0.0'; ")
+        (& $scriptPath -Path (& $identityFor $folder) -ModuleBase $moduleBase).Problems | Should -Be 'The manifest says it''s a signed copy of v1.0.0, but release.json has '''''
+    }
+
+    It 'finds a signed release whose tag doesn''t say so, or that doesn''t say what signed it' {
+        $result = & $scriptPath -Path (& $identityFor $folder -Change @{ Signed = $true })
+        $result.Problems | Should -Contain 'Tag v1.2.0-prev003 isn''t v1.2.0-prev003+signed, its version, signed'
+        $result.Problems | Should -Contain 'Signed is true, but Signature has no Thumbprint'
+        (& $scriptPath -Path (& $identityFor $folder -Change @{ Tag = 'v1.2.0-prev003+signed' })).Problems | Should -Be 'Tag v1.2.0-prev003+signed isn''t v1.2.0-prev003, its version'
+    }
+
+    Context 'when release.json records every file' {
+        BeforeEach{
+            $null = New-Item -ItemType Directory -Path (Join-Path $moduleBase 'resource')
+            Set-Content -LiteralPath (Join-Path $moduleBase 'resource/data.txt') -Value 'as released'
+            $files = [ordered]@{}
+            foreach($name in 'TestModule.psd1', 'TestModule.psm1', 'resource/data.txt'){ $files[$name] = & $hashOf (Join-Path $moduleBase $name) }
+            $lines = foreach($name in $files.Keys){ "$($files[$name])  $name" }
+            $content = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n")))).ToLower()
+            $path = & $identityFor $folder -Change @{ Files = $files; ContentSHA256 = $content }
+        }
+
+        It 'passes the module as it was released, with the files an install adds' {
+            Set-Content -LiteralPath (Join-Path $moduleBase 'PSGetModuleInfo.xml') -Value '<Objs />'
+            #From GitHub Packages, the package's own .nuspec too
+            Set-Content -LiteralPath (Join-Path $moduleBase 'TestModule.nuspec') -Value '<package />'
+            $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+            $result.Problems | Should -BeNullOrEmpty
+            $result.Checked | Should -Be @('Files', 'EveryFile', 'Manifest', 'ManifestSource', 'Header')
+        }
+
+        It 'finds a file under resource that <Name>' -ForEach @(
+            @{ Name = 'changed'; Change = { Set-Content -LiteralPath (Join-Path $moduleBase 'resource/data.txt') -Value 'changed' }; Expected = 'resource/data.txt has SHA256 *, but release.json has *' }
+            @{ Name = 'was added'; Change = { Set-Content -LiteralPath (Join-Path $moduleBase 'resource/extra.ps1') -Value 'x' }; Expected = "resource/extra.ps1 is in *, but isn't in the release" }
+            @{ Name = 'was added as another .nuspec'; Change = { Set-Content -LiteralPath (Join-Path $moduleBase 'resource/TestModule.nuspec') -Value 'x' }; Expected = "resource/TestModule.nuspec is in *, but isn't in the release" }
+            @{ Name = 'is gone'; Change = { Remove-Item -LiteralPath (Join-Path $moduleBase 'resource/data.txt') }; Expected = "resource/data.txt is in the release, but isn't in *" }
+        ) {
+            . $Change
+            $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+            $result.Problems | Should -HaveCount 1
+            $result.Problems[0] | Should -BeLike $Expected
+        }
+
+        It 'finds a list of files edited after it was written' {
+            $files['resource/data.txt'] = '00' * 32
+            $path = & $identityFor $folder -Change @{ Files = $files; ContentSHA256 = $content }
+            (& $scriptPath -Path $path).Problems | Should -BeLike 'ContentSHA256 is*but the files listed come to*'
+        }
     }
 
     It 'throws with -FailOnProblem, naming each problem' {

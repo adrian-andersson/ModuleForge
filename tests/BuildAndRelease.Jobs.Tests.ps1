@@ -135,7 +135,7 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
         }
 
         It 'Should call the scripts from <ScriptPath>' {
-            $calls = @([regex]::Matches($jobsText, '(\./\S*?)(Install-MFBuildDependencies|Test-MFDependencyRecord|Invoke-MFBuildTest)\.ps1'))
+            $calls = @([regex]::Matches($jobsText, '(\./\S*?)(Install-MFBuildDependencies|release-checks/Test-MFDependencyRecord|Invoke-MFBuildTest)\.ps1'))
             $calls.Count | Should -BeGreaterThan 4
             @($calls.ForEach{ $_.Groups[1].Value } | Sort-Object -Unique) | Should -Be $ScriptPath
         }
@@ -187,10 +187,14 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $packagePath = Join-Path $project 'LocalRepository/HandoverModule.1.2.0.nupkg'
             $manifest = '@{ ModuleVersion = ''1.2.0''; PrivateData = @{ ModuleForge = @{ Dependencies = @() } } }'
             $script = 'function Get-Thing { ''thing'' }'
-            #The step writes release.json with the script the project ships, where the step looks for it
-            $scriptFolder = Join-Path $project $ScriptPath
+            #The step writes release.json and the SBOM with ModuleForge's commands, from the source here. ModuleForge's own
+            #workflow runs the scripts behind them, as it builds with an earlier ModuleForge, so those are where it looks
+            Mock Import-Module { } -ParameterFilter { $Name -eq 'ModuleForge' }
+            $mockPsScriptRoot = Join-Path $Root 'source'
+            foreach($name in 'New-MFReleaseIdentity', 'New-MFReleaseSbom'){ . (Join-Path $Root "source/functions/release/$name.ps1") }
+            $scriptFolder = Join-Path $project "$($ScriptPath)signing"
             $null = New-Item -ItemType Directory -Path $scriptFolder -Force
-            Copy-Item -Path (Join-Path $Root 'source/resource/scripts/New-MFReleaseIdentity.ps1') -Destination $scriptFolder
+            Copy-Item -Path (Join-Path $Root 'source/resource/scripts/signing/New-MFRelease*.ps1') -Destination $scriptFolder
             #What the step reads from the run, as GitHub sets it
             $handoverEnvironment = @{
                 CHANGE_LOG = '# Changes'
@@ -251,6 +255,30 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $identity.RunAttempt | Should -Be '2'
         }
 
+        It 'Should record every file in the package in release.json, and report the hash of both' {
+            $result = & $runStep $handover $handoverEnvironment
+            $identityPath = Join-Path $runnerTemp 'handover/release.json'
+            $identity = Get-Content -Path $identityPath -Raw | ConvertFrom-Json -AsHashtable
+            @($identity.Files.Keys) | Should -Be 'HandoverModule.psd1', 'HandoverModule.psm1'
+            $result.Outputs.content_sha256 | Should -Be $identity.ContentSHA256
+            $result.Outputs.identity_sha256 | Should -Be (Get-FileHash -Path $identityPath -Algorithm SHA256).Hash.ToLower()
+        }
+
+        It 'Should write the SBOM, name it in release.json, and pass the release job''s check, until it''s changed' {
+            $result = & $runStep $handover $handoverEnvironment
+            $sbomPath = Join-Path $runnerTemp 'handover/bom.json'
+            (Get-Content -Path $sbomPath -Raw | ConvertFrom-Json).metadata.component.name | Should -Be 'HandoverModule'
+            (Get-Content -Path (Join-Path $runnerTemp 'handover/release.json') -Raw | ConvertFrom-Json).Sbom.SHA256 | Should -Be (Get-FileHash -Path $sbomPath -Algorithm SHA256).Hash.ToLower()
+            $check = & $getStep 'release' 'Check the package'
+            $checkEnvironment = @{}
+            foreach($name in 'package_name', 'package_sha256', 'changelog_sha256', 'identity_sha256'){ $checkEnvironment[$name.ToUpper()] = $result.Outputs[$name] }
+            (& $runStep $check $checkEnvironment).Environment.NUPKG_PATH | Should -BeLike '*HandoverModule.1.2.0.nupkg'
+            Add-Content -Path $sbomPath -Value ' '
+            { & $runStep $check $checkEnvironment } | Should -Throw '*bom.json has SHA-256*Nothing was released*'
+            Remove-Item -Path $sbomPath
+            { & $runStep $check $checkEnvironment } | Should -Throw '*bom.json has SHA-256 none, as it''s missing*'
+        }
+
         It 'Should stop when the package has no manifest' {
             & $newPackage $packagePath @{ 'HandoverModule.psm1' = $script }
             { & $runStep $handover $handoverEnvironment } | Should -Throw '*HandoverModule.1.2.0.nupkg has no HandoverModule.psd1*'
@@ -297,7 +325,7 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                     RunAttempt = '1'
                 }
                 foreach($key in $Change.Keys){ $values[$key] = $Change[$key] }
-                $null = & (Join-Path $Root 'source/resource/scripts/New-MFReleaseIdentity.ps1') @values
+                $null = & (Join-Path $Root 'source/resource/scripts/signing/New-MFReleaseIdentity.ps1') @values
             }
         }
 
@@ -465,10 +493,11 @@ param([string]$SavePath)
 Set-Content -Path (Join-Path $PSScriptRoot 'asked-install.txt') -Value $SavePath -NoNewline
 [PSCustomObject]@{ Name = 'SomeDependency'; Version = '2.1.0' }
 '@
-            Set-Content -Path (Join-Path $scriptFolder 'Test-MFDependencyRecord.ps1') -Value @'
+            $null = New-Item -ItemType Directory -Path (Join-Path $scriptFolder 'release-checks') -Force
+            Set-Content -Path (Join-Path $scriptFolder 'release-checks/Test-MFDependencyRecord.ps1') -Value @'
 param([string]$PackagePath, [string]$SetupFile)
-Set-Content -Path (Join-Path $PSScriptRoot 'asked-check.txt') -Value "$PackagePath|$SetupFile" -NoNewline
-Get-Content -Path (Join-Path $PSScriptRoot 'check.json') -Raw | ConvertFrom-Json
+Set-Content -Path (Join-Path $PSScriptRoot '../asked-check.txt') -Value "$PackagePath|$SetupFile" -NoNewline
+Get-Content -Path (Join-Path $PSScriptRoot '../check.json') -Raw | ConvertFrom-Json
 '@
             $setCheck = { param([hashtable]$Check) $Check | ConvertTo-Json | Set-Content -Path (Join-Path $scriptFolder 'check.json') }
             $stepEnvironment = @{ NUPKG_PATH = (Join-Path $runnerTemp 'handover/SaveModule.1.2.0.nupkg'); NEXT_VERSION = '1.2.0' }

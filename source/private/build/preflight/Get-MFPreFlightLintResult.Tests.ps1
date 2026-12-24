@@ -19,7 +19,7 @@ BeforeAll{
     Mock Save-MFPreFlightDetail { if($Finding){ 'C:/temp/ModuleForge/preflight/MyModule-1a2b3c4d/Lint.json' } }
     $context = @{
         Root = $TestDrive; ConfigFile = 'moduleForgeConfig.xml'; OnOutput = {}
-        NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+        NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
     }
     $lintFinding = { param($Path, $Line) [PSCustomObject]@{ Path = $Path; Line = $Line; RuleName = 'PSAvoidUsingWriteHost'; Severity = 'Warning'; Message = "Uses Write-Host`nand more" } }
     $findings = [PSCustomObject]@{ Files = 9; Errors = 0; Warnings = 2; Informations = 1; Top = @('PSAvoidUsingWriteHost: 2'); All = @((& $lintFinding 'source/a.ps1' 3)) }

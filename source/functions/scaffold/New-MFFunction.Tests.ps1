@@ -17,6 +17,11 @@ BeforeAll{
         'Get-MFFolderItemDetails.ps1'
         'Add-MFProjectScripts.ps1'
         'Get-MFEditDistance.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
+        'ConvertTo-MFPrefixedName.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -335,6 +340,47 @@ Describe 'New-MFFunction -Only' {
         $path = & $newMigratedProject
         $null = New-MFFunction -Name Get-Report -Only Test -ModulePath $path
         { New-MFFunction -Name Get-Report -Only Test -ModulePath $path } | Should -Throw '*Get-Report.Tests.ps1 already exists*'
+    }
+}
+
+Describe 'New-MFFunction in a project with a function prefix' {
+    BeforeAll{ $path = & $newTestProject @{ functionPrefix = 'ABC' } }
+
+    It 'Should write the prefix into <type> function names, in the file, the function and its test' -ForEach @(
+        @{ type = 'Functions'; name = 'Get-Thing'; file = 'source/functions/Get-ABCThing' }
+        @{ type = 'Private'; name = 'Format-Thing'; file = 'source/private/Format-ABCThing' }
+    ) {
+        $created = New-MFFunction -Name $name -Type $type -ModulePath $path
+        $created.FullName | Should -Be @((Join-Path $path "$file.ps1"), (Join-Path $path "$file.Tests.ps1"))
+        Get-Content -LiteralPath $created[0].FullName -Raw | Should -Match "(?m)^function $(Split-Path $file -Leaf)\s*$"
+        (Get-Content -LiteralPath $created[1].FullName -Raw).Contains((Split-Path $file -Leaf)) | Should -BeTrue
+    }
+
+    It 'Should not add it to a name that has it, or to a class' {
+        (New-MFFunction -Name Get-ABCOther -Only Function -ModulePath $path).Name | Should -Be 'Get-ABCOther.ps1'
+        (New-MFFunction -Name Widget -Type Classes -Only Function -ModulePath $path).Name | Should -Be 'Widget.ps1'
+    }
+
+    It 'Should refuse a name whose prefixed form is already used' {
+        $null = New-MFFunction -Name Get-Used -ModulePath $path
+        { New-MFFunction -Name Get-Used -ModulePath $path } | Should -Throw 'Get-ABCUsed.ps1 already exists*'
+    }
+
+    It 'Should find the file for -Only Test by the name with or without the prefix, and first as given' {
+        $null = New-MFFunction -Name Get-Late -Only Function -ModulePath $path
+        (New-MFFunction -Name Get-Late -Only Test -ModulePath $path).Name | Should -Be 'Get-ABCLate.Tests.ps1'
+        Set-Content -LiteralPath (Join-Path $path 'source/functions/Get-Plain.ps1') -Value 'function Get-Plain { }'
+        (New-MFFunction -Name Get-Plain -Only Test -ModulePath $path).Name | Should -Be 'Get-Plain.Tests.ps1'
+    }
+
+    It 'Should never write DefaultCommandPrefix into a name, and warn when a public one has it already' {
+        $older = & $newTestProject @{ DefaultCommandPrefix = 'ABC' }
+        (New-MFFunction -Name Get-Thing -Only Function -ModulePath $older -WarningVariable plain -WarningAction SilentlyContinue).Name | Should -Be 'Get-Thing.ps1'
+        $plain | Where-Object { "$_" -like '*DefaultCommandPrefix*' } | Should -BeNullOrEmpty
+        $null = New-MFFunction -Name Get-ABCThing -Only Function -ModulePath $older -WarningVariable twice -WarningAction SilentlyContinue
+        "$($twice[-1])" | Should -BeLike '*callers will see Get-ABCABCThing. Leave it out of the name'
+        $null = New-MFFunction -Name Format-ABCThing -Type Private -Only Function -ModulePath $older -WarningVariable private -WarningAction SilentlyContinue
+        $private | Where-Object { "$_" -like '*DefaultCommandPrefix*' } | Should -BeNullOrEmpty -Because 'the manifest only adds it to exported functions'
     }
 }
 

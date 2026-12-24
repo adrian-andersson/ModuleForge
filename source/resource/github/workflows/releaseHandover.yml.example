@@ -9,7 +9,7 @@
 # BEFORE ENABLING, in a project whose scaffold didn't add it:
 #   1. Run Add-MFProjectWorkflow -Name ReleaseHandover, which adds this file as releaseHandover.yml
 #   2. Bring Build and Release and scripts/ up to date with Update-MFProjectTemplate, as this needs Build and
-#      Release's handover input, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1
+#      Release's handover input, and scripts/pull-request/Get-ReleaseHandoverDecision.ps1 and scripts/pull-request/Get-MFCommitSummary.ps1
 #   3. If your default branch isn't main, change both branches lists in the triggers below to it. They must match:
 #      a pull request into a branch the push trigger doesn't name would get a release comment nothing acts on
 #   4. Consider a CODEOWNERS entry for .github/, so a change to a workflow needs a review: a workflow changed in a
@@ -156,7 +156,7 @@ jobs:
           $pr = gh api "repos/$repo/commits/$sha/pulls" --jq '.[] | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.merged_at -and $_.merge_commit_sha -eq $sha } | Select-Object -First 1
           if(!$pr){ Write-Decision "$sha didn't merge a pull request, so there's nothing to hand over"; return }
           "pr=$($pr.number)" >> $env:GITHUB_OUTPUT
-          #What the decision needs, from the API. scripts/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
+          #What the decision needs, from the API. scripts/pull-request/Get-ReleaseHandoverDecision.ps1 decides, and its tests cover who counts
           $pullRequest = [PSCustomObject]@{ Number = $pr.number; HeadSha = $pr.head.sha; MergedAt = [datetime]$pr.merged_at; Labels = @($pr.labels.name) }
           $labelEvents = @(gh api --paginate "repos/$repo/issues/$($pr.number)/timeline" --jq '.[] | select(.event == "labeled") | tojson' | ForEach-Object { $_ | ConvertFrom-Json } | ForEach-Object { [PSCustomObject]@{ Label = $_.label.name; Login = $_.actor.login; CreatedAt = $_.created_at } })
           #The workflow's own release comments, with their reactions. Usually one, as each push replaces it
@@ -166,7 +166,7 @@ jobs:
           })
           #Nothing when the lookup fails, such as for a bot that isn't a collaborator, as gh prints an error's body to the output too
           $permission = { param($Login) $level = gh api "repos/$repo/collaborators/$([uri]::EscapeDataString($Login))/permission" --jq '.permission' 2>$null; if($LASTEXITCODE -eq 0){ $level } }
-          $decision = ./scripts/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
+          $decision = ./scripts/pull-request/Get-ReleaseHandoverDecision.ps1 -PullRequest $pullRequest -LabelEvents $labelEvents -Comments $comments -Permission $permission
           foreach($note in $decision.Notes){ Write-Decision $note }
           if(!$decision.Asked){ Write-Decision "Pull request #$($pr.number) has no release label and no 🚀, so nothing is released"; return }
           if(!$decision.Release)
@@ -179,9 +179,9 @@ jobs:
           write-host "Asked for by $requested"
 
           #The Release choice, worked out with the merged code, as the Commit Summary does: everything since the last stable counts
-          $summary = ./scripts/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
+          $summary = ./scripts/pull-request/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
           $latest = $summary.NextRelease.Latest
-          if($latest){ $sinceLatest = ./scripts/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
+          if($latest){ $sinceLatest = ./scripts/pull-request/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
           $worthReleasing = ($sinceLatest.Counts.Listed + $sinceLatest.Counts.Breaking) -gt 0
           if(!$worthReleasing)
           {

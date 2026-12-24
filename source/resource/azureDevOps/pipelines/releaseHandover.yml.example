@@ -10,7 +10,7 @@
 # BEFORE ENABLING, in a project whose scaffold didn't add it:
 #   1. Run Add-MFProjectWorkflow -Name ReleaseHandover -Platform AzureDevOps, which adds this file as releaseHandover.yml
 #   2. Bring Build and Release and scripts/ up to date with Update-MFProjectTemplate, as this needs Build and
-#      Release's handover parameter, and scripts/Get-ReleaseHandoverDecision.ps1 and scripts/Get-MFCommitSummary.ps1
+#      Release's handover parameter, and scripts/pull-request/Get-ReleaseHandoverDecision.ps1 and scripts/pull-request/Get-MFCommitSummary.ps1
 #   3. Create a pipeline for this file, and add it to the default branch's branch policies as a build validation,
 #      set to Optional, so it runs on every pull request and never blocks one
 #   4. On Build and Release's own security (Pipelines, Build and Release, Manage security), set Queue builds and Edit
@@ -236,7 +236,7 @@ jobs:
         $allowTag = (Import-Clixml ./moduleForgeConfig.xml).allowAZDTagRelease -eq $true
         $pullRequest = [PSCustomObject]@{ Number = $pr.pullRequestId; HeadSha = $pr.lastMergeSourceCommit.commitId; MergedAt = [datetime]$pr.closedDate; Labels = $labels }
         $decisionArgs = @{ PullRequest = $pullRequest; Comments = $comments; Permission = $permission; CommentAuthor = $me.id; LabelKind = 'tag'; LabelSource = $(if($allowTag){ 'Completer' }else{ 'Off' }); CompletedBy = $completedBy }
-        $decision = ./scripts/Get-ReleaseHandoverDecision.ps1 @decisionArgs
+        $decision = ./scripts/pull-request/Get-ReleaseHandoverDecision.ps1 @decisionArgs
         foreach($note in $decision.Notes){ Write-Decision $note }
         if(!$decision.Asked){ Write-Decision "Pull request $($pr.pullRequestId) has no $rocket reply, so nothing is released"; return }
         if(!$decision.Release)
@@ -249,9 +249,9 @@ jobs:
         write-host "Asked for by $requested"
 
         #The Release choice, worked out with the merged code, as the Commit Summary does: everything since the last stable counts
-        $summary = ./scripts/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
+        $summary = ./scripts/pull-request/Get-MFCommitSummary.ps1 -Base 'HEAD~1'
         $latest = $summary.NextRelease.Latest
-        if($latest){ $sinceLatest = ./scripts/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
+        if($latest){ $sinceLatest = ./scripts/pull-request/Get-MFCommitSummary.ps1 -Base $latest }else{ $sinceLatest = $summary }
         if(($sinceLatest.Counts.Listed + $sinceLatest.Counts.Breaking) -le 0)
         {
           Set-Output 'reason' "Nothing since $(if($latest){ $latest }else{ 'the start' }) goes in the release notes, so nothing was released, although $requested asked for it"

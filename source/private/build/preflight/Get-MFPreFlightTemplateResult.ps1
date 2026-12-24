@@ -3,7 +3,8 @@ function Get-MFPreFlightTemplateResult
 
     <#
         .SYNOPSIS
-            Preflight's Templates check: whether the project's workflows and scripts match ModuleForge's templates.
+            Preflight's Templates check: whether the project's workflows and scripts match ModuleForge's templates, and
+            each script a workflow calls is there.
 
         .DESCRIPTION
             One of Invoke-MFPreFlight's checks, run in its own function so each can be read and tested alone. Returns the
@@ -39,6 +40,9 @@ function Get-MFPreFlightTemplateResult
         #A failure here, such as a config the Project facts can't be read from, is this check's result, not the run's
         try{
             $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop)
+            $resourceFolder = Join-Path -Path $(if($mockPsScriptRoot){ $mockPsScriptRoot }else{ $PSScriptRoot }) -ChildPath 'resource'
+            $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder -ErrorAction Stop)
+            $absent = @(Get-MFWorkflowScript -ModulePath $root -Catalog $catalog -ErrorAction Stop).Where({ !$_.Exists })
         }catch{
             & $newResult $step 'Failed' "Couldn't check the templates: $($_.Exception.Message)"
             return
@@ -48,19 +52,40 @@ function Get-MFPreFlightTemplateResult
         $customised = $templates.Where({ $_.Status -eq 'Customised' }).Count
         $current = $templates.Where({ $_.Status -eq 'Current' }).Count
         $leftover = $templates.Where({ $_.Status -eq 'Leftover' }).Count
+        $merge = $templates.Where({ $_.Status -eq 'Merge' }).Count
+        #A script this ModuleForge has in another folder, which an update moves
+        $moved = $templates.Where({ $_.Status -eq 'Moved' }).Count
+        $movedText = if($moved){ ", $moved to move" }
         #A workflow the project changed, whose Note names a setting it doesn't read
         $unread = $templates.Where({ $_.Status -eq 'Customised' -and $_.Note }).Count
-        $attention = @($templates.Where({ $_.Status -in 'Outdated','Missing','Customised','Leftover' }) | ForEach-Object { "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$(if($_.Note){ ". $($_.Note)" })" })
-        #A leftover .example changes nothing CI does, but it's clutter, and can be mistaken for the real workflow
-        $leftoverText = if($leftover){ ", $leftover .example left from an earlier ModuleForge" }
-        if($outdated -or $missing)
+        #A script a workflow calls that isn't there: ModuleForge's own is Missing above too, and an update adds it. Any other
+        #is the project's to put back
+        $calledBy = @{}
+        foreach($script in $absent){ $calledBy[$script.Path] = $script.UsedBy }
+        $needed = $templates.Where({ $_.Status -eq 'Missing' -and $calledBy.ContainsKey($_.Path) })
+        $lost = $absent.Where({ $_.Path -notin $needed.Path })
+        $neededText = if($needed){ " ($($needed.Count) called by a workflow)" }
+        $lostText = if($lost){ "$($lost.Count) script$(if($lost.Count -ne 1){ 's' }) a workflow calls $(if($lost.Count -eq 1){ 'isn''t' }else{ 'aren''t' }) there. The Detail names each" }
+        $attention = @(
+            $lost | ForEach-Object { "$($_.Path): not there, and $($_.UsedBy) calls it" }
+            $templates.Where({ $_.Status -in 'Outdated','Missing','Moved','Customised','Leftover','Merge' }) | ForEach-Object {
+                $why = if($_.Status -eq 'Missing' -and $calledBy.ContainsKey($_.Path)){ ". $($calledBy[$_.Path]) calls it" }
+                "$($_.Path): $($_.Status)$(if($_.Version){ " ($($_.Version))" })$why$(if($_.Note){ ". $($_.Note)" })"
+            }
+        )
+        #A leftover changes nothing CI does, but it's clutter, and a .example can be mistaken for the real workflow
+        $leftoverText = if($leftover){ ", $leftover left from an earlier ModuleForge" }
+        $mergeText = if($merge){ ", $merge .new to bring across and delete" }
+        if($outdated -or $missing -or $moved)
         {
-            & $newResult $step 'Warning' "$outdated outdated, $missing missing, $customised changed by you$leftoverText. Update-MFProjectTemplate updates them" $attention
-        }elseif($leftover){
-            & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText. The Detail says what to do with each" $attention
+            & $newResult $step 'Warning' "$outdated outdated, $missing missing$neededText$movedText, $customised changed by you$leftoverText$mergeText. Update-MFProjectTemplate updates them$(if($lost){ ". $lostText" })" $attention -Suggestion 'Update-MFProjectTemplate'
+        }elseif($lost){
+            & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText$mergeText. $lostText" $attention
+        }elseif($leftover -or $merge){
+            & $newResult $step 'Warning' "$current current, $customised changed by you$leftoverText$mergeText. The Detail says what to do with each" $attention
         }elseif($unread){
             #Kept by every update, so nothing else brings it up to date, and the setting does nothing in it with no error
-            & $newResult $step 'Warning' "$current current, $customised changed by you, $unread of them not reading a setting this project sets. The Detail names each" $attention
+            & $newResult $step 'Warning' "$current current, $customised changed by you, $unread of them not reading a setting this project sets. The Detail names each" $attention -Suggestion 'Update-MFProjectTemplate -WriteNew'
         }else{
             & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
         }

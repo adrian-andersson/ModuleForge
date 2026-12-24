@@ -165,7 +165,7 @@ Describe 'Build and Release version tags in the <Name>' -ForEach $workflows {
     }
 
     It 'Should only finish a rerun''s version from a tag that is a semantic version' {
-        (Get-Content -Path $Path -Raw) | Should -Match ([regex]::Escape('git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag }'))
+        (Get-Content -Path $Path -Raw) | Should -Match ([regex]::Escape('git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag'))
     }
 }
 

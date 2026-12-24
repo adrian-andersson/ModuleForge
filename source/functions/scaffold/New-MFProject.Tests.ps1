@@ -26,6 +26,7 @@ BeforeAll{
         'Add-MFAzureDevOpsScaffold.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
@@ -39,6 +40,10 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Add-MFConventions.ps1'
         'Update-MFConventionsBlock.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #The scaffold commands read their templates from source/resource when not running from the module
@@ -359,6 +364,16 @@ Describe 'New-MFProject trims a trailing path separator' {
         join-path $testPath -ChildPath 'source' -AdditionalChildPath 'public' | Should -Exist
         join-path $testPath -ChildPath 'source' -AdditionalChildPath 'functions' | Should -Not -Exist
     }
+    It 'Should have no function prefix unless it is given one, and refuse it with DefaultCommandPrefix' {
+        $config = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
+        $config.PSObject.Properties['functionPrefix'] | Should -Not -BeNullOrEmpty
+        $config.functionPrefix | Should -Be '' -Because 'an if with no else would be saved as an empty object, which counts as set'
+        $prefixPath = join-path $TestDrive -ChildPath 'prefixed'
+        $null = New-Item -ItemType Directory -Path $prefixPath -Force
+        { New-MFProject -ModuleName 'Prefixed' -Description 'A test' -ModulePath $prefixPath -FunctionPrefix ABC -DefaultCommandPrefix ABC } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        New-MFProject -ModuleName 'Prefixed' -Description 'A test' -ModulePath $prefixPath -FunctionPrefix ABC
+        (Import-Clixml -Path (join-path $prefixPath -ChildPath 'moduleForgeConfig.xml')).functionPrefix | Should -BeExactly 'ABC'
+    }
     It 'Should default preferredTestFileLocation to SideBySide' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).preferredTestFileLocation | Should -Be 'SideBySide'
     }
@@ -369,6 +384,9 @@ Describe 'New-MFProject trims a trailing path separator' {
     }
     It 'Should leave the release tag out of an Azure DevOps release handover by default, so every release names who asked' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
+    }
+    It 'Should have stable releases signed by default, for a project that adds Sign Release' {
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).autoSignReleases | Should -BeExactly 'Stable'
     }
     It 'Should start with the coverage runner on Linux, no other runners, and every check able to fail' {
         $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')

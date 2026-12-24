@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 7
+    Version = 8
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -15,6 +15,7 @@
             ExportFolders = @{ type = 'array'; items = @{ type = 'string' }; description = 'The folders under source whose functions are exported' }
             PreferredPublicFolder = @{ type = 'string' }
             PreferredTestFileLocation = @{ type = 'string'; description = 'SideBySide, beside each function, or a tests folder' }
+            FunctionPrefix = @{ type = 'string', 'null'; description = 'Written into each function''s name by New-MFFunction, such as ABC in Get-ABCThing. Null for a project without one' }
             Platforms = @{ type = 'array'; items = @{ type = 'string' }; description = 'GitHub, AzureDevOps, or both' }
             OptionalWorkflows = @{ type = 'array'; items = @{ type = 'string' } }
             RuleSets = @{ type = 'array'; items = @{ type = 'string' }; description = 'The Project Rules sets the project has' }
@@ -32,6 +33,7 @@
             PublishStableToPSGallery = @{ type = 'boolean' }
             AllowPSGalleryPublishForPrivateRepo = @{ type = 'boolean' }
             AllowAZDTagRelease = @{ type = 'boolean' }
+            AutoSignReleases = @{ type = 'string'; enum = 'Stable', 'All', 'None'; description = 'Which releases are signed once they''re out, where OptionalWorkflows has SignRelease. A signed copy''s tag ends +signed' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }
             ModuleForgePinPrerelease = @{ type = 'boolean' }
             PesterCoverageRunner = @{ type = 'string'; enum = 'Linux', 'Windows', 'None'; description = 'The runner that measures coverage and posts the Pester comment' }
@@ -92,6 +94,8 @@
             CommandPrefix = @{
                 type = 'object'
                 properties = @{
+                    Prefix = @{ type = 'string', 'null'; description = 'The prefix callers see, such as ABC in Get-ABCThing. Null without one' }
+                    Kind = @{ enum = 'Static', 'Dynamic', $null; description = 'Static is written into each function''s name, by FunctionPrefix or by hand. Dynamic is added at import, by DefaultCommandPrefix, so never written into a name' }
                     Setting = @{ type = 'string', 'null'; description = 'DefaultCommandPrefix from the settings, which the manifest adds to every exported name when the module is imported' }
                     Shared = @{ type = 'string', 'null'; description = 'The capitals every exported function''s noun starts with, written into the names, such as MF in Get-MFProject. Null with fewer than two exported functions, or none shared' }
                     Functions = @{ type = 'integer'; description = 'How many exported functions there are' }

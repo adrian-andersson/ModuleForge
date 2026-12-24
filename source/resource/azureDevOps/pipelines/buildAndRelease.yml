@@ -59,7 +59,8 @@ parameters:
 # never runs the module's code.
 #   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
 #            It writes what it was built with into the package's manifest, and checks the package holds what was
-#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output.
+#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output. Sign Release, where the
+#            project has it, signs from that artifact.
 #   test     on a fresh agent. It checks the package against that hash, saves the dependencies again, checks they
 #            are the ones the package's manifest records, and runs buildTest/ against the package. The tests run the
 #            module and its dependencies, which are third-party code, and code that has run on a machine can change
@@ -137,8 +138,9 @@ jobs:
       #The same checks the build step makes, with git alone, so a promotion that can't go ahead stops before anything installs.
       #The build step checks again, as it works out the version
       $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
-      #A rerun of a run that already tagged this commit finishes that version, which the build step does
-      if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag }).Count)
+      #A rerun of a run that already tagged this commit finishes that version, which the build step does.
+      #A signed copy's tag, which ends +signed, is Sign Release's
+      if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' }).Count)
       {
         write-host 'Rerun of a run that tagged this commit. The build step finishes that version'
         return
@@ -185,6 +187,8 @@ jobs:
       Write-Output "##vso[task.setvariable variable=MODULEFORGE_VERSION]$moduleForgeVersion"
       import-module Microsoft.PowerShell.PSResourceGet
       import-module ModuleForge -RequiredVersion $moduleForgeVersion
+      #What the release's record is made with. An older ModuleForge stops the run here, before anything is built
+      foreach($command in 'New-MFReleaseSbom','New-MFReleaseIdentity'){ if(!(Get-Command -Name $command -Module ModuleForge -ErrorAction Ignore)){ throw "❌ ModuleForge $($installed.Version) has no $command, which this workflow needs. Set the ModuleForge pin in BuildDependencies.psd1 to allow 1.7.0 or newer" } }
       $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
       get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
     #The bootstrap: ModuleForge, Pester and the other build tools, from BuildDependencies.psd1 unless asked otherwise.
@@ -261,7 +265,7 @@ jobs:
       #Only tags that are semantic versions exactly count, from semver.org with an optional leading v, as ModuleForge reads them.
       #Others, such as v1.5, 01.2.3 or a .NET four-part v1.2.3.4, are left out
       $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
-      $existingTag = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag } | Select-Object -First 1 }
+      $existingTag = if([int]$env:SYSTEM_JOBATTEMPT -gt 1){ git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' } | Select-Object -First 1 }
       if($existingTag)
       {
         Write-Verbose "Rerun of a run that tagged this commit as $existingTag. Finishing that version"
@@ -514,6 +518,20 @@ jobs:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
 
   - pwsh: |
+      #Set with Update-MFProject -AutoSignReleases: Stable, which is also what no setting means, All or None
+      $setting = "$((Import-Clixml ./moduleForgeConfig.xml).autoSignReleases)"
+      $wanted = switch($setting){ 'All' { $true } 'None' { $false } default { $env:NEXT_VERSION -notlike '*-*' } }
+      $start = $wanted -and $env:DRY_RUN -ne 'True' -and (Test-Path -LiteralPath '.azuredevops/pipelines/signRelease.yml')
+      write-host "$(if($start){ 'Sign Release is started' }else{ 'Sign Release isn''t started' }) for v$($env:NEXT_VERSION)"
+      Write-Output "##vso[task.setvariable variable=start;isOutput=true]$("$start".ToLower())"
+    name: signing
+    #Whether the release job starts Sign Release: only where the project has it, and as autoSignReleases in moduleForgeConfig.xml says
+    displayName: 'Decide on signing'
+    env:
+      DRY_RUN: ${{ parameters.dry_run }}
+      NEXT_VERSION: $(next_version)
+
+  - pwsh: |
       #The package, as a pipeline artifact, with the hash the test and release jobs check it against. It's taken here,
       #before the build test runs the module's dependencies, which happens in the test job, on another agent
       $VerbosePreference = 'Continue'
@@ -525,9 +543,9 @@ jobs:
       $package = Copy-Item -LiteralPath $nuRef -Destination $handoverPath -PassThru
       $sha = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLower()
       $commit = git rev-parse HEAD
-      #release.json, the release's exact identity, beside the package. The release job checks it, and publishes it once the
-      #package is pushed, for the pipelines after this one, such as Build Test, to read from this run. The .psd1 and .psm1
-      #hashes come from the package, as it's the one that gets released and installed
+      #release.json, the release's exact identity, beside the package, with the SHA-256 of every file in it. The release
+      #job checks it, and publishes it once the package is pushed, for the pipelines after this one, such as Build Test, to
+      #read from this run. The hashes come from the package, as it's the one that gets released and installed
       $moduleName = (Import-Clixml moduleForgeConfig.xml).moduleName
       Add-Type -AssemblyName System.IO.Compression.FileSystem
       $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
@@ -549,26 +567,32 @@ jobs:
       }finally{
         $zip.Dispose()
       }
-      if(!(Test-Path -LiteralPath ./scripts/New-MFReleaseIdentity.ps1)){ throw '❌ scripts/New-MFReleaseIdentity.ps1 is missing, so this release has no identity for the pipelines after it. Run Update-MFProjectTemplate' }
+      import-module ModuleForge -RequiredVersion $env:MODULEFORGE_VERSION
+      #bom.json first, the SBOM: what the module needs and what built it, for tools that read one. release.json names it
+      $sbom = New-MFReleaseSbom -PackagePath $package.FullName -ModuleName $moduleName -Path (Join-Path -Path $handoverPath -ChildPath 'bom.json')
+      Write-Verbose "The SBOM lists $($sbom.Dependencies) dependencies, $($sbom.BuildTools) build tools and $($sbom.BinFiles) files under bin"
       #Azure DevOps sets each of these as an environment variable too, so nothing is written into this script
       $identitySplat = @{
         Path = Join-Path -Path $handoverPath -ChildPath 'release.json'
+        SbomPath = $sbom.Path
         ModuleName = $moduleName
         Version = $env:NEXT_VERSION
         Commit = $commit
         PackageName = $package.Name
         PackageSHA256 = $sha
+        PackagePath = $package.FullName
         Psd1SHA256 = $packageHashes["$moduleName.psd1"]
         Psm1SHA256 = $packageHashes["$moduleName.psm1"]
         Repository = $env:BUILD_REPOSITORY_URI
         RunId = $env:BUILD_BUILDID
         RunAttempt = $env:SYSTEM_JOBATTEMPT
       }
-      $null = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
+      $null = New-MFReleaseIdentity @identitySplat
       Write-Output "##vso[task.setvariable variable=next_version;isOutput=true]$($env:NEXT_VERSION)"
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
       Write-Output "##vso[task.setvariable variable=package_sha256;isOutput=true]$sha"
+      Write-Output "##vso[task.setvariable variable=identity_sha256;isOutput=true]$((Get-FileHash -LiteralPath $identitySplat.Path -Algorithm SHA256).Hash.ToLower())"
       $next = if($env:DRY_RUN -eq 'True'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags and publishes.' }
       Write-Host "Handed over $($package.Name), SHA-256 $sha, built from $commit. $next"
     name: handover
@@ -639,7 +663,7 @@ jobs:
       Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
       #Each one's content, against the record the build job wrote into the manifest. A module that isn't the one the
       #package was built with stops the run, such as a newer version in a range, or a file changed in its repository
-      $check = ./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+      $check = ./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
       foreach($warning in $check.Warnings){ write-warning $warning }
       if(!$check.Recorded){ return }
       $same = !$check.Problems
@@ -714,6 +738,8 @@ jobs:
       COMMIT: $[ dependencies.build.outputs['handover.commit'] ]
       PACKAGE_NAME: $[ dependencies.build.outputs['handover.package_name'] ]
       PACKAGE_SHA256: $[ dependencies.build.outputs['handover.package_sha256'] ]
+      IDENTITY_SHA256: $[ dependencies.build.outputs['handover.identity_sha256'] ]
+      SIGN: $[ dependencies.build.outputs['signing.start'] ]
       publishFeed: $[ dependencies.build.outputs['feed.publishFeed'] ]
     steps:
     - checkout: none #Nothing from the repository runs here
@@ -732,7 +758,18 @@ jobs:
         if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
         $packageHash = (Get-FileHash -LiteralPath $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
         if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was released" }
-        Write-Host "✅ $($env:PACKAGE_NAME) is the package the build job handed over and the test job tested"
+        $identityPath = Join-Path -Path $handoverPath -ChildPath 'release.json'
+        $identityHash = if(Test-Path -LiteralPath $identityPath){ (Get-FileHash -LiteralPath $identityPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+        if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but the build job handed over $($env:IDENTITY_SHA256). Nothing was released" }
+        #release.json is the one that was handed over, so the hash it gives the SBOM is too
+        $sbom = (Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json).Sbom
+        if($sbom)
+        {
+          $sbomPath = Join-Path -Path $handoverPath -ChildPath 'bom.json'
+          $sbomHash = if(Test-Path -LiteralPath $sbomPath){ (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+          if($sbom.Name -cne 'bom.json' -or $sbomHash -ne $sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($sbom.SHA256) for $($sbom.Name). Nothing was released" }
+        }
+        Write-Host "✅ $($env:PACKAGE_NAME), release.json and the SBOM match what was handed over and tested"
         Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$($nupkgs[0].FullName)"
       displayName: 'Check the package'
 
@@ -743,14 +780,20 @@ jobs:
         if(!$env:NEXT_VERSION -or $ver.Length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from the build job: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
         $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
         $refs = "$($env:COLLECTION_URI.TrimEnd('/'))/$([uri]::EscapeDataString($env:PROJECT))/_apis/git/repositories/$($env:REPOSITORY_ID)/refs"
+        $found = @((Invoke-RestMethod -Uri "$($refs)?filter=tags/&api-version=7.1" -Headers $headers -ErrorAction Stop).value)
         #On a rerun the tag is already there, on this same commit, so it's left as it is
-        $existing = (Invoke-RestMethod -Uri "$($refs)?filter=tags/$ver&api-version=7.1" -Headers $headers -ErrorAction Stop).value | Where-Object { $_.name -ceq "refs/tags/$ver" }
+        $existing = $found | Where-Object { $_.name -ceq "refs/tags/$ver" }
         if($existing)
         {
           if($existing.objectId -ne $env:COMMIT){ throw "❌ Tag $ver already exists, on $($existing.objectId), not on $($env:COMMIT), the commit built" }
           Write-Warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
           return
         }
+        #Another pipeline can release while this one builds: a signed copy takes the version after the release it's of.
+        #Only whole versions count, as in the build job: PowerShell would read a v2 tag as 2.0.0
+        $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+        $taken = @($found | ForEach-Object { $_.name -replace '^refs/tags/', '' } | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '' -replace '\+.*$', '') -ge [semver]$env:NEXT_VERSION })
+        if($taken){ throw "❌ $($taken -join ', ') was released while this ran, so $ver isn't the next version any more. Nothing was released. Run Build and Release again" }
         Write-Verbose "Tagging $($env:COMMIT) as $ver"
         $body = ConvertTo-Json -Compress -InputObject @(@{ name = "refs/tags/$ver"; oldObjectId = '0000000000000000000000000000000000000000'; newObjectId = $env:COMMIT })
         $created = Invoke-RestMethod -Method Post -Uri "$($refs)?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json' -ErrorAction Stop
@@ -791,9 +834,43 @@ jobs:
         $folder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
         $null = New-Item -ItemType Directory -Path $folder -Force
         Copy-Item -LiteralPath $path -Destination $folder
+        #With the SBOM, for whoever wants what the release is made of
+        $sbomPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/bom.json'
+        if(Test-Path -LiteralPath $sbomPath){ Copy-Item -LiteralPath $sbomPath -Destination $folder }
         Write-Host "✅ release.json is v$($env:NEXT_VERSION), as the build job reported. The pipelines after this one read it from this run's release-identity artifact"
       displayName: 'Check the release identity'
 
     - publish: $(Agent.TempDirectory)/release-identity
       artifact: release-identity
       displayName: 'Publish the release identity'
+
+    - pwsh: |
+        #A warning, not a failed run, when it doesn't start: the release is made, and Sign Release only signs what a
+        #successful run made
+        try{
+          $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+          $project = "$($env:COLLECTION_URI.TrimEnd('/'))/$($env:PROJECT_ID)"
+          #Sign Release is whichever pipeline in this project runs its file from this repository
+          $definitions = @((Invoke-RestMethod -Uri "$project/_apis/build/definitions?repositoryId=$($env:REPOSITORY_ID)&repositoryType=TfsGit&includeAllProperties=true&api-version=7.1" -Headers $headers -ErrorAction Stop).value)
+          $definition = $definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq '.azuredevops/pipelines/signRelease.yml' } | Select-Object -First 1
+          if(!$definition){ throw 'no pipeline in this project runs .azuredevops/pipelines/signRelease.yml. Create one' }
+          $body = @{
+            resources = @{ repositories = @{ self = @{ refName = $env:SOURCE_BRANCH } } }
+            templateParameters = @{ run_id = $env:BUILD_ID; feed_name = $env:FEED_NAME }
+          } | ConvertTo-Json -Depth 6 -Compress
+          $run = Invoke-RestMethod -Method Post -Uri "$project/_apis/pipelines/$($definition.id)/runs?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json; charset=utf-8' -ErrorAction Stop
+          write-host "Started $($definition.name), which releases a signed copy of v$($env:NEXT_VERSION): $($run._links.web.href)"
+        }catch{
+          Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Sign Release didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Sign Release for this project's build service. Run it by hand"
+        }
+      displayName: 'Start Sign Release'
+      #Last, as it waits for this run to finish. Where the build job decided this release is signed
+      condition: and(succeeded(), eq(variables['SIGN'], 'true'))
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        COLLECTION_URI: $(System.CollectionUri)
+        PROJECT_ID: $(System.TeamProjectId)
+        REPOSITORY_ID: $(Build.Repository.ID)
+        SOURCE_BRANCH: $(Build.SourceBranch)
+        BUILD_ID: $(Build.BuildId)
+        FEED_NAME: ${{ parameters.feed_name }}

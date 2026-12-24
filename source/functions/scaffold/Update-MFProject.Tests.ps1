@@ -15,6 +15,7 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Read-MFProjectConfig.ps1'
         'Save-MFProjectConfig.ps1'
+        'Clear-MFProjectSetting.ps1'
         'ConvertTo-MFStartVersion.ps1'
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
@@ -26,6 +27,10 @@ BeforeAll{
         'ConvertTo-MFSemver.ps1'
         'Get-MFGitVersionTag.ps1'
         'Update-MFConventionsBlock.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     
@@ -357,6 +362,76 @@ Describe 'Update-MFProject' {
         { Update-MFProject -StartVersion '4.1' } | Should -Throw '*major version*'
         (Import-Clixml -Path $moduleConfig).startVersion | Should -Be 4
     }
+    It 'Should empty each setting -Clear names, as a project that never set it has, and leave the rest' {
+        $given = @{
+            CompanyName = 'Contoso'; ModuleTags = 'one', 'two'; ProjectUri = 'https://example.com/project'; IconUri = 'https://example.com/icon.png'
+            LicenseUri = 'https://example.com/license'; RequiredModules = @('PSReadLine'); ExternalModuleDependencies = @('Az'); DefaultCommandPrefix = 'Abc'
+            PrivateData = @{ a = 1 }; ChangeLogTypes = @{ ci = $true }; LimitReleasesToBranches = 'main'; PesterAdditionalRunners = 'Windows'
+            ProjectRulesMustPass = 'SecretsScan'
+        }
+        #Not beside DefaultCommandPrefix, as a project can't set both
+        Update-MFProject -FunctionPrefix 'Abc' -Clear DefaultCommandPrefix
+        Update-MFProject -Clear FunctionPrefix
+        (Import-Clixml $moduleConfig).functionPrefix | Should -BeNullOrEmpty
+        $fields = @{}
+        foreach($name in $given.Keys){ $fields[$name] = if($name -eq 'ModuleTags'){ 'tags' }else{ $name } }
+        Update-MFProject @given
+        $set = Import-Clixml $moduleConfig
+        foreach($name in $fields.Values){ "$($set.$name)" | Should -Not -BeNullOrEmpty -Because "$name was set" }
+        $before = @($set.PSObject.Properties.Name)
+
+        Update-MFProject -Clear ([string[]]$given.Keys)
+        $cleared = Import-Clixml $moduleConfig
+        foreach($name in $fields.Values){ @($cleared.$name | Where-Object { "$_" }).Count | Should -Be 0 -Because "$name was cleared" }
+        #No second copy of a setting under another case
+        @($cleared.PSObject.Properties.Name | Sort-Object) | Should -Be @($before | Sort-Object)
+        #The workflows read these two as lists
+        foreach($name in 'pesterAdditionalRunners', 'projectRulesMustPass'){ , $cleared.$name | Should -BeOfType [Collections.IList] }
+        $cleared.moduleName | Should -Be $set.moduleName
+        $cleared.description | Should -Be $set.description
+        $cleared.guid | Should -Be $set.guid
+    }
+
+    It 'Should clear one setting and set another in one go, but not the same one' {
+        Update-MFProject -Clear DefaultCommandPrefix -CompanyName 'Contoso'
+        (Import-Clixml $moduleConfig).companyName | Should -Be 'Contoso'
+        { Update-MFProject -Clear CompanyName -CompanyName 'Fabrikam' } | Should -Throw '*both set and clear CompanyName*'
+        (Import-Clixml $moduleConfig).companyName | Should -Be 'Contoso'
+    }
+
+    It 'Should change nothing with -Clear and -WhatIf' {
+        Update-MFProject -Clear CompanyName -WhatIf
+        (Import-Clixml $moduleConfig).companyName | Should -Be 'Contoso'
+    }
+
+    It 'Should no longer offer the legacy command prefix, but still take it, as New-MFProject does' {
+        foreach($command in 'Update-MFProject', 'New-MFProject')
+        {
+            $offered = @((TabExpansion2 -inputScript "$command -D" -cursorColumn "$command -D".Length).CompletionMatches.CompletionText)
+            $offered | Should -Contain '-Description'
+            $offered | Should -Not -Contain '-DefaultCommandPrefix'
+        }
+        Update-MFProject -DefaultCommandPrefix 'Old'
+        (Import-Clixml $moduleConfig).DefaultCommandPrefix | Should -Be 'Old'
+    }
+
+    It 'Should set the function prefix, moving from DefaultCommandPrefix in one go, and refuse to have both' {
+        Update-MFProject -DefaultCommandPrefix 'Old'
+        { Update-MFProject -FunctionPrefix 'ABC' } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        (Import-Clixml $moduleConfig).functionPrefix | Should -BeNullOrEmpty
+        Update-MFProject -FunctionPrefix 'ABC' -Clear DefaultCommandPrefix
+        $config = Import-Clixml $moduleConfig
+        $config.functionPrefix | Should -BeExactly 'ABC'
+        $config.DefaultCommandPrefix | Should -BeNullOrEmpty
+        { Update-MFProject -DefaultCommandPrefix 'Old' } | Should -Throw 'Unable to use FunctionPrefix with DefaultCommandPrefix*'
+        { Update-MFProject -FunctionPrefix 'A-B' } | Should -Throw "*'A-B' can't be a function prefix*"
+        Update-MFProject -Clear FunctionPrefix
+    }
+
+    It 'Should refuse to clear a setting that has to have a value' {
+        { Update-MFProject -Clear ModuleName } | Should -Throw '*ValidateSet*'
+    }
+
     It 'Should change an existing testDependencies setting' {
         Update-MFProject -TestDependencies None
         (Import-Clixml -Path $moduleConfig).testDependencies | Should -Be 'None'

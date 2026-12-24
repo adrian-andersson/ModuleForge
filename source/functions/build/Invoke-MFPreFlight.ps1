@@ -17,7 +17,8 @@ function Invoke-MFPreFlight
                              Update-PSResource command to catch up. Ahead, as a build from source is, is fine. An
                              unreachable gallery is noted in the Summary, and gives up after 10 seconds
               Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
-                             reports. A Warning when any are outdated or missing
+                             reports. A Warning when any are outdated or missing, or when a workflow, changed ones
+                             included, calls a script that isn't there. The Detail names the script and what calls it
               Commits        the branch's commits, since it left the default branch, or since the last release on the
                              default branch. A Warning for a subject with no prefix, or one the project doesn't know, as
                              it's left out of the release notes. A subject over 120 characters is noted in the Detail, as
@@ -36,7 +37,10 @@ function Invoke-MFPreFlight
                              default branch, without coverage: a quicker check while you work, but the full run is the one
                              that counts, as a test that only uses a changed function through another isn't found.
                              -TestScope Affected finds those too: the tests for every source file that uses a changed one,
-                             directly or through others, from Get-MFDependencyTree's reading of the source
+                             directly or through others, from Get-MFDependencyTree's reading of the source. It runs every
+                             test, with coverage, and checks every file against the Project Rules, when a file any test
+                             could depend on has changed: scripts/, PSScriptAnalyzer/, the settings, or what the tests
+                             share under tests/. The Tests summary then says which
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
                              rules, then each finding's file and line, up to 50, and when there are more, the file that
                              holds them all. Findings are advisory, as there, unless the project's lintMustPass setting
@@ -84,6 +88,8 @@ function Invoke-MFPreFlight
 
             Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
             Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+            Suggestion is what to run or change next, such as Update-MFProjectTemplate for outdated templates, and is empty
+            where that's a judgement, as for most findings.
             -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
             -AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
             assistant, before -FailOnError stops.
@@ -279,8 +285,8 @@ $failedTestLines = {
 '@
 
         $newResult = {
-            param([string]$Step, [string]$Status, [string]$Summary, $Detail)
-            $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Duration = $null; Summary = $Summary; Detail = $Detail }
+            param([string]$Step, [string]$Status, [string]$Summary, $Detail, $Suggestion)
+            $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Duration = $null; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion }
             $item.PSObject.Members.Add([Management.Automation.PSMemberSet]::new('PSStandardMembers', [Management.Automation.PSMemberInfo[]]@(
                 [Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('Step','Status','Duration','Summary'))
             )))
@@ -416,6 +422,9 @@ $failedTestLines = {
             OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines
         }
 
+        #-TestScope Affected runs everything when a file any test could depend on changed
+        if($steps -contains 'Tests' -or $steps -contains 'ProjectRules'){ Expand-MFPreFlightScope -Context $context }
+
         #A new project may have no git repository yet, or no commits. Said once, with what to do, rather than by each check
         #that reads git history, which are skipped when there's no repository to read
         $gitSteps = @('Commits','Exceptions','NextRelease','ReleaseNotes')
@@ -432,7 +441,7 @@ $failedTestLines = {
                 $consequence = if(!$needsRepository){ "so there's nothing yet to compare your work with" }
                     elseif($skipped.Count){ "so $named skipped. The other checks don't need git" }
                     else{ "which the checks being run don't need" }
-                & $emit (& $newResult 'Git' 'Warning' "$($git.Reason), $consequence. $($git.Fix)") $stopwatch.Elapsed
+                & $emit (& $newResult 'Git' 'Warning' "$($git.Reason), $consequence. $($git.Fix)" -Suggestion $git.Fix) $stopwatch.Elapsed
             }
         }
 

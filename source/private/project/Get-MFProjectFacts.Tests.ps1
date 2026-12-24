@@ -51,6 +51,7 @@ Describe 'Get-MFProjectFacts' {
         $facts.ChangelogAttribution | Should -BeFalse
         $facts.LimitReleasesToBranches | Should -BeNullOrEmpty
         $facts.PublishStableToPSGallery | Should -BeFalse
+        $facts.AutoSignReleases | Should -Be 'Stable'
         $facts.AllowPSGalleryPublishForPrivateRepo | Should -BeFalse
         $facts.AllowAZDTagRelease | Should -BeFalse
         $facts.ExportFolders | Should -Be @('functions')
@@ -67,7 +68,7 @@ Describe 'Get-MFProjectFacts' {
     }
 
     It 'Should read the settings the project has' {
-        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1'; limitReleasesToBranches = [string[]]@('main', 'release/*'); publishStableToPSGallery = $true; allowPSGalleryPublishForPrivateRepo = $true; allowAZDTagRelease = $true } -Folders 'source/functions','source/public'
+        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1'; limitReleasesToBranches = [string[]]@('main', 'release/*'); publishStableToPSGallery = $true; allowPSGalleryPublishForPrivateRepo = $true; allowAZDTagRelease = $true; autoSignReleases = 'All' } -Folders 'source/functions','source/public'
         $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog
         $facts.MinimumPsVersion | Should -Be '5.1'
         $facts.PreferredPublicFolder | Should -Be 'Public'
@@ -77,6 +78,7 @@ Describe 'Get-MFProjectFacts' {
         $facts.PublishStableToPSGallery | Should -BeTrue
         $facts.AllowPSGalleryPublishForPrivateRepo | Should -BeTrue
         $facts.AllowAZDTagRelease | Should -BeTrue
+        $facts.AutoSignReleases | Should -Be 'All'
         $facts.ExportFolders | Should -Be @('functions','public')
     }
 

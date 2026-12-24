@@ -46,7 +46,7 @@ function Get-MFPreFlightAuditResult
         $script = Join-Path -Path $root -ChildPath 'scripts' -AdditionalChildPath 'Invoke-MFModuleAudit.ps1'
         if(!(Test-Path -LiteralPath $script))
         {
-            & $newResult $step 'Skipped' 'scripts/Invoke-MFModuleAudit.ps1 is missing. Update-MFProjectTemplate adds it'
+            & $newResult $step 'Skipped' 'scripts/Invoke-MFModuleAudit.ps1 is missing. Update-MFProjectTemplate adds it' -Suggestion 'Update-MFProjectTemplate'
             return
         }
         $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"

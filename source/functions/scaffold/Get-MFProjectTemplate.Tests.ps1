@@ -11,6 +11,7 @@ BeforeAll{
         'Read-MFProjectConfig.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
@@ -19,6 +20,10 @@ BeforeAll{
         'Get-MFCheckSetting.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'ConvertTo-MFJson.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -240,6 +245,20 @@ Describe 'Get-MFProjectTemplate leftover .example files' {
         (& $statusOf $results '.github/workflows/buildTest.yml').Status | Should -Be 'NotEnabled'
         & $statusOf $results '.github/workflows/docsUpdate.yml.example' | Should -BeNullOrEmpty
         @($results.Where({ $_.Status -eq 'Leftover' })).Count | Should -Be 3
+    }
+
+    It 'Should report a .new file Update-MFProjectTemplate -WriteNew wrote, until it''s deleted' {
+        $written = Join-Path $project '.github/workflows/pesterTest.yml.new'
+        try{
+            Set-Content -LiteralPath $written -Value 'the template'
+            $merge = & $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml.new'
+            $merge.Status | Should -Be 'Merge'
+            $merge.FullPath | Should -Be $written
+            $merge.Note | Should -Be 'Bring across what you need to .github/workflows/pesterTest.yml, then delete it'
+        }finally{
+            Remove-Item -LiteralPath $written
+        }
+        & $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml.new' | Should -BeNullOrEmpty
     }
 
     It 'Should give every row a Note, empty when there''s nothing to do' {

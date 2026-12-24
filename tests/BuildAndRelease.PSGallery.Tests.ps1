@@ -180,7 +180,7 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
 
     It 'publishes only the copy Test-MFReleaseChecksum matched to the release''s checksums, after it checks' {
         $psgallery = (Get-Content -Path $PSGalleryPath -Raw) -replace '\r\n', "`n"
-        $check = $psgallery.IndexOf('Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version')
+        $check = $psgallery.IndexOf('Test-MFReleaseChecksum -ModuleName $moduleName -Version $version')
         $publish = $psgallery.IndexOf('Publish-PSResource @publishSplat')
         $check | Should -BeGreaterThan 0
         $publish | Should -BeGreaterThan $check

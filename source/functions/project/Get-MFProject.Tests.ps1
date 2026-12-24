@@ -15,6 +15,7 @@ BeforeAll{
         'Get-MFProjectRoot.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
@@ -36,6 +37,10 @@ BeforeAll{
         'Get-MFDependencyPinStatus.ps1'
         'Get-MFProjectDependencyPath.ps1'
         'Get-MFDependencyStatus.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -128,7 +133,7 @@ Describe 'Get-MFProject' {
         $leftovers = & $newProject 'leftovers'
         Set-Content -LiteralPath (Join-Path $leftovers '.github/workflows/buildTest.yml.example') -Value 'name: old build test'
         $withLeftover = Get-MFProject -ModulePath $leftovers
-        $withLeftover.Templates | Should -BeLike '*, 1 .example left from an earlier ModuleForge. Update-MFProjectTemplate updates them. Get-MFProjectTemplate says what to do with each .example'
+        $withLeftover.Templates | Should -BeLike '*, 1 left from an earlier ModuleForge. Update-MFProjectTemplate updates them. Get-MFProjectTemplate says what to do with each one left'
         @($withLeftover.TemplateDetail.Where({ $_.Status -eq 'Leftover' })).Count | Should -Be 1
     }
 

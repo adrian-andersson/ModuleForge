@@ -29,7 +29,7 @@
         import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/Test-MFDependencyRecord.ps1 -PackagePath ./handover/MyModule.1.2.0.nupkg -SetupFile $env:RUNNER_TEMP/mfModules/mfBuildSetup.json -FailOnProblem
+        ./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath ./handover/MyModule.1.2.0.nupkg -SetupFile $env:RUNNER_TEMP/mfModules/mfBuildSetup.json -FailOnProblem
 
         Stops the job when what was saved here isn't what the package's record says it was built with.
 

@@ -25,6 +25,10 @@ function New-MFFunction
             An exported function goes in source/functions or source/public, from preferredPublicFolder in
             moduleForgeConfig.xml. The build reads both. Set it with Update-MFProject -PreferredPublicFolder.
 
+            A project with a functionPrefix in moduleForgeConfig.xml has it written into each new function's name, public or
+            private, so with ABC, Get-Thing is made as Get-ABCThing, in Get-ABCThing.ps1. A name that has it already is left
+            as it is. Set it with Update-MFProject -FunctionPrefix.
+
             It won't create a file whose name is already used anywhere under source, as the build and the tests both find
             files by name. A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
 
@@ -190,6 +194,8 @@ function New-MFFunction
         #Public is another name for Functions
         if($Type -eq 'Public'){ $Type = 'Functions' }
         $sourceRoot = Join-Path $ModulePath 'source'
+        #Written into the name, so the name in the source is the one callers use
+        $functionPrefix = "$($config.functionPrefix)".Trim()
 
         #A test for a file that's already there: its type and folder come from where it is
         $existingSource = $null
@@ -199,6 +205,11 @@ function New-MFFunction
             $found = @(foreach($candidate in $candidates){
                 Get-ChildItem -Path $sourceRoot -Recurse -File -Filter $candidate -ErrorAction Ignore
             })
+            #The name as it was given comes first, then as New-MFFunction would have made it
+            if(!$found)
+            {
+                $found = @(Get-ChildItem -Path $sourceRoot -Recurse -File -Filter "$(ConvertTo-MFPrefixedName -Name $Name -Prefix $functionPrefix).ps1" -ErrorAction Ignore)
+            }
             if(!$found)
             {
                 throw "There's no $Name.ps1 under source to make a test for. -Only Test makes a test for a file that's already there. Without -Only, New-MFFunction makes both"
@@ -244,6 +255,13 @@ function New-MFFunction
                     throw "$message. Use -Force to create it anyway"
                 }
                 write-warning $message
+            }
+            $Name = ConvertTo-MFPrefixedName -Name $Name -Prefix $functionPrefix
+            #The manifest adds this one at import, so a name that has it too gives callers it twice
+            $importPrefix = "$($config.DefaultCommandPrefix)".Trim()
+            if($importPrefix -and $Type -eq 'Functions' -and (ConvertTo-MFPrefixedName -Name $Name -Prefix $importPrefix) -ceq $Name)
+            {
+                write-warning "This project's DefaultCommandPrefix adds $importPrefix to each name when the module is imported, so callers will see $verb-$importPrefix$(($Name -split '-', 2)[1]). Leave it out of the name"
             }
         }elseif($Name -match '-'){
             throw "A $($typeDetail.Kind)'s name can't have a hyphen in it, as functions' names do. '$Name' does"

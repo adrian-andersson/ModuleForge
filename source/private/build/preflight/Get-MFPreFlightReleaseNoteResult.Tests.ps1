@@ -21,7 +21,7 @@ BeforeAll{
         param($Notes = 'Prerelease')
         @{
             Root = $TestDrive; ReleaseNotes = $Notes
-            NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+            NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
     }
 }

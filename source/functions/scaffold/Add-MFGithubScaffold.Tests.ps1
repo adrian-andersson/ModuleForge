@@ -48,8 +48,13 @@ BeforeAll{
     #To tell an existing file that's ModuleForge's template from a changed one, and to keep CONVENTIONS.md up to date
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Update-MFConventionsBlock.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

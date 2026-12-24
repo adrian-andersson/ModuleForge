@@ -22,12 +22,12 @@
         Advisory only. It never throws for what it finds, only when git or the project can't be read.
 
     .EXAMPLE
-        .\scripts\Get-MFCommitSummary.ps1 -Base origin/main
+        .\scripts\pull-request\Get-MFCommitSummary.ps1 -Base origin/main
 
         Summarise the commits on this branch since it left main.
 
     .EXAMPLE
-        (.\scripts\Get-MFCommitSummary.ps1 -Base origin/main).Report
+        (.\scripts\pull-request\Get-MFCommitSummary.ps1 -Base origin/main).Report
 
         Show the same markdown report CI posts to a pull request.
 

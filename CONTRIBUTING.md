@@ -53,6 +53,27 @@ Thank you for considering contributing to ModuleForge! Contributions welcome via
     git push origin feature/your-feature-name
     ```
 
+## A Function or a Script?
+
+**Write a function, unless there's a reason it has to be a script.** A function ships inside ModuleForge, once. A script in `source/resource/scripts/` is copied into every project, whose owners then have to look at it, review it and keep it up to date.
+
+A script needs at least one of these reasons:
+
+1. **People can run it themselves**, to get the answer CI gets, with no ModuleForge installed.
+2. **A pull request's checks run it.** Those workflows never install ModuleForge, so don't add it to one to avoid a script.
+3. **It runs where no module should be loaded**, such as the job that signs a package and holds the signing key.
+4. **It's a sensitive step that the user's own repository should carry**, so they can read it, and a change to it is a pull request they review.
+
+"A workflow calls it" isn't a reason. If ModuleForge is already loaded at that point, as it is in the Build and Release job that builds the package, call a function.
+
+If it's needed both ways, put the code in the script, and add a function that runs it, as `New-MFReleaseSbom` does. Don't write it twice.
+
+For a new script:
+
+- **Check that an existing one can't do it first**, with a parameter.
+- **Put it in the right folder.** The top of `scripts/` is for what people run themselves. What only workflows run goes in `pull-request/`, `release-checks/` or `signing/`, and a project gets it only when one of its workflows calls it.
+- **Say in the pull request which reason it meets.** The docs page *The Files ModuleForge Puts in Your Repository* lists every script and its reasons, so add it there too.
+
 ## Submitting a Pull Request
 
 1. **Open a Pull Request**: Go to the [ModuleForge repository](https://github.com/adrian-andersson/ModuleForge) and click the "New pull request" button. Select your branch and submit.

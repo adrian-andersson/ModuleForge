@@ -63,14 +63,14 @@ jobs:
           #close together
           if($env:RUN_ID)
           {
-            $identityPath = if(Test-Path -LiteralPath ./source/resource/scripts/Get-MFReleaseIdentity.ps1){
-              ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+            $identityPath = if(Test-Path -LiteralPath ./source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1){
+              ./source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
             }else{
-              write-warning './source/resource/scripts/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+              write-warning './source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
             }
             if($identityPath)
             {
-              $identity = ./source/resource/scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem
+              $identity = ./source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem
               write-host "Documenting $($identity.Identity.Tag), which Build and Release run $($env:RUN_ID) released"
               "tag_name=$($identity.Identity.Tag)" | Out-File $env:GITHUB_OUTPUT -Append
               "RELEASE_IDENTITY=$identityPath" >> $env:GITHUB_ENV
@@ -289,10 +289,10 @@ jobs:
             if($env:RUN_ID)
             {
               #The module installed is the release as it was released, checked before any of its code runs
-              $identityPath = ./source/resource/scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+              $identityPath = ./source/resource/scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
               if($identityPath)
               {
-                $check = ./source/resource/scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase @($moduleFound)[0].ModuleBase -FailOnProblem
+                $check = ./source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase @($moduleFound)[0].ModuleBase -FailOnProblem
                 write-host "✅ $moduleName $($env:tagName) matches its release.json: checked $($check.Checked -join ', ')"
               }
             }

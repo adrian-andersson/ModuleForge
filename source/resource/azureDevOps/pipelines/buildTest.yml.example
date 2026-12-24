@@ -119,7 +119,7 @@ jobs:
       if($env:BUILD_REASON -eq 'ResourceTrigger')
       {
         $runId = $env:RESOURCES_PIPELINE_BUILDANDRELEASE_RUNID
-        if(Test-Path -LiteralPath ./scripts/Test-MFReleaseIdentity.ps1)
+        if(Test-Path -LiteralPath ./scripts/release-checks/Test-MFReleaseIdentity.ps1)
         {
           try{
             $artifact = Invoke-RestMethod -Uri "$collectionUri/$projectSegment/_apis/build/builds/$([uri]::EscapeDataString($runId))/artifacts?artifactName=release-identity&api-version=7.1" -Headers $headers -ErrorAction Stop
@@ -132,11 +132,11 @@ jobs:
             Write-Verbose "No release-identity artifact in run $($runId): $($_.Exception.Message)"
           }
         }else{
-          Write-Warning 'scripts/Test-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+          Write-Warning 'scripts/release-checks/Test-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
         }
         if(-not $identityPath){ Write-Warning "No release.json from Build and Release run $runId, so this tests the newest $moduleName" }
       }
-      $identity = if($identityPath){ (./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem).Identity }
+      $identity = if($identityPath){ (./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem).Identity }
       $findSplat = @{ Repository = 'buildTestFeed'; Name = $moduleName; Credential = $credential; Prerelease = $true; ErrorAction = 'SilentlyContinue' }
       if($identity){ $findSplat.Version = $identity.Version }
 
@@ -166,7 +166,7 @@ jobs:
       Write-Verbose "Installed at: $($moduleFound.ModuleBase)"
       if($identity){
         #The module installed is the release as it was released, checked before any of its code runs
-        $check = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase $moduleFound.ModuleBase -FailOnProblem
+        $check = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase $moduleFound.ModuleBase -FailOnProblem
         Write-Host "✅ $moduleName $moduleVersion matches its release.json from run $($runId): checked $($check.Checked -join ', ')"
       }
 

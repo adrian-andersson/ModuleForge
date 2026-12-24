@@ -14,6 +14,8 @@ function Get-MFTemplateCatalog
               Optional      for a workflow that's only there when a project enables it, from its .example name in ModuleForge
               Name          its name for Add-MFProjectWorkflow: an optional workflow's, such as BuildTest, or
                             PullRequestTemplate for the short pull request template, which has a second choice
+              OnlyIfCalled  for a script in a folder under scripts/, such as scripts/signing/, which only a workflow runs. A
+                            project has it only when one of its workflows calls it
               Source        the file in the resource folder
               Alternative   another template for the same path, with its own Name and Source: the detailed pull request template
 
@@ -112,6 +114,7 @@ function Get-MFTemplateCatalog
                 RuleSet     = $ruleSet
                 Optional    = [bool]$main.Optional
                 Name        = $name
+                OnlyIfCalled = $projectPath -match '^scripts/[^/]+/'
                 Source      = $main.Source
                 Alternative = $alternative
             }

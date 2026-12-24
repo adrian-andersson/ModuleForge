@@ -9,6 +9,8 @@ BeforeAll{
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -51,8 +53,8 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should name each optional workflow for Add-MFProjectWorkflow' {
         $optional = $catalog.Where({ $_.Optional })
-        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover')
-        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover')
+        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover','SignRelease')
+        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover','SignRelease')
     }
 
     It 'Should give Add-MFProjectWorkflow''s -Name every choice the catalog has, and no others' {
@@ -80,5 +82,41 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should leave out BuildDependencies.psd1, as its pins belong to the project' {
         $catalog.ProjectPath | Should -Not -Contain 'BuildDependencies.psd1'
+    }
+}
+
+Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
+    BeforeAll{
+        #Each workflow in a project of its own, with none of the scripts, so what it calls is read from the templates
+        $callsOf = @{}
+        foreach($workflow in $catalog.Where({ $_.Kind -eq 'Workflow' }))
+        {
+            $project = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $file = Join-Path $project $workflow.ProjectPath
+            $null = New-Item -ItemType Directory -Path (Split-Path $file -Parent) -Force
+            Copy-Item -LiteralPath $workflow.Source -Destination $file
+            $callsOf[$workflow.ProjectPath] = @((Get-MFWorkflowScript -ModulePath $project -Catalog $catalog).Path)
+        }
+        $signing = $callsOf['.github/workflows/signRelease.yml'] + $callsOf['.azuredevops/pipelines/signRelease.yml'] | Select-Object -Unique
+        $others = $callsOf.Keys.Where({ $_ -notlike '*/signRelease.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
+        $marked = $catalog.Where({ $_.OnlyIfCalled })
+    }
+
+    It 'Should mark each script in a subfolder, and only those' {
+        $marked.ProjectPath | Sort-Object | Should -Be @($catalog.Where({ $_.ProjectPath -like 'scripts/*/*' }).ProjectPath | Sort-Object)
+        $catalog.Where({ $_.ProjectPath -eq 'scripts/Invoke-MFPester.ps1' })[0].OnlyIfCalled | Should -BeFalse
+    }
+
+    It 'Should have a workflow that calls each marked one, or no project would ever get it' {
+        foreach($path in $marked.ProjectPath){ $signing + $others | Should -Contain $path }
+    }
+
+    It 'Should keep in signing/ only what no workflow but Sign Release calls' {
+        $signing | Should -Not -BeNullOrEmpty
+        $others | Where-Object { $_ -like 'scripts/signing/*' } | Should -BeNullOrEmpty
+    }
+
+    It 'Should have a template for every script a workflow calls' {
+        foreach($path in $signing + $others){ $catalog.ProjectPath | Should -Contain $path }
     }
 }

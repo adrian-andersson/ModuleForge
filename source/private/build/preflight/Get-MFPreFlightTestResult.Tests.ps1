@@ -26,7 +26,7 @@ BeforeAll{
             Root = $Root; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; GetSince = $GetSince
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
             Progress = @{}; OnTestOutput = {}; FailedTestLines = '$failedTestLines = {}'
-            NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+            NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
     }
 }
@@ -42,6 +42,52 @@ Describe 'Get-MFPreFlightTestResult' {
         $result = Get-MFPreFlightTestResult -Context (& $newContext $TestDrive)
         $result.Status | Should -Be 'Skipped'
         $result.Summary | Should -Be 'scripts/Invoke-MFPester.ps1 is missing. Update-MFProjectTemplate adds it'
+        $result.Suggestion | Should -Be 'Update-MFProjectTemplate'
+    }
+
+    Context 'A copy of the script from before it ran the tests for classes, enums and validators' {
+        BeforeAll{
+            $old = Join-Path $TestDrive 'oldScript'
+            foreach($folder in 'scripts', 'source/classes', 'source/functions'){ $null = New-Item -ItemType Directory -Path (Join-Path $old $folder) -Force }
+            #Its header names the folders too, as what coverage leaves out
+            Set-Content -LiteralPath (Join-Path $old 'scripts/Invoke-MFPester.ps1') -Value '#Deliberately excluded: classes, enums, validationClasses'
+            Set-Content -LiteralPath (Join-Path $old 'source/classes/Thing.Tests.ps1') -Value '#a test'
+            $functionTest = Join-Path $old 'source/functions/Get-Thing.Tests.ps1'
+            Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 3; Failed = 0; Result = 'Passed'; FailedContainers = 0; Coverage = 90; FailedTests = @() } }
+            $said = 'scripts/Invoke-MFPester.ps1 is from an older ModuleForge, and doesn''t run the tests for classes, enums and validators, so 1 test file didn''t run. Update-MFProjectTemplate updates it'
+        }
+
+        BeforeEach{ Remove-Item -LiteralPath $functionTest -ErrorAction SilentlyContinue }
+
+        It 'Should say so, rather than fail with nothing to show, when they''re the only tests' {
+            $result = Get-MFPreFlightTestResult -Context (& $newContext $old)
+            $result.Status | Should -Be 'Warning'
+            $result.Summary | Should -Be $said
+            $result.Detail | Should -Be 'Not run: source/classes/Thing.Tests.ps1'
+            $result.Suggestion | Should -Be 'Update-MFProjectTemplate'
+            Should -Invoke Invoke-MFChildPowerShell -Times 0 -Exactly
+        }
+
+        It 'Should not pass without saying so when there are others' {
+            Set-Content -LiteralPath $functionTest -Value '#a test'
+            $result = Get-MFPreFlightTestResult -Context (& $newContext $old)
+            $result.Status | Should -Be 'Warning'
+            $result.Summary | Should -Be "3 passed, 0 failed, coverage 90% against 85%. $said"
+            $result.Detail | Should -Be 'Not run: source/classes/Thing.Tests.ps1'
+        }
+
+        It 'Should still fail when the others do' {
+            Set-Content -LiteralPath $functionTest -Value '#a test'
+            Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Passed = 2; Failed = 1; Result = 'Failed'; FailedContainers = 0; Coverage = $null; FailedTests = @('a.Tests.ps1:3 It works: Expected 1') } }
+            (Get-MFPreFlightTestResult -Context (& $newContext $old)).Status | Should -Be 'Failed'
+        }
+
+        It 'Should say nothing with -TestScope Changed, as the script is then given the files by name' {
+            Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/classes/Thing.ps1'); TestFiles = @('source/classes/Thing.Tests.ps1'); AffectedFiles = @(); Untested = @() } }
+            $result = Get-MFPreFlightTestResult -Context (& $newContext $old -Scope 'Changed')
+            $result.Status | Should -Be 'Passed'
+            $result.Suggestion | Should -BeNullOrEmpty
+        }
     }
 
     It 'Should pass with the counts and coverage against its target' {

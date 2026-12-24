@@ -2,7 +2,7 @@
 param()
 
 BeforeAll{
-    $scriptPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'source' -AdditionalChildPath 'resource','scripts','Get-ReleaseHandoverDecision.ps1'
+    $scriptPath = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'source' -AdditionalChildPath 'resource','scripts','pull-request','Get-ReleaseHandoverDecision.ps1'
     $rocket = [char]::ConvertFromUtf32(0x1F680)
     $headSha = 'a' * 40
     $oldSha = 'b' * 40
@@ -420,8 +420,8 @@ Describe 'Release Handover workflow template' {
     It 'Should call scripts that ship in scripts/' {
         foreach($name in 'Get-ReleaseHandoverDecision.ps1', 'Get-MFCommitSummary.ps1')
         {
-            $template | Should -Match ([regex]::Escape("./scripts/$name"))
-            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts',$name | Should -Exist
+            $template | Should -Match ([regex]::Escape("./scripts/pull-request/$name"))
+            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts','pull-request',$name | Should -Exist
         }
         $template | Should -Not -Match 'source/resource/scripts'
         $template | Should -Not -Match '\.github/scripts'
@@ -565,8 +565,8 @@ Describe 'Release Handover Azure DevOps pipeline template' {
     It 'Should call scripts that ship in scripts/' {
         foreach($name in 'Get-ReleaseHandoverDecision.ps1', 'Get-MFCommitSummary.ps1')
         {
-            $scripts.decide | Should -Match ([regex]::Escape("./scripts/$name"))
-            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts',$name | Should -Exist
+            $scripts.decide | Should -Match ([regex]::Escape("./scripts/pull-request/$name"))
+            Join-Path -Path $root -ChildPath 'source' -AdditionalChildPath 'resource','scripts','pull-request',$name | Should -Exist
         }
     }
 

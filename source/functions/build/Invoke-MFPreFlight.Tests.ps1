@@ -35,6 +35,8 @@ BeforeAll{
         'ConvertFrom-MFCommitMessage.ps1'
         'Get-MFNextRelease.ps1'
         'Get-MFChangedTest.ps1'
+        'Get-MFSharedChange.ps1'
+        'Expand-MFPreFlightScope.ps1'
         'Get-MFCheckSetting.ps1'
         'ConvertTo-MFJson.ps1'
         'Get-MFLinkItem.ps1'
@@ -53,6 +55,9 @@ BeforeAll{
     #Stand-ins, mocked in each test, for what the release notes check calls
     function Get-MFGitChangeLog { param([switch]$FromLastTag, [switch]$FromLastStable) }
     function Get-MFProjectTemplate { param([string]$ModulePath, [string]$ConfigFile) }
+    #For the Templates check. Get-MFPreFlightTemplateResult's own tests cover a script that isn't there
+    function Get-MFTemplateCatalog { param([string]$ResourceFolder) [PSCustomObject]@{ ProjectPath = 'scripts/Invoke-MFPester.ps1' } }
+    function Get-MFWorkflowScript { param([string]$ModulePath, [PSCustomObject[]]$Catalog) }
 
     #Load This File
     $functionName = 'Invoke-MFPreFlight'
@@ -530,6 +535,27 @@ Describe 'Invoke-MFPreFlight -TestScope Changed' {
         Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Get-A.Tests.ps1*Get-R.Tests.ps1*' }
     }
 
+    It 'Should run every test, and check every file, when a shared file changed with -TestScope Affected, and say why' {
+        Mock Get-MFSharedChange { 'scripts/Invoke-MFPester.ps1', 'moduleForgeConfig.xml' }
+        Mock Get-MFChangedTest {}
+        $results = @(Invoke-MFPreFlight -ModulePath (& $newProject 'affectedShared') -Skip (& $skipAllBut 'Tests','ProjectRules') -TestScope Affected)
+        $tests = & $statusOf $results 'Tests'
+        $tests.Summary | Should -Be '10 passed, 0 failed, coverage 95% against 75%. Every test, not only the affected ones, as any of them could depend on a shared file, and scripts/Invoke-MFPester.ps1 and 1 more changed'
+        $tests.Detail | Should -Be 'Shared, so every test ran: scripts/Invoke-MFPester.ps1', 'Shared, so every test ran: moduleForgeConfig.xml'
+        (& $statusOf $results 'ProjectRules').Summary | Should -Be 'HelpExamples Clean'
+        Should -Invoke Get-MFSharedChange -Times 1 -Exactly -ParameterFilter { $Since -eq 'v1.2.0' }
+        Should -Invoke Get-MFChangedTest -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*Invoke-MFPester.ps1*' -and $Script -notlike '*-TestPath*' }
+    }
+
+    It 'Should keep to the changed files with -TestScope Changed, whatever they are' {
+        Mock Get-MFSharedChange { 'scripts/Invoke-MFPester.ps1' }
+        Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('scripts/Invoke-MFPester.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @() } }
+        $null = Invoke-MFPreFlight -ModulePath (& $newProject 'changedShared') -Skip (& $skipAllBut 'Tests') -TestScope Changed
+        Should -Invoke Get-MFSharedChange -Times 0 -Exactly
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-TestPath*' }
+    }
+
     It 'Should only ask for what uses the changes with -TestScope Affected' {
         Mock Get-MFChangedTest { [PSCustomObject]@{ ChangedFiles = @('source/functions/Get-A.ps1'); TestFiles = @('source/functions/Get-A.Tests.ps1'); Untested = @() } }
         $null = Invoke-MFPreFlight -ModulePath (& $newProject 'changedOnly') -Skip (& $skipAllBut 'Tests') -TestScope Changed
@@ -783,7 +809,7 @@ Describe 'Invoke-MFPreFlight Templates' {
         ) }
         $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverTemplates') -Skip (& $skipAllBut 'Templates'))[0]
         $templates.Status | Should -Be 'Warning'
-        $templates.Summary | Should -Be '1 current, 0 changed by you, 1 .example left from an earlier ModuleForge. The Detail says what to do with each'
+        $templates.Summary | Should -Be '1 current, 0 changed by you, 1 left from an earlier ModuleForge. The Detail says what to do with each'
         $templates.Detail | Should -Be '.github/workflows/buildTest.yml.example: Leftover. Add-MFProjectWorkflow -Name BuildTest turns it on, keeping any changes made to it. Or delete it'
     }
 
@@ -793,7 +819,7 @@ Describe 'Invoke-MFPreFlight Templates' {
             [PSCustomObject]@{ Path = '.github/workflows/docsUpdate.yml.example'; Status = 'Leftover'; Note = 'Unused, as .github/workflows/docsUpdate.yml is there. Delete it' }
         ) }
         $templates = @(Invoke-MFPreFlight -ModulePath (& $newProject 'leftoverAndOutdated') -Skip (& $skipAllBut 'Templates'))[0]
-        $templates.Summary | Should -Be '1 outdated, 0 missing, 0 changed by you, 1 .example left from an earlier ModuleForge. Update-MFProjectTemplate updates them'
+        $templates.Summary | Should -Be '1 outdated, 0 missing, 0 changed by you, 1 left from an earlier ModuleForge. Update-MFProjectTemplate updates them'
         $templates.Detail.Count | Should -Be 2
     }
 }

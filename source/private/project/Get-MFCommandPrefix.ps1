@@ -2,10 +2,14 @@ function Get-MFCommandPrefix
 {
     <#
         .SYNOPSIS
-            Gives a project's command prefix: the DefaultCommandPrefix setting, and the prefix its exported functions share
+            Gives a project's command prefix, where it comes from, and the prefix its exported functions share
 
         .DESCRIPTION
-            Two places a prefix can come from, both needed before naming a new function:
+            What's needed before naming a new function:
+              Prefix     the prefix callers see, such as ABC in Get-ABCThing. Null when there isn't one
+              Kind       how it gets there. Static: written into each function's name, by the FunctionPrefix setting or by
+                         hand. Dynamic: added when the module is imported, by the DefaultCommandPrefix setting, so it's never
+                         written into a name. Null when there isn't one
               Setting    DefaultCommandPrefix in the settings, which the manifest adds to every exported name when the
                          module is imported, so Get-Thing in source/ is Get-ABCThing to callers. Null when it isn't set
               Shared     the start the exported functions' nouns all share, such as MF in Get-MFProject and Set-MFThing,
@@ -27,9 +31,11 @@ function Get-MFCommandPrefix
             The prefix of a project whose exported functions are Get-ABCReport and Set-ABCOwner.
 
             #### OUTPUT
-            Setting Shared Functions
-            ------- ------ ---------
-                    ABC            2
+            Prefix    : ABC
+            Kind      : Static
+            Setting   :
+            Shared    : ABC
+            Functions : 2
 
         .NOTES
             Author: Adrian Andersson
@@ -54,6 +60,7 @@ function Get-MFCommandPrefix
     process{
         $config = Read-MFProjectConfig -Path (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop
         $setting = "$($config.DefaultCommandPrefix)".Trim()
+        $functionPrefix = "$($config.functionPrefix)".Trim()
 
         $source = Join-Path -Path $ModulePath -ChildPath 'source'
         $names = @(
@@ -93,7 +100,10 @@ function Get-MFCommandPrefix
         }
         write-verbose "Shared prefix: $(if($shared){ $shared }else{ 'none' }). Setting: $(if($setting){ $setting }else{ 'not set' })"
 
+        $static = if($functionPrefix){ $functionPrefix }else{ $shared }
         [PSCustomObject][ordered]@{
+            Prefix    = $(if($setting){ $setting }else{ $static })
+            Kind      = $(if($setting){ 'Dynamic' }elseif($static){ 'Static' })
             Setting   = $(if($setting){ $setting })
             Shared    = $shared
             Functions = $names.Count

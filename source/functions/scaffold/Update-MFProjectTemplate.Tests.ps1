@@ -12,6 +12,7 @@ BeforeAll{
         'Read-MFProjectConfig.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateHash.ps1'
+        'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
@@ -21,6 +22,11 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Get-MFProjectTemplate.ps1'
         'Update-MFConventionsBlock.ps1'
+        'Get-MFWorkflowFile.ps1'
+        'Get-MFWorkflowScript.ps1'
+        'Get-MFMovedScript.ps1'
+        'Get-MFOwnScript.ps1'
+        'Move-MFProjectScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -170,5 +176,80 @@ Describe 'Update-MFProjectTemplate leftover .example files' {
         $result.Path | Should -Not -Contain '.github/workflows/buildTest.yml.example'
         "$warned".Contains('.github/workflows/buildTest.yml.example is left from an earlier ModuleForge') | Should -BeTrue
         "$warned".Contains('Add-MFProjectWorkflow -Name BuildTest') | Should -BeTrue
+    }
+}
+
+Describe 'Update-MFProjectTemplate and scripts that have moved' {
+    BeforeAll{
+        #ModuleForge's real templates, and a history that has each script at the top of scripts/, as 1.6 had them
+        $realCatalog = @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $sourcePath 'resource'))
+        $mockPsScriptRoot = Join-Path $TestDrive 'mf-moved'
+        $null = New-Item -ItemType Directory -Path $mockPsScriptRoot
+        Copy-Item -LiteralPath (Join-Path $sourcePath 'resource') -Destination $mockPsScriptRoot -Recurse
+        $oldText = '#from 1.6'
+        $scratch = Join-Path $TestDrive 'old.txt'
+        [IO.File]::WriteAllText($scratch, $oldText)
+        $oldHash = Get-MFTemplateHash -Path $scratch
+        $names = 'Get-MFCommitSummary.ps1','Test-MFDependencyRecord.ps1','New-MFReleaseIdentity.ps1','Test-MFReleaseChecksum.ps1'
+        $entries = foreach($path in @($names | ForEach-Object { "scripts/$_" }) + '.github/workflows/buildandrelease.yml','.github/workflows/scriptAnalyzerLintReport.yml'){ "    '$path' = @{ '$oldHash' = '1.6.0', '1.6.1' }" }
+        Set-Content -LiteralPath (Join-Path $mockPsScriptRoot 'resource/templateHistory.psd1') -Value (@('@{') + $entries + '}')
+
+        $newProject = {
+            param([string]$Name, [hashtable]$Change = @{})
+            $files = @{ '.github/workflows/buildandrelease.yml' = $oldText; '.github/workflows/scriptAnalyzerLintReport.yml' = $oldText; 'scripts/My-Own.ps1' = '#mine' }
+            foreach($script in $names){ $files["scripts/$script"] = $oldText }
+            foreach($path in $Change.Keys){ $files[$path] = $Change[$path] }
+            New-MFTemplateProject -Root $TestDrive -Name $Name -Files $files
+        }
+    }
+
+    It 'Should leave a project with every script its updated workflows call, and nothing that isn''t called, in one run' {
+        $project = & $newProject 'moved-all'
+        $null = Update-MFProjectTemplate -ModulePath $project
+        foreach($path in 'scripts/pull-request/Get-MFCommitSummary.ps1','scripts/release-checks/Test-MFDependencyRecord.ps1')
+        {
+            Get-MFTemplateHash -Path (Join-Path $project $path) | Should -Be (Get-MFTemplateHash -Path $realCatalog.Where({ $_.ProjectPath -eq $path })[0].Source)
+        }
+        foreach($script in $names){ Join-Path $project "scripts/$script" | Should -Not -Exist }
+        Join-Path $project 'scripts/signing' | Should -Not -Exist
+        Join-Path $project 'scripts/My-Own.ps1' | Should -Exist
+        @(Get-MFWorkflowScript -ModulePath $project -Catalog $realCatalog).Where({ !$_.Exists }) | Should -BeNullOrEmpty
+        #And nothing left for a second run
+        @(Update-MFProjectTemplate -ModulePath $project) | Should -BeNullOrEmpty
+    }
+
+    It 'Should leave a changed workflow working, with the old script it calls still there' {
+        $mine = "#changed`n- run: ./scripts/Test-MFDependencyRecord.ps1"
+        $project = & $newProject 'moved-customised' @{ '.github/workflows/buildandrelease.yml' = $mine }
+        $null = Update-MFProjectTemplate -ModulePath $project -WarningVariable warned
+        & $textOf $project '.github/workflows/buildandrelease.yml' | Should -Be $mine
+        & $textOf $project 'scripts/Test-MFDependencyRecord.ps1' | Should -Be $oldText
+        "$warned" | Should -BeLike '*.github/workflows/buildandrelease.yml still calls it here*'
+        Join-Path $project 'scripts/Get-MFCommitSummary.ps1' | Should -Not -Exist
+    }
+
+    It 'Should leave a script of the project''s own working, with the old one it uses still there and the new one added' {
+        $project = & $newProject 'moved-own' @{ '.github/scripts/Mine.ps1' = 'Join-Path $ScriptPath ''Test-MFDependencyRecord.ps1''' }
+        $null = Update-MFProjectTemplate -ModulePath $project -WarningVariable warned
+        & $textOf $project 'scripts/Test-MFDependencyRecord.ps1' | Should -Be $oldText
+        Join-Path $project 'scripts/release-checks/Test-MFDependencyRecord.ps1' | Should -Exist
+        "$warned" | Should -BeLike '*.github/scripts/Mine.ps1 names it, so it stays here*'
+        #Once it has the new path, the next run clears the old one
+        [IO.File]::WriteAllText((Join-Path $project '.github/scripts/Mine.ps1'), 'Join-Path $ScriptPath ''release-checks/Test-MFDependencyRecord.ps1''')
+        (Update-MFProjectTemplate -ModulePath $project).Action | Should -Be 'Deleted'
+    }
+
+    It 'Should keep a script''s changes as it moves' {
+        $project = & $newProject 'moved-changed' @{ 'scripts/Get-MFCommitSummary.ps1' = '#my changes' }
+        $null = Update-MFProjectTemplate -ModulePath $project
+        & $textOf $project 'scripts/pull-request/Get-MFCommitSummary.ps1' | Should -Be '#my changes'
+        Join-Path $project 'scripts/Get-MFCommitSummary.ps1' | Should -Not -Exist
+    }
+
+    It 'Should move and delete nothing with -WhatIf' {
+        $project = & $newProject 'moved-whatif'
+        $before = (Get-ChildItem $project -Recurse -File).FullName
+        Update-MFProjectTemplate -ModulePath $project -WhatIf | Should -BeNullOrEmpty
+        (Get-ChildItem $project -Recurse -File).FullName | Should -Be $before
     }
 }

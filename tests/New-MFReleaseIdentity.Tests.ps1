@@ -8,8 +8,8 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/New-MFReleaseIdentity.ps1'
-    $testScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/Test-MFReleaseIdentity.ps1'
+    $scriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/signing/New-MFReleaseIdentity.ps1'
+    $testScriptPath = join-path -path $projectRoot -childPath 'source/resource/scripts/release-checks/Test-MFReleaseIdentity.ps1'
 
     #Made up, in the shapes a release has
     $commit = 'ab' * 20
@@ -41,7 +41,7 @@ Describe 'New-MFReleaseIdentity' {
     It 'writes every value a reader needs, makes the folder, and returns what it wrote' {
         $result = & $scriptPath @values
         $written = Get-Content -LiteralPath $values.Path -Raw | ConvertFrom-Json -AsHashtable
-        @($written.Keys) | Should -Be @('SchemaVersion', 'ModuleName', 'Version', 'Tag', 'Prerelease', 'Signed', 'Commit', 'Package', 'Psd1SHA256', 'Psm1SHA256', 'ChangeLogSHA256', 'Repository', 'RunId', 'RunAttempt')
+        @($written.Keys) | Should -Be @('SchemaVersion', 'ModuleName', 'Version', 'Tag', 'Prerelease', 'Signed', 'Commit', 'Package', 'Psd1SHA256', 'Psm1SHA256', 'ChangeLogSHA256', 'ContentSHA256', 'Files', 'Sbom', 'Signature', 'Repository', 'RunId', 'RunAttempt')
         $written.SchemaVersion | Should -Be 1
         $written.Tag | Should -BeExactly 'v1.2.0-prev003'
         $written.Prerelease | Should -BeTrue
@@ -60,11 +60,94 @@ Describe 'New-MFReleaseIdentity' {
 
     It 'takes the version with or without the tag''s v, and says whether it''s a prerelease or signed' {
         $values.Version = 'v1.2.0'
-        $result = & $scriptPath @values -Signed
+        $result = & $scriptPath @values
         $result.Version | Should -BeExactly '1.2.0'
         $result.Tag | Should -BeExactly 'v1.2.0'
         $result.Prerelease | Should -BeFalse
+        $result.Signed | Should -BeFalse
+        $result.Signature | Should -BeNullOrEmpty
+    }
+
+    It 'ends a signed copy''s tag with +signed, and records the certificate and the release it''s a copy of' {
+        $result = & $scriptPath @values -Signed -SigningThumbprint ('A1' * 32) -SignedFrom 'v1.2.0-prev002' -SignedFromRunId '41' -UnsignedPackageSHA256 ('B1' * 32)
+        $result.Version | Should -BeExactly '1.2.0-prev003'
+        $result.Tag | Should -BeExactly 'v1.2.0-prev003+signed'
         $result.Signed | Should -BeTrue
+        $result.Signature.Thumbprint | Should -BeExactly ('a1' * 32)
+        $result.Signature.SignedFrom | Should -BeExactly 'v1.2.0-prev002'
+        $result.Signature.SignedFromRunId | Should -BeExactly '41'
+        $result.Signature.UnsignedPackageSHA256 | Should -BeExactly ('b1' * 32)
+        $check = & $testScriptPath -Path $values.Path -Tag 'v1.2.0-prev003+signed'
+        $check.Problems | Should -BeNullOrEmpty
+    }
+
+    It 'won''t call a release signed without the certificate and what it''s a copy of' {
+        { & $scriptPath @values -Signed } | Should -Throw -ExpectedMessage '*SigningThumbprint*UnsignedPackageSHA256*SignedFrom *SignedFromRunId*'
+        Test-Path -LiteralPath $values.Path | Should -BeFalse
+    }
+
+    It 'names the SBOM with its hash, and won''t take a file that isn''t one' {
+        $sbomPath = Join-Path -Path $TestDrive -ChildPath 'bom.json'
+        Set-Content -LiteralPath $sbomPath -Value '{ "bomFormat": "CycloneDX", "specVersion": "1.6" }'
+        $result = & $scriptPath @values -SbomPath $sbomPath
+        $result.Sbom.SHA256 | Should -Be (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower()
+        (& $testScriptPath -Path $values.Path).Problems | Should -BeNullOrEmpty
+        Set-Content -LiteralPath $sbomPath -Value '{}'
+        { & $scriptPath @values -SbomPath $sbomPath } | Should -Throw -ExpectedMessage '*bom.json isn''t a CycloneDX SBOM*'
+    }
+
+    Context 'with the package' {
+        BeforeEach{
+            $null = New-Item -ItemType Directory -Path $folder -Force
+            $values.PackagePath = Join-Path -Path $folder -ChildPath $values.PackageName
+            $contents = [ordered]@{
+                'TestModule.nuspec' = '<package />'
+                '[Content_Types].xml' = '<Types />'
+                '_rels/.rels' = '<Relationships />'
+                'package/services/metadata/core-properties/nuget.psmdcp' = 'x'
+                'resource/b.txt' = 'b'
+                'TestModule.psm1' = 'function Get-Thing {}'
+                'TestModule.psd1' = '@{}'
+                'resource/A.txt' = 'a'
+            }
+            $zip = [IO.Compression.ZipFile]::Open($values.PackagePath, 'Create')
+            try{
+                foreach($name in $contents.Keys)
+                {
+                    $writer = [IO.StreamWriter]::new($zip.CreateEntry($name).Open(), [Text.UTF8Encoding]::new($false))
+                    try{ $writer.Write($contents[$name]) }finally{ $writer.Dispose() }
+                }
+            }finally{
+                $zip.Dispose()
+            }
+            $textHash = { param([string]$Text) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($Text))).ToLower() }
+            $values.PackageSHA256 = (Get-FileHash -LiteralPath $values.PackagePath -Algorithm SHA256).Hash.ToLower()
+            $values.Psd1SHA256 = & $textHash '@{}'
+            $values.Psm1SHA256 = & $textHash 'function Get-Thing {}'
+        }
+
+        It 'records every file in the module in ordinal order, and none of the package''s own' {
+            $null = & $scriptPath @values
+            $written = Get-Content -LiteralPath $values.Path -Raw | ConvertFrom-Json -AsHashtable
+            @($written.Files.Keys) | Should -BeExactly @('TestModule.psd1', 'TestModule.psm1', 'resource/A.txt', 'resource/b.txt')
+            $written.Files['resource/b.txt'] | Should -BeExactly (& $textHash 'b')
+        }
+
+        It 'gives the one hash over them that a dependency record gives for the installed module' {
+            $result = & $scriptPath @values
+            $installed = Join-Path -Path $folder -ChildPath 'saved/TestModule/1.2.0'
+            $null = New-Item -ItemType Directory -Path (Join-Path $installed 'resource') -Force
+            foreach($name in $result.Files.Keys){ [IO.File]::WriteAllText((Join-Path $installed $name), $contents[$name]) }
+            $recordScript = Join-Path -Path $projectRoot -ChildPath 'source/resource/scripts/Get-MFDependencyRecord.ps1'
+            (& $recordScript -ModuleBase $installed).Entries[0].ContentSHA256 | Should -Be $result.ContentSHA256
+        }
+
+        It 'stops when the package isn''t the one whose hashes it''s given' {
+            $values.PackageSHA256 = 'c1' * 32
+            $values.Psm1SHA256 = 'e1' * 32
+            { & $scriptPath @values } | Should -Throw -ExpectedMessage '*PackageSHA256 is*but TestModule.1.2.0-prev003.nupkg has*TestModule.psm1 in TestModule.1.2.0-prev003.nupkg has SHA256*'
+            Test-Path -LiteralPath $values.Path | Should -BeFalse
+        }
     }
 
     It 'leaves the change log''s hash empty when there''s no change log, as on Azure DevOps' {

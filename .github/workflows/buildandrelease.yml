@@ -89,6 +89,8 @@ jobs:
       changelog_sha256: ${{ steps.handover.outputs.changelog_sha256 }}
       psd1_sha256: ${{ steps.handover.outputs.psd1_sha256 }}
       psm1_sha256: ${{ steps.handover.outputs.psm1_sha256 }}
+      content_sha256: ${{ steps.handover.outputs.content_sha256 }}
+      identity_sha256: ${{ steps.handover.outputs.identity_sha256 }}
       psgallery: ${{ steps.psgallery.outputs.publish }}
       psgallery_workflow: ${{ steps.psgallery.outputs.workflow }}
 
@@ -630,16 +632,20 @@ jobs:
             psd1_sha256 = $packageHashes["$moduleName.psd1"]
             psm1_sha256 = $packageHashes["$moduleName.psm1"]
           }
-          $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
-          #release.json, the release's exact identity, beside the package. The release job checks it, and uploads it once the
-          #release exists, for the workflows after this one to read from this run
+          #release.json, the release's exact identity, beside the package, with the SHA-256 of every file in it. The release
+          #job checks it, and uploads it once the release exists, for the workflows after this one to read from this run
+          #bom.json first, the SBOM: what the module needs and what built it, for tools that read one. release.json names it
+          $sbom = ./source/resource/scripts/signing/New-MFReleaseSbom.ps1 -PackagePath $package.FullName -ModuleName $moduleName -Path (Join-Path -Path $handoverPath -ChildPath 'bom.json')
+          write-verbose "The SBOM lists $($sbom.Dependencies) dependencies, $($sbom.BuildTools) build tools and $($sbom.BinFiles) files under bin"
           $identitySplat = @{
             Path = Join-Path -Path $handoverPath -ChildPath 'release.json'
+            SbomPath = $sbom.Path
             ModuleName = $moduleName
             Version = $env:NEXT_VERSION
             Commit = $hashes.commit
             PackageName = $hashes.package_name
             PackageSHA256 = $hashes.package_sha256
+            PackagePath = $package.FullName
             Psd1SHA256 = $hashes.psd1_sha256
             Psm1SHA256 = $hashes.psm1_sha256
             ChangeLogSHA256 = $hashes.changelog_sha256
@@ -647,7 +653,10 @@ jobs:
             RunId = $env:GITHUB_RUN_ID
             RunAttempt = $env:GITHUB_RUN_ATTEMPT
           }
-          $null = ./source/resource/scripts/New-MFReleaseIdentity.ps1 @identitySplat
+          $identity = ./source/resource/scripts/signing/New-MFReleaseIdentity.ps1 @identitySplat
+          $hashes.content_sha256 = $identity.ContentSHA256
+          $hashes.identity_sha256 = (Get-FileHash -Path $identitySplat.Path -Algorithm SHA256).Hash.ToLower()
+          $hashes.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
           "HANDOVER_PATH=$handoverPath" >> $env:GITHUB_ENV
           $next = if($env:DRY_RUN -eq 'true'){ 'The test job tests it. This is a dry run, so the release job is skipped. The package is in this run''s artifacts, as release-package, for a day.' }else{ 'The test job checks it against this hash and tests it, and the release job checks it again before it tags, releases and publishes.' }
           "Handed over $($package.Name), SHA-256 ``$($hashes.package_sha256)``, built from $($hashes.commit). $next`n" >> $env:GITHUB_STEP_SUMMARY
@@ -723,7 +732,7 @@ jobs:
           "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           #Each one's content, against the record the build job wrote into the manifest. A module that isn't the one the
           #package was built with stops the run, such as a newer version in a range, or a file changed in its repository
-          $check = ./source/resource/scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+          $check = ./source/resource/scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
           foreach($warning in $check.Warnings){ write-warning $warning }
           if(!$check.Recorded){ return }
           $same = !$check.Problems
@@ -801,6 +810,7 @@ jobs:
           PACKAGE_NAME: ${{ needs.build.outputs.package_name }}
           PACKAGE_SHA256: ${{ needs.build.outputs.package_sha256 }}
           CHANGELOG_SHA256: ${{ needs.build.outputs.changelog_sha256 }}
+          IDENTITY_SHA256: ${{ needs.build.outputs.identity_sha256 }}
         run: |
           $VerbosePreference = 'Continue'
           $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
@@ -813,7 +823,18 @@ jobs:
           $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
           $changeLogHash = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
           if($changeLogHash -ne $env:CHANGELOG_SHA256){ throw "❌ The change log has SHA-256 $changeLogHash, but the build job handed over $($env:CHANGELOG_SHA256). Nothing was released" }
-          write-host "✅ $($env:PACKAGE_NAME) and the change log match what the build job handed over and the test job tested"
+          $identityPath = Join-Path -Path $handoverPath -ChildPath 'release.json'
+          $identityHash = if(Test-Path -LiteralPath $identityPath){ (Get-FileHash -LiteralPath $identityPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+          if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but the build job handed over $($env:IDENTITY_SHA256). Nothing was released" }
+          #release.json is the one that was handed over, so the hash it gives the SBOM is too
+          $sbom = (Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json).Sbom
+          if($sbom)
+          {
+            $sbomPath = Join-Path -Path $handoverPath -ChildPath 'bom.json'
+            $sbomHash = if(Test-Path -LiteralPath $sbomPath){ (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+            if($sbom.Name -cne 'bom.json' -or $sbomHash -ne $sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($sbom.SHA256) for $($sbom.Name). Nothing was released" }
+          }
+          write-host "✅ $($env:PACKAGE_NAME), release.json, the SBOM and the change log match what was handed over and tested"
           "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
           "CHANGELOG_PATH=$changeLogPath" >> $env:GITHUB_ENV
 
@@ -844,6 +865,7 @@ jobs:
           MODULE_NAME: ${{ needs.build.outputs.module_name }}
           PSD1_SHA256: ${{ needs.build.outputs.psd1_sha256 }}
           PSM1_SHA256: ${{ needs.build.outputs.psm1_sha256 }}
+          CONTENT_SHA256: ${{ needs.build.outputs.content_sha256 }}
         run: |
           $VerbosePreference = 'Continue'
           $ver = "v$($env:NEXT_VERSION)"
@@ -863,6 +885,8 @@ jobs:
           write-verbose 'Adding Module and Manifest SHAs to Release Notes for verification'
           $moduleName = $env:MODULE_NAME
           $markDownText = "$($markDownText)`n### 🔐 SHA256 Checksums`n$("$moduleName").psd1: $($env:PSD1_SHA256) `n$("$moduleName").psm1: $($env:PSM1_SHA256)"
+          #One hash over every file in the module, for all that the two above don't cover. release.json lists each file's
+          if($env:CONTENT_SHA256){ $markDownText = "$markDownText `nEvery file, as one hash: $($env:CONTENT_SHA256)" }
           # Flag prerelease tags (SemVer prerelease label, e.g. v1.3.0-prev009) so GitHub does not
           # badge them as "Latest"; stable releases are marked latest explicitly.
           #--verify-tag, as the tag step made it: a release never makes a tag of its own on another commit
@@ -875,6 +899,12 @@ jobs:
           if($LASTEXITCODE -ne 0){ throw "Unable to create release $ver" }
           gh release upload $ver $env:NUPKG_PATH
           if($LASTEXITCODE -ne 0){ throw "Unable to upload $($env:NUPKG_PATH) to release $ver" }
+          #release.json, so an installed copy can be checked for as long as the release is there, and the SBOM
+          foreach($name in 'release.json', 'bom.json')
+          {
+            gh release upload $ver (Join-Path -Path $env:RUNNER_TEMP -ChildPath "handover/$name")
+            if($LASTEXITCODE -ne 0){ throw "Unable to upload $name to release $ver" }
+          }
 
       - name: Publish to GitHub Packages #Publish module to GH Packages
         shell: pwsh

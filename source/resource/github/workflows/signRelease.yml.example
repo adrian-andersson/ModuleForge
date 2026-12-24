@@ -1,0 +1,606 @@
+# =============================================================================
+# OPTIONAL WORKFLOW: turn on with Add-MFProjectWorkflow -Name SignRelease
+# Sign Release: a signed copy of a release, for machines that only run signed code
+# =============================================================================
+#
+# Most projects don't need this. It's for one whose users run PowerShell under the AllSigned execution policy, or whose
+# organisation signs what it installs. Build and Release works the same with it or without it, and never needs Windows.
+#
+# WHAT IT DOES: takes the package a Build and Release run made, checks it's exactly what was released, signs the
+# scripts in a copy of it, tests that, and releases the copy beside the original.
+#
+# WHAT IT'S CALLED: a package feed holds one package for each version, so the signed copy takes the next one:
+#   v1.7.0            is signed as   v1.7.1+signed
+#   v1.7.0-prev003    is signed as   v1.7.0-prev004+signed
+# The code is the same. The next release you build carries on from there. As it takes the next version, only the newest
+# release can be signed. To sign after something newer is out, run Build and Release again, and sign that.
+#
+# TELLING THEM APART, without installing anything:
+#   Find-PSResource -Repository <feed> -Name <module> -Version '*' -Prerelease | Where-Object Tags -contains Signed
+# An installed one says what it's a copy of, and Get-AuthenticodeSignature says whether this machine trusts it:
+#   (Get-Module <module> -ListAvailable).PrivateData.ModuleForge.SignedFrom
+#
+# BEFORE ENABLING:
+#   1. Get a code signing certificate with its private key as a .pfx file, with the authorities above it. One from your
+#      organisation's own certificate authority works wherever that authority is trusted. A public one often can't be
+#      exported to a file at all, and signs from a vault: change the marked block in the sign job to what signs with it,
+#      and leave out the two secrets below
+#   2. Make these two secrets:
+#        SIGNING_CERTIFICATE             the .pfx file as base64: [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+#        SIGNING_CERTIFICATE_PASSWORD    its password
+#      Put them in an environment named signing, which only allows the branches you release from, and uncomment
+#      "environment: signing" in the sign job. Repository secrets work too, but then anyone who can push a branch
+#      can read the certificate, as a workflow on any branch can. Private repositories need a paid plan for environments
+#   3. Run Add-MFProjectWorkflow -Name SignRelease, which adds this file as signRelease.yml
+#   4. Try it with dry_run ticked: it does everything but release
+#
+# WHEN IT RUNS: Build and Release starts it for each stable release. Update-MFProject -AutoSignReleases All has it sign
+# prereleases too, and None leaves it to be run by hand. By hand, it signs the newest release, or the one tag names.
+#
+# WHAT IT TRUSTS: a run of Build and Release, in this repository, from a branch in limitReleasesToBranches, or the
+# default branch when that isn't set. So protect those branches: a signature vouches for what was merged to them.
+#
+# WHAT IT SIGNS: the manifest, the module, and the scripts the manifest loads. Nothing under resource/ or bin/.
+# =============================================================================
+
+name: Sign Release
+run-name: "Sign Release: ${{ inputs.tag || (inputs.run_id && format('the release from run {0}', inputs.run_id)) || 'the newest release' }}${{ inputs.dry_run && ' - DRY RUN' || '' }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The release to sign, such as v1.2.0. It has to be the newest. Leave empty for the newest'
+        required: false
+        default: ''
+        type: string
+      run_id:
+        description: 'Set by Build and Release: the run that made the release. Leave empty to find it from the tag'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Dry run. Check, sign and test, but do not tag, release or publish'
+        required: false
+        default: false
+        type: boolean
+
+#One at a time. Not in Build and Release's group, as GitHub cancels a run that's waiting when another joins it
+concurrency:
+  group: sign-release
+  cancel-in-progress: false
+
+# Four jobs, so the signing key, the module's code, and the token that can release never share a machine.
+#   check    finds the Build and Release run, checks where it came from, and checks its package every way it can against
+#            the release. Then it makes the copy with its new version. It can only read.
+#   sign     on Windows, signs the copy. It's the only job with the key, in one step. It installs nothing and runs none
+#            of the module's code.
+#   test     on Windows, with no key. It makes the copy again itself, from the package that was released, and checks
+#            the signed one is that and signatures, nothing else. Then it runs buildTest/ against it. It can only read.
+#   release  tags, releases and publishes it. It checks out nothing, so none of the repository's code runs there.
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read #Checkout, for the scripts, and the release, its tag and the branch it came from
+      actions: read #The Build and Release run and its artifacts
+    outputs:
+      module_name: ${{ steps.check.outputs.module_name }}
+      source_tag: ${{ steps.check.outputs.source_tag }}
+      source_run_id: ${{ steps.check.outputs.source_run_id }}
+      commit: ${{ steps.check.outputs.commit }}
+      version: ${{ steps.check.outputs.version }}
+      released_name: ${{ steps.check.outputs.released_name }}
+      released_sha256: ${{ steps.check.outputs.released_sha256 }}
+      package_name: ${{ steps.check.outputs.package_name }}
+      package_sha256: ${{ steps.check.outputs.package_sha256 }}
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the release #Where it came from, then the package itself, then its copy with the next version
+        id: check
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          TAG: ${{ inputs.tag }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          $VerbosePreference = 'Continue'
+          foreach($script in 'Get-MFSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/signing/$script")){ throw "❌ scripts/signing/$script is missing. Run Update-MFProjectTemplate" } }
+          $config = Import-Clixml ./moduleForgeConfig.xml
+          #Without limitReleasesToBranches, the default branch alone, as a signature says someone reviewed this
+          $allowed = @($config.limitReleasesToBranches | Where-Object { $_ })
+          if(!$allowed){ $allowed = @($env:DEFAULT_BRANCH) }
+          if($env:REF_TYPE -ne 'branch' -or !@($allowed | Where-Object { $env:BRANCH -clike $_ }).Count){ throw "❌ Sign Release can't run from the $($env:REF_TYPE) $($env:BRANCH). Run it from $($allowed -join ', ')" }
+
+          $runSplat = @{ AllowedBranch = $allowed; Destination = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'source' }
+          if($env:RUN_ID){ $runSplat.RunId = $env:RUN_ID }
+          if($env:TAG){ $runSplat.Tag = $env:TAG }
+          $run = ./scripts/signing/Get-MFSigningRun.ps1 @runSplat
+          $sourceSplat = @{
+            Folder = $run.PackageFolder
+            IdentityPath = $run.IdentityPath
+            ModuleName = $config.moduleName
+            RunId = $run.RunId
+            Commit = $run.Commit
+            Tag = $run.Tag
+            ExistingTag = $run.Tags
+            ReleaseNotes = $run.ReleaseNotes
+            AssetSHA256 = $run.AssetSHA256
+          }
+          $source = ./scripts/signing/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
+
+          $handover = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $null = New-Item -ItemType Directory -Path (Join-Path -Path $handover -ChildPath 'released') -Force
+          $released = Copy-Item -LiteralPath $source.PackagePath -Destination (Join-Path -Path $handover -ChildPath 'released') -PassThru
+          $copy = ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
+          $outputs = [ordered]@{
+            module_name = $config.moduleName
+            source_tag = $run.Tag
+            source_run_id = $run.RunId
+            commit = $run.Commit
+            version = $source.NextVersion
+            released_name = $released.Name
+            released_sha256 = $source.Identity.Package.SHA256
+            package_name = Split-Path -Path $copy.PackagePath -Leaf
+            package_sha256 = $copy.SHA256
+          }
+          $outputs.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
+          @(
+            "### ✅ $($run.Tag) is what was released"
+            ''
+            "Made by [Build and Release run $($run.RunId)]($($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($run.RunId)), from $($run.Commit) on $($run.Branch). Checked: $($source.Checked -join ', ')."
+            ''
+            "Its signed copy is **v$($source.NextVersion)+signed**."
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Hand over the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signing-source
+          path: ${{ runner.temp }}/handover
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  sign:
+    name: Sign
+    needs: check
+    runs-on: windows-latest #Only Windows can sign PowerShell scripts
+    permissions:
+      contents: read #Checkout, for the scripts
+    #An environment keeps the key to this job, and to the branches it allows. Make it, put the two secrets in it, then
+    #uncomment this
+    #environment: signing
+    outputs:
+      package_sha256: ${{ steps.record.outputs.package_sha256 }}
+      psd1_sha256: ${{ steps.record.outputs.psd1_sha256 }}
+      psm1_sha256: ${{ steps.record.outputs.psm1_sha256 }}
+      content_sha256: ${{ steps.record.outputs.content_sha256 }}
+      identity_sha256: ${{ steps.record.outputs.identity_sha256 }}
+      certificates_sha256: ${{ steps.record.outputs.certificates_sha256 }}
+      thumbprint: ${{ steps.record.outputs.thumbprint }}
+      subject: ${{ steps.record.outputs.subject }}
+    steps:
+
+      - name: Checkout repository #The scripts alone. Nothing is installed in this job
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signing-source
+          path: ${{ runner.temp }}/source
+
+      - name: Sign the package #Checks it's the one handed over, signs the scripts inside it, and packs it again
+        shell: pwsh
+        env:
+          #The certificate and its private key, a .pfx file as base64, and its password. Only this step is given them
+          SIGNING_CERTIFICATE: ${{ secrets.SIGNING_CERTIFICATE }}
+          SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.SIGNING_CERTIFICATE_PASSWORD }}
+          MODULE_NAME: ${{ needs.check.outputs.module_name }}
+          PACKAGE_NAME: ${{ needs.check.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.check.outputs.package_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $handover = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $null = New-Item -ItemType Directory -Path $handover -Force
+          $package = Copy-Item -LiteralPath (Join-Path -Path $env:RUNNER_TEMP -ChildPath "source/unsigned/$($env:PACKAGE_NAME)") -Destination $handover -PassThru
+          $certificatePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath "$([guid]::NewGuid().ToString('n')).pfx"
+          try{
+            # ==== What signs the files. To use a vault or a signing service instead, change only this block ==============
+            # It has to leave $signer. With Signer, it's anything that signs the files it's given, where they are, with a
+            # timestamp. So the key can stay in a vault, as here with AzureSignTool, and there's no .pfx or password at all:
+            #   $signer = @{
+            #     Signer = { param([string[]]$Path) azuresigntool sign -kvu $env:VAULT_URL -kvc $env:CERTIFICATE_NAME -kvm -tr http://timestamp.digicert.com $Path }
+            #     SignerCertificatePath = './scripts/signing-certificate.cer' #Its public certificate, as no other is accepted
+            #   }
+            if(!$env:SIGNING_CERTIFICATE -or !$env:SIGNING_CERTIFICATE_PASSWORD){ throw '❌ The SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD secret is missing or empty, so nothing was signed. This workflow''s header says how to make them' }
+            try{ [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:SIGNING_CERTIFICATE)) }catch{ throw '❌ The SIGNING_CERTIFICATE secret isn''t a .pfx file as base64. Nothing was signed' }
+            $signer = @{ CertificatePath = $certificatePath; CertificatePassword = ConvertTo-SecureString -String $env:SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force }
+            # ==== End of what signs the files ============================================================================
+            $signSplat = @{
+              PackagePath = $package.FullName
+              ModuleName = $env:MODULE_NAME
+              ExpectedSHA256 = $env:PACKAGE_SHA256
+              PublicCertificatePath = Join-Path -Path $handover -ChildPath 'signing-certificates.p7b'
+              #A signature only reads as Valid where its certificate is trusted. A hosted runner is thrown away after this job
+              TrustOnHostedRunner = $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
+            }
+            $signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat @signer
+          }finally{
+            Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+          }
+          $signed.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
+          $signed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'signed.json')
+
+      - name: Record the signed release #release.json and bom.json for the signed copy, in a step without the key
+        id: record
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ needs.check.outputs.module_name }}
+          VERSION: ${{ needs.check.outputs.version }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          PACKAGE_NAME: ${{ needs.check.outputs.package_name }}
+          SOURCE_TAG: ${{ needs.check.outputs.source_tag }}
+          SOURCE_RUN_ID: ${{ needs.check.outputs.source_run_id }}
+          RELEASED_SHA256: ${{ needs.check.outputs.released_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $signed = Get-Content -LiteralPath (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'signed.json') -Raw | ConvertFrom-Json
+          $handover = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $packagePath = Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME
+          $hashOf = @{}
+          foreach($file in $signed.Files){ $hashOf[$file.Name] = $file.SHA256 }
+          $sbom = ./scripts/signing/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json') -SignedFrom $env:SOURCE_TAG -UnsignedPackageSHA256 $env:RELEASED_SHA256
+          $identitySplat = @{
+            Path = Join-Path -Path $handover -ChildPath 'release.json'
+            SbomPath = $sbom.Path
+            ModuleName = $env:MODULE_NAME
+            Version = $env:VERSION
+            Commit = $env:COMMIT
+            PackageName = $env:PACKAGE_NAME
+            PackageSHA256 = $signed.SHA256
+            PackagePath = $packagePath
+            Psd1SHA256 = $hashOf["$($env:MODULE_NAME).psd1"]
+            Psm1SHA256 = $hashOf["$($env:MODULE_NAME).psm1"]
+            Repository = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)"
+            RunId = $env:GITHUB_RUN_ID
+            RunAttempt = $env:GITHUB_RUN_ATTEMPT
+            Signed = $true
+            SigningThumbprint = $signed.Thumbprint
+            SignedFrom = $env:SOURCE_TAG
+            SignedFromRunId = $env:SOURCE_RUN_ID
+            UnsignedPackageSHA256 = $env:RELEASED_SHA256
+          }
+          $identity = ./scripts/signing/New-MFReleaseIdentity.ps1 @identitySplat
+          $outputs = [ordered]@{
+            package_sha256 = $signed.SHA256
+            psd1_sha256 = $identity.Psd1SHA256
+            psm1_sha256 = $identity.Psm1SHA256
+            content_sha256 = $identity.ContentSHA256
+            identity_sha256 = (Get-FileHash -LiteralPath $identitySplat.Path -Algorithm SHA256).Hash.ToLower()
+            certificates_sha256 = (Get-FileHash -LiteralPath (Join-Path -Path $handover -ChildPath 'signing-certificates.p7b') -Algorithm SHA256).Hash.ToLower()
+            thumbprint = $signed.Thumbprint
+            subject = $signed.Subject -replace '[\r\n]', ' '
+          }
+          $outputs.GetEnumerator() | ForEach-Object { write-verbose "$($_.Key): $($_.Value)"; "$($_.Key)=$($_.Value)" >> $env:GITHUB_OUTPUT }
+          @(
+            '### ✍️ Signed'
+            ''
+            "$(@($signed.Files).Count) files in $($env:PACKAGE_NAME), by $($signed.Subject), whose certificate expires on $(([DateTime]$signed.NotAfter).ToString('yyyy-MM-dd')). Timestamped by $($signed.TimestampedBy)."
+            ''
+            foreach($file in $signed.Files){ "- $($file.Name)" }
+            ''
+            if($signed.LeftUnsigned)
+            {
+              "Left unsigned, as nothing loads them with the module: $($signed.LeftUnsigned -join ', '). ``Install-PSResource -AuthenticodeCheck`` refuses a module that has any unsigned script."
+              ''
+            }
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the signed package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+          if-no-files-found: error
+          overwrite: true
+
+  test:
+    name: Test
+    needs: [check, sign]
+    runs-on: windows-latest #Only Windows can check these signatures
+    permissions:
+      contents: read #Checkout, for buildTest/, the scripts and BuildDependencies.psd1
+      packages: read #Dependencies from GitHub Packages, if BuildDependencies.psd1 names any
+    outputs:
+      clm_check: ${{ steps.clm.outputs.summary }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+
+      - name: Checkout what was released #For buildTest/ and the dependencies, as they were when it was built
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false #The tests run repository code, so keep the token off disk
+
+      - name: Checkout the signing scripts #The same ones the other jobs used
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: signing
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Download the package that was released
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signing-source
+          path: ${{ runner.temp }}/source
+
+      - name: Download the signed package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+
+      - name: Check the signed package #It's what was released, with its new version and valid signatures, and nothing else
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ needs.check.outputs.module_name }}
+          SOURCE_TAG: ${{ needs.check.outputs.source_tag }}
+          RELEASED_NAME: ${{ needs.check.outputs.released_name }}
+          RELEASED_SHA256: ${{ needs.check.outputs.released_sha256 }}
+          PACKAGE_NAME: ${{ needs.check.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.sign.outputs.package_sha256 }}
+          CERTIFICATES_SHA256: ${{ needs.sign.outputs.certificates_sha256 }}
+          THUMBPRINT: ${{ needs.sign.outputs.thumbprint }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $releasedPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath "source/released/$($env:RELEASED_NAME)"
+          $signedPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath "handover/$($env:PACKAGE_NAME)"
+          $certificatesPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/signing-certificates.p7b'
+          foreach($file in @{ Path = $releasedPath; SHA256 = $env:RELEASED_SHA256 }, @{ Path = $signedPath; SHA256 = $env:PACKAGE_SHA256 }, @{ Path = $certificatesPath; SHA256 = $env:CERTIFICATES_SHA256 })
+          {
+            $actual = (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256).Hash.ToLower()
+            if($actual -ne $file.SHA256){ throw "❌ $(Split-Path -Path $file.Path -Leaf) has SHA-256 $actual, but $($file.SHA256) was handed over. Nothing was released" }
+          }
+          #Made again here, so what the signed one is compared with never touched the machine that had the key
+          $copy = ./signing/scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'again')
+          if($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
+          {
+            ./signing/scripts/signing/Add-MFSigningTrust.ps1 -Path $certificatesPath -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
+          }
+          $check = ./signing/scripts/signing/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
+          $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
+          "NUPKG_PATH=$signedPath" >> $env:GITHUB_ENV
+          "UNSIGNED_PATH=$($copy.PackagePath)" >> $env:GITHUB_ENV
+          @(
+            "### ✅ The signed package is $($env:SOURCE_TAG), with its new version and valid signatures"
+            ''
+            "Under the AllSigned execution policy: $($check.Import)."
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Install the build tools and dependencies #As Build and Release's test job does, and checked against the package's record
+        shell: pwsh
+        run: |
+          $VerbosePreference = 'Continue'
+          $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+          $tools|Format-Table
+          "PESTER_VERSION=$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
+          $check = ./scripts/release-checks/Test-MFDependencyRecord.ps1 -PackagePath $env:NUPKG_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+          foreach($warning in $check.Warnings){ write-warning $warning }
+          if($check.Recorded -and $check.Problems){ throw "❌ What was saved here isn't what $($env:VERSION) was built with. Nothing was released:`n$($check.Problems -join "`n")" }
+
+      - name: CLMCheck #Whether signing is enough for it to pass Constrained Language Mode, from the same files before and after
+        id: clm
+        continue-on-error: true #A Fail is only reported, and this never stops a release
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ needs.check.outputs.module_name }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $result = ./signing/scripts/signing/Test-MFSignedLanguageMode.ps1 -PackagePath $env:NUPKG_PATH -UnsignedPackagePath $env:UNSIGNED_PATH -ModuleName $env:MODULE_NAME
+          $lines = @(
+            "### 🔒 CLMCheck: $($result.Summary)"
+            ''
+            if($result.Checked)
+            {
+              '| File | Findings, unsigned | Findings, signed |'
+              '| --- | --- | --- |'
+              foreach($file in $result.Files){ "| ``$($file.Name)`` | $($file.Unsigned) | $($file.Signed) |" }
+              ''
+              if($result.Findings)
+              {
+                'What''s left once it''s signed:'
+                ''
+                foreach($finding in $result.Findings){ "- ``$($finding.Name)``, line $($finding.Line): $($finding.Message)" }
+                ''
+              }
+              'Constrained Language Mode is what machines locked down with App Control or AppLocker run. This is for ones whose policy trusts the certificate. It reads the code without running it, so it''s an idea, not proof, and never stops a release.'
+              ''
+            }
+          )
+          write-host "CLMCheck: $($result.Summary)"
+          "summary=$($result.Summary)" >> $env:GITHUB_OUTPUT
+          $lines -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Build test #Installs the signed package as a user would, then runs buildTest/ against it
+        shell: pwsh
+        run: |
+          $VerbosePreference = 'Continue'
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+          $repositoryPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'LocalRepository'
+          $null = New-Item -ItemType Directory -Path $repositoryPath -Force
+          Copy-Item -LiteralPath $env:NUPKG_PATH -Destination $repositoryPath
+          if(Get-PSResourceRepository -Name LocalTestRepository -ErrorAction SilentlyContinue){ Unregister-PSResourceRepository -Name LocalTestRepository }
+          Register-PSResourceRepository -Name LocalTestRepository -Uri $repositoryPath -Trusted
+          $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+          $summary = "$($result.Passed) passed, $($result.Failed) failed, $($result.Skipped) skipped. $($result.Note)"
+          "### $(if($result.Result -in 'Passed', 'Skipped'){ '✅' }else{ '❌' }) Build test, against the signed package: $($result.Result)`n`n$summary`n" >> $env:GITHUB_STEP_SUMMARY
+          if($result.Result -notin 'Passed', 'Skipped'){ throw "❌ Build test against the signed $($env:VERSION): $summary Nothing was released`n$($result.FailedTests -join "`n")" }
+
+  release:
+    name: Release
+    needs: [check, sign, test]
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write #Creating the tag and the GitHub release
+      packages: write #Publishing to GitHub Packages
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE_TAG: ${{ needs.check.outputs.source_tag }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+      GH_REPO: ${{ github.repository }} #There's no checkout, so gh is told which repository this is
+    steps:
+
+      - name: Download the signed package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+
+      - name: Check the package #Against the hashes the sign job gave, so what's released is what was tested
+        shell: pwsh
+        env:
+          PACKAGE_NAME: ${{ needs.check.outputs.package_name }}
+          PACKAGE_SHA256: ${{ needs.sign.outputs.package_sha256 }}
+          IDENTITY_SHA256: ${{ needs.sign.outputs.identity_sha256 }}
+          CERTIFICATES_SHA256: ${{ needs.sign.outputs.certificates_sha256 }}
+        run: |
+          $handover = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $identityPath = Join-Path -Path $handover -ChildPath 'release.json'
+          $expected = [ordered]@{ $env:PACKAGE_NAME = $env:PACKAGE_SHA256; 'release.json' = $env:IDENTITY_SHA256; 'signing-certificates.p7b' = $env:CERTIFICATES_SHA256 }
+          foreach($name in @($expected.Keys))
+          {
+            $actual = (Get-FileHash -LiteralPath (Join-Path -Path $handover -ChildPath $name) -Algorithm SHA256).Hash.ToLower()
+            if($actual -ne $expected[$name]){ throw "❌ $name has SHA-256 $actual, but the sign job handed over $($expected[$name]). Nothing was released" }
+          }
+          #release.json is the one handed over, so the hash it gives the SBOM is too
+          $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
+          $sbomHash = (Get-FileHash -LiteralPath (Join-Path -Path $handover -ChildPath 'bom.json') -Algorithm SHA256).Hash.ToLower()
+          if($sbomHash -ne $identity.Sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($identity.Sbom.SHA256). Nothing was released" }
+          if($identity.Tag -cne "v$($env:VERSION)+signed"){ throw "❌ release.json is for $($identity.Tag), not v$($env:VERSION)+signed. Nothing was released" }
+          write-host "✅ $($env:PACKAGE_NAME), release.json, the SBOM and the public certificates are what was signed and tested"
+          "NUPKG_PATH=$(Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME)" >> $env:GITHUB_ENV
+
+      - name: Create new tag #On the commit that was built, unless something newer was released while this ran
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v$($env:VERSION)+signed"
+          $tags = @(gh api --paginate "repos/$($env:GH_REPO)/tags?per_page=100" --jq '.[] | "\(.name) \(.commit.sha)"')
+          if($LASTEXITCODE -ne 0){ throw '❌ GitHub didn''t give this repository''s tags. Nothing was released' }
+          $existing = $tags | Where-Object { ($_ -split ' ')[0] -ceq $tag }
+          if($existing)
+          {
+            #A rerun, after an earlier attempt tagged it
+            if(($existing -split ' ')[1] -ne $env:COMMIT){ throw "❌ Tag $tag already exists, on another commit" }
+            write-warning "Tag $tag is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
+            return
+          }
+          $source = [semver]$env:SOURCE_TAG.TrimStart('v')
+          #Only whole versions count, as in Build and Release: PowerShell would read a v2 tag as 2.0.0
+          $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+          $newer = @($tags | ForEach-Object { ($_ -split ' ')[0] } | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '') -gt $source })
+          if($newer){ throw "❌ $($newer -join ', ') was released while this ran, and only the newest release can be signed. Nothing was released. Sign that one" }
+          gh api "repos/$($env:GH_REPO)/git/refs" -f "ref=refs/tags/$tag" -f "sha=$($env:COMMIT)" --silent
+          if($LASTEXITCODE -ne 0){ throw "Unable to create tag $tag" }
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODULE_NAME: ${{ needs.check.outputs.module_name }}
+          SOURCE_RUN_ID: ${{ needs.check.outputs.source_run_id }}
+          PSD1_SHA256: ${{ needs.sign.outputs.psd1_sha256 }}
+          PSM1_SHA256: ${{ needs.sign.outputs.psm1_sha256 }}
+          CONTENT_SHA256: ${{ needs.sign.outputs.content_sha256 }}
+          THUMBPRINT: ${{ needs.sign.outputs.thumbprint }}
+          SUBJECT: ${{ needs.sign.outputs.subject }}
+          CLM_CHECK: ${{ needs.test.outputs.clm_check }}
+        run: |
+          $tag = "v$($env:VERSION)+signed"
+          $files = @((Split-Path -Path $env:NUPKG_PATH -Leaf), 'release.json', 'bom.json', 'signing-certificates.p7b' | ForEach-Object { Join-Path -Path $env:RUNNER_TEMP -ChildPath "handover/$_" })
+          $found = gh release view $tag --json isDraft,assets 2>$null
+          if($LASTEXITCODE -eq 0)
+          {
+            #A rerun, after an earlier attempt. It only counts as released if every file is there, and is the one this run has
+            $existing = $found | ConvertFrom-Json
+            $wrong = @(foreach($file in $files)
+            {
+              $name = Split-Path -Path $file -Leaf
+              $asset = $existing.assets | Where-Object name -CEQ $name
+              if(!$asset){ "$name is missing" }elseif($asset.digest -and $asset.digest -ne "sha256:$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)"){ "$name isn't the one this run signed" }
+            })
+            if(!$existing.isDraft -and !$wrong)
+            {
+              write-warning "Release $tag already exists, with every file, so it is left as it is"
+              return
+            }
+            if(!$existing.isDraft){ throw "❌ Release $tag already exists, but $($wrong -join ', and '). Delete that release, keeping its tag, then rerun this job" }
+            write-warning "Release $tag is a draft an earlier attempt never published, so it is made again"
+            gh release delete $tag --yes
+            if($LASTEXITCODE -ne 0){ throw "Unable to delete the draft release $tag" }
+          }
+          $repository = "$($env:GITHUB_SERVER_URL)/$($env:GH_REPO)"
+          $notes = @(
+            "# Signed copy of $($env:SOURCE_TAG)"
+            "The same code as [$($env:SOURCE_TAG)]($repository/releases/tag/$($env:SOURCE_TAG)), signed, with the next version. What changed in it is in that release's notes."
+            ''
+            "- Signed by ``$($env:SUBJECT)``, whose certificate has the SHA-256 thumbprint ``$($env:THUMBPRINT)``. ``signing-certificates.p7b`` holds the public certificates"
+            "- Built from $($env:COMMIT), by [Build and Release run $($env:SOURCE_RUN_ID)]($repository/actions/runs/$($env:SOURCE_RUN_ID))"
+            "- Signed by [Sign Release run $($env:GITHUB_RUN_ID)]($repository/actions/runs/$($env:GITHUB_RUN_ID))"
+            if($env:CLM_CHECK){ "- CLMCheck: $($env:CLM_CHECK)" }
+            ''
+            '### 🔐 SHA256 Checksums'
+            "$($env:MODULE_NAME).psd1: $($env:PSD1_SHA256) "
+            "$($env:MODULE_NAME).psm1: $($env:PSM1_SHA256) "
+            "Every file, as one hash: $($env:CONTENT_SHA256)"
+          ) -join "`n"
+          #Not marked latest: that stays with the release whose notes say what changed
+          $kind = if($env:VERSION -like '*-*'){ '--prerelease' }else{ '--latest=false' }
+          $title = "$(if($env:VERSION -like '*-*'){ 'Prerelease' }else{ 'Release' }) v$($env:VERSION), signed copy of $($env:SOURCE_TAG)"
+          #With its files, gh makes it as a draft and publishes it once they're all there, so nobody sees half a release
+          gh release create $tag @files --verify-tag --title $title --notes $notes $kind
+          if($LASTEXITCODE -ne 0){ throw "Unable to create release $tag with its files, so it wasn't published. Rerun this job" }
+
+      - name: Publish to GitHub Packages
+        shell: pwsh
+        env:
+          REPO_OWNER: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          #A rerun keeps the package an earlier attempt published
+          dotnet nuget push $env:NUPKG_PATH -k $env:GITHUB_TOKEN -s "https://nuget.pkg.github.com/$($env:REPO_OWNER)/index.json" --skip-duplicate
+          if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
+          "### 🚀 Released v$($env:VERSION)+signed`nThe signed copy of $($env:SOURCE_TAG), released on GitHub and published to GitHub Packages as $($env:VERSION), beside it.`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload the release identity
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-identity
+          path: ${{ runner.temp }}/handover/release.json
+          if-no-files-found: error
+          overwrite: true

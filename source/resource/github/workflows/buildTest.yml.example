@@ -238,14 +238,14 @@ jobs:
           # release.json: the newest, prereleases included
           $identityPath = $null
           if($env:RUN_ID){
-            $identityPath = if(Test-Path -LiteralPath ./scripts/Get-MFReleaseIdentity.ps1){
-              ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+            $identityPath = if(Test-Path -LiteralPath ./scripts/release-checks/Get-MFReleaseIdentity.ps1){
+              ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
             }else{
-              Write-Warning 'scripts/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
+              Write-Warning 'scripts/release-checks/Get-MFReleaseIdentity.ps1 is missing. Run Update-MFProjectTemplate'
             }
             if(-not $identityPath){ Write-Warning "No release.json from Build and Release run $($env:RUN_ID), so this tests the newest $moduleName" }
           }
-          $identity = if($identityPath){ (./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem).Identity }
+          $identity = if($identityPath){ (./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -FailOnProblem).Identity }
           $findSplat = @{ Repository = 'myGHPackages'; Name = $moduleName; Credential = $credential; Prerelease = $true; ErrorAction = 'SilentlyContinue' }
           if($identity){ $findSplat.Version = $identity.Version }
 
@@ -271,7 +271,7 @@ jobs:
           Write-Verbose "Installed at: $($moduleFound.ModuleBase)"
           if($identity){
             # The module installed is the release as it was released, checked before any of its code runs
-            $check = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase $moduleFound.ModuleBase -FailOnProblem
+            $check = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $identity.Tag -ModuleBase $moduleFound.ModuleBase -FailOnProblem
             Write-Host "✅ $moduleName $moduleVersion matches its release.json from run $($env:RUN_ID): checked $($check.Checked -join ', ')"
           }
 
@@ -406,10 +406,18 @@ jobs:
             'X-GitHub-Api-Version' = '2022-11-28'
           }
           $api = "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY"
-          try{
-            $release = Invoke-RestMethod -Uri "$api/releases/tags/v$moduleVersion" -Headers $headers
-          }catch{
-            Write-Warning "No release for v$moduleVersion, so there are no notes to update: $($_.Exception.Message)"
+          # A signed copy's tag is its version, then +signed
+          $release = $null
+          foreach($tag in "v$moduleVersion", "v$moduleVersion%2Bsigned"){
+            try{
+              $release = Invoke-RestMethod -Uri "$api/releases/tags/$tag" -Headers $headers
+              break
+            }catch{
+              $reason = $_.Exception.Message
+            }
+          }
+          if(-not $release){
+            Write-Warning "No release for v$moduleVersion, so there are no notes to update: $reason"
             return
           }
 

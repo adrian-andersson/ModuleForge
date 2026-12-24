@@ -24,7 +24,7 @@ BeforeAll{
         @{
             Root = $Root; OnOutput = {}
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
-            NewResult = { param($Step, $Status, $Summary, $Detail) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail } }
+            NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
     }
     $check = { param($Name, $Findings) [PSCustomObject]@{ Name = $Name; Status = $(if($Findings){ 'Findings' }else{ 'Clean' }); Findings = $Findings; Where = @() } }

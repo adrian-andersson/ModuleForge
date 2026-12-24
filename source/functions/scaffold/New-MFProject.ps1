@@ -11,11 +11,11 @@ function New-MFProject
             
         ------------
         .EXAMPLE
-            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -DefaultCommandPrefix "MyMod" -PrivateData @{}
+            New-MFProject -ModuleName "MyModule" -Description "A module for automating tasks" -ModuleAuthors "John Doe" -CompanyName "MyCompany" -ModuleTags "automation", "tasks" -ProjectUri "https://github.com/username/repo" -IconUri "https://example.com/icon.png" -LicenseUri "https://example.com/license" -RequiredModules @("Module1", "Module2") -ExternalModuleDependencies @("Dependency1", "Dependency2") -PrivateData @{}
 
             #### DESCRIPTION
             This example demonstrates how to use the 'new-mfProject' function to create a scaffold for a new PowerShell module named "MyModule". 
-            It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+            It includes a description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
             #### OUTPUT
             The function will create the directory structure and essential files for the new module "MyModule" in the current working directory. 
@@ -46,7 +46,10 @@ function New-MFProject
 
         .NOTES
             Author: Adrian Andersson
-            
+
+            -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+            It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
+            prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -148,6 +151,12 @@ function New-MFProject
         #PSGallery can only be unlisted, not deleted
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo = $false,
+        #Which releases Build and Release has signed once they're out, by starting Sign Release: Stable, the default, All to
+        #sign prereleases too, or None to only sign by hand. It does nothing until the project has that workflow, from
+        #Add-MFProjectWorkflow -Name SignRelease, and most projects never need it
+        [Parameter()]
+        [ValidateSet('Stable','All','None')]
+        [string]$AutoSignReleases = 'Stable',
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges, as a rocket reply under the
         #Release Handover's comment does. Off by default: Azure DevOps doesn't record who added a tag, or when, so the
         #release is put down to whoever completed the pull request, who vouches for a tag someone else may have added
@@ -163,6 +172,11 @@ function New-MFProject
         [Parameter()]
         [ValidateSet('Functions','Public')]
         [string]$PreferredPublicFolder = 'Public',
+        #A few letters that start each function's noun, such as ABC for Get-ABCThing, so the module's commands don't clash with
+        #another's. New-MFFunction writes it into each new function's name. None by default
+        [Parameter()]
+        [ValidatePattern('^[A-Za-z][A-Za-z0-9]{0,9}$', ErrorMessage = "'{0}' can't be a function prefix. Use up to 10 letters and digits, starting with a letter, such as ABC")]
+        [string]$FunctionPrefix,
         #Who are the primary module authors. Can be updated later with Update-MFProject
         [Parameter()]
         [string[]]$ModuleAuthors,
@@ -194,7 +208,7 @@ function New-MFProject
         [Parameter()]
         [String[]]$ExternalModuleDependencies,
         #Default command prefix applied to all exported function names in the module manifest
-        [Parameter()]
+        [Parameter(DontShow)]
         [String]$DefaultCommandPrefix,
         #Additional private data to include in the module manifest PrivateData section. Must be a hashtable - it is forwarded directly to New-ModuleManifest, which requires a hashtable
         [Parameter()]
@@ -225,6 +239,8 @@ function New-MFProject
             $ModulePath = $ModulePath.Substring(0,$($ModulePath.Length-1))
             Write-Verbose "New path = $ModulePath"
         }
+
+        if($FunctionPrefix -and $DefaultCommandPrefix){ throw 'Unable to use FunctionPrefix with DefaultCommandPrefix, as callers would get both, as in Get-ABCABCThing. FunctionPrefix is written into each name, and DefaultCommandPrefix is added when the module is imported' }
 
         $configPath = join-path -path $ModulePath -childpath $configFile
 
@@ -312,9 +328,11 @@ function New-MFProject
             limitReleasesToBranches = $releaseBranches
             publishStableToPSGallery = $PublishStableToPSGallery
             allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
+            autoSignReleases = $AutoSignReleases
             allowAZDTagRelease = $AllowAZDTagRelease
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
+            functionPrefix = $FunctionPrefix
             moduleAuthors = [array]$moduleAuthors
             companyName = $companyName
             tags = [array]$moduleTags

@@ -11,11 +11,11 @@ function Update-MFProject
             
         ------------
         .EXAMPLE
-            Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -DefaultCommandPrefix "UpdMod" -PrivateData @{}
+            Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module" -ModuleAuthors "Jane Doe" -CompanyName "UpdatedCompany" -ModuleTags "updated", "module" -ProjectUri "https://github.com/username/updated-repo" -IconUri "https://example.com/updated-icon.png" -LicenseUri "https://example.com/updated-license" -RequiredModules @("UpdatedModule1", "UpdatedModule2") -ExternalModuleDependencies @("UpdatedDependency1", "UpdatedDependency2") -PrivateData @{}
 
             #### DESCRIPTION
             This example demonstrates how to use the `Update-MFProject` function to update multiple parameters of an existing module project. 
-            It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, default command prefix, and private data.
+            It updates the module name, description, authors, company name, tags, project URI, icon URI, license URI, required modules, external module dependencies, and private data.
 
             #### OUTPUT
             The function will update the specified parameters in the module project configuration file.
@@ -53,6 +53,16 @@ function Update-MFProject
             The function will update limitReleasesToBranches in the module project configuration file.
 
         .EXAMPLE
+            Update-MFProject -Clear RequiredModules, IconUri
+
+            #### DESCRIPTION
+            Empties both settings, as they are in a project that never set them, so moduleForgeConfig.xml needn't be edited
+            by hand. The other settings stay as they are.
+
+            #### OUTPUT
+            The function will empty requiredModules and iconUri in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -ModuleName "UpdatedModule" -Description "An updated description for the module"
 
             #### DESCRIPTION
@@ -64,6 +74,10 @@ function Update-MFProject
             
         .NOTES
             Author: Adrian Andersson
+
+            -DefaultCommandPrefix is a legacy setting, kept for the projects that use it and no longer offered by tab completion.
+            It adds a prefix when the module is imported, so the names in the source aren't the ones callers use. Write the
+            prefix into each function's name instead, such as Get-ABCThing, which -FunctionPrefix does for new ones.
     #>
 
     [CmdletBinding(SupportsShouldProcess)]
@@ -147,6 +161,10 @@ function Update-MFProject
         #Whether that can happen from a private repository too. See New-MFProject
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo,
+        #Which releases are signed once they're out, where the project has Sign Release. See New-MFProject
+        [Parameter()]
+        [ValidateSet('Stable','All','None')]
+        [string]$AutoSignReleases,
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges. See New-MFProject
         [Parameter()]
         [bool]$AllowAZDTagRelease,
@@ -154,6 +172,11 @@ function Update-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
         [string]$PreferredTestFileLocation,
+        #A few letters that start each function's noun, such as ABC for Get-ABCThing, which New-MFFunction writes into each new
+        #function's name. The functions already there keep their names. -Clear FunctionPrefix for none. See New-MFProject
+        [Parameter()]
+        [ValidatePattern('^[A-Za-z][A-Za-z0-9]{0,9}$', ErrorMessage = "'{0}' can't be a function prefix. Use up to 10 letters and digits, starting with a letter, such as ABC")]
+        [string]$FunctionPrefix,
         #The folder New-MFFunction puts exported functions in: Functions or Public. The build reads both. See New-MFProject
         [Parameter()]
         [ValidateSet('Functions','Public')]
@@ -188,11 +211,16 @@ function Update-MFProject
         [Parameter()]
         [String[]]$ExternalModuleDependencies,
         #If you are specifying a Default Command Prefix via your manifest, this will update that prefix
-        [Parameter()]
+        [Parameter(DontShow)]
         [String]$DefaultCommandPrefix,
         #If you have any additional Private Data you want to add to your module manifest, add it here. Must be a hashtable - it is forwarded directly to New-ModuleManifest, which requires a hashtable
         [Parameter()]
         [hashtable]$PrivateData,
+        #Settings to empty, as in a project that never set them, such as RequiredModules. The settings that are always on, off
+        #or a number aren't here: give those their value instead
+        [Parameter()]
+        [ValidateSet('CompanyName','ModuleTags','ProjectUri','IconUri','LicenseUri','RequiredModules','ExternalModuleDependencies','FunctionPrefix','DefaultCommandPrefix','PrivateData','ChangeLogTypes','LimitReleasesToBranches','PesterAdditionalRunners','ProjectRulesMustPass')]
+        [string[]]$Clear,
         #Root path of the module. Uses the current working directory by default
         [Parameter()]
         [Alias('path')]
@@ -227,6 +255,10 @@ function Update-MFProject
         }
 
         $config = Read-MFProjectConfig -Path $configPath -ErrorAction Stop
+
+        #Set and cleared in one go is a mistake, and which was meant isn't clear
+        $both = @($Clear | Where-Object { $_ -and $PSBoundParameters.ContainsKey($_) })
+        if($both){ throw "Unable to both set and clear $($both -join ', '). Give a value, or -Clear, not both" }
         
 
     }
@@ -258,7 +290,7 @@ function Update-MFProject
             $config|Add-Member -NotePropertyName 'testDependencies' -NotePropertyValue $TestDependencies -Force
         }
 
-        #The test runners, coverage targets and findings that fail a check. ContainsKey, as $false, 0 and @() are values too. Configs made before these
+        #The test runners, coverage targets, findings that fail a check, and function prefix. ContainsKey, as $false, 0 and @() are values too. Configs made before these
         #settings existed don't have the properties yet
         $checkSettings = [ordered]@{
             PesterCoverageRunner = 'pesterCoverageRunner'
@@ -272,6 +304,7 @@ function Update-MFProject
             NoFilesWithZeroCoverage = 'noFilesWithZeroCoverage'
             LintMustPass = 'lintMustPass'
             ProjectRulesMustPass = 'projectRulesMustPass'
+            FunctionPrefix = 'functionPrefix'
         }
         #ValidateSet takes any case, but the workflows match the runner names exactly, so store the template's spelling
         $runnerName = { param($name) foreach($known in 'Linux','Windows','macOS','None'){ if($known -eq $name){ return $known } } }
@@ -353,6 +386,13 @@ function Update-MFProject
             write-verbose "Updating Module allowPSGalleryPublishForPrivateRepo from: $($config.allowPSGalleryPublishForPrivateRepo) -> $($AllowPSGalleryPublishForPrivateRepo)"
             #Configs made before this setting existed don't have the property yet
             $config|Add-Member -NotePropertyName 'allowPSGalleryPublishForPrivateRepo' -NotePropertyValue $AllowPSGalleryPublishForPrivateRepo -Force
+        }
+
+        if($AutoSignReleases)
+        {
+            write-verbose "Updating Module autoSignReleases from: $($config.autoSignReleases) -> $($AutoSignReleases)"
+            #Configs made before this setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName 'autoSignReleases' -NotePropertyValue $AutoSignReleases -Force
         }
 
         #Checked by whether it was passed, as $false is a value to set, not a missing one
@@ -462,6 +502,14 @@ function Update-MFProject
         {
             write-verbose "Updating Module PrivateData from: $($config.PrivateData|convertTo-json -depth 4)`n`n`t ->`n $($PrivateData|convertTo-json -depth 4)"
             $config.PrivateData = $PrivateData
+        }
+
+        if($Clear){ Clear-MFProjectSetting -Config $config -Setting $Clear }
+
+        #Checked only when one of the two is given, so a project that has both already can still change its other settings
+        if(($FunctionPrefix -or $DefaultCommandPrefix) -and $config.functionPrefix -and $config.DefaultCommandPrefix)
+        {
+            throw 'Unable to use FunctionPrefix with DefaultCommandPrefix, as callers would get both, as in Get-ABCABCThing. FunctionPrefix is written into each name, and DefaultCommandPrefix is added when the module is imported. -Clear empties the other one'
         }
 
         write-verbose "Exporting config to: $configPath"

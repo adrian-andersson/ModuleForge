@@ -11,8 +11,12 @@ function Update-MFProjectTemplate
               Customised   kept as it is, as it's yours. With -WriteNew, this ModuleForge's template is written beside
                            it as a .new file, such as buildandrelease.yml.new, to compare and bring across what you
                            need. Then delete the .new file
-              Leftover     a .example file from an earlier ModuleForge, left alone with a warning saying whether to
-                           delete it, or turn its workflow on with Add-MFProjectWorkflow
+              Moved        a script that's now in another folder under scripts/, moved there and brought up to date. One
+                           with your changes is moved as it is
+              Leftover     a file from an earlier ModuleForge. A script nothing calls any more is deleted if it's unchanged.
+                           Anything else is left alone, with a warning saying what to do. That includes a script that one of
+                           your changed workflows, or a script of your own, still uses at its old path, so it keeps working
+              Merge        a .new file -WriteNew wrote, left alone until you've brought across what you need and deleted it
               Current and NotEnabled files are left alone. Add-MFProjectWorkflow turns on an optional workflow.
 
             In CONVENTIONS.md, only the block of project facts between ModuleForge's markers is updated, so it matches the
@@ -123,8 +127,20 @@ function Update-MFProjectTemplate
                     }
                 }
                 'Leftover' {
-                    #Deleting a file is the project's choice, as it may hold changes, so only say what to do
-                    Write-Warning "$($template.Path) is left from an earlier ModuleForge. $($template.Note)"
+                    if($template.Removable)
+                    {
+                        if($PSCmdlet.ShouldProcess($template.Path, 'Delete, as it''s unchanged and nothing calls it any more'))
+                        {
+                            Remove-Item -LiteralPath $template.FullPath
+                            $action = 'Deleted'
+                        }
+                    }else{
+                        #Deleting any other file is the project's choice, as it may hold changes, so only say what to do
+                        Write-Warning "$($template.Path) is left from an earlier ModuleForge. $($template.Note)"
+                    }
+                }
+                'Moved' {
+                    if($PSCmdlet.ShouldProcess($template.Path, "Move to $($template.MovedTo)")){ $action = Move-MFProjectScript -Template $template }
                 }
                 default {
                     write-verbose "$($template.Path) is $($template.Status), so it's left as it is"

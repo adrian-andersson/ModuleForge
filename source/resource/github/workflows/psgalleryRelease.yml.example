@@ -92,13 +92,14 @@ jobs:
           }
           elseif($releaseSelector -eq 'latest-stable')
           {
+            #A signed copy, whose tag ends +signed, is only published when tag names it
             write-verbose 'Filtering to latest stable release'
-            $release = $releases | Where-Object { -not $_.isPrerelease } | Select-Object -First 1
+            $release = $releases | Where-Object { -not $_.isPrerelease -and $_.tagName -notlike '*+*' } | Select-Object -First 1
           }
           else
           {
             write-verbose 'Filtering to latest prerelease'
-            $release = $releases | Where-Object { $_.isPrerelease } | Select-Object -First 1
+            $release = $releases | Where-Object { $_.isPrerelease -and $_.tagName -notlike '*+*' } | Select-Object -First 1
           }
           if(!$release)
           {
@@ -179,7 +180,7 @@ jobs:
           )
           $versionString = $env:tagName
           write-verbose "Version from tag: $versionString"
-          $version = $versionString.Substring(1)
+          $version = $versionString.Substring(1) -replace '\+.*$' #A signed copy's tag ends +signed, which isn't part of its version
           $semver = [semver]::New($version)
           write-verbose "Parsed version: $semver"
           $fetchSplat = @{
@@ -202,21 +203,22 @@ jobs:
           Resolve-MFModuleCase -ModuleName $moduleName
           #A publish to PSGallery can't be taken back, so publish only the copy at this exact version, and only when its
           #.psd1 and .psm1 are the ones Build and Release recorded in this release's notes when it built the package
-          foreach($script in 'Test-MFReleaseChecksum.ps1', 'Get-MFReleaseIdentity.ps1', 'Test-MFReleaseIdentity.ps1')
+          if(!(Get-Command -Name Test-MFReleaseChecksum -Module ModuleForge -ErrorAction Ignore)){ throw "ModuleForge $($env:MODULEFORGE_VERSION) has no Test-MFReleaseChecksum, so the module cannot be checked against its release before it is published. Set the ModuleForge pin in BuildDependencies.psd1 to allow 1.7.0 or newer" }
+          foreach($script in './scripts/release-checks/Get-MFReleaseIdentity.ps1', './scripts/release-checks/Test-MFReleaseIdentity.ps1')
           {
-            if(!(Test-Path "./scripts/$script")){ throw "scripts/$script is missing, so the module cannot be checked against its release before it is published. Run Update-MFProjectTemplate" }
+            if(!(Test-Path $script)){ throw "$script is missing, so the module cannot be checked against its release before it is published. Run Update-MFProjectTemplate" }
           }
           $releaseNotes = gh release view $env:tagName --json body --jq .body
           if($LASTEXITCODE -ne 0){ throw "Unable to read the release notes of $($env:tagName)" }
-          $check = ./scripts/Test-MFReleaseChecksum.ps1 -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
+          $check = Test-MFReleaseChecksum -ModuleName $moduleName -Version $version -ReleaseNotes ($releaseNotes -join "`n") -FailOnProblem
           $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
           write-host "✅ $moduleName $semver at $($check.ModuleBase) matches the checksums in the release notes of $($env:tagName)"
           #And against release.json, the release's own record of itself, from the run that made it, or found from the tag
           #when this is run by hand. Once that run's artifact has expired, the release notes' checksums are the check
-          $identityPath = ./scripts/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
+          $identityPath = ./scripts/release-checks/Get-MFReleaseIdentity.ps1 -RunId $env:RUN_ID -Tag $env:tagName -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'release-identity')
           if($identityPath)
           {
-            $identity = ./scripts/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase $check.ModuleBase -FailOnProblem
+            $identity = ./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path $identityPath -Tag $env:tagName -ModuleBase $check.ModuleBase -FailOnProblem
             write-host "✅ $moduleName $semver matches release.json from run $($identity.Identity.RunId): checked $($identity.Checked -join ', ')"
           }else{
             write-warning "There's no release.json for $($env:tagName), so $moduleName $semver is checked against its release notes alone"
