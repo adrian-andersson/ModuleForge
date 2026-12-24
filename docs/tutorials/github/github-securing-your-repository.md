@@ -40,6 +40,12 @@ Add these to it once more than one person works on the module:
 
 GitHub's pages: [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets), and [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
 
+### Delete merged branches automatically
+
+Under **Settings → General → Pull Requests**, turn on **Automatically delete head branches**. GitHub then deletes a pull request's branch once it's merged, so the branches left are the ones still in use, and nobody carries on working on one that's already merged. The commits are in `main`, and **Restore branch** on the pull request brings the branch back.
+
+GitHub's page: [Managing the automatic deletion of branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
+
 ---
 
 ## 2. Protect the version tags
@@ -164,6 +170,7 @@ GitHub's page: [Keeping your actions up to date with Dependabot](https://docs.gi
 ## A checklist
 
 - [ ] A ruleset on `main`: pull requests only, merge commits only, Pester required, no force pushes
+- [ ] Merged branches deleted automatically
 - [ ] A tag ruleset on `v*`: no updates, no deletions, no force pushes, and creations left allowed
 - [ ] Approvals required, and code owner review, once there's a team
 - [ ] `.github/CODEOWNERS` covering `.github/`, `scripts/`, `PSScriptAnalyzer/`, `moduleForgeConfig.xml` and the two build files
