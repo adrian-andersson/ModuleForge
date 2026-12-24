@@ -84,6 +84,8 @@ git commit -m "chore: initialise the ModuleForge project, with its workflows"
 git push
 ```
 
+> **Can't push to `main`, or used a pull request instead?** Its Pester and lint checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: merge it anyway. See [the FAQ](./faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks).
+
 ---
 
 ## What Gets Created

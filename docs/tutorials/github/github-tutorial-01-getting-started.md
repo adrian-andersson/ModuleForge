@@ -66,6 +66,8 @@ Set-Location psGetHelloWorld
    git push
    ```
 
+> **Used a pull request for this step?** Its Pester and lint checks fail, as they read their settings from `main`, which doesn't have them yet. That's expected, this once: merge it anyway. See [the FAQ](../../faq.md#the-pull-request-that-adds-moduleforge-fails-its-checks).
+
 > Your first release will be `1.0.0-prev001`. To start at another major version, such as `0.0.0-prev001`, add `-StartVersion 0` to `New-MFProject`.
 
 > Adding ModuleForge to an existing project, or already ran `New-MFProject` without `-Scaffold`? Run `Add-MFGithubScaffold` to add the workflows on their own.
