@@ -144,6 +144,8 @@ LONG DESCRIPTION
       they check a copy of the project, so it can be edited meanwhile.
     - Add functions with New-MFFunction, not by hand, so the file, its test
       and its folder follow the project's settings.
+    - Run Find-MFSimilarFunction -Name <function> on each new function before
+      committing it, and use what's there rather than repeating it.
     - Run Invoke-MFPreFlight before saying work is done, and report what it
       says, including Findings and Warnings.
     - Write commit subjects as release notes, with a prefix. Check each with
@@ -158,6 +160,7 @@ LONG DESCRIPTION
 SEE ALSO
     Get-Help New-MFProject
     Get-Help New-MFFunction
+    Get-Help Find-MFSimilarFunction
     Get-Help Invoke-MFPreFlight
     Get-Help Get-MFProjectTemplate
     Get-MFGitPrefixHelp

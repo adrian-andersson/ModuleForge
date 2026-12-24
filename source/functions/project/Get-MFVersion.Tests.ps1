@@ -64,7 +64,7 @@ Describe 'Get-MFVersion' {
     }
     It 'Should give each -AsJson output''s schema version' {
         $version.OutputSchemas.'Get-MFProject' | Should -BeOfType [int]
-        @($version.OutputSchemas.PSObject.Properties.Name) | Should -Be @('Get-MFProject', 'Get-MFProjectTemplate', 'Get-MFVersion', 'Invoke-MFPreFlight', 'Test-MFCommitMessage')
+        @($version.OutputSchemas.PSObject.Properties.Name) | Should -Be @('Find-MFSimilarFunction', 'Get-MFProject', 'Get-MFProjectTemplate', 'Get-MFVersion', 'Invoke-MFPreFlight', 'Test-MFCommitMessage')
     }
     It 'Should give JSON with -AsJson, in the shape its own schema gives' {
         $read = Get-MFVersion -AsJson | ConvertFrom-Json
