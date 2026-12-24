@@ -47,7 +47,7 @@ A package feed holds one package for each version, so the copy can't have the sa
 | `v1.7.0` | `v1.7.1+signed` |
 | `v1.7.0-prev003` | `v1.7.0-prev004+signed` |
 
-**The code is the same.** Only the version, a `Signed` tag and the signatures differ. The next release you build carries on from there, so a gap in your version numbers is a signed copy.
+**The code is the same.** Only the version, a `Signed` tag and the signatures differ, and [the encoding mark](#emoji-and-accents) on a file that needs one. The next release you build carries on from there, so a gap in your version numbers is a signed copy.
 
 This is also why **only the newest release can be signed**. An older one's next version is taken, or would look newer than it is. To sign after something newer is out, run Build and Release again, and sign that.
 
@@ -209,6 +209,12 @@ The files PowerShell runs when it imports your module: the manifest, the `.psm1`
 
 `release.json` still has a hash of every file, those included.
 
+### Emoji and accents
+
+A signature covers a file's text, not its bytes, so Windows has to decide how to read the file first. If a script has an emoji or an accented letter, and nothing at its start to say it's UTF-8, Windows guesses, and the guess can depend on the machine's language settings. A file signed on one machine can then read as `HashMismatch` on another, though nobody has changed it.
+
+So Sign Release adds that mark, called a byte order mark, to each file it signs that needs one. You don't have to do anything. It also means Windows PowerShell 5.1 shows those characters properly, which it doesn't without the mark.
+
 ---
 
 ## How it stays safe
@@ -298,6 +304,7 @@ Whoever has your key can sign code that your machines will trust. How to respond
 | `SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD ... is missing or empty` | Add both. If they're in an environment or a variable group, uncomment its line in the `sign` job, and check the branch is allowed |
 | `isn't a .pfx file as base64` | Copy the text again, with the command in step 3 |
 | `expired on` | Replace both secrets with the new certificate's |
+| `has characters outside ASCII but isn't UTF-8` | Save the file it names as UTF-8, and release again |
 | `reads as UnknownError after signing, not Valid` | The chain is missing. Export the `.pfx` again with every certificate in it |
 | `gave no timestamp ... after three tries` | The timestamp server is down or blocked. Run it again later |
 | `doesn't import under the AllSigned execution policy` | Your module runs or loads a script that isn't signed as it's imported, such as one in `resource/` |
