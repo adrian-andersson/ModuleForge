@@ -10,9 +10,9 @@ BeforeAll{
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $scripts = join-path -path $projectRoot -childPath 'source/resource/scripts'
-    $copyScript = join-path -path $scripts -childPath 'Copy-MFPackageVersion.ps1'
-    $sourceScript = join-path -path $scripts -childPath 'Test-MFSigningSource.ps1'
-    $runScript = join-path -path $scripts -childPath 'Get-MFSigningRun.ps1'
+    $copyScript = join-path -path $scripts -childPath 'signing/Copy-MFPackageVersion.ps1'
+    $sourceScript = join-path -path $scripts -childPath 'signing/Test-MFSigningSource.ps1'
+    $runScript = join-path -path $scripts -childPath 'signing/Get-MFSigningRun.ps1'
 
     $commit = 'ab' * 20
     $repository = 'https://github.com/owner/SignModule'

@@ -23,7 +23,7 @@
         on ModuleForge.
 
     .EXAMPLE
-        $run = ./scripts/Get-MFAzureSigningRun.ps1 -RunId $env:RUN_ID -AllowedBranch 'main', 'release/*' -Destination $env:AGENT_TEMPDIRECTORY/source
+        $run = ./scripts/signing/Get-MFAzureSigningRun.ps1 -RunId $env:RUN_ID -AllowedBranch 'main', 'release/*' -Destination $env:AGENT_TEMPDIRECTORY/source
 
         Checks the run, and downloads what it made.
 

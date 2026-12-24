@@ -21,6 +21,7 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Get-MFProjectTemplate.ps1'
         'Update-MFConventionsBlock.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

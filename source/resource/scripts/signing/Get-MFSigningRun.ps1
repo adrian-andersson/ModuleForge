@@ -22,7 +22,7 @@
         actions: read and contents: read. Needs only PowerShell and gh: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        $run = ./scripts/Get-MFSigningRun.ps1 -RunId $env:RUN_ID -AllowedBranch 'main', 'release/*' -Destination $env:RUNNER_TEMP/source
+        $run = ./scripts/signing/Get-MFSigningRun.ps1 -RunId $env:RUN_ID -AllowedBranch 'main', 'release/*' -Destination $env:RUNNER_TEMP/source
 
         Checks the run, and downloads what it made.
 
@@ -86,7 +86,7 @@ if(!$RunId)
         Write-Verbose "The newest release that isn't signed is $Tag"
     }
     #It looks in the runs on the tag's commit, and gives each a folder named for its id
-    $found = & (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFReleaseIdentity.ps1') -Tag $Tag -Workflow $Workflow -Destination (Join-Path -Path $Destination -ChildPath 'found')
+    $found = & (Join-Path -Path $PSScriptRoot -ChildPath '../Get-MFReleaseIdentity.ps1') -Tag $Tag -Workflow $Workflow -Destination (Join-Path -Path $Destination -ChildPath 'found')
     if(!$found){ throw "No Build and Release run with artifacts was found for $Tag. They're kept as long as the repository's retention setting says. Run Build and Release again, and sign that release" }
     $RunId = Split-Path -Path (Split-Path -Path $found -Parent) -Leaf
 }

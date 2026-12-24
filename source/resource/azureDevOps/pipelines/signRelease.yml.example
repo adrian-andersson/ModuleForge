@@ -97,7 +97,7 @@ jobs:
 
   - pwsh: |
       $VerbosePreference = 'Continue'
-      foreach($script in 'Get-MFAzureSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/$script")){ throw "❌ scripts/$script is missing. Run Update-MFProjectTemplate" } }
+      foreach($script in 'Get-MFAzureSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/signing/$script")){ throw "❌ scripts/signing/$script is missing. Run Update-MFProjectTemplate" } }
       $config = Import-Clixml ./moduleForgeConfig.xml
       $runSplat = @{
         #Without limitReleasesToBranches, the default branch alone, as a signature says someone reviewed this
@@ -107,7 +107,7 @@ jobs:
       }
       if("$($env:RUN_ID)" -notin '', 'none'){ $runSplat.RunId = $env:RUN_ID }
       if("$($env:TAG)" -notin '', 'newest'){ $runSplat.Tag = $env:TAG }
-      $run = ./scripts/Get-MFAzureSigningRun.ps1 @runSplat
+      $run = ./scripts/signing/Get-MFAzureSigningRun.ps1 @runSplat
       $sourceSplat = @{
         Folder = $run.PackageFolder
         IdentityPath = $run.IdentityPath
@@ -117,12 +117,12 @@ jobs:
         Tag = $run.Tag
         ExistingTag = $run.Tags
       }
-      $source = ./scripts/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
+      $source = ./scripts/signing/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
 
       $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
       $null = New-Item -ItemType Directory -Path (Join-Path -Path $handover -ChildPath 'released') -Force
       $released = Copy-Item -LiteralPath $source.PackagePath -Destination (Join-Path -Path $handover -ChildPath 'released') -PassThru
-      $copy = ./scripts/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
+      $copy = ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
       $outputs = [ordered]@{
         module_name = $config.moduleName
         source_tag = $run.Tag
@@ -266,7 +266,7 @@ jobs:
           #A signature only reads as Valid where its certificate is trusted. A hosted agent is thrown away after this job
           TrustOnHostedRunner = $env:AGENT_ISSELFHOSTED -eq '0'
         }
-        $signed = ./scripts/Invoke-MFPackageSigning.ps1 @signSplat
+        $signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat
       }finally{
         Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
       }
@@ -380,12 +380,12 @@ jobs:
         if($actual -ne $file.SHA256){ throw "❌ $(Split-Path -Path $file.Path -Leaf) has SHA-256 $actual, but $($file.SHA256) was handed over. Nothing was released" }
       }
       #Made again here, so what the signed one is compared with never touched the machine that had the key
-      $copy = ./scripts/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'again')
+      $copy = ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'again')
       if($env:AGENT_ISSELFHOSTED -eq '0')
       {
-        ./scripts/Add-MFSigningTrust.ps1 -Path (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/signing-certificates.p7b') -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
+        ./scripts/signing/Add-MFSigningTrust.ps1 -Path (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/signing-certificates.p7b') -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
       }
-      $check = ./scripts/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
+      $check = ./scripts/signing/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
       $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
       Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$signedPath"
       $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signatures.md'

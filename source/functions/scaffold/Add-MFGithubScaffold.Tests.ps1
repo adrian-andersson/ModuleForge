@@ -50,6 +50,9 @@ BeforeAll{
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
         'Update-MFConventionsBlock.ps1'
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

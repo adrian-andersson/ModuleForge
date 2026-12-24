@@ -16,7 +16,8 @@ function Get-MFProjectTemplate
               Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else. Every
                            update keeps it as it is, so it can predate a setting. When a workflow doesn't name a
                            setting the project has set, and ModuleForge's template reads, Note names the setting
-              Missing      not there, though the project should have it
+              Missing      not there, though the project should have it. A script only an optional workflow uses, such as
+                           Sign Release's, is listed only when it's there, or when one of the project's workflows calls it
               NotEnabled   an optional workflow the project hasn't turned on. Add-MFProjectWorkflow turns one on
               Leftover     a .example file an earlier ModuleForge left, from before optional workflows were turned on by
                            name. Note says what to do: delete it if its workflow is on, or turn the workflow on with
@@ -152,6 +153,7 @@ function Get-MFProjectTemplate
                 }
             )
 
+            $called = @((Get-MFWorkflowScript -ModulePath $root -Catalog $catalog).Path)
             foreach($template in $catalog)
             {
                 if($template.Platform -notin $platforms){ continue }
@@ -159,6 +161,8 @@ function Get-MFProjectTemplate
                 Write-Verbose "Checking template: $($template.ProjectPath)"
 
                 $fullPath = Join-Path -Path $root -ChildPath $template.ProjectPath
+                #Not this project's to have, so not missing either
+                if($template.ForWorkflow -and $template.ProjectPath -notin $called -and !(Test-Path -LiteralPath $fullPath -PathType Leaf)){ continue }
                 $status = $null
                 $version = $null
                 #The template an update would write: the alternative, such as the detailed pull request template, if that's

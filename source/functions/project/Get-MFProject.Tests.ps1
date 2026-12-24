@@ -36,6 +36,7 @@ BeforeAll{
         'Get-MFDependencyPinStatus.ps1'
         'Get-MFProjectDependencyPath.ps1'
         'Get-MFDependencyStatus.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 

@@ -23,7 +23,7 @@
         Needs only PowerShell: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/Test-MFSigningSource.ps1 -Folder $run.PackageFolder -IdentityPath $run.IdentityPath -ModuleName MyModule -RunId $run.RunId -Commit $run.Commit -ExistingTag $run.Tags -ReleaseNotes $run.ReleaseNotes -AssetSHA256 $run.AssetSHA256 -FailOnProblem
+        ./scripts/signing/Test-MFSigningSource.ps1 -Folder $run.PackageFolder -IdentityPath $run.IdentityPath -ModuleName MyModule -RunId $run.RunId -Commit $run.Commit -ExistingTag $run.Tags -ReleaseNotes $run.ReleaseNotes -AssetSHA256 $run.AssetSHA256 -FailOnProblem
 
         Stops unless the release checks out and can be signed, naming each problem.
 
@@ -98,7 +98,7 @@ try{
     }
     $identitySplat = @{ Path = $IdentityPath; ModuleBase = $working }
     if($Tag){ $identitySplat.Tag = $Tag }
-    $release = & (Join-Path -Path $PSScriptRoot -ChildPath 'Test-MFReleaseIdentity.ps1') @identitySplat
+    $release = & (Join-Path -Path $PSScriptRoot -ChildPath '../Test-MFReleaseIdentity.ps1') @identitySplat
 }finally{
     Remove-Item -LiteralPath $working -Recurse -Force -ErrorAction SilentlyContinue
 }

@@ -19,7 +19,7 @@
         ModuleForge.
 
     .EXAMPLE
-        ./scripts/Get-MFSigningFile.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule
+        ./scripts/signing/Get-MFSigningFile.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule
 
         MyModule.psd1, MyModule.psm1 and MyModule.Validators.ps1, for a module with validators.
 

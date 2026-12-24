@@ -23,7 +23,7 @@
         a hosted runner. Needs only PowerShell: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/Test-MFPackageSignature.ps1 -PackagePath ./signed/MyModule.1.2.0.nupkg -UnsignedPackagePath ./built/MyModule.1.2.0.nupkg -ModuleName MyModule -Thumbprint $env:SIGNING_THUMBPRINT -Import -FailOnProblem
+        ./scripts/signing/Test-MFPackageSignature.ps1 -PackagePath ./signed/MyModule.1.2.0.nupkg -UnsignedPackagePath ./built/MyModule.1.2.0.nupkg -ModuleName MyModule -Thumbprint $env:SIGNING_THUMBPRINT -Import -FailOnProblem
 
         Stops when the signed package holds anything but what was built and valid signatures, or doesn't import.
 

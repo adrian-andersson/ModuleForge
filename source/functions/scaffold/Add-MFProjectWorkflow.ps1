@@ -24,6 +24,9 @@ function Add-MFProjectWorkflow
             changes made to it. A workflow that's already there is left alone, unless it's an unchanged ModuleForge template
             being swapped, such as the short pull request template for the detailed one. -Force replaces it anyway.
 
+            Any of ModuleForge's scripts the workflow calls that the project hasn't got are added with it, such as the
+            signing scripts for SignRelease, which no other workflow needs. To put back one that's been deleted, run it again.
+
             On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
             Turning on DocsUpdate also pins Microsoft.PowerShell.PlatyPS, which only it needs, in BuildDependencies.psd1,
             unless the file already lists it.
@@ -110,6 +113,8 @@ function Add-MFProjectWorkflow
             throw 'This project has none of ModuleForge''s GitHub or Azure DevOps workflows, so there''s nowhere to add one. Run Add-MFGithubScaffold or Add-MFAzureDevOpsScaffold first, or give -Platform'
         }
         $changed = $false
+        #Each one that's on by the end is read for the scripts it calls
+        $turnedOn = [Collections.Generic.List[string]]::new()
 
         foreach($workflow in $Name | Select-Object -Unique)
         {
@@ -131,6 +136,7 @@ function Add-MFProjectWorkflow
                 $destination = Join-Path -Path $root -ChildPath $template.ProjectPath
                 $example = "$destination.example"
                 $action = $null
+                if($template.Kind -eq 'Workflow'){ $turnedOn.Add($destination) }
 
                 if(Test-Path -LiteralPath $destination -PathType Leaf)
                 {
@@ -194,6 +200,16 @@ function Add-MFProjectWorkflow
                     [PSCustomObject]@{ Path = 'BuildDependencies.psd1'; Action = 'Pinned Microsoft.PowerShell.PlatyPS' }
                 }
             }
+        }
+        #With -WhatIf, a new one isn't there to read
+        $toRead = @($turnedOn | Where-Object { Test-Path -LiteralPath $_ })
+        foreach($script in $(if($toRead){ (Get-MFWorkflowScript -ModulePath $root -Catalog $catalog -WorkflowPath $toRead).Where({ !$_.Exists -and $_.Template }) }))
+        {
+            if(!$PSCmdlet.ShouldProcess($script.Path, "Add ModuleForge's script, which $($script.UsedBy) calls")){ continue }
+            $destination = Join-Path -Path $root -ChildPath $script.Path
+            $null = New-Item -ItemType Directory -Path (Split-Path -Path $destination -Parent) -Force
+            Copy-Item -LiteralPath $script.Template.Source -Destination $destination
+            [PSCustomObject]@{ Path = $script.Path; Action = 'Added' }
         }
         #CONVENTIONS.md lists the workflows turned on, so bring it up to date
         if($changed){ Update-MFConventionsBlock -ModulePath $root -ConfigFile $ConfigFile }

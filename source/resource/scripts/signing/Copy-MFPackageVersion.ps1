@@ -28,7 +28,7 @@
         ModuleForge.
 
     .EXAMPLE
-        ./scripts/Copy-MFPackageVersion.ps1 -PackagePath ./MyModule.1.7.0.nupkg -ModuleName MyModule -Version 1.7.1 -SignedFrom v1.7.0 -Destination ./renumbered
+        ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath ./MyModule.1.7.0.nupkg -ModuleName MyModule -Version 1.7.1 -SignedFrom v1.7.0 -Destination ./renumbered
 
         Writes ./renumbered/MyModule.1.7.1.nupkg, ready to sign.
 

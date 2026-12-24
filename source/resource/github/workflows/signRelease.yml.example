@@ -114,7 +114,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           $VerbosePreference = 'Continue'
-          foreach($script in 'Get-MFSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/$script")){ throw "❌ scripts/$script is missing. Run Update-MFProjectTemplate" } }
+          foreach($script in 'Get-MFSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/signing/$script")){ throw "❌ scripts/signing/$script is missing. Run Update-MFProjectTemplate" } }
           $config = Import-Clixml ./moduleForgeConfig.xml
           #Without limitReleasesToBranches, the default branch alone, as a signature says someone reviewed this
           $allowed = @($config.limitReleasesToBranches | Where-Object { $_ })
@@ -124,7 +124,7 @@ jobs:
           $runSplat = @{ AllowedBranch = $allowed; Destination = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'source' }
           if($env:RUN_ID){ $runSplat.RunId = $env:RUN_ID }
           if($env:TAG){ $runSplat.Tag = $env:TAG }
-          $run = ./scripts/Get-MFSigningRun.ps1 @runSplat
+          $run = ./scripts/signing/Get-MFSigningRun.ps1 @runSplat
           $sourceSplat = @{
             Folder = $run.PackageFolder
             IdentityPath = $run.IdentityPath
@@ -136,12 +136,12 @@ jobs:
             ReleaseNotes = $run.ReleaseNotes
             AssetSHA256 = $run.AssetSHA256
           }
-          $source = ./scripts/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
+          $source = ./scripts/signing/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
 
           $handover = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
           $null = New-Item -ItemType Directory -Path (Join-Path -Path $handover -ChildPath 'released') -Force
           $released = Copy-Item -LiteralPath $source.PackagePath -Destination (Join-Path -Path $handover -ChildPath 'released') -PassThru
-          $copy = ./scripts/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
+          $copy = ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
           $outputs = [ordered]@{
             module_name = $config.moduleName
             source_tag = $run.Tag
@@ -235,7 +235,7 @@ jobs:
               #A signature only reads as Valid where its certificate is trusted. A hosted runner is thrown away after this job
               TrustOnHostedRunner = $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
             }
-            $signed = ./scripts/Invoke-MFPackageSigning.ps1 @signSplat
+            $signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat
           }finally{
             Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
           }
@@ -370,12 +370,12 @@ jobs:
             if($actual -ne $file.SHA256){ throw "❌ $(Split-Path -Path $file.Path -Leaf) has SHA-256 $actual, but $($file.SHA256) was handed over. Nothing was released" }
           }
           #Made again here, so what the signed one is compared with never touched the machine that had the key
-          $copy = ./signing/scripts/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'again')
+          $copy = ./signing/scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'again')
           if($env:RUNNER_ENVIRONMENT -eq 'github-hosted')
           {
-            ./signing/scripts/Add-MFSigningTrust.ps1 -Path (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/signing-certificates.p7b') -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
+            ./signing/scripts/signing/Add-MFSigningTrust.ps1 -Path (Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/signing-certificates.p7b') -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
           }
-          $check = ./signing/scripts/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
+          $check = ./signing/scripts/signing/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
           $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
           "NUPKG_PATH=$signedPath" >> $env:GITHUB_ENV
           @(

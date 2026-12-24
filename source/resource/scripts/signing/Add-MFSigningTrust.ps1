@@ -16,7 +16,7 @@
         Needs only PowerShell: it does not import or depend on ModuleForge.
 
     .EXAMPLE
-        ./scripts/Add-MFSigningTrust.ps1 -Path $env:RUNNER_TEMP/handover/signing-certificates.p7b -Thumbprint $env:SIGNING_THUMBPRINT
+        ./scripts/signing/Add-MFSigningTrust.ps1 -Path $env:RUNNER_TEMP/handover/signing-certificates.p7b -Thumbprint $env:SIGNING_THUMBPRINT
 
         Trusts the certificates the sign job handed over, for the rest of this job.
 

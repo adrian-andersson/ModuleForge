@@ -39,6 +39,7 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Add-MFConventions.ps1'
         'Update-MFConventionsBlock.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
     #The scaffold commands read their templates from source/resource when not running from the module

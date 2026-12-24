@@ -24,6 +24,12 @@ BeforeAll{
     $fileName     = ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
     $functionName = 'Add-MFProjectScripts'
     . $fileName
+    $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFTemplateCatalog.ps1'
+        'Get-MFWorkflowScript.ps1'
+    )
+    $dependencies.ForEach{ . $_ }
 
 }
 
@@ -72,7 +78,7 @@ Describe 'Add-MFProjectScripts pins ModuleForge to the running version' {
         #Run it from inside a throwaway module, as it would be from ModuleForge itself
         $pinPath = Join-Path $TestDrive 'pinProject'
         $null = New-Item -ItemType Directory -Path $pinPath -Force
-        $functionText = Get-Content -Path ($PSCommandPath -replace '\.tests\.ps1$','.ps1') -Raw
+        $functionText = @($PSCommandPath -replace '\.tests\.ps1$','.ps1') + @($dependencies) | ForEach-Object { Get-Content -LiteralPath $_ -Raw } | Out-String
         $fakeModule = New-Module -Name 'FakeModuleForge' -ScriptBlock ([scriptblock]::Create("$functionText`nExport-ModuleMember -Function Add-MFProjectScripts"))
         $pinVersion = $fakeModule.Version
     }
@@ -115,4 +121,25 @@ AfterAll{
     Remove-Variable mockPsScriptRoot -ErrorAction Ignore
     Set-Location $currentPath
     Remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
+}
+
+Describe 'Add-MFProjectScripts and the scripts only Sign Release uses' {
+    BeforeEach{
+        $project = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $null = New-Item -ItemType Directory -Path (Join-Path $project '.github/workflows') -Force
+    }
+
+    It 'Should leave them out of a project that doesn''t sign' {
+        Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
+        Join-Path $project 'scripts/New-MFReleaseSbom.ps1' | Should -Exist
+        Join-Path $project 'scripts/signing' | Should -Not -Exist
+    }
+
+    It 'Should copy the ones its platform needs into a project that does' {
+        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/signRelease.yml.example') (Join-Path $project '.github/workflows/signRelease.yml')
+        Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
+        Join-Path $project 'scripts/signing/Get-MFSigningRun.ps1' | Should -Exist
+        Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1' | Should -Exist
+        Join-Path $project 'scripts/signing/Get-MFAzureSigningRun.ps1' | Should -Not -Exist
+    }
 }

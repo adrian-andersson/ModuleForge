@@ -10,10 +10,10 @@ BeforeAll{
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $scripts = join-path -path $projectRoot -childPath 'source/resource/scripts'
-    $listScript = join-path -path $scripts -childPath 'Get-MFSigningFile.ps1'
-    $signScript = join-path -path $scripts -childPath 'Invoke-MFPackageSigning.ps1'
-    $checkScript = join-path -path $scripts -childPath 'Test-MFPackageSignature.ps1'
-    $trustScript = join-path -path $scripts -childPath 'Add-MFSigningTrust.ps1'
+    $listScript = join-path -path $scripts -childPath 'signing/Get-MFSigningFile.ps1'
+    $signScript = join-path -path $scripts -childPath 'signing/Invoke-MFPackageSigning.ps1'
+    $checkScript = join-path -path $scripts -childPath 'signing/Test-MFPackageSignature.ps1'
+    $trustScript = join-path -path $scripts -childPath 'signing/Add-MFSigningTrust.ps1'
 
     $newPackage = {
         param([string]$Path, [Collections.IDictionary]$File)

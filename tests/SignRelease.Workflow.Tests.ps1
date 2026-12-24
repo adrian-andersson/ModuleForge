@@ -105,7 +105,7 @@ Describe 'Sign Release' {
         $step = $jobs.sign.Substring($jobs.sign.IndexOf('- name: Sign the package'))
         $step.Substring(0, $step.IndexOf('- name: Record the signed release')) | Should -Match 'secrets\.SIGNING_CERTIFICATE'
         $used = 'Sign the package', 'Record the signed release' | ForEach-Object { (& $getStep $jobs.sign $_).Ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true) } | ForEach-Object { $_.GetCommandName() }
-        $used | Should -Contain './scripts/Invoke-MFPackageSigning.ps1'
+        $used | Should -Contain './scripts/signing/Invoke-MFPackageSigning.ps1'
         $used | Where-Object { $_ -match '^(Install-|Save-PSResource|Import-Module|Build-MFProject|Invoke-Pester|gh$|git$)' } | Should -BeNullOrEmpty
     }
 
@@ -136,7 +136,7 @@ Describe 'Sign Release' {
             $calls = $ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] -and "$($args[0].GetCommandName())" -like '*scripts/*.ps1' }, $true)
             foreach($call in $calls)
             {
-                $path = Join-Path $projectRoot "source/resource/scripts/$(Split-Path -Path $call.GetCommandName() -Leaf)"
+                $path = Join-Path $projectRoot "source/resource/scripts/$($call.GetCommandName() -replace '^.*?scripts/')"
                 $known = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null).ParamBlock.Parameters.Name.VariablePath.UserPath
                 $given = @($call.CommandElements | Where-Object { $_ -is [Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
                 #And the keys of a hashtable it's splatted with

@@ -14,6 +14,8 @@ function Get-MFTemplateCatalog
               Optional      for a workflow that's only there when a project enables it, from its .example name in ModuleForge
               Name          its name for Add-MFProjectWorkflow: an optional workflow's, such as BuildTest, or
                             PullRequestTemplate for the short pull request template, which has a second choice
+              ForWorkflow   for a script in a folder of its own under scripts/, the optional workflow it's for, such as
+                            SignRelease for scripts/signing/. A project has it only when one of its workflows calls it
               Source        the file in the resource folder
               Alternative   another template for the same path, with its own Name and Source: the detailed pull request template
 
@@ -56,6 +58,8 @@ function Get-MFTemplateCatalog
             psgalleryRelease = 'PSGalleryRelease'
             projectRules     = 'ProjectRules'
         }
+        #Folders under scripts/ that most projects never need, by the optional workflow that does
+        $workflowScripts = @{ signing = 'SignRelease' }
     }
     process{
         $root = (Resolve-Path -LiteralPath $ResourceFolder -ErrorAction Stop).ProviderPath
@@ -105,6 +109,8 @@ function Get-MFTemplateCatalog
                 'PullRequestTemplate'
             }
 
+            $forWorkflow = if($projectPath -match '^scripts/(?<folder>[^/]+)/'){ $workflowScripts[$Matches.folder] }
+
             [PSCustomObject]@{
                 ProjectPath = $projectPath
                 Platform    = $platform
@@ -112,6 +118,7 @@ function Get-MFTemplateCatalog
                 RuleSet     = $ruleSet
                 Optional    = [bool]$main.Optional
                 Name        = $name
+                ForWorkflow = $forWorkflow
                 Source      = $main.Source
                 Alternative = $alternative
             }

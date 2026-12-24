@@ -28,12 +28,12 @@
         as it runs where the signing key is.
 
     .EXAMPLE
-        ./scripts/Invoke-MFPackageSigning.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule -CertificatePath $pfx -CertificatePassword $password -ExpectedSHA256 $env:PACKAGE_SHA256
+        ./scripts/signing/Invoke-MFPackageSigning.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule -CertificatePath $pfx -CertificatePassword $password -ExpectedSHA256 $env:PACKAGE_SHA256
 
         Signs the package the build job handed over, once it's checked to be that package.
 
     .EXAMPLE
-        ./scripts/Invoke-MFPackageSigning.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule -CertificatePath $pfx -CertificatePassword $password -PublicCertificatePath ./signing-certificates.p7b -TrustOnHostedRunner
+        ./scripts/signing/Invoke-MFPackageSigning.ps1 -PackagePath ./MyModule.1.2.0.nupkg -ModuleName MyModule -CertificatePath $pfx -CertificatePassword $password -PublicCertificatePath ./signing-certificates.p7b -TrustOnHostedRunner
 
         On a runner GitHub or Microsoft hosts, trusts the certificate for this job first, with Add-MFSigningTrust.ps1.
 

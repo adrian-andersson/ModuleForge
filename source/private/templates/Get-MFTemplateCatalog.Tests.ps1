@@ -9,6 +9,7 @@ BeforeAll{
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'ConvertTo-MFTemplateProjectPath.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -80,5 +81,34 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should leave out BuildDependencies.psd1, as its pins belong to the project' {
         $catalog.ProjectPath | Should -Not -Contain 'BuildDependencies.psd1'
+    }
+}
+
+Describe 'Get-MFTemplateCatalog ForWorkflow' {
+    BeforeAll{
+        #Each workflow in a project of its own, with none of the scripts, so what it calls is read from the templates
+        $callsOf = @{}
+        foreach($workflow in $catalog.Where({ $_.Kind -eq 'Workflow' }))
+        {
+            $project = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+            $file = Join-Path $project $workflow.ProjectPath
+            $null = New-Item -ItemType Directory -Path (Split-Path $file -Parent) -Force
+            Copy-Item -LiteralPath $workflow.Source -Destination $file
+            $callsOf[$workflow.ProjectPath] = @((Get-MFWorkflowScript -ModulePath $project -Catalog $catalog).Path)
+        }
+        $signing = $callsOf['.github/workflows/signRelease.yml'] + $callsOf['.azuredevops/pipelines/signRelease.yml'] | Select-Object -Unique
+        $others = $callsOf.Keys.Where({ $_ -notlike '*/signRelease.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
+        $marked = $catalog.Where({ $_.ForWorkflow })
+    }
+
+    It 'Should mark every script only Sign Release calls, and no script another workflow calls' {
+        $signing | Should -Not -BeNullOrEmpty
+        $others | Should -Contain 'scripts/New-MFReleaseIdentity.ps1'
+        $marked.ProjectPath | Sort-Object | Should -Be @($signing.Where({ $_ -notin $others }) | Sort-Object)
+        $marked.ForWorkflow | Select-Object -Unique | Should -Be 'SignRelease'
+    }
+
+    It 'Should have a template for every script a workflow calls' {
+        foreach($path in $signing + $others){ $catalog.ProjectPath | Should -Contain $path }
     }
 }

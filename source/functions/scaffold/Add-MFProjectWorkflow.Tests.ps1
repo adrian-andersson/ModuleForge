@@ -22,6 +22,7 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Update-MFConventionsBlock.ps1'
         'Add-MFBuildDependency.ps1'
+        'Get-MFWorkflowScript.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -245,5 +246,50 @@ Describe 'Add-MFProjectWorkflow and BuildDependencies.psd1' {
         $result = @(Add-MFProjectWorkflow -Name DocsUpdate -ModulePath $project)
         $result.Path | Should -Not -Contain 'BuildDependencies.psd1'
         Test-Path (Join-Path $project 'BuildDependencies.psd1') | Should -BeFalse
+    }
+}
+
+Describe 'Add-MFProjectWorkflow adds the scripts a workflow calls' {
+    BeforeAll{
+        #ModuleForge's own templates, not the stand-ins, so this is what a project gets
+        $mockPsScriptRoot = $sourcePath
+    }
+
+    BeforeEach{
+        $project = New-MFTemplateProject -Root $TestDrive -Name ([guid]::NewGuid().ToString('n')) -Files $gitHubProject
+    }
+
+    It 'Should add Sign Release with every script it calls on GitHub, and none of Azure DevOps''s' {
+        $result = @(Add-MFProjectWorkflow -Name SignRelease -ModulePath $project)
+        $result[0].Path | Should -Be '.github/workflows/signRelease.yml'
+        $result.Action | Select-Object -Unique | Should -Be 'Added'
+        $result.Path | Should -Contain 'scripts/signing/Get-MFSigningRun.ps1'
+        #Called only by another script
+        $result.Path | Should -Contain 'scripts/signing/Get-MFSigningFile.ps1'
+        $result.Path | Should -Not -Contain 'scripts/signing/Get-MFAzureSigningRun.ps1'
+        (Get-MFWorkflowScript -ModulePath $project -Catalog (Get-MFTemplateCatalog -ResourceFolder (Join-Path $sourcePath 'resource'))).Exists | Should -Not -Contain $false
+        #So Get-MFProjectTemplate asks for nothing it doesn't need either
+        (Get-MFProjectTemplate -ModulePath $project).Path | Should -Not -Contain 'scripts/signing/Get-MFAzureSigningRun.ps1'
+    }
+
+    It 'Should put back a script that''s been deleted, and leave one that''s changed' {
+        $null = Add-MFProjectWorkflow -Name SignRelease -ModulePath $project
+        Remove-Item (Join-Path $project 'scripts/signing/Invoke-MFPackageSigning.ps1')
+        Set-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') -Value '#ours'
+        $result = @(Add-MFProjectWorkflow -Name SignRelease -ModulePath $project)
+        $result.Path | Should -Be 'scripts/signing/Invoke-MFPackageSigning.ps1'
+        Get-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') | Should -Be '#ours'
+    }
+
+    It 'Should add nothing with -WhatIf' {
+        Add-MFProjectWorkflow -Name SignRelease -ModulePath $project -WhatIf | Should -BeNullOrEmpty
+        Join-Path $project 'scripts' | Should -Not -Exist
+    }
+
+    It 'Should not list the signing scripts as missing until Sign Release is on, then list one that is' {
+        (Get-MFProjectTemplate -ModulePath $project).Path -match 'Signing' | Should -BeNullOrEmpty
+        $null = Add-MFProjectWorkflow -Name SignRelease -ModulePath $project
+        Remove-Item (Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1')
+        (Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'scripts/signing/Get-MFSigningFile.ps1' }).Status | Should -Be 'Missing'
     }
 }
