@@ -15,7 +15,8 @@ function Get-MFPreFlightAuditResult
                 - OnOutput, the script block that shows a check's last line
                 - ProjectRoot, the project's own root, even when Root is a snapshot. Root when it's missing
             The Detail gives each check's first 20 findings. When a check has more, every finding is saved with
-            Save-MFPreFlightDetail, and the Detail names the file.
+            Save-MFPreFlightDetail, and the Detail names the file. A check with a Note, on what to do about its findings,
+            or with findings justified in the code, has those in its Detail too.
 
         .EXAMPLE
             Get-MFPreFlightAuditResult -Context $context
@@ -54,7 +55,7 @@ function Get-MFPreFlightAuditResult
 #Every check's findings, by their path from the project root
 `$result = @{ Checks = @(`$r.Checks | ForEach-Object {
     `$all = @(`$_.Findings)
-    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; All = @(`$all | ForEach-Object { @{ Path = `$_.Path; Name = `$_.Name; Reason = `$_.Reason } }) }
+    @{ Name = `$_.Name; Status = "`$(`$_.Status)"; Findings = `$all.Count; Note = "`$(`$_.Note)"; Justified = @(`$_.Justified | Where-Object { `$_ } | ForEach-Object { "`$(`$_.Path): `$(`$_.Reason)" }); All = @(`$all | ForEach-Object { @{ Path = `$_.Path; Name = `$_.Name; Reason = `$_.Reason } }) }
 }) }
 "@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
@@ -67,7 +68,10 @@ function Get-MFPreFlightAuditResult
         {
             $findings = @($auditCheck.All)
             $where = @($findings | Select-Object -First $shown | ForEach-Object { '{0}: {1}' -f $_.Path, $_.Reason }) + @(if($findings.Count -gt $shown){ "and $($findings.Count - $shown) more, with every finding in $savedTo" })
-            [PSCustomObject]@{ Name = $auditCheck.Name; Status = $auditCheck.Status; Findings = $auditCheck.Findings; Where = $where }
+            $detail = [ordered]@{ Name = $auditCheck.Name; Status = $auditCheck.Status; Findings = $auditCheck.Findings; Where = $where }
+            if($auditCheck.Note){ $detail.Note = $auditCheck.Note }
+            if($auditCheck.Justified){ $detail.Justified = @($auditCheck.Justified) }
+            [PSCustomObject]$detail
         })
         $count = @{}
         foreach($auditCheck in $checks){ $count[$auditCheck.Name] = [int]$auditCheck.Findings }
@@ -79,8 +83,14 @@ function Get-MFPreFlightAuditResult
             if($count['Undefined']){ "$(& $plural $count['Undefined'] 'command' 'commands') called that nothing provides" }
         ) -join ', '
         if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided' }
-        #TestSize gives hints, never findings, so it's added to the summary without changing the status
-        if($count['TestSize']){ $summary += ". A hint: $(& $plural $count['TestSize'] 'test is' 'tests are') at least 5 times as long as the code tested" }
+        #TestSize and Similar give hints, never findings, so they're added to the summary without changing the status
+        $hints = @(
+            if($count['TestSize']){ "$(& $plural $count['TestSize'] 'test is' 'tests are') at least 5 times as long as the code tested" }
+            if($count['Similar']){ & $plural $count['Similar'] 'place where functions repeat the same code' 'places where functions repeat the same code' }
+        )
+        if($hints){ $summary += ". $(if($hints.Count -eq 1){ 'A hint' }else{ 'Hints' }): $($hints -join ', ')" }
+        $justified = [int](@($checks.Justified).Where({ $_ }).Count)
+        if($justified){ $summary += ". $(& $plural $justified 'repeat is' 'repeats are') justified in the code" }
         $status = if($checks.Where({ $_.Status -eq 'Findings' })){ 'Findings' }else{ 'Passed' }
         & $newResult $step $status $summary $checks
     }

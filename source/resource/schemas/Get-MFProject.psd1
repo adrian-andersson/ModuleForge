@@ -126,8 +126,14 @@
                 type = 'array', 'null'
                 description = 'With -Audit, each check of scripts/Invoke-MFModuleAudit.ps1, with its findings. Null without -Audit'
                 items = @{ type = 'object'; properties = @{
-                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint' }
-                    Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize, which never gives findings' }
+                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint. Similar: code repeated across functions, as a hint' }
+                    Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize and Similar, which never give findings' }
+                    Note = @{ type = 'string', 'null'; description = 'What to do about the findings. Only Similar has one' }
+                    Justified = @{ type = 'array'; description = 'Repeated code that''s alike on purpose, by an MFAuditSimilar suppression in the code, with its reason. Empty for the other checks'; items = @{ type = 'object'; properties = @{
+                        Path = @{ type = 'string'; description = 'From the project root' }
+                        Name = @{ type = 'string'; description = 'The functions' }
+                        Reason = @{ type = 'string' }
+                    } } }
                     Findings = @{ type = 'array'; items = @{ type = 'object'; properties = @{
                         Path = @{ type = 'string'; description = 'From the project root' }
                         Name = @{ type = 'string'; description = 'The file or function' }

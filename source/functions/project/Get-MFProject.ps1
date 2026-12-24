@@ -50,7 +50,7 @@ function Get-MFProject
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                                        private functions nothing calls, commands the code calls that nothing
                                        provides, and, as hints, tests at least 5 times as long as the code they
-                                       test, from ModuleForge's own copy of
+                                       test, and code repeated across functions, from ModuleForge's own copy of
                                        scripts/Invoke-MFModuleAudit.ps1. Empty without -Audit, so an ordinary call
                                        stays fast
 

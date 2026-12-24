@@ -63,8 +63,9 @@ function Invoke-MFPreFlight
                              files with no test, private functions nothing calls, and commands the code calls that nothing
                              provides. The Detail gives each check, with its first 20 findings, and when a check has
                              more, the file that holds them all. Findings, never Failed, as each is for a person to
-                             decide on. Tests at least 5 times as long as the code they test are a hint in the
-                             summary, which never changes the status
+                             decide on. Tests at least 5 times as long as the code they test, and code repeated across
+                             functions, are hints in the summary, which never change the status. For repeated code,
+                             the Detail's Note says what to do, and Justified lists what the code says is on purpose
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has.
                              It's made in a temporary folder and removed at the end, so build/ is left as it was. Run
                              Invoke-MFBuildPreRelease for one to keep
