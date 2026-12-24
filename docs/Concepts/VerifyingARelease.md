@@ -76,7 +76,7 @@ $release.Files.Keys | Where-Object { $_ -notin $found.Name }           #Missing
 
 Nothing listed means every file is as released. The two names in `$added` are files the install itself puts there.
 
-In a clone of a ModuleForge project, `./scripts/Test-MFReleaseIdentity.ps1 -Path ./release.json -ModuleBase $module.ModuleBase` does the same, and checks the manifest and header against the release as well.
+In a clone of a ModuleForge project, `./scripts/release-checks/Test-MFReleaseIdentity.ps1 -Path ./release.json -ModuleBase $module.ModuleBase` does the same, and checks the manifest and header against the release as well.
 
 ### 5. Trace it to the source and the run
 
@@ -136,7 +136,7 @@ Be plain about this with whoever you're reporting to:
 
 There's no command that finds the right release notes and compares for you. Finding a release across GitHub and Azure DevOps, in private repositories, with the right sign-in, is the hard part, and an audit or an incident doesn't need it automated. The steps above use only `Get-FileHash` and `Import-PowerShellDataFile`, so they work on a machine you don't trust enough to install anything on.
 
-One place does automate it. Before the [PSGallery Release workflow](../tutorials/github/psGallery-Release-Workflow.md) publishes, it installs the release and checks the installed files against the release notes' hashes, with `scripts/Test-MFReleaseChecksum.ps1`. A PSGallery publish can't be taken back, so it publishes only the copy that matches.
+One place does automate it. Before the [PSGallery Release workflow](../tutorials/github/psGallery-Release-Workflow.md) publishes, it installs the release and checks the installed files against the release notes' hashes, with `Test-MFReleaseChecksum`. A PSGallery publish can't be taken back, so it publishes only the copy that matches.
 
 ---
 

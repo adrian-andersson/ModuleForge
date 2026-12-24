@@ -262,6 +262,12 @@ If your addition would benefit other ModuleForge users, consider [contributing i
 
 ---
 
+### Can I add `scripts/` to `.gitignore`?
+
+No. CI runs those scripts from a fresh copy of your repository, so they have to be committed. [The Files ModuleForge Puts in Your Repository](./Concepts/FilesInYourRepository.md) says what each is for, and why it's a copy in your project.
+
+---
+
 ### How do I upgrade my workflows and scripts to a newer ModuleForge version?
 
 The CI/CD workflow/pipeline files, the PR template, the helper scripts in `scripts/` (such as `Invoke-MFPester.ps1`), Build Test and Project Rules are **copied into your project**. Updating the ModuleForge module itself doesn't refresh them. Since ModuleForge 1.5, two commands do:

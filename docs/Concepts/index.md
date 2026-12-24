@@ -28,6 +28,7 @@ Why ModuleForge works the way it does. The tutorials show the steps. These pages
 - [Build Dependencies and Version Pinning](./BuildDependencies.md): `BuildDependencies.psd1`, and the versions your pipelines install
 - [Where Builds Take Modules From](./RepositoryPolicy.md): the repository policy, declared feeds, and saving dependencies for each run
 - [What a Module Was Built With](./DependencyRecord.md): the record of dependencies in each package's manifest
+- [The Files ModuleForge Puts in Your Repository](./FilesInYourRepository.md): what the workflows and `scripts/` are for, why they're copies, and how they're updated
 
 ## Releasing it
 

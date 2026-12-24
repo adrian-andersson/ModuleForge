@@ -46,6 +46,7 @@ Key commands: New-MFProject starts a project; New-MFFunction adds a function and
 - [Build Dependencies and Version Pinning](https://adrian-andersson.github.io/ModuleForge/Concepts/BuildDependencies.html): BuildDependencies.psd1
 - [Where Builds Take Modules From](https://adrian-andersson.github.io/ModuleForge/Concepts/RepositoryPolicy.html): BuildRepositories.psd1, the Default, SemiStrict and Strict policies, and Install-MFProjectDependency
 - [What a Module Was Built With](https://adrian-andersson.github.io/ModuleForge/Concepts/DependencyRecord.html): the dependency record in each package's manifest, with versions, repositories and hashes
+- [The Files ModuleForge Puts in Your Repository](https://adrian-andersson.github.io/ModuleForge/Concepts/FilesInYourRepository.html): what the workflows and scripts/ are for, why they're copied into a project and must be committed, and how Update-MFProjectTemplate updates, moves and removes them
 - [Classes, Enums and Validators](https://adrian-andersson.github.io/ModuleForge/Concepts/Classes_Enums_And_Validators.html)
 - [Required Modules vs External Module Dependencies](https://adrian-andersson.github.io/ModuleForge/Concepts/RequiredModules_vs_ExternalModuleDependencies.html)
 - [How a Release Is Built](https://adrian-andersson.github.io/ModuleForge/Concepts/HowAReleaseIsBuilt.html): the build, test and release jobs, the hash handover between them, and release.json

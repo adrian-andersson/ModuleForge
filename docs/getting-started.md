@@ -100,13 +100,15 @@ MyModule/
 │   ├── validationClasses/  ← custom validation attributes for parameters
 │   ├── resource/           ← non-code files bundled with the module
 │   └── about/en-US/        ← about topics, about_*.help.txt, which Get-Help finds
-├── scripts/                ← scripts the pipelines run, which you can run locally too
+├── scripts/                ← scripts you and the pipelines run. Each folder in it is only for the pipelines
 ├── buildTest/              ← tests of the built package, which Build and Release runs before it releases
 ├── BuildDependencies.psd1  ← the module versions your pipelines install
 ├── BuildRepositories.psd1  ← where builds may take modules from
 ├── moduleForgeConfig.xml   ← build and publish configuration
 └── .github/workflows/      ← CI/CD workflows (GitHub), or .azuredevops/pipelines/ (Azure DevOps)
 ```
+
+Commit all of it, `scripts/` included, as the pipelines run from what's in the repository. [The Files ModuleForge Puts in Your Repository](./Concepts/FilesInYourRepository.md) says what each one is for.
 
 Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name BuildTest`:
 

@@ -8,6 +8,8 @@ nav_order: 6
 
 New ModuleForge versions often improve the files it gave your project: the workflows or pipelines, the pull request template, the `scripts/` they run, Build Test, and Project Rules. Your project keeps its copies until you update them. ModuleForge does most of this for you, and only asks you to look at the files you've changed yourself.
 
+[The Files ModuleForge Puts in Your Repository](../Concepts/FilesInYourRepository.md) says what each of them is for.
+
 **The short version:** update ModuleForge, make a branch, run `Update-MFProjectTemplate`, compare any file you've changed with ModuleForge's new one, move the ModuleForge pin, and open a pull request.
 
 **What `Update-MFProjectTemplate` never changes:**
@@ -84,7 +86,8 @@ It checks every file ModuleForge gives a project, for the platforms you use and 
 | **Customised** | The same as no ModuleForge template, so you, or someone, changed it | Keeps it as it is. With `-WriteNew`, writes the new template beside it, as `<file>.new` |
 | **Missing** | Not there, though the project should have it | Adds it |
 | **NotEnabled** | An optional workflow you haven't turned on | Leaves it alone |
-| **Leftover** | A `.example` file from an earlier ModuleForge, when optional workflows were turned on by renaming them. Its Note says what to do | Leaves it alone, with a warning saying what to do |
+| **Moved** | A script this ModuleForge has in another folder, named in MovedTo | Moves it there and updates it. One you've changed is moved as it is |
+| **Leftover** | A file from an earlier ModuleForge, with what to do in its Note | Deletes a script that's unchanged and that nothing calls. Leaves anything else alone, with a warning saying what to do |
 
 Line endings and white space at the end of a file are ignored, as git and editors change them.
 
@@ -107,6 +110,8 @@ scripts/Invoke-MFBuildTest.ps1         Added   Missing
 ```
 
 **Kept** is a file with your changes, left as it is.
+
+> **From before ModuleForge 1.7, some scripts move.** The ones only a workflow runs are now in `scripts/pull-request/`, `scripts/release-checks/` and `scripts/signing/`, and three became ModuleForge commands. The update moves or deletes each old copy. If a workflow you've changed still calls a script at its old path, that script stays where it is, so the workflow keeps working, and a warning names the workflow. Bring the workflow up to date in the next step, then run `Update-MFProjectTemplate` once more to clear the old script.
 
 If the project has a [CONVENTIONS.md](../working-with-ai.md), it also brings its Project facts up to date, leaving the rest of that file alone.
 
@@ -175,7 +180,7 @@ A file stays Customised once you've changed it, so it's kept at each update. If 
 
 Add `prerelease = 'true'` to build with a prerelease, with a range that starts at one, such as `[1.6.0-prev011, 2.0.0)`. [Prereleases](../Concepts/BuildDependencies.md#prereleases) explains why both are needed. `Invoke-MFPreFlight` warns when the ModuleForge you have and the one CI would use differ, and `(Get-MFProject).ModuleForgePinStatus` says the same in a second.
 
-New workflows can call commands an older ModuleForge doesn't have. Where they can, they warn and carry on: with a pin below 1.6.0, the new Build and Release still releases, but the manifest has no [record of what it was built with](../Concepts/DependencyRecord.md).
+New workflows can call commands an older ModuleForge doesn't have. Where they can, they warn and carry on: with a pin below 1.6.0, the new Build and Release still releases, but the manifest has no [record of what it was built with](../Concepts/DependencyRecord.md). From 1.7, Build and Release needs 1.7.0 or newer to write the release's identity and SBOM. With an older one it stops as soon as ModuleForge is installed, before it builds anything, and says to move the pin.
 
 ## 7. Add anything new you want
 
