@@ -411,6 +411,13 @@ Describe 'Get-MFSigningRun' {
         { & $runScript -RunId '42' -AllowedBranch 'release/*' -Destination $destination } | Should -Throw '*only release/* can release*'
     }
 
+    It 'takes a run another repository started only where -AllowedEvent says so, and never one a pull request did' {
+        $goodRun.event = 'repository_dispatch'
+        { & $runScript -RunId '42' -Destination $destination } | Should -Throw '*started by repository_dispatch, and only workflow_dispatch can release a version to sign*'
+        (& $runScript -RunId '42' -AllowedEvent workflow_dispatch, repository_dispatch -Destination $destination).Tag | Should -Be 'v1.7.0'
+        { & $runScript -RunId '42' -AllowedEvent pull_request -Destination $destination } | Should -Throw '*AllowedEvent*'
+    }
+
     It 'gives up on a run that never finishes' {
         $goodRun.status = 'in_progress'
         { & $runScript -RunId '42' -WaitMinutes 0 -Destination $destination } | Should -Throw '*it''s still in_progress*'

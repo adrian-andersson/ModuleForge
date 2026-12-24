@@ -6,7 +6,7 @@
         Sign Release runs this first. Everything a run leaves agrees with itself, so a run of a changed Build and Release,
         from a branch nobody reviewed, would pass any check of its own files. So before anything is downloaded, this asks
         GitHub about the run, and stops unless:
-          - it was Build and Release, in this repository, started as that workflow always is, and it succeeded
+          - it was Build and Release, in this repository, started in a way -AllowedEvent has, and it succeeded
           - the commit it ran on is part of a branch releases can come from: limitReleasesToBranches in
             moduleForgeConfig.xml, or the default branch when that isn't set. A run uses the workflow file on the commit
             it ran on, so this also shows the workflow was one that had been merged
@@ -44,6 +44,11 @@ PARAM(
     #The branches a release can come from, as limitReleasesToBranches has them, with * and ? as wildcards. The default branch when empty
     [Parameter()]
     [string[]]$AllowedBranch,
+    #How the run may have been started. workflow_dispatch is by hand, or by the Release Handover. Add repository_dispatch
+    #where another repository starts Build and Release. Nothing else is taken: both need write access, and a pull request doesn't
+    [Parameter()]
+    [ValidateSet('workflow_dispatch', 'repository_dispatch')]
+    [string[]]$AllowedEvent = 'workflow_dispatch',
     #The Build and Release workflow's file name
     [Parameter()]
     [string]$Workflow = 'buildandrelease.yml',
@@ -98,7 +103,7 @@ while($run.status -ne 'completed' -and [DateTime]::UtcNow -lt $giveUpAt)
 $problems = [Collections.Generic.List[string]]::new()
 #GitHub can put @ and a branch after a workflow's path
 if("$($run.path)" -notmatch "^\.github/workflows/$([regex]::Escape($Workflow))(@.*)?$"){ $problems.Add("it ran $($run.path), not Build and Release") }
-if($run.event -ne 'workflow_dispatch'){ $problems.Add("it was started by $($run.event), and Build and Release is only started by hand or by the Release Handover") }
+if($run.event -notin $AllowedEvent){ $problems.Add("it was started by $($run.event), and only $($AllowedEvent -join ' or ') can release a version to sign. AllowedEvent, which signRelease.yml's check job gives Get-MFSigningRun.ps1, says which can") }
 if("$($run.head_repository.id)" -ne "$($repository.id)"){ $problems.Add('it ran code from another repository') }
 if($run.status -ne 'completed'){ $problems.Add("it's still $($run.status)") }elseif($run.conclusion -ne 'success'){ $problems.Add("it ended as $($run.conclusion), not success. Re-run its failed jobs first") }
 
