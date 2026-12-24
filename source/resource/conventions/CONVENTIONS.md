@@ -13,7 +13,7 @@ This file is yours to change, apart from the Project facts block below, which Mo
 ## Rules
 
 1. **Consider starting functions with `New-MFFunction`**, which makes the file and its test in the right folders, from the project's templates, so they start out following these rules. [Samples](#samples) of a function and its test are below, for more help.
-2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused.
+2. **One function per file, named after the function.** `Get-Thing` lives in `Get-Thing.ps1`. Group files into subfolders by area, such as `reports/`. A helper is a private function, in its own file in `source/private`, never a function nested inside another, which can't be tested or reused. Before writing one, look for one that does the job already: see [Repeated code](#repeated-code).
 3. **Every function has a Pester test**, `Get-Thing.Tests.ps1`, where the [Project facts](#project-facts) say tests go, testing what a caller relies on: see [What deserves a test](#what-deserves-a-test), and the [test sample](#a-test). Functions that only make sense together, such as `Add-Thing` and `Remove-Thing`, can share one file, named after one of them, that says at the top which functions it covers.
 4. **Unit tests never depend on installed modules.** Load what they need from `source/` with `scripts/Get-MFTestDependency.ps1`, and mock everything else.
 5. **Integration and dependency tests go in `buildTest/`.** They run against the built package, installed as a user would install it, with the modules it depends on, so they can call it for real. See [Testing the published module](#testing-the-published-module).
@@ -94,6 +94,23 @@ Start from the [function sample](#a-function), or `New-MFFunction`. What it show
 - **Comments say why, not what.** `#Done this way because Linux file names are case-sensitive` is useful, while `#Loop through the files` isn't. Where the reason matters at runtime too, say it with `Write-Verbose`, or `Write-Warning` if the user should act on it.
 - **Aliases** go on the function, with `[Alias('gt')]`.
 - **Argument completers must use a public function.** A completer runs outside the module, so it can only find what the module exports.
+
+### Repeated code
+
+A fix made to one copy of some code misses the others. So look before adding, and check after:
+
+- **`Find-MFSimilarFunction -Name Get-Thing`** compares a function with the rest of the module's, and lists the ones most like it, by the commands and words they share. Run it on each new function, before committing it, and read what it finds.
+- **`Invoke-MFPreFlight`'s Audit** lists code repeated across functions, even with its variable names changed, as a hint. `Get-MFProject -Audit` gives the same.
+
+For what either finds, consider these, in this order:
+
+1. **Move the shared code into a private function**, which each calls with its own parameters.
+2. **Give one function an extra parameter**, when the two do nearly the same job, and use it for both.
+3. **Keep both, and say why**, above the `param` block of one of them, naming the other. A function can have several, one for each it's like. The Audit then lists the repeat as justified, with the reason, and says so if the two stop being alike:
+
+    ```powershell
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditSimilar', 'Get-OtherThing', Justification = 'Why the two are alike on purpose')]
+    ```
 
 ### A function or a script
 
@@ -263,7 +280,7 @@ Each run asks for a **Release choice**. `Get-MFProject` and `Invoke-MFPreFlight`
 
 What a run does, in three jobs:
 
-1. **Build:** on GitHub, it first checks Pester passed on what it's releasing, the commit itself or the merged pull request's last commit, and stops if it didn't. Azure DevOps has no such check, so make the Pester pipeline a required branch policy there. Then it works out the version and builds the package.
+1. **Build:** it first checks that every check that has to pass did, on what it's releasing: the commit itself, or the merged pull request's last commit. That's Pester always, and Lint and Project Rules where the Project facts' **Findings** row says their findings fail the check. It stops if one didn't pass, or hasn't run. Then it works out the version and builds the package.
 2. **Test:** it runs `buildTest/` against that package, and stops if a test fails.
 3. **Release:** only then does it tag, release and publish.
 
@@ -315,9 +332,9 @@ Each pull request runs two kinds of lint, and each posts its own comment:
 
   `Remove-MFProjectRules -RuleSet <Name>` takes a set out again. It leaves alone one the project wrote or changed, or one whose findings must pass, unless `-Force`. It also records the set as removed, which the Project facts show, so `Add-MFProjectRules` without `-RuleSet` leaves it out from then on, and says so. Adding it by name brings it back.
 
-On a pull request, the Project Rules comment starts with the exceptions the change makes to the checks: new or changed suppressions with their `Justification`, tests newly skipped, and checks loosened, such as a coverage target lowered or a rule set removed. Each is a decision for the reviewer to check, not a fault. `Invoke-MFPreFlight` lists the same in its Exceptions step, so they can be checked before the pull request.
+On a pull request, the Project Rules comment starts with the exceptions the change makes to the checks: new or changed suppressions with their `Justification`, tests newly skipped, checks loosened, such as a coverage target lowered or a rule set removed, and edits to ModuleForge's own workflows and scripts. Each is a decision for the reviewer to check, not a fault. `Invoke-MFPreFlight` lists the same in its Exceptions step, so they can be checked before the pull request.
 
-**Whether findings fail a check is a setting**, shown in the [Project facts](#project-facts) as **Findings**. Findings are advice unless the settings say otherwise: `Update-MFProject -LintMustPass $true` makes lint findings fail the lint check, and `-ProjectRulesMustPass SecretsScan` makes that rule set's findings fail the Project Rules check, leaving the other sets' as advice. Without a **Findings** row, the project hasn't set them, and all are advice. Either way, explain or fix any you add.
+**Whether findings fail a check is a setting**, shown in the [Project facts](#project-facts) as **Findings**. Findings are advice unless the settings say otherwise: `Update-MFProject -LintMustPass $true` makes lint findings fail the lint check, and `-ProjectRulesMustPass SecretsScan` makes that rule set's findings fail the Project Rules check, leaving the other sets' as advice. A project made with ModuleForge 1.7 or newer starts with SecretsScan's failing the check. Without a **Findings** row, the project hasn't set them, and all are advice. Either way, explain or fix any you add.
 
 To keep a finding on purpose, suppress it on the function, by the rule's name, with a reason:
 
@@ -345,15 +362,15 @@ Upgrade in a branch and pull request of its own, moving the pin in `BuildDepende
 
 A change is ready for a pull request when `Invoke-MFPreFlight` shows what the **Done when** column says.
 
-**This list asks for more than the checks enforce.** Preflight reports every line of it, but only some lines can fail a pull request or stop a release, and several of those only where this project's settings say so. The last column says which, as ModuleForge 1.6 ships. The rest is this project's own standard: nothing stops a change that misses it, so it's for you to meet and a reviewer to check.
+**This list asks for more than the checks enforce.** Preflight reports every line of it, but only some lines can fail a pull request or stop a release, and several of those only where this project's settings say so. The last column says which, as ModuleForge 1.7 ships. The rest is this project's own standard: nothing stops a change that misses it, so it's for you to meet and a reviewer to check.
 
 | Preflight step | Done when | What enforces it |
 | --- | --- | --- |
-| **Tests** | Passed, with each new or changed function tested, and coverage at the [targets](#coverage) | A failing test fails the pull request's Pester check, and on GitHub stops Build and Release. Coverage fails that check only where the Project facts' **Coverage** row says so, and is a warning otherwise. Nothing checks that a new function has a test: **Audit** only lists one that hasn't |
+| **Tests** | Passed, with each new or changed function tested, and coverage at the [targets](#coverage) | A failing test fails the pull request's Pester check, and stops Build and Release. Coverage fails that check only where the Project facts' **Coverage** row says so, and is a warning otherwise. Nothing checks that a new function has a test: **Audit** only lists one that hasn't |
 | **Commits** | Passed, with each subject in the release notes | Nothing. Preflight, and the Commit Summary on the pull request, warn about a subject the notes would leave out |
-| **Lint** and **ProjectRules** | Nothing new you didn't mean | Only where the Project facts' **Findings** row says findings fail the check. Otherwise they're advice, in a comment on the pull request |
-| **Exceptions** | Lists only what you meant, each with a reason: a new suppression, a skipped test, or a loosened setting | Nothing. It's never a failure. The pull request's Project Rules comment starts with the same list, for the reviewer |
-| **Audit** | No loose end you didn't mean: a file the build leaves out, a function with no test, a private function nothing calls, or a command nothing provides | Nothing. It runs in preflight and `Get-MFProject -Audit`, and is never a failure. A pull request shows only its test-size hint, in the Pester comment |
+| **Lint** and **ProjectRules** | Nothing new you didn't mean | Only where the Project facts' **Findings** row says findings fail the check, which then stops Build and Release too. Otherwise they're advice, in a comment on the pull request |
+| **Exceptions** | Lists only what you meant, each with a reason: a new suppression, a skipped test, a loosened setting, or an edit to one of ModuleForge's own workflows or scripts | Nothing. It's never a failure. The pull request's Project Rules comment starts with the same list, for the reviewer |
+| **Audit** | No loose end you didn't mean: a file the build leaves out, a function with no test, a private function nothing calls, or a command nothing provides. Its hints, on long tests and [repeated code](#repeated-code), read | Nothing. It runs in preflight and `Get-MFProject -Audit`, and is never a failure. A pull request shows only its test-size hint, in the Pester comment |
 | **Build** and **BuildTest** | Passed, with tests in `buildTest/` for anything that needs the installed module or its dependencies | Not checked on a pull request. Build and Release builds the package and runs `buildTest/` against it, and releases nothing if either fails |
 | **Templates** | Nothing outdated or missing | Nothing. A warning |
 | Help | Each new public function has help with an `.EXAMPLE` | The HelpExamples rule set, where the project has it, as a finding |
@@ -380,7 +397,7 @@ To make more of it binding, change the settings, such as `Update-MFProject -Cove
 - **Pester discovery runs before `BeforeAll`.** Variables set at the top of a test file aren't there when the tests run.
 - **`.Add()` returns a value.** Use `$null = $list.Add($item)`.
 - **`Write-Host` can't be captured or silenced** the way the other streams can, which is why the [Rules](#rules) avoid it.
-- **Several pull requests can merge before one Build and Release.** On GitHub, its Pester check reads the run on the newest merge's pull request. A branch that was behind `main` was tested without what merged since, so bring it up to date first when the changes touch the same code. See [A person decides when to release](#a-person-decides-when-to-release).
+- **Several pull requests can merge before one Build and Release.** It checks Pester, and any other check that has to pass, on the newest merge's pull request only. A branch that was behind `main` was tested without what merged since, so bring it up to date first when the changes touch the same code. See [A person decides when to release](#a-person-decides-when-to-release).
 - **A rule set taken out with `Remove-MFProjectRules` stays out.** `Add-MFProjectRules` leaves it out, with a warning, until it's added by name.
 - **A file that can't be parsed fails the build**, naming the file and line.
 
@@ -496,8 +513,10 @@ Describe 'Get-Thing' {
 - Read the [Project facts](#project-facts) and [Rules](#rules) before changing anything, and check your change against the [Definition of done](#definition-of-done) before you finish.
 - Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Both take `-AsJson`, to read the result as data. Report what preflight says, including Findings and Warnings.
 - While you work, `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, and for the files that use them. `-TestScope Changed` is quicker still, without the files that use them. Neither measures coverage, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
+- After fixing what a full run found, `Invoke-MFPreFlight -Since LastPass -TestScope Affected` runs only the tests for what's changed since the last run that passed. A run with nothing changed since the last pass gives its results again, and says so. `-Force` runs everything.
+- Run `Find-MFSimilarFunction -Name <function>` on each new function before committing it, and use what's there rather than repeating it: see [Repeated code](#repeated-code).
 - Add `-Snapshot` to keep working while preflight runs. It checks a copy of the project made when it starts, so its result is for that state. Without it, change nothing until the run ends.
-- Read preflight's **Exceptions** and **Audit** steps as well as the failures. Exceptions lists what the work loosened: a suppression, a skipped test, a lowered target or a removed rule set. Don't loosen a check so that a change passes. Where one is right, say why, so the reviewer can check it. Audit lists loose ends, such as a call to a command nothing provides.
+- Read preflight's **Exceptions** and **Audit** steps as well as the failures. Exceptions lists what the work loosened: a suppression, a skipped test, a lowered target, a removed rule set, or an edit to one of ModuleForge's own files. Don't loosen a check so that a change passes. Where one is right, say why, so the reviewer can check it. Audit lists loose ends, such as a call to a command nothing provides, and code that's repeated.
 - Use the commands in the [Project facts](#commands), rather than doing their work by hand, and copy the [samples](#samples) rather than writing from scratch. Both match what the build, the docs and Project Rules expect.
 - Keep each change to one function, or one closely related set, so each pull request is small and its commits have one scope. Check a branch's commit subjects together with `Test-MFCommitMessage -Range main..HEAD`.
 - Don't release or publish, or run Build and Release. A person decides when a version is ready: see [A person decides when to release](#a-person-decides-when-to-release). Say which Release choice the changes need, from `Invoke-MFPreFlight`, or that none is needed.
