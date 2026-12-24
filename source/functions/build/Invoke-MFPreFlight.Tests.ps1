@@ -15,6 +15,8 @@ BeforeAll{
         'Get-MFPreFlightExceptionResult.ps1'
         'Get-MFPreFlightLintResult.ps1'
         'Get-MFPreFlightModuleForgeResult.ps1'
+        'Get-MFPreFlightNextReleaseResult.ps1'
+        'Get-MFRemoteVersionTag.ps1'
         'Get-MFPreFlightProjectRuleResult.ps1'
         'Get-MFPreFlightReleaseNoteResult.ps1'
         'Get-MFPreFlightSnapshotResult.ps1'
@@ -48,7 +50,8 @@ BeforeAll{
     $dependencies.ForEach{ . $_ }
     #The test projects are folders in TestDrive, not repositories. They stand for one with commits, unless a test says otherwise
     Mock Get-MFGitReadiness { [PSCustomObject]@{ State = 'Ready'; Reason = $null; Fix = $null } }
-    #Never ask the real gallery from these tests
+    #Never ask a real remote for its tags, or the real gallery, from these tests
+    Mock Get-MFRemoteVersionTag { }
     Mock Find-MFGalleryModuleVersion { [PSCustomObject]@{ Stable = [semver]'1.4.1'; Latest = [semver]'1.5.0-prev017' } }
     #Nor write every finding to the real temporary folder
     Mock Save-MFPreFlightDetail { if($Finding){ "C:/temp/ModuleForge/preflight/$Step.json" } }

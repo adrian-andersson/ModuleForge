@@ -56,7 +56,8 @@ function Invoke-MFPreFlight
               Exceptions     the project's own scripts/Get-MFRuleException.ps1: the exceptions the work makes to the
                              checks since the branch left the default branch, or on it, since the last release, uncommitted
                              work included. New or changed suppressions with their Justification, tests newly skipped, and
-                             checks loosened, such as a coverage target lowered or a rule set removed. The Detail lists
+                             checks loosened, such as a coverage target lowered or a rule set removed. Also edits to
+                             ModuleForge's own workflows and scripts, but not what an update changed in them. The Detail lists
                              each. Findings, never Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, private functions nothing calls, and commands the code calls that nothing
@@ -69,7 +70,10 @@ function Invoke-MFPreFlight
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
                              release: New Prerelease Series: major for a breaking change, minor for a new feature, or
-                             Next Prerelease, when the series is already at that level, or the changes need neither
+                             Next Prerelease, when the series is already at that level, or the changes need neither.
+                             A Warning when the remote has a newer version tag than this copy of the repository, as the
+                             choice is worked out from the tags here. git fetch --tags brings them. An unreachable
+                             remote isn't mentioned, and gives up after 10 seconds
               ReleaseNotes   the next release's notes, with the title Build and Release gives them
 
             Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
@@ -464,14 +468,7 @@ $failedTestLines = {
             {
                 'Templates' { Get-MFPreFlightTemplateResult -Context $context }
                 'Commits' { Get-MFPreFlightCommitResult -Context $context }
-                'NextRelease' {
-                    try{
-                        $next = Get-MFNextRelease -ModulePath $root -ErrorAction Stop
-                        & $newResult $step 'Passed' $next.Summary $next
-                    }catch{
-                        & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
-                    }
-                }
+                'NextRelease' { Get-MFPreFlightNextReleaseResult -Context $context }
                 'ModuleForge' { Get-MFPreFlightModuleForgeResult -Context $context }
                 'Tests' { Get-MFPreFlightTestResult -Context $context }
                 'Lint' { Get-MFPreFlightLintResult -Context $context }
