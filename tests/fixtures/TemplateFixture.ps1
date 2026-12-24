@@ -20,6 +20,7 @@ function New-MFTemplateFixture
         'azureDevOps/pipelines/pesterTest.yml'             = 'name: azd pester v2'
         'azureDevOps/pipelines/buildTest.yml.example'      = 'name: azd buildtest v2'
         'azureDevOps/pipelines/releaseHandover.yml.example' = 'name: azd handover v2'
+        'azureDevOps/pipelines/signRelease.yml.example'    = 'name: azd signing v2'
         'scripts/Invoke-MFPester.ps1'                      = '#pester script v2'
         'buildTest/Module.Build.Tests.ps1.template'        = '#build test v2'
         'projectRules/clm.psd1'                            = '@{ clm = 2 }'

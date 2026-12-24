@@ -80,6 +80,15 @@ Describe 'Add-MFProjectWorkflow' {
         "$warned" | Should -BeLike '*Queue builds and Edit queue build configuration*'
     }
 
+    It 'Should add Sign Release on Azure DevOps, and say what to set up in Azure DevOps' {
+        $files = $gitHubProject.Clone()
+        $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
+        $project = New-MFTemplateProject -Root $TestDrive -Name 'azdSigning' -Files $files
+        $null = Add-MFProjectWorkflow -Name SignRelease -Platform AzureDevOps -ModulePath $project -WarningVariable warned
+        Test-Path (Join-Path $project '.azuredevops/pipelines/signRelease.yml') | Should -BeTrue
+        "$warned" | Should -BeLike '*two secret variables*Queue builds and Edit queue build configuration*'
+    }
+
     It 'Should bring CONVENTIONS.md''s Project facts up to date, as they list the workflows turned on' {
         $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files $gitHubProject
         [PSCustomObject]@{ moduleName = 'WorkflowModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')

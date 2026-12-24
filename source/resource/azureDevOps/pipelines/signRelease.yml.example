@@ -1,0 +1,535 @@
+# =============================================================================
+# OPTIONAL PIPELINE: turn on with Add-MFProjectWorkflow -Name SignRelease
+# Sign Release: a signed copy of a release, for machines that only run signed code
+# =============================================================================
+#
+# Most projects don't need this. It's for one whose users run PowerShell under the AllSigned execution policy, or whose
+# organisation signs what it installs. Build and Release works the same with it or without it, and never needs Windows.
+#
+# WHAT IT DOES: takes the package a Build and Release run made, checks it's exactly what was released, signs the
+# scripts in a copy of it, tests that, and publishes the copy beside the original.
+#
+# WHAT IT'S CALLED: a package feed holds one package for each version, so the signed copy takes the next one:
+#   v1.7.0            is signed as   v1.7.1+signed
+#   v1.7.0-prev003    is signed as   v1.7.0-prev004+signed
+# The code is the same. The next release you build carries on from there. As it takes the next version, only the newest
+# release can be signed. To sign after something newer is out, run Build and Release again, and sign that.
+#
+# TELLING THEM APART, without installing anything:
+#   Find-PSResource -Repository <feed> -Name <module> -Version '*' -Prerelease | Where-Object Tags -contains Signed
+# An installed one says what it's a copy of, and Get-AuthenticodeSignature says whether this machine trusts it:
+#   (Get-Module <module> -ListAvailable).PrivateData.ModuleForge.SignedFrom
+#
+# BEFORE ENABLING:
+#   1. Get a code signing certificate with its private key as a .pfx file, with the authorities above it. One from your
+#      organisation's own certificate authority works wherever that authority is trusted. A public one often can't be
+#      exported to a file at all, and is used from a vault: change the marked block in the sign job for that
+#   2. Run Add-MFProjectWorkflow -Name SignRelease -Platform AzureDevOps, which adds this file as signRelease.yml, and
+#      create a pipeline for it
+#   3. Make these two variables, both secret:
+#        SIGNING_CERTIFICATE             the .pfx file as base64: [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+#        SIGNING_CERTIFICATE_PASSWORD    its password
+#      Put them in a variable group named moduleforge-signing, allow only this pipeline to use it, and give it a Branch
+#      control check that allows only the branches you release from. Then uncomment the group in the sign job. This
+#      pipeline's own variables work too, but then anyone who can push a branch and run this pipeline can read the
+#      certificate, with a changed copy of this file
+#   4. To have Build and Release start this, on this pipeline's own security (Pipelines, Sign Release, Manage security)
+#      set Queue builds and Edit queue build configuration to Allow for the project's build service, "<Project> Build
+#      Service (<organization>)". Azure DevOps leaves both unset for it, and not set means it can't
+#   5. Try it with dry_run ticked: it does everything but release
+#
+# WHEN IT RUNS: Build and Release starts it for each stable release. Update-MFProject -AutoSignReleases All has it sign
+# prereleases too, and None leaves it to be run by hand. By hand, it signs the newest release, or the one tag names.
+#
+# WHAT IT TRUSTS: a run of Build and Release, in this repository, from a branch in limitReleasesToBranches, or the
+# default branch when that isn't set. So protect those branches: a signature vouches for what was merged to them.
+#
+# WHAT IT SIGNS: the manifest, the module, and the scripts the manifest loads. Nothing under resource/ or bin/.
+# =============================================================================
+
+trigger: none
+pr: none
+
+parameters:
+  #Words as the defaults, as the run form makes a text parameter with an empty default required, and won't start without it
+  - name: tag
+    displayName: 'The release to sign, such as v1.2.0. It has to be the newest. Leave as newest for that one'
+    type: string
+    default: 'newest'
+
+  - name: run_id
+    displayName: 'Set by Build and Release: the run that made the release. Leave as none to find it from the tag'
+    type: string
+    default: 'none'
+
+  - name: feed_name
+    displayName: 'Azure DevOps feed Build and Release publishes to'
+    type: string
+    default: 'psPackages'
+
+  - name: dry_run
+    displayName: 'Dry run. Check, sign and test, but do not tag or publish'
+    type: boolean
+    default: false
+
+# Four jobs, so the signing key and the module's code never share a machine, and neither is on the one that releases.
+#   check    finds the Build and Release run, checks where it came from, and checks its package every way it can against
+#            the release. Then it makes the copy with its new version.
+#   sign     on Windows, signs the copy. It's the only job with the key, in one step. It installs nothing and runs none
+#            of the module's code.
+#   test     on Windows, with no key. It makes the copy again itself, from the package that was released, and checks
+#            the signed one is that and signatures, nothing else. Then it runs buildTest/ against it.
+#   release  tags and publishes it. It checks out nothing, so none of the repository's code runs there.
+# Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so the first three can't be made
+# read-only.
+jobs:
+- job: check
+  displayName: 'Check'
+  pool:
+    name: 'Azure Pipelines'
+    vmImage: 'ubuntu-latest'
+  steps:
+  - checkout: self
+    displayName: 'Checkout repository'
+    persistCredentials: false
+    fetchDepth: 0 #Every branch and commit, to check the release came from one that can release
+    fetchTags: true
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      foreach($script in 'Get-MFAzureSigningRun.ps1', 'Test-MFSigningSource.ps1', 'Copy-MFPackageVersion.ps1'){ if(!(Test-Path -LiteralPath "./scripts/$script")){ throw "❌ scripts/$script is missing. Run Update-MFProjectTemplate" } }
+      $config = Import-Clixml ./moduleForgeConfig.xml
+      $runSplat = @{
+        #Without limitReleasesToBranches, the default branch alone, as a signature says someone reviewed this
+        AllowedBranch = @($config.limitReleasesToBranches | Where-Object { $_ })
+        RunningFrom = $env:SOURCE_BRANCH
+        Destination = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'source'
+      }
+      if("$($env:RUN_ID)" -notin '', 'none'){ $runSplat.RunId = $env:RUN_ID }
+      if("$($env:TAG)" -notin '', 'newest'){ $runSplat.Tag = $env:TAG }
+      $run = ./scripts/Get-MFAzureSigningRun.ps1 @runSplat
+      $sourceSplat = @{
+        Folder = $run.PackageFolder
+        IdentityPath = $run.IdentityPath
+        ModuleName = $config.moduleName
+        RunId = $run.RunId
+        Commit = $run.Commit
+        Tag = $run.Tag
+        ExistingTag = $run.Tags
+      }
+      $source = ./scripts/Test-MFSigningSource.ps1 @sourceSplat -FailOnProblem
+
+      $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
+      $null = New-Item -ItemType Directory -Path (Join-Path -Path $handover -ChildPath 'released') -Force
+      $released = Copy-Item -LiteralPath $source.PackagePath -Destination (Join-Path -Path $handover -ChildPath 'released') -PassThru
+      $copy = ./scripts/Copy-MFPackageVersion.ps1 -PackagePath $released.FullName -ModuleName $config.moduleName -Version $source.NextVersion -SignedFrom $run.Tag -Destination (Join-Path -Path $handover -ChildPath 'unsigned')
+      $outputs = [ordered]@{
+        module_name = $config.moduleName
+        source_tag = $run.Tag
+        source_run_id = $run.RunId
+        commit = $run.Commit
+        version = $source.NextVersion
+        released_name = $released.Name
+        released_sha256 = $source.Identity.Package.SHA256
+        package_name = Split-Path -Path $copy.PackagePath -Leaf
+        package_sha256 = $copy.SHA256
+      }
+      foreach($name in $outputs.Keys){ write-host "$name`: $($outputs[$name])"; Write-Output "##vso[task.setvariable variable=$name;isOutput=true]$($outputs[$name])" }
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'checked.md'
+      @(
+        "### ✅ $($run.Tag) is what was released"
+        ''
+        "Made by Build and Release run $($run.RunId), from $($run.Commit) on $($run.Branch). Checked: $($source.Checked -join ', ')."
+        ''
+        "Its signed copy is **v$($source.NextVersion)+signed**."
+        ''
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+      Write-Output "##vso[build.updatebuildnumber]v$($source.NextVersion)+signed$(if($env:DRY_RUN -eq 'True'){ '-dryrun' })"
+    name: check
+    #Where it came from, then the package itself, then its copy with the next version
+    displayName: 'Check the release'
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      SOURCE_BRANCH: $(Build.SourceBranch)
+      TAG: ${{ parameters.tag }}
+      RUN_ID: ${{ parameters.run_id }}
+      DRY_RUN: ${{ parameters.dry_run }}
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      #As Build and Release finds it: before anything is signed, so a missing feed stops the run before it tags a version
+      $feedName = $env:FEED_NAME
+      $project = $env:SYSTEM_TEAMPROJECT
+      $collectionUri = $env:SYSTEM_COLLECTIONURI.TrimEnd('/')
+      $feedsBase = if($collectionUri -match '^https://dev\.azure\.com/([^/]+)$'){
+        "https://feeds.dev.azure.com/$($Matches[1])"
+      }elseif($collectionUri -match '^https://([^.]+)\.visualstudio\.com$'){
+        "https://$($Matches[1]).feeds.visualstudio.com"
+      }else{
+        throw "Unable to work out the Azure Artifacts address from collection URI $collectionUri"
+      }
+      $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+      $feedSegment = [uri]::EscapeDataString($feedName)
+      $candidates = [ordered]@{
+        project = "$feedsBase/$([uri]::EscapeDataString($project))/_apis/packaging/feeds/$($feedSegment)?api-version=7.1"
+        organization = "$feedsBase/_apis/packaging/feeds/$($feedSegment)?api-version=7.1"
+      }
+      $scope = $null
+      foreach($candidate in $candidates.GetEnumerator())
+      {
+        try{
+          $feed = Invoke-RestMethod -Uri $candidate.Value -Headers $headers -ErrorAction Stop
+          if($feed.id){ $scope = $candidate.Key; break }
+        }catch{
+          Write-Verbose "No $($candidate.Key)-scoped feed named $($feedName): $($_.Exception.Message)"
+        }
+      }
+      if(!$scope)
+      {
+        throw "❌ No feed named '$feedName' in project '$project' or in the organization. Set feed_name to the one Build and Release publishes to. If it exists, give '$project Build Service' the Feed Publisher (Contributor) role on it"
+      }
+      #The push task takes <project>/<feed> for a project-scoped feed, and just the feed for an organization-scoped one
+      $publishFeed = if($scope -eq 'project'){ "$project/$feedName" }else{ $feedName }
+      Write-Host "Feed '$feedName' is $scope-scoped. Publishing to: $publishFeed"
+      Write-Output "##vso[task.setvariable variable=publishFeed;isOutput=true]$publishFeed"
+    name: feed
+    displayName: 'Find the Azure Artifacts feed'
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      FEED_NAME: ${{ parameters.feed_name }}
+
+  - publish: $(Agent.TempDirectory)/handover
+    artifact: signing-source
+    displayName: 'Hand over the package'
+
+- job: sign
+  displayName: 'Sign'
+  dependsOn: check
+  pool:
+    name: 'Azure Pipelines'
+    vmImage: 'windows-latest' #Only Windows can sign PowerShell scripts
+  variables:
+  #A variable group keeps the key to this pipeline, and to the branches its Branch control check allows. Make it, put the
+  #two secrets in it, then uncomment this
+  #- group: moduleforge-signing
+  - name: MODULE_NAME
+    value: $[ dependencies.check.outputs['check.module_name'] ]
+  - name: VERSION
+    value: $[ dependencies.check.outputs['check.version'] ]
+  - name: COMMIT
+    value: $[ dependencies.check.outputs['check.commit'] ]
+  - name: PACKAGE_NAME
+    value: $[ dependencies.check.outputs['check.package_name'] ]
+  - name: PACKAGE_SHA256
+    value: $[ dependencies.check.outputs['check.package_sha256'] ]
+  - name: SOURCE_TAG
+    value: $[ dependencies.check.outputs['check.source_tag'] ]
+  - name: SOURCE_RUN_ID
+    value: $[ dependencies.check.outputs['check.source_run_id'] ]
+  - name: RELEASED_SHA256
+    value: $[ dependencies.check.outputs['check.released_sha256'] ]
+  steps:
+  #For the scripts alone. Nothing is installed in this job
+  - checkout: self
+    displayName: 'Checkout repository'
+    persistCredentials: false
+
+  - download: current
+    artifact: signing-source
+    displayName: 'Download the package'
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
+      $null = New-Item -ItemType Directory -Path $handover -Force
+      $package = Copy-Item -LiteralPath (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "signing-source/unsigned/$($env:PACKAGE_NAME)") -Destination $handover -PassThru
+      $certificatePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath "$([guid]::NewGuid().ToString('n')).pfx"
+      try{
+        # ==== Where the signing key comes from. To use a vault instead, change only this block =======================
+        # It has to leave a .pfx file at $certificatePath, and its password in $certificatePassword, a SecureString
+        #Azure DevOps leaves the name of a variable that isn't there as it's written, so that counts as missing too
+        foreach($secret in $env:SIGNING_CERTIFICATE, $env:SIGNING_CERTIFICATE_PASSWORD)
+        {
+          if(!$secret -or $secret.StartsWith('$' + '(SIGNING_')){ throw '❌ The SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD secret variable is missing or empty, so nothing was signed. This pipeline''s header says how to make them' }
+        }
+        try{ [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:SIGNING_CERTIFICATE)) }catch{ throw '❌ The SIGNING_CERTIFICATE secret variable isn''t a .pfx file as base64. Nothing was signed' }
+        $certificatePassword = ConvertTo-SecureString -String $env:SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force
+        # ==== End of where the signing key comes from ================================================================
+        $signSplat = @{
+          PackagePath = $package.FullName
+          ModuleName = $env:MODULE_NAME
+          CertificatePath = $certificatePath
+          CertificatePassword = $certificatePassword
+          ExpectedSHA256 = $env:PACKAGE_SHA256
+          PublicCertificatePath = Join-Path -Path $handover -ChildPath 'signing-certificates.p7b'
+          #A signature only reads as Valid where its certificate is trusted. A hosted agent is thrown away after this job
+          TrustOnHostedRunner = $env:AGENT_ISSELFHOSTED -eq '0'
+        }
+        $signed = ./scripts/Invoke-MFPackageSigning.ps1 @signSplat
+      }finally{
+        Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+      }
+      $signed.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
+      $signed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signed.json')
+    #Checks it's the one handed over, signs the scripts inside it, and packs it again
+    displayName: 'Sign the package'
+    env:
+      #The certificate and its private key, a .pfx file as base64, and its password. Azure DevOps gives a script a secret
+      #only when it's named here, so only this step has them
+      SIGNING_CERTIFICATE: $(SIGNING_CERTIFICATE)
+      SIGNING_CERTIFICATE_PASSWORD: $(SIGNING_CERTIFICATE_PASSWORD)
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      $signed = Get-Content -LiteralPath (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signed.json') -Raw | ConvertFrom-Json
+      $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
+      $packagePath = Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME
+      $hashOf = @{}
+      foreach($file in $signed.Files){ $hashOf[$file.Name] = $file.SHA256 }
+      $sbom = ./scripts/New-MFReleaseSbom.ps1 -PackagePath $packagePath -ModuleName $env:MODULE_NAME -Path (Join-Path -Path $handover -ChildPath 'bom.json')
+      $identitySplat = @{
+        Path = Join-Path -Path $handover -ChildPath 'release.json'
+        SbomPath = $sbom.Path
+        ModuleName = $env:MODULE_NAME
+        Version = $env:VERSION
+        Commit = $env:COMMIT
+        PackageName = $env:PACKAGE_NAME
+        PackageSHA256 = $signed.SHA256
+        PackagePath = $packagePath
+        Psd1SHA256 = $hashOf["$($env:MODULE_NAME).psd1"]
+        Psm1SHA256 = $hashOf["$($env:MODULE_NAME).psm1"]
+        Repository = $env:BUILD_REPOSITORY_URI
+        RunId = $env:BUILD_BUILDID
+        RunAttempt = $env:SYSTEM_JOBATTEMPT
+        Signed = $true
+        SigningThumbprint = $signed.Thumbprint
+        SignedFrom = $env:SOURCE_TAG
+        SignedFromRunId = $env:SOURCE_RUN_ID
+        UnsignedPackageSHA256 = $env:RELEASED_SHA256
+      }
+      $null = ./scripts/New-MFReleaseIdentity.ps1 @identitySplat
+      $outputs = [ordered]@{
+        package_sha256 = $signed.SHA256
+        identity_sha256 = (Get-FileHash -LiteralPath $identitySplat.Path -Algorithm SHA256).Hash.ToLower()
+        thumbprint = $signed.Thumbprint
+      }
+      foreach($name in $outputs.Keys){ write-host "$name`: $($outputs[$name])"; Write-Output "##vso[task.setvariable variable=$name;isOutput=true]$($outputs[$name])" }
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signing.md'
+      @(
+        '### ✍️ Signed'
+        ''
+        "$(@($signed.Files).Count) files in $($env:PACKAGE_NAME), by $($signed.Subject), whose certificate expires on $(([DateTime]$signed.NotAfter).ToString('yyyy-MM-dd')). Timestamped by $($signed.TimestampServer)."
+        ''
+        foreach($file in $signed.Files){ "- $($file.Name): ``$($file.SHA256)``" }
+        ''
+        if($signed.LeftUnsigned)
+        {
+          "Left unsigned, as nothing loads them with the module: $($signed.LeftUnsigned -join ', '). ``Install-PSResource -AuthenticodeCheck`` refuses a module that has any unsigned script."
+          ''
+        }
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+    name: record
+    #release.json and bom.json for the signed copy, in a step without the key
+    displayName: 'Record the signed release'
+
+  - publish: $(Agent.TempDirectory)/handover
+    artifact: release-package
+    displayName: 'Upload the signed package'
+
+- job: test
+  displayName: 'Test'
+  dependsOn:
+  - check
+  - sign
+  pool:
+    name: 'Azure Pipelines'
+    vmImage: 'windows-latest' #Only Windows can check these signatures
+  variables:
+    MODULE_NAME: $[ dependencies.check.outputs['check.module_name'] ]
+    VERSION: $[ dependencies.check.outputs['check.version'] ]
+    COMMIT: $[ dependencies.check.outputs['check.commit'] ]
+    SOURCE_TAG: $[ dependencies.check.outputs['check.source_tag'] ]
+    RELEASED_NAME: $[ dependencies.check.outputs['check.released_name'] ]
+    RELEASED_SHA256: $[ dependencies.check.outputs['check.released_sha256'] ]
+    PACKAGE_NAME: $[ dependencies.check.outputs['check.package_name'] ]
+    PACKAGE_SHA256: $[ dependencies.sign.outputs['record.package_sha256'] ]
+    THUMBPRINT: $[ dependencies.sign.outputs['record.thumbprint'] ]
+  steps:
+  - checkout: self
+    displayName: 'Checkout repository'
+    persistCredentials: false #The tests run repository code, so keep the token off disk
+    fetchDepth: 0 #For the commit that was released, which the tests come from
+
+  - download: current
+    artifact: signing-source
+    displayName: 'Download the package that was released'
+
+  - download: current
+    artifact: release-package
+    displayName: 'Download the signed package'
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      $releasedPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "signing-source/released/$($env:RELEASED_NAME)"
+      $signedPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "release-package/$($env:PACKAGE_NAME)"
+      foreach($file in @{ Path = $releasedPath; SHA256 = $env:RELEASED_SHA256 }, @{ Path = $signedPath; SHA256 = $env:PACKAGE_SHA256 })
+      {
+        $actual = (Get-FileHash -LiteralPath $file.Path -Algorithm SHA256).Hash.ToLower()
+        if($actual -ne $file.SHA256){ throw "❌ $(Split-Path -Path $file.Path -Leaf) has SHA-256 $actual, but $($file.SHA256) was handed over. Nothing was released" }
+      }
+      #Made again here, so what the signed one is compared with never touched the machine that had the key
+      $copy = ./scripts/Copy-MFPackageVersion.ps1 -PackagePath $releasedPath -ModuleName $env:MODULE_NAME -Version $env:VERSION -SignedFrom $env:SOURCE_TAG -Destination (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'again')
+      if($env:AGENT_ISSELFHOSTED -eq '0')
+      {
+        ./scripts/Add-MFSigningTrust.ps1 -Path (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/signing-certificates.p7b') -Thumbprint $env:THUMBPRINT | Format-Table -AutoSize | Out-String -Width 200 | write-host
+      }
+      $check = ./scripts/Test-MFPackageSignature.ps1 -PackagePath $signedPath -UnsignedPackagePath $copy.PackagePath -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -Import -FailOnProblem
+      $check.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
+      Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$signedPath"
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signatures.md'
+      @(
+        "### ✅ The signed package is $($env:SOURCE_TAG), with its new version and valid signatures"
+        ''
+        "Under the AllSigned execution policy: $($check.Import)."
+        ''
+      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+    #It's what was released, with its new version and valid signatures, and nothing else
+    displayName: 'Check the signed package'
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      #buildTest/, the scripts and BuildDependencies.psd1 as they were when it was built, in a folder of their own
+      $released = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'released'
+      git worktree add --detach $released $env:COMMIT
+      if($LASTEXITCODE -ne 0){ throw "❌ Unable to check out $($env:COMMIT), which $($env:SOURCE_TAG) was built from. Nothing was released" }
+      Set-Location -LiteralPath $released
+      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+      $tools|Format-Table
+      $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
+      $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+      $saved|Format-Table
+      Write-Output "##vso[task.setvariable variable=RELEASED_PATH]$released"
+      Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)"
+      Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
+      $check = ./scripts/Test-MFDependencyRecord.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -SetupFile (Join-Path -Path $savePath -ChildPath 'mfBuildSetup.json')
+      foreach($warning in $check.Warnings){ write-warning $warning }
+      if($check.Recorded -and $check.Problems){ throw "❌ What was saved here isn't what $($env:VERSION) was built with. Nothing was released:`n$($check.Problems -join "`n")" }
+    #As Build and Release's test job does, and checked against the package's record
+    displayName: 'Install the build tools and dependencies'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+
+  - pwsh: |
+      $VerbosePreference = 'Continue'
+      Set-Location -LiteralPath $env:RELEASED_PATH
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+      $repositoryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'LocalRepository'
+      $null = New-Item -ItemType Directory -Path $repositoryPath -Force
+      Copy-Item -LiteralPath $env:NUGET_PACKAGE_PATH -Destination $repositoryPath
+      if(Get-PSResourceRepository -Name LocalTestRepository -ErrorAction SilentlyContinue){ Unregister-PSResourceRepository -Name LocalTestRepository }
+      Register-PSResourceRepository -Name LocalTestRepository -Uri $repositoryPath -Trusted
+      $result = ./scripts/Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:VERSION -PesterVersion $env:PESTER_VERSION -Output Detailed
+      $summary = "$($result.Passed) passed, $($result.Failed) failed, $($result.Skipped) skipped. $($result.Note)"
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'buildTest.md'
+      "### $(if($result.Result -in 'Passed', 'Skipped'){ '✅' }else{ '❌' }) Build test, against the signed package: $($result.Result)`n`n$summary`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      Write-Output "##vso[task.uploadsummary]$summaryPath"
+      if($result.Result -notin 'Passed', 'Skipped'){ throw "❌ Build test against the signed $($env:VERSION): $summary Nothing was released`n$($result.FailedTests -join "`n")" }
+    #Installs the signed package as a user would, then runs buildTest/ against it
+    displayName: 'Build test'
+    env:
+      NUGET_PACKAGE_PATH: $(nuget_Package_Path)
+
+# A dry run stops here, before anything is tagged or published
+- ${{ if eq(parameters.dry_run, false) }}:
+  - job: release
+    displayName: 'Release'
+    dependsOn:
+    - check
+    - sign
+    - test
+    pool:
+      name: 'Azure Pipelines'
+      vmImage: 'ubuntu-latest'
+    variables:
+      VERSION: $[ dependencies.check.outputs['check.version'] ]
+      COMMIT: $[ dependencies.check.outputs['check.commit'] ]
+      SOURCE_TAG: $[ dependencies.check.outputs['check.source_tag'] ]
+      PACKAGE_NAME: $[ dependencies.check.outputs['check.package_name'] ]
+      PACKAGE_SHA256: $[ dependencies.sign.outputs['record.package_sha256'] ]
+      IDENTITY_SHA256: $[ dependencies.sign.outputs['record.identity_sha256'] ]
+      publishFeed: $[ dependencies.check.outputs['feed.publishFeed'] ]
+    steps:
+    - checkout: none #Nothing from the repository runs here
+
+    - download: current
+      artifact: release-package
+      displayName: 'Download the signed package'
+
+    - pwsh: |
+        $handover = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package'
+        $identityPath = Join-Path -Path $handover -ChildPath 'release.json'
+        $expected = [ordered]@{ $env:PACKAGE_NAME = $env:PACKAGE_SHA256; 'release.json' = $env:IDENTITY_SHA256 }
+        foreach($name in @($expected.Keys))
+        {
+          $actual = (Get-FileHash -LiteralPath (Join-Path -Path $handover -ChildPath $name) -Algorithm SHA256).Hash.ToLower()
+          if($actual -ne $expected[$name]){ throw "❌ $name has SHA-256 $actual, but the sign job handed over $($expected[$name]). Nothing was released" }
+        }
+        #release.json is the one handed over, so the hash it gives the SBOM is too
+        $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
+        $sbomHash = (Get-FileHash -LiteralPath (Join-Path -Path $handover -ChildPath 'bom.json') -Algorithm SHA256).Hash.ToLower()
+        if($sbomHash -ne $identity.Sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($identity.Sbom.SHA256). Nothing was released" }
+        if($identity.Tag -cne "v$($env:VERSION)+signed"){ throw "❌ release.json is for $($identity.Tag), not v$($env:VERSION)+signed. Nothing was released" }
+        #Published once the package is, with the public certificates, for a machine that needs to trust them
+        $folder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
+        $null = New-Item -ItemType Directory -Path $folder -Force
+        foreach($name in 'release.json', 'bom.json', 'signing-certificates.p7b'){ Copy-Item -LiteralPath (Join-Path -Path $handover -ChildPath $name) -Destination $folder }
+        write-host "✅ $($env:PACKAGE_NAME), release.json and the SBOM are what was signed and tested"
+        Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$(Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME)"
+      #Against the hashes the sign job gave, so what's released is what was tested
+      displayName: 'Check the package'
+
+    - pwsh: |
+        $tag = "v$($env:VERSION)+signed"
+        if(!$env:VERSION -or !$env:SOURCE_TAG -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from the check job: '$($env:VERSION)', '$($env:COMMIT)'" }
+        $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
+        $refs = "$($env:COLLECTION_URI.TrimEnd('/'))/$([uri]::EscapeDataString($env:PROJECT))/_apis/git/repositories/$($env:REPOSITORY_ID)/refs"
+        $found = @((Invoke-RestMethod -Uri "$($refs)?filter=tags/&api-version=7.1" -Headers $headers -ErrorAction Stop).value)
+        $existing = $found | Where-Object { $_.name -ceq "refs/tags/$tag" }
+        if($existing)
+        {
+          #A rerun, after an earlier attempt tagged it
+          if($existing.objectId -ne $env:COMMIT){ throw "❌ Tag $tag already exists, on another commit" }
+          write-warning "Tag $tag is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
+          return
+        }
+        $source = [semver]$env:SOURCE_TAG.TrimStart('v')
+        #Only whole versions count, as in Build and Release: PowerShell would read a v2 tag as 2.0.0
+        $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+        $newer = @($found | ForEach-Object { $_.name -replace '^refs/tags/', '' } | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '') -gt $source })
+        if($newer){ throw "❌ $($newer -join ', ') was released while this ran, and only the newest release can be signed. Nothing was released. Sign that one" }
+        $body = ConvertTo-Json -Compress -InputObject @(@{ name = "refs/tags/$tag"; oldObjectId = '0000000000000000000000000000000000000000'; newObjectId = $env:COMMIT })
+        $created = Invoke-RestMethod -Method Post -Uri "$($refs)?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json' -ErrorAction Stop
+        if(!$created.value[0].success){ throw "❌ Unable to create tag $($tag): $($created.value[0].updateStatus). The project's Build Service needs Create tag on the repository" }
+        write-host "Tagged $($env:COMMIT) as $tag"
+      #On the commit that was built, unless something newer was released while this ran
+      displayName: 'Apply Version Tag'
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        COLLECTION_URI: $(System.CollectionUri)
+        PROJECT: $(System.TeamProject)
+        REPOSITORY_ID: $(Build.Repository.ID)
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Push NuGet Package to Azure Artifacts'
+      inputs:
+        command: 'push'
+        packagesToPush: '$(nuget_Package_Path)'
+        nuGetFeedType: 'internal'
+        publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in the check job
+
+    - publish: $(Agent.TempDirectory)/release-identity
+      artifact: release-identity
+      displayName: 'Publish the release identity'

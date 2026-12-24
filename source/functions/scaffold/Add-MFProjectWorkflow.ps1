@@ -14,9 +14,9 @@ function Add-MFProjectWorkflow
                                             for it on the pull request. See the workflow's header. A new project's
                                             scaffold already has it, so this is for a project made before that, or one
                                             that deleted it
-              SignRelease                   signs a copy of a release with the organisation's code signing certificate, on
-                                            GitHub. It needs the certificate as secrets first. See the workflow's header.
-                                            Most projects don't need it
+              SignRelease                   signs a copy of a release with the organisation's code signing certificate. It
+                                            needs the certificate as secrets first. See the workflow's header. Most
+                                            projects don't need it
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
               PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
 
@@ -182,6 +182,9 @@ function Add-MFProjectWorkflow
                     {
                         Write-Warning "Then add that pipeline to the default branch's policies as a build validation, set to Optional, so it posts the release comment on each pull request"
                         Write-Warning "And on Build and Release's security, set Queue builds and Edit queue build configuration to Allow for the project's build service, '<Project> Build Service (<organization>)', so it can start a release"
+                    }elseif($workflow -eq 'SignRelease'){
+                        Write-Warning "Then give it the signing certificate as two secret variables, as its header says"
+                        Write-Warning "And on that pipeline's security, set Queue builds and Edit queue build configuration to Allow for the project's build service, '<Project> Build Service (<organization>)', so Build and Release can start it"
                     }
                 }
                 [PSCustomObject]@{ Path = $template.ProjectPath; Action = $action }
