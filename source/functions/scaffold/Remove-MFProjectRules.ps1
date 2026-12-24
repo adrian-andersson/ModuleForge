@@ -115,7 +115,7 @@ function Remove-MFProjectRules
         }
         #Whether each of the project's copies is still as ModuleForge wrote it, of this or an earlier release
         $templateStatus = @{}
-        foreach($template in @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile).Where({ $_.Kind -eq 'ProjectRule' }))
+        foreach($template in @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -WarningAction SilentlyContinue).Where({ $_.Kind -eq 'ProjectRule' }))
         {
             $templateStatus[$template.Path] = $template.Status
         }

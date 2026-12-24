@@ -24,6 +24,7 @@ BeforeAll{
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
         'Get-MFCheckSetting.ps1'
         'Update-MFConventionsBlock.ps1'

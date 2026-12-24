@@ -42,6 +42,11 @@ function Get-MFProject
                                        it: Installed, at a version the pin allows, OutsideRange, Missing, or Unknown when
                                        the pin can't be read. Install-MFProjectDependency saves the ones that aren't
                                        build tools
+              its older defaults       in DefaultDifferences: each setting that checks less than a new project's defaults do,
+                                       such as coverage that doesn't have to pass, with both values, whether the project
+                                       has saved it, and the Update-MFProject call that changes it. An upgrade never
+                                       changes a project's settings, so this is how an older project hears of them. Empty
+                                       for a new project
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                                        private functions nothing calls, commands the code calls that nothing
                                        provides, and, as hints, tests at least 5 times as long as the code they
@@ -219,7 +224,8 @@ function Get-MFProject
             [PSCustomObject][ordered]@{ Loaded = $null; Status = 'Unknown'; Summary = 'Not run from the ModuleForge module, so its version is unknown' }
         }
 
-        $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile)
+        #IgnoredOutputs says what its warning about .gitignore does
+        $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -WarningAction SilentlyContinue)
         $count = @{}
         foreach($group in $templates | Group-Object -Property Status){ $count[$group.Name] = $group.Count }
         $templateSummary = @(
@@ -273,6 +279,7 @@ function Get-MFProject
         #or in the folder Install-MFProjectDependency saves this project's in, which a new session hasn't on its path
         $searchPath = @(Get-MFProjectDependencyPath -ModulePath $root) + @($env:PSModulePath -split [IO.Path]::PathSeparator)
         $result.Dependencies = @(Get-MFDependencyStatus -Dependency @($repositories.Dependencies) -SearchPath $searchPath)
+        $result.DefaultDifferences = @(Compare-MFProjectDefault -Facts $facts -ConfigPath (Join-Path -Path $root -ChildPath $ConfigFile) -DefaultBranch "$($gitState.DefaultBranch)")
         #ModuleForge's own copy, so it works before the project's templates are updated. Behind a switch, as it parses the source
         $result.Audit = if($Audit)
         {

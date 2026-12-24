@@ -40,6 +40,11 @@ BeforeAll{
         'Get-MFSharedChange.ps1'
         'Expand-MFPreFlightScope.ps1'
         'Get-MFCheckSetting.ps1'
+        'Get-MFIgnoredOutput.ps1'
+        'Get-MFDefaultBranch.ps1'
+        'Get-MFProjectFacts.ps1'
+        'New-MFProject.ps1'
+        'Compare-MFProjectDefault.ps1'
         'ConvertTo-MFJson.ps1'
         'Get-MFLinkItem.ps1'
         'New-MFPreFlightSnapshot.ps1'
@@ -108,6 +113,8 @@ Describe 'Check Clean Environment' {
 
 Describe 'Invoke-MFPreFlight when everything passes' {
     BeforeAll{
+        Mock Get-MFProjectFacts { [PSCustomObject]@{ ModuleName = 'TestModule' } }
+        Mock Compare-MFProjectDefault {}
         Mock Invoke-MFChildPowerShell $passingRun
         Mock Get-MFGitVersionTag { [PSCustomObject]@{ Tag = 'v1.2.0-prev003'; Version = [semver]'1.2.0-prev003' } }
         Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Current' } }
@@ -781,6 +788,11 @@ Describe 'Invoke-MFPreFlight -ReleaseNotes Stable' {
 }
 
 Describe 'Invoke-MFPreFlight Templates' {
+    BeforeAll{
+        Mock Get-MFProjectFacts { [PSCustomObject]@{ ModuleName = 'TestModule' } }
+        Mock Compare-MFProjectDefault {}
+    }
+
     It 'Should warn, listing them, when templates are outdated or missing' {
         Mock Get-MFProjectTemplate { @(
             [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Outdated'; Version = '1.4.1' }

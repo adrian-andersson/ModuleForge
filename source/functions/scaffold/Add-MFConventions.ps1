@@ -19,6 +19,9 @@ function Add-MFConventions
             A CONVENTIONS.md the project already has keeps its text. Its block is brought up to date, or added at the end
             when it hasn't got one. -Force replaces the whole file with ModuleForge's.
 
+            ModuleForge's own text changes between versions, and an upgrade never changes yours. -WriteNew writes it beside
+            yours, as CONVENTIONS.md.new, when the two differ, to bring across what you want and then delete.
+
         .EXAMPLE
             Add-MFConventions
 
@@ -30,6 +33,18 @@ function Add-MFConventions
             ----           ------
             CONVENTIONS.md Added
             AGENTS.md      Added
+
+        .EXAMPLE
+            Add-MFConventions -WriteNew
+
+            #### DESCRIPTION
+            After an upgrade, writes ModuleForge's current text beside the project's own, to compare.
+
+            #### OUTPUT
+            Path               Action
+            ----               ------
+            CONVENTIONS.md     Updated
+            CONVENTIONS.md.new WroteNewBeside
 
         .NOTES
             Author: Adrian Andersson
@@ -45,6 +60,9 @@ function Add-MFConventions
         [string]$ModulePath = $(Get-Location).Path,
         #Replace an existing CONVENTIONS.md with ModuleForge's, rather than only bringing its block up to date
         [switch]$Force,
+        #Write ModuleForge's current text beside a CONVENTIONS.md that differs from it, as CONVENTIONS.md.new, to compare
+        [Parameter()]
+        [switch]$WriteNew,
         #Module Config reference
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -82,15 +100,15 @@ function Add-MFConventions
         #CONVENTIONS.md: ModuleForge's, or the project's own with its block brought up to date
         $conventions = Join-Path -Path $root -ChildPath 'CONVENTIONS.md'
         $exists = Test-Path -LiteralPath $conventions -PathType Leaf
+        $template = [IO.File]::ReadAllText((Join-Path -Path $conventionsFolder -ChildPath 'CONVENTIONS.md'))
+        #Replace, not -replace, as the block and the module name are text, not patterns
+        $latest = $template.Replace('{{ModuleName}}', $facts.ModuleName).Replace('{{ModuleForgeBlock}}', $block)
+        $latest = ($latest -replace '\r?\n', "`n").TrimEnd() + "`n"
         if(!$exists -or $Force)
         {
-            $template = [IO.File]::ReadAllText((Join-Path -Path $conventionsFolder -ChildPath 'CONVENTIONS.md'))
-            #Replace, not -replace, as the block and the module name are text, not patterns
-            $text = $template.Replace('{{ModuleName}}', $facts.ModuleName).Replace('{{ModuleForgeBlock}}', $block)
-            $text = ($text -replace '\r?\n', "`n").TrimEnd() + "`n"
             if($PSCmdlet.ShouldProcess('CONVENTIONS.md', $(if($exists){ 'Replace with ModuleForge''s' }else{ 'Add' })))
             {
-                [IO.File]::WriteAllText($conventions, $text)
+                [IO.File]::WriteAllText($conventions, $latest)
                 [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = $(if($exists){ 'Replaced' }else{ 'Added' }) }
             }
         }else{
@@ -119,6 +137,19 @@ function Add-MFConventions
                     Write-Warning 'CONVENTIONS.md had no ModuleForge block, so the Project facts are added at the end. Move the block anywhere in the file, and Update-MFProjectTemplate keeps it up to date there'
                     [PSCustomObject]@{ Path = 'CONVENTIONS.md'; Action = 'BlockAdded' }
                 }
+            }
+        }
+
+        #ModuleForge's text beside the project's, when they differ in more than the block, which is up to date by now
+        if($WriteNew -and $exists -and !$Force)
+        {
+            $own = ([IO.File]::ReadAllText($conventions) -replace '\r?\n', "`n" -replace $blockPattern, '').Trim()
+            if($own -ceq ($latest -replace $blockPattern, '').Trim())
+            {
+                write-verbose 'CONVENTIONS.md already has ModuleForge''s current text'
+            }elseif($PSCmdlet.ShouldProcess('CONVENTIONS.md.new', 'Write ModuleForge''s current text, to compare')){
+                [IO.File]::WriteAllText("$conventions.new", $latest)
+                [PSCustomObject]@{ Path = 'CONVENTIONS.md.new'; Action = 'WroteNewBeside' }
             }
         }
 

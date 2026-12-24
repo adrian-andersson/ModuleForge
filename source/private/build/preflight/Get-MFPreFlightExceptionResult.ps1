@@ -71,7 +71,7 @@ function Get-MFPreFlightExceptionResult
         #A changed workflow or script that's as a ModuleForge release has it came from an update, so only the edits are left
         if($found.Where({ $_.Kind -eq 'Template' }, 'First'))
         {
-            $asShipped = try{ @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $Context.ConfigFile -ErrorAction Stop).Where({ $_.Status -in 'Current','Outdated' }).Path }catch{ Write-Verbose "Unable to compare the templates: $($_.Exception.Message)" }
+            $asShipped = try{ @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $Context.ConfigFile -ErrorAction Stop -WarningAction SilentlyContinue).Where({ $_.Status -in 'Current','Outdated' }).Path }catch{ Write-Verbose "Unable to compare the templates: $($_.Exception.Message)" }
             $found = @($found.Where({ $_.Kind -ne 'Template' -or $_.Where -notin $asShipped }))
         }
         $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }

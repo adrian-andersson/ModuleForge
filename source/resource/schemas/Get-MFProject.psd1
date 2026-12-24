@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 8
+    Version = 9
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -109,6 +109,17 @@
                     Status = @{ enum = 'Passed', 'Warning', 'Unknown' }
                     Summary = @{ type = 'string' }
                 }
+            }
+            DefaultDifferences = @{
+                type = 'array'
+                description = 'Each setting that checks less than a new project''s defaults do. An upgrade never changes a project''s settings. Empty for a new project'
+                items = @{ type = 'object'; properties = @{
+                    Setting = @{ type = 'string' }
+                    Value = @{ description = 'What the project has, or what the setting means when it isn''t saved' }
+                    NewProjectDefault = @{ description = 'What New-MFProject gives a new project' }
+                    Chosen = @{ type = 'boolean'; description = 'Whether the project has saved the setting. When false, nobody has chosen it' }
+                    Change = @{ type = 'string'; description = 'The Update-MFProject call that gives it the new project''s default' }
+                } }
             }
             Audit = @{
                 type = 'array', 'null'

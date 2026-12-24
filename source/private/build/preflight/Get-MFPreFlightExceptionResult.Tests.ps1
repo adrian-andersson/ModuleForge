@@ -11,6 +11,7 @@ BeforeAll{
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Invoke-MFChildPowerShell.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
     )
     $dependencies.ForEach{ . $_ }

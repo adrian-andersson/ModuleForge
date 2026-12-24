@@ -22,6 +22,8 @@ BeforeAll{
         'Get-MFChangeLogPrefix.ps1'
         'Get-MFProjectFacts.ps1'
         'Get-MFCheckSetting.ps1'
+        'New-MFProject.ps1'
+        'Compare-MFProjectDefault.ps1'
         'ConvertTo-MFConventionsBlock.ps1'
         'Get-MFProjectTemplate.ps1'
         'ConvertTo-MFSemver.ps1'
@@ -328,6 +330,13 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
         $untested = $read.Audit | Where-Object Name -eq 'Untested'
         @($untested.Findings[0].PSObject.Properties.Name | Sort-Object) | Should -Be @($schema.items.properties.Findings.items.properties.Keys | Sort-Object)
     }
+    It 'Should list the settings that check less than a new project''s, for one from before they were there' {
+        $old = & $newProject 'olderDefaults'
+        $differences = (Get-MFProject -ModulePath $old).DefaultDifferences
+        $differences.Setting | Should -Be @('CoverageMustPass', 'FileCoverageMustPass', 'LimitReleasesToBranches')
+        @($differences.Chosen | Sort-Object -Unique) | Should -Be @($false)
+    }
+
     It 'Should give no ignored outputs, and still the rest, for a project that isn''t a repository' {
         Mock Get-MFIgnoredOutput { throw 'not in a git repository' }
         $project = Get-MFProject -ModulePath (& $newProject 'notIgnored')

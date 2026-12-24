@@ -10,6 +10,7 @@
     'CommitMessage.Check'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Message' }
     'CommitMessage.Range'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Range' }
     'Conventions'                      = @{ Command = 'Add-MFConventions' }
+    'Conventions.WriteNew'             = @{ Command = 'Add-MFConventions'; Parameter = 'WriteNew' }
     'Dependencies.Install'             = @{ Command = 'Install-MFProjectDependency' }
     'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
@@ -24,6 +25,7 @@
     'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
     'PreFlight.Exceptions'             = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Exceptions' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
+    'Project.DefaultDifferences'       = @{ Command = 'Get-MFProject'; Output = 'DefaultDifferences' }
     'Project.Dependencies'             = @{ Command = 'Get-MFProject'; Output = 'Dependencies' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
