@@ -8,14 +8,23 @@
         'dfee358917175e7cb68804c8fbf2b80bf256747b79b4b294951cbaeb873612f0' = '1.4.0-prev006', '1.4.0'
         '4db40518fa5fb3c8303f34bdec2fb92c2b48986fbc43a8eaffd8e2fb892c9979' = '1.4.1-prev001', '1.5.0-prev007'
         '08e97adb824c10a7f672aace7fe926e97b931a406402d394e873b031fbbf3471' = '1.5.0-prev008', '1.5.0-prev008'
-        '2e42f8d63f08a5728e9dbf3d49f2768418d3377f1445bea000ba270c36d51e59' = '1.5.0-prev009', '1.5.0-prev012'
+        '2e42f8d63f08a5728e9dbf3d49f2768418d3377f1445bea000ba270c36d51e59' = '1.5.0-prev009', '1.5.0-prev013'
+        '98b8ae228e1ec52dbe259467c61ef5ca63fe98e242c9de65216b38afde93f69c' = '1.5.0-prev014', '1.5.0-prev015'
+        '7c7df5c582827184f3cbf38a4c716f6c5ed4a551d4bfb6fc20d26638842cadd2' = '1.5.0-prev016', '1.5.0-prev017'
+        '6d3691ff641eeb3d991f849ec162726900792853b7c5e53de1828476195755e0' = '1.5.0-prev018', '1.6.0-prev002'
+        '792fba4669a272c8f9fb202a0be66be75ab0b8f0a8ee79aa6713dc1b35496799' = '1.6.0-prev003', '1.6.0-prev003'
+        '0d5d27d64fba8cb60c2b8d4510b76a2715ec6228d941ae9bc726e9f712a0da52' = '1.6.0-prev004', '1.6.0-prev005'
+        'b4e483d8996eff773640c52af7f59ba356c434f8089bab245c10c1a685cdfbc9' = '1.6.0-prev006', '1.6.0-prev017'
+        '3e5644f6c92d9baca7de063b07abad2afc303e49e603bb084c830f8de8b3b5df' = '1.6.0-prev018', '1.6.0-prev018'
+        '2503e60ec0c501636f2618d37c0fbc7ec4c313063381a0873983f961e27056f0' = '1.6.0-prev019', '1.6.1'
     }
     '.azuredevops/pipelines/buildTest.yml' = @{
         '55e5987674972c57176a21906388d8db7f85691fc9e0576ef43a019a33f8d2f7' = '1.4.0-prev006', '1.4.0'
         'ef8b0227b17817d9fcb3ea3cce88b8962365c570acfe6b0c7c5b94ca762cb26d' = '1.4.1-prev001', '1.5.0-prev005'
         '937e80a7bb77bcefb8efad706d3f2332fd86bf8d9c4aa95ddefaa961c07e4186' = '1.5.0-prev006', '1.5.0-prev007'
         'd6ef48d0d0d0c0a2af6ec423da4cc1e7390d4630cc91eb41362ddaacf58917e6' = '1.5.0-prev008', '1.5.0-prev010'
-        'f2f1132eb92e7683a9c0d70137ecd444bcb2235a3e1b0105e8b435d64242f601' = '1.5.0-prev011', '1.5.0-prev012'
+        'f2f1132eb92e7683a9c0d70137ecd444bcb2235a3e1b0105e8b435d64242f601' = '1.5.0-prev011', '1.6.0-prev017'
+        '13c8a8b9659f37f1d83ccbd0fba72bf6d9c06686bad8596bb887e11b7e57bd23' = '1.6.0-prev018', '1.6.1'
     }
     '.azuredevops/pipelines/pesterTest.yml' = @{
         '663310fba14176cadd8be5cf3e003377c0a516ddc8819561ebece834e138d03e' = '1.2.0', '1.3.0-prev008'
@@ -23,39 +32,62 @@
         '7c6002b21673e247460b2d475daac6a42491e9812300e27c7b168b9b864df134' = '1.4.0-prev001', '1.4.0-prev002'
         '91436cccbb564d86f3e4518c25b0ecc70f97483f7d0a97da0e54523da8b855f8' = '1.4.0-prev003', '1.4.0-prev005'
         '88526a26f67b3d27907912d952814198e4c9bcc0c664bc986ac67f5c0cbf1c01' = '1.4.0-prev006', '1.5.0-prev007'
-        'b9c723fe7b41f62cdb2bfa06a5b989071a0df2fc835ecc9a6df01118283ff618' = '1.5.0-prev008', '1.5.0-prev012'
+        'b9c723fe7b41f62cdb2bfa06a5b989071a0df2fc835ecc9a6df01118283ff618' = '1.5.0-prev008', '1.5.0-prev013'
+        'f4cae8c28614396ccdb8130c209e7a9520829fe15a3f858da2e0e2ebfcc202d5' = '1.5.0-prev014', '1.5.0-prev015'
+        'afa7a5d20f3ca81b064f1da06ecdd5acde214a29e185d603ae33fa52ba47df23' = '1.5.0-prev016', '1.5.0-prev017'
+        '6b84b2b2c5a3bc13303fa14b6fe729feef00b1b15354f7d1b249860394f3b3d9' = '1.5.0-prev018', '1.6.0-prev011'
+        'b07697aa96e91980d29653a5b4eaa6992c51a6a2cbb6bafbdeb4323837f3778c' = '1.6.0-prev012', '1.6.0-prev014'
+        '932bf4c8d4e90fa2919544260962878d69cb921b3e0f144f4cd9107521f979f5' = '1.6.0-prev015', '1.6.0-prev019'
+        '3d45c23ad1a3cc3e156739e2356f23cfc03775c6cf262bfdbf1b224622517cd0' = '1.6.0-prev020', '1.6.0'
+        '40a1f9a68b4ab1aaf7eafdc0286e930c0c4c768d27ace71b13a8c55c7ca454c1' = '1.6.1-prev001', '1.6.1'
     }
     '.azuredevops/pipelines/projectRules.yml' = @{
         '9dcd1931141bb412682a8f9330262abcd8f4b9fdd4fc398f1d3e1f8fd3824b1a' = '1.4.0-prev002', '1.4.0-prev002'
         'd67ef8e6084b5079e3a59e02a8e87ce4bf415ae3ffb2efbdb20184c94aa4d0a1' = '1.4.0-prev003', '1.5.0-prev010'
-        '2dc1c9fb236a3fadc9f9e2194ef73c898d078c37bc4f7c30243a1b51bd3c9809' = '1.5.0-prev011', '1.5.0-prev012'
+        '2dc1c9fb236a3fadc9f9e2194ef73c898d078c37bc4f7c30243a1b51bd3c9809' = '1.5.0-prev011', '1.6.0-prev011'
+        '62619cf17a6e690becd4b904a542eb00af2c1b3243fd9470b69ba33b138d7060' = '1.6.0-prev012', '1.6.0-prev012'
+        'e533dc7f0ef6d2c9e7c427e619e5aa2cdfa3d74c9790503d53b63969fcf18384' = '1.6.0-prev013', '1.6.1'
+    }
+    '.azuredevops/pipelines/releaseHandover.yml' = @{
+        'd729fa2b55a37365c63faa9bcd4b0643c5a8a46b8841ed0de0bb6eca91080cc4' = '1.6.0-prev006', '1.6.0-prev006'
+        'fde60b460612312ce969105f91b0703ed31a66764725e945c39b277b07e272e9' = '1.6.0-prev007', '1.6.0-prev018'
+        '61101e46a80fa67fe025007d5e3b5f4f8a2e94606249bac25355bf20c7506982' = '1.6.0-prev019', '1.6.0-prev019'
+        '50cb74e8ab1924c3edd095de359fd02e9c659420230a32dc0355faf77929c109' = '1.6.0-prev020', '1.6.1'
     }
     '.azuredevops/pipelines/scriptAnalyzerLintReport.yml' = @{
         'b3fd72aad0249bf7c2386e75773683def440bee5211a42b55ba0018e83fa3c54' = '1.2.0', '1.3.0-prev008'
         '5c5f80c4d7b6fc8ff91bbb7fdb461638959586a28f1106c28befff3624832cb2' = '1.3.0-prev009', '1.3.1'
         'bee994002db2109f6d4118221796077580157e2e982a075feb270f4b147e3535' = '1.4.0-prev001', '1.4.0-prev002'
         '71dbfcefd99c60a6a4919ddfde076b257ad3be3f433d800dbfe34931d55ba147' = '1.4.0-prev003', '1.5.0-prev007'
-        '2fa129af85e45ad9308678082086eb7f132f0533f005f2435ac2fed0669f29fb' = '1.5.0-prev008', '1.5.0-prev012'
+        '2fa129af85e45ad9308678082086eb7f132f0533f005f2435ac2fed0669f29fb' = '1.5.0-prev008', '1.5.0-prev015'
+        'aff6db0e54ac0df79633a41692b2ef64faddedc19b0ab87ddf90a599ced89301' = '1.5.0-prev016', '1.5.0-prev017'
+        'addfa839b9bf2b0424d8430cf808bf4049fb08d1b5cecca7fa1656c90e654b9a' = '1.5.0-prev018', '1.5.1'
+        'f36c05249b9dff5920e75e28f3aad0bf2a34dccd89fc835b8c7e67c4d3b3873f' = '1.5.2-prev001', '1.6.0-prev011'
+        '0f5691f04c2884ec5545e3ebbe35476577177c77f4ae2062892d48047d0aafb5' = '1.6.0-prev012', '1.6.1'
     }
     '.azuredevops/pull_request_template.md' = @{
         '71db96c7243abedcde9dedfab17e1c4f68621d962185520a22fa9930a6522187' = '1.2.0', '1.4.1-prev002'
         'b862c961a84b08409afed8de13e7469ed8c8b6a06da28b70c9b7c598fd6c9479' = '1.4.1-prev003', '1.4.1-prev003'
         'c9b98543864253ba2e7f19b7bb7e9322423bcf079a71d1c10b8cd467aa1eb36c' = '1.4.1-prev004', '1.4.1-prev005'
-        'c9148e1d4ed1a3b4d1f4cbfbed048d6826182813b15cee5070800ad0c236463c' = '1.4.1-prev006', '1.5.0-prev012'
+        'c9148e1d4ed1a3b4d1f4cbfbed048d6826182813b15cee5070800ad0c236463c' = '1.4.1-prev006', '1.5.0-prev014'
+        'c9af3dc7ecab8f32180304b97a52cfec5304ab86ed1dedaf42dfad1229bee7c7' = '1.5.0-prev015', '1.5.2-prev001'
+        '315ad88e0276617a56fe645e291f489bd56c5dc6f0a9d0c37a8c6103b88b022c' = '1.5.2-prev002', '1.6.1'
     }
     '.azuredevops/pull_request_template.md|alternative' = @{
         'ea68afae451a680a8c71177afd86ac066d6b07b02f165dad033314e8f4652788' = '1.4.1-prev003', '1.5.0-prev010'
-        '1d8eac46eb9d1f8aed5c83388f187d565cd8c8a8ac3ca0cbf36e85c69a607dc7' = '1.5.0-prev011', '1.5.0-prev012'
+        '1d8eac46eb9d1f8aed5c83388f187d565cd8c8a8ac3ca0cbf36e85c69a607dc7' = '1.5.0-prev011', '1.6.1'
     }
     '.github/PULL_REQUEST_TEMPLATE.md' = @{
         '71db96c7243abedcde9dedfab17e1c4f68621d962185520a22fa9930a6522187' = '1.2.0', '1.4.1-prev002'
         '2c8efc4121b0c3310bd4f920cd883f3c83c518cb0137fd69c95500a6d63ebc6a' = '1.4.1-prev003', '1.4.1-prev003'
         'c52c573b088ede9292952c0f226ecd0ac6783c34d5843a832a346a6c7cbfd67d' = '1.4.1-prev004', '1.4.1-prev005'
-        '06bb3b7d565cfa1a07162dc485aaae326bdf62b177779aa908771e5acfed6a4a' = '1.4.1-prev006', '1.5.0-prev012'
+        '06bb3b7d565cfa1a07162dc485aaae326bdf62b177779aa908771e5acfed6a4a' = '1.4.1-prev006', '1.5.0-prev014'
+        '6fa5f406b1049c01ad25c0652ed2830e2ba0a3d63500221d4288c98a64cbc956' = '1.5.0-prev015', '1.5.2-prev001'
+        'a1fe53dfabad9f557ed4f79d7187700b84565e7073e17ee62be4449ce4cf98ca' = '1.5.2-prev002', '1.6.1'
     }
     '.github/PULL_REQUEST_TEMPLATE.md|alternative' = @{
         '478ab8238c8536a73c1a3b797b08b396522c6968371aff2321c3e85c745aaf2d' = '1.4.1-prev003', '1.5.0-prev010'
-        '1d8eac46eb9d1f8aed5c83388f187d565cd8c8a8ac3ca0cbf36e85c69a607dc7' = '1.5.0-prev011', '1.5.0-prev012'
+        '1d8eac46eb9d1f8aed5c83388f187d565cd8c8a8ac3ca0cbf36e85c69a607dc7' = '1.5.0-prev011', '1.6.1'
     }
     '.github/workflows/buildandrelease.yml' = @{
         'e1665a04db4229676a541c499061dd7831813adbcf774cb68285ac2d40ec3ecb' = '1.2.0', '1.3.0-prev004'
@@ -66,14 +98,27 @@
         '21efb9bc41a820bedbf4575099a38ecc2977d10c1b790ac8e5785a47a539266d' = '1.4.0-prev003', '1.4.0'
         'b53895e1fc0189d8fd5d4aa5cd4112bd9f114003d523db93762df6b5202c2ee0' = '1.4.1-prev001', '1.5.0-prev007'
         '23de17ea4a7460b7f1c1966a614f8a66bd42ccf7e09bcc2f7cea4f766c712ed6' = '1.5.0-prev008', '1.5.0-prev008'
-        '2f25254d03ff58a9ddc00d836528b4a33e9da3be14a36c7e9f425ccc14532891' = '1.5.0-prev009', '1.5.0-prev012'
+        '2f25254d03ff58a9ddc00d836528b4a33e9da3be14a36c7e9f425ccc14532891' = '1.5.0-prev009', '1.5.0-prev013'
+        '092d9d0c706ed8a4ec8713414c72076032dee162154694d03b67d700628f30d9' = '1.5.0-prev014', '1.5.0-prev015'
+        '5524ccaa7c3bb94ff8d72308894e520a2867dab80facb07ee59221fa99316ab3' = '1.5.0-prev016', '1.5.0-prev017'
+        '1e05c2e7970a36f0dd7d329089b2487ab680f0cfe3002408d6cb57eaa5ad8baa' = '1.5.0-prev018', '1.6.0-prev002'
+        '9d8c62392636aa5ea43ab145b57a91c0bfdaa892612c16b08585344a4e336b15' = '1.6.0-prev003', '1.6.0-prev003'
+        '730f7afb95d95f204edac27b83926298ce38c7bb9ef551517c2bbf80ff089805' = '1.6.0-prev004', '1.6.0-prev004'
+        '6a4c1108808dcbcee83df45c186215cbc5a05178994426da135cad0295d5023c' = '1.6.0-prev005', '1.6.0-prev015'
+        '45646bb743f8995c4a9b0dea9a634dc24b138fef2ee64d3005b7d1c233a7d276' = '1.6.0-prev016', '1.6.0-prev017'
+        'ad2ff7c6f6f67ba15bb4beb5770c68baa4d9aab5c8d9f345b93aa2865e97b47d' = '1.6.0-prev018', '1.6.0-prev019'
+        'c9e92ce72f4cfd0a509e7c37cdf573b2b62ab28eb855bca4cc2a47711980df65' = '1.6.0-prev020', '1.6.1'
     }
     '.github/workflows/buildTest.yml' = @{
         'aa67a7e088ac6c9daffd121ea267801d1ef9cd2e2674bd0571a8c1aefc50d444' = '1.4.0-prev006', '1.4.0'
         '3df72e0d2d3f7d6246b11c1fcf68f2bc529d6b875ae178894f5466d5cdb8d9ac' = '1.4.1-prev001', '1.5.0-prev005'
         'e42417a4898e6224023254b283e48aa952f5d482e52ab56d2ececd9d7c012c6a' = '1.5.0-prev006', '1.5.0-prev007'
         '30e9edb8afca05f8568dbc85b5f27f9ea8d08abd14d2e061102cd92ff0ee5ed5' = '1.5.0-prev008', '1.5.0-prev010'
-        '0b141402f74f428ddd11af3508d6e673254a0f140ff10c5ef35a78924c23c365' = '1.5.0-prev011', '1.5.0-prev012'
+        '0b141402f74f428ddd11af3508d6e673254a0f140ff10c5ef35a78924c23c365' = '1.5.0-prev011', '1.6.0-prev002'
+        '9eac81ccfa1cec377682482a5a87bc7a02f754ca2c61486edcfa326ce78558f0' = '1.6.0-prev003', '1.6.0-prev017'
+        'e5c1a014ad80a662201f6524f8d24662a03f04d545773111cba281fedd0decda' = '1.6.0-prev018', '1.6.0-prev019'
+        'b61bdc57ec0833b2011fe804edb693c9fb24d4498306f130a95d47bc639847b7' = '1.6.0-prev020', '1.6.0-prev020'
+        '186b532297569be74ff2a224fb991c8e57e9e8c195a638229468be0d35290643' = '1.6.0-prev021', '1.6.1'
     }
     '.github/workflows/docsUpdate.yml' = @{
         'bebeb5d10393f2b393dac25a607bdb515eeb45c1d97fe98d4cf5d8e7d4083d17' = '1.3.0-prev003', '1.3.0-prev003'
@@ -85,7 +130,10 @@
         'dcc02c389f6882cacc0f8d9f89db0008ad138413f0180bd64e5f5f5bf94e82f3' = '1.4.0-prev001', '1.4.0-prev002'
         'a77b8a5598ba71e274d9c93bc6c12848b86a0e0389fa58fc354fcb873c05c7c9' = '1.4.0-prev003', '1.4.0'
         '8792c403e9c5e79b9f0ec60bbbe4f62509d4393cdd94bd3a7732d9ad6b463d1c' = '1.4.1-prev001', '1.5.0-prev010'
-        '73a8128fa6034426a1b30343918cfad60cc3b38914ae7877b15c27d8493f144d' = '1.5.0-prev011', '1.5.0-prev012'
+        '73a8128fa6034426a1b30343918cfad60cc3b38914ae7877b15c27d8493f144d' = '1.5.0-prev011', '1.5.1'
+        '51420041ced0e16c22f814564448006d2e4b0c1ee88498e30008c1cd4e692a4f' = '1.5.2-prev001', '1.6.0-prev017'
+        'ae45fb73471e025c82e2e835c95ee94c93c70e1fbee22cabb9c69b10ca9a5923' = '1.6.0-prev018', '1.6.0-prev019'
+        'fe331257f6057d4f619e52ba082767a0b41da40534968566aa22f6a20a7b3666' = '1.6.0-prev020', '1.6.1'
     }
     '.github/workflows/pesterTest.yml' = @{
         'f0b7533d4b6ccf389d70dd7169314242210fe2a7f60f446906394320aa41419f' = '1.2.0', '1.3.0-prev004'
@@ -93,12 +141,21 @@
         'fd32db65f17c5e590dc22ac54338398de38619745c551d845274e21df7480110' = '1.3.0-prev009', '1.3.1'
         'dc54c4c0b3324bab840fbcc94e5a4c377aafae5412cf1577b00e15b4083ad0ea' = '1.4.0-prev001', '1.4.0-prev002'
         '972d7faaed8d0b4bfb3ab345da87701e2843b78143cba8490d51b61d12684e6f' = '1.4.0-prev003', '1.5.0-prev007'
-        'cea3adc72100f72ec6ca8df5fa5ee49efed5bc14a4313bd2cdc6731fd9bb7d98' = '1.5.0-prev008', '1.5.0-prev012'
+        'cea3adc72100f72ec6ca8df5fa5ee49efed5bc14a4313bd2cdc6731fd9bb7d98' = '1.5.0-prev008', '1.5.0-prev013'
+        '906f78c8210482b047acbd268ee9c9cb872d92c5b7a16a5b5774038955a09d42' = '1.5.0-prev014', '1.5.0-prev015'
+        '56e89db88fde69353fd03e6a7b0e32dd59f6f4f16c134116b8579a33cda021c1' = '1.5.0-prev016', '1.5.0-prev017'
+        'e2fdafcf879b974330cc0c6dcfe6cbc4f768c96b3df640204e7e8f5b157955b3' = '1.5.0-prev018', '1.6.0-prev011'
+        '2941e414124284f460ffc41014d486319edb247e696f65448bece7d9c2255607' = '1.6.0-prev012', '1.6.0-prev014'
+        '42f910c8f7dd31cd719adaa230b92ce0a174e6c84038d0c0fc7478d5d595099a' = '1.6.0-prev015', '1.6.0-prev019'
+        '4da47068ac341a2ea5db3289eccde33720da7f7062a0d18d58b76667f2d4cbd6' = '1.6.0-prev020', '1.6.0'
+        'f23b579b5761550dad9adf7dd388e1b6f605631b04bf66d45a36fe6ec02da929' = '1.6.1-prev001', '1.6.1'
     }
     '.github/workflows/projectRules.yml' = @{
         '0e0a450fc594c3ec599d09dac003bf79eedbe54a1b47756a17665da7bf005d3c' = '1.4.0-prev002', '1.4.0-prev002'
         'c3f1c31846c3974dc35e30205f53b75bca565ccc681a14ac1b1141923ca9dcf7' = '1.4.0-prev003', '1.5.0-prev010'
-        '17a6bd0e3c480a8487d2e4c20991fab91817042f837360b9e1924e7cf156bb5f' = '1.5.0-prev011', '1.5.0-prev012'
+        '17a6bd0e3c480a8487d2e4c20991fab91817042f837360b9e1924e7cf156bb5f' = '1.5.0-prev011', '1.6.0-prev011'
+        '2f31a739663cdda07bc9a986ce8e578357102f99cbd3453c74acae4217de23e6' = '1.6.0-prev012', '1.6.0-prev012'
+        'cfdf4529301b5b785bd46df8fd801910af80c4bb08574b644c018cd25d1f20ec' = '1.6.0-prev013', '1.6.1'
     }
     '.github/workflows/psgalleryRelease.yml' = @{
         '21a9ebbbe172d00f2ab2d21e25f6573e6412b775f9fef85c7317e456af5aa7bb' = '1.3.0-prev003', '1.3.0-prev003'
@@ -106,7 +163,14 @@
         '4fbc499f7b0eb65c671fcb5db6a2fda5e75881c27f92d518bfc43ece1c695496' = '1.3.0-prev005', '1.3.1'
         '9e22e1768591db2336818beba2437de15d1454307a1525e01c187f1a8490455b' = '1.4.0-prev001', '1.4.0-prev005'
         '6c6874d1afc9b4de09ce3eca7d705cc73eed3263a22103dc806cd0633a471861' = '1.4.0-prev006', '1.5.0-prev010'
-        'c4ac165dab816cfd0bda0b1a1d77bc1a230f5100ebfd20af55022ba46bc613ea' = '1.5.0-prev011', '1.5.0-prev012'
+        'c4ac165dab816cfd0bda0b1a1d77bc1a230f5100ebfd20af55022ba46bc613ea' = '1.5.0-prev011', '1.6.0-prev003'
+        '1ced3bfccfb30b871aa0faf0364d9ee46ba57b9052a5f056f0b400fad4163904' = '1.6.0-prev004', '1.6.0-prev017'
+        '54128c62e4236bfb0aa75cf459836338128375419ab595343688afa74eba3043' = '1.6.0-prev018', '1.6.1'
+    }
+    '.github/workflows/releaseHandover.yml' = @{
+        'dac1f1a470345595c3a90c5b99ed41cd2c451919fa504c7c0054126bf7a3aa68' = '1.6.0-prev005', '1.6.0-prev018'
+        '6eff46dd36b362d1b85463d35e6e90fcbfd97b466de53630679df91deb73f8b4' = '1.6.0-prev019', '1.6.0-prev019'
+        '5da7213a978d8ef468bb96700ff07f9c91a069aa580cc11019658f782ca560de' = '1.6.0-prev020', '1.6.1'
     }
     '.github/workflows/scriptAnalyzerLintReport.yml' = @{
         'dce816ccefedf17469ad2ce49348a7fc8ee9fdf139e50358779749d5d6028371' = '1.2.0', '1.3.0-prev004'
@@ -114,51 +178,164 @@
         'cdffed4de9e773041ed84fc22cd3e86912df8dc1921e5ab8b6812cc2d1fbc0b6' = '1.3.0-prev009', '1.3.1'
         'fde44f78ac9491397ae56706f3590530d58a3337d10c1f3591936821c964f989' = '1.4.0-prev001', '1.4.0-prev002'
         '6bb50e53d838fd091ae62b33e1c13223a575b8f96275b04751a82d0fe303c8e3' = '1.4.0-prev003', '1.5.0-prev007'
-        'f1ce253a4b448000f18f3b4a5193ca097f8302e780fdce8d97ca5b03732a37c1' = '1.5.0-prev008', '1.5.0-prev012'
+        'f1ce253a4b448000f18f3b4a5193ca097f8302e780fdce8d97ca5b03732a37c1' = '1.5.0-prev008', '1.5.0-prev015'
+        'e9282061a6d32613f28aaebc2db2c4b914e89098c6278b3b5fb5af62b26ce121' = '1.5.0-prev016', '1.5.0-prev017'
+        'e2b2e17fa83a56d8c59bfab5a8c2a219f435a108f2313949d54ccf346757eabd' = '1.5.0-prev018', '1.6.0-prev011'
+        'a8a2889b219acae431aa7f0b8216177b8241e505bc0df6f8ad1d2a00fb41e740' = '1.6.0-prev012', '1.6.1'
     }
     'buildTest/Module.Build.Tests.ps1' = @{
         '57fe915c142bddef1efc6550e0a254afc2b9e4bacec3349d727477fff781a89e' = '1.4.0-prev006', '1.5.0-prev007'
         '2cc662f16fd03c28b9881935768ddae7bdf892f8528746284cdd025d8ccfd50e' = '1.5.0-prev008', '1.5.0-prev010'
-        '5c8033f5439a2414e6aa2baf292e15b71fc20d792299babcc67c16451adc188d' = '1.5.0-prev011', '1.5.0-prev012'
+        '5c8033f5439a2414e6aa2baf292e15b71fc20d792299babcc67c16451adc188d' = '1.5.0-prev011', '1.6.1'
     }
     'PSScriptAnalyzer/clm.psd1' = @{
-        '7fb0ba2e16496281861765dede23e677a3fd233ada2fc9d5611a883da250c418' = '1.4.0-prev006', '1.5.0-prev012'
+        '7fb0ba2e16496281861765dede23e677a3fd233ada2fc9d5611a883da250c418' = '1.4.0-prev006', '1.6.1'
+    }
+    'PSScriptAnalyzer/compatibility.psd1' = @{
+        '1bcfe48b013d14f3d2b9ae153dc067df13966d8b5aad25a1d9165977ae6033ca' = '1.6.0-prev013', '1.6.1'
     }
     'PSScriptAnalyzer/rules/ArrayAddition/ArrayAddition.psm1' = @{
-        '371e7fb718c52a81b6b5e3120019f6fa9ddeb12bbe51525179e012c386122fec' = '1.4.1-prev001', '1.5.0-prev012'
+        '371e7fb718c52a81b6b5e3120019f6fa9ddeb12bbe51525179e012c386122fec' = '1.4.1-prev001', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Complexity/Complexity.psm1' = @{
+        '8ed1c4d8d3d0dd851c70f5a5963850f99323212a9d6ccdf5d024030f01862980' = '1.6.0-prev013', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Contract/Contract.psm1' = @{
+        '427a8dbb33cf6e36a649a3efc8afe467baf66d0193dc89f693086a6512eea858' = '1.6.0-prev013', '1.6.1'
     }
     'PSScriptAnalyzer/rules/CrossPlatform/CrossPlatform.psm1' = @{
         'edf28607298e02bbc932857b45c89b116d98b1174a1c6f0495ccda082c311b9a' = '1.5.0-prev006', '1.5.0-prev010'
-        '3cf516b4488368c1dde1740b213989422402f3ff98fb34dba05ab6b3eabf4d8e' = '1.5.0-prev011', '1.5.0-prev012'
+        '3cf516b4488368c1dde1740b213989422402f3ff98fb34dba05ab6b3eabf4d8e' = '1.5.0-prev011', '1.6.0-prev010'
+        '999600388330f445c518d6271a18d6be684abde2cb2cf1ff062109a12f105d6f' = '1.6.0-prev011', '1.6.0-prev014'
+        '46818593c4a134ecf917843b67f9e242f1ecff6774f094a414a04174b6e6f6ee' = '1.6.0-prev015', '1.6.0-prev016'
+        '6e9674bf4ef67c55cd4d8fa03728a2fbcf7120e1b8a8d6dfff8519a63e2eb0da' = '1.6.0-prev017', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/DynamicCode/DynamicCode.psm1' = @{
+        '78a4da395c585d0bf8606e5df70018f67d2b3a6766fa5b8c2362726c4105a85a' = '1.6.0-prev013', '1.6.0-prev014'
+        '8ae18745a1d860c40f23c9dbe616fc520542ee5da5455e5241869b39915bd091' = '1.6.0-prev015', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/ErrorHygiene/ErrorHygiene.psm1' = @{
+        'fb25e31b28f4a99274c41402ae6119b3fae26c9fceb04f1456dc12347fb499ce' = '1.6.0-prev013', '1.6.0-prev014'
+        '86d6bd7f0175934417c7280680241f2485a7f79a9963fd0a3dc254301619a2a3' = '1.6.0-prev015', '1.6.1'
     }
     'PSScriptAnalyzer/rules/HelpExamples/HelpExamples.psm1' = @{
         '6ff87ea8545b2e18923d305df977121405f3dbd235d89b7de310a99e162b4fcf' = '1.4.0-prev006', '1.5.0-prev007'
-        '3d919c998973ec759a16a0d8753e291203fd939af4dc29bfd40edbf97ffd026a' = '1.5.0-prev008', '1.5.0-prev012'
+        '3d919c998973ec759a16a0d8753e291203fd939af4dc29bfd40edbf97ffd026a' = '1.5.0-prev008', '1.5.0-prev015'
+        '90a9acf29f4466f4b611e35221a6804d259304af83807821c8b31a19f88a43e4' = '1.5.0-prev016', '1.6.0-prev012'
+        'ce6039990a69847b03ff24afb4432195560ccdd1d614e46cf345c8395f8be118' = '1.6.0-prev013', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Modernize/Modernize.psm1' = @{
+        'd5309afe8f35e98bb879fb5eba48751b0d905a92fb7c5950006e02e1e9da344b' = '1.6.0-prev013', '1.6.1'
     }
     'PSScriptAnalyzer/rules/NestedFunctions/NestedFunctions.psm1' = @{
-        'a307c4f1dfa54e8d1639f2f2f694c7207d449a6f5357ce75778892880c0cb01d' = '1.4.1-prev006', '1.5.0-prev012'
+        'a307c4f1dfa54e8d1639f2f2f694c7207d449a6f5357ce75778892880c0cb01d' = '1.4.1-prev006', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Pitfalls/Pitfalls.psm1' = @{
+        '1a26cefcad5e3e613fb1e93957b9ff5180e3d24ff663ec7dc14999f240b969f3' = '1.6.0-prev013', '1.6.0-prev014'
+        '4b781d006eff221d075b90aa1f160fe54043fd29482be98ef89b96e7d1124855' = '1.6.0-prev015', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Placeholders/Placeholders.psm1' = @{
+        '05d5f3944780a4f0132196f5dbc3b3b82072f6716bc7ebc2a1d1d6e5e2c7fbfd' = '1.6.0-prev013', '1.6.0-prev014'
+        'c26cc6d8740382c2fdd5e6e97ca8224fb444e9b127ec674ff17f200a29bbfaa1' = '1.6.0-prev015', '1.6.1'
     }
     'PSScriptAnalyzer/rules/SecretsScan/SecretsScan.psm1' = @{
-        'd161e7182856ac4108eb213c0fcf0a2051e573210c41d37ee0194f7b0e31c606' = '1.5.0-prev007', '1.5.0-prev012'
+        'd161e7182856ac4108eb213c0fcf0a2051e573210c41d37ee0194f7b0e31c606' = '1.5.0-prev007', '1.6.0-prev010'
+        '1e78afe9a99f7f15580c0702185c74b79afdd0aeeb5ac127ce9abbee72f8f73f' = '1.6.0-prev011', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Suppressions/Suppressions.psm1' = @{
+        'fe34e7b1f3286fc56652ffea3e8e726df612b2f6e7840b58905c426bce1c51f4' = '1.6.0-prev013', '1.6.0-prev014'
+        'e2662227d5bbc0239fc54a79ebb8952cafc7dd0945a02062d7a8094162343aa1' = '1.6.0-prev015', '1.6.1'
+    }
+    'PSScriptAnalyzer/rules/Verbosity/Verbosity.psm1' = @{
+        '46bdf3e11b30cca9bc8a69aa506391356389a796f1b5ebc46319eafe6cd4cd44' = '1.6.0-prev013', '1.6.1'
+    }
+    'PSScriptAnalyzer/testRules/PesterIntegrity/PesterIntegrity.psm1' = @{
+        '624915fbfdccc7b80fa357aafbb8a323eb9894699c38cf56d9e167a921d1d2c0' = '1.6.0-prev013', '1.6.1'
+    }
+    'scripts/Get-MFBuildRepository.ps1' = @{
+        '7491a235fc2cc322a0a664e198ea826c9dd0e9e2c5b57f2b065af345aff11806' = '1.6.0-prev016', '1.6.1'
+    }
+    'scripts/Get-MFCommitSummary.ps1' = @{
+        '54cb25419920972f8314592e2a03dbbb70cd2f41d15891e24b9f8013ed73044c' = '1.5.0-prev016', '1.5.0-prev017'
+        'eb3b1678319b530a0dbc39de50e2831fea2acdf471da5c25a961206043aa436c' = '1.5.0-prev018', '1.5.0-prev019'
+        '6459570ee17f5688aa432f8823e0252c44026713e5b3930db34494a091a5347f' = '1.5.0-prev020', '1.5.1'
+        '5a8af5d04d4117a5d2062538c459ff61948ae71daaf24a8a1da14c0c03b84460' = '1.5.2-prev001', '1.5.2-prev001'
+        '782e8658361218a8a3b2d184c2de8f65b8e65a5b4b75a5c717adece6d1bd73c6' = '1.5.2-prev002', '1.5.2-prev002'
+        '317761e71ad29e675cc082318bafc6a667e794c7214d701aea64c66df9d64e51' = '1.5.2-prev003', '1.6.0-prev019'
+        'fa48e36acecfd44f46e05c35d9d51db35a26a788854f79222ce3612042d0c40f' = '1.6.0-prev020', '1.6.0-prev020'
+        '39df0fcf32828287272e15c38482b1cee9bea256808a3142e8b98b4ce2d0ce2e' = '1.6.0-prev021', '1.6.1'
+    }
+    'scripts/Get-MFDependencyRecord.ps1' = @{
+        'ad671851f4c6f23c19b26a8ef6587765fd199cc82e6cbb0d4081ba8fd9b710de' = '1.6.0-prev016', '1.6.1'
+    }
+    'scripts/Get-MFReleaseIdentity.ps1' = @{
+        '0fadb2e6f8832b09c7b997b5d7d8bb14fced56665ec9c1d1b4e525ca8c3cf33c' = '1.6.0-prev018', '1.6.1'
+    }
+    'scripts/Get-MFRuleException.ps1' = @{
+        'e12fb3a90b90695c5341d76eca0eb352e2e407fe9f4b8b0ff71f4bde99e790b9' = '1.6.0-prev013', '1.6.0-prev016'
+        '73544adf660c7b0e0778d1ef992408ee4a9bdf6b1a5ff68f43adf6a661325641' = '1.6.0-prev017', '1.6.0-prev019'
+        '82cac7488b2876c2a6d60e151de01429624070cc9bae608fe5e822935ad30ea9' = '1.6.0-prev020', '1.6.1'
     }
     'scripts/Get-MFTestDependency.ps1' = @{
-        'ec84e3f56f232a09f2c3ec99df800c5b0f361eb62e60aad5fe50f57267273a03' = '1.4.0-prev003', '1.5.0-prev012'
+        'ec84e3f56f232a09f2c3ec99df800c5b0f361eb62e60aad5fe50f57267273a03' = '1.4.0-prev003', '1.6.1'
+    }
+    'scripts/Get-ReleaseHandoverDecision.ps1' = @{
+        '49e621d0ad4ac26ebaaa44077401a166e99cf186e5b0e757cf56271adaadc0b6' = '1.6.0-prev005', '1.6.0-prev005'
+        '1794bef65795925d9fb83327da32ea92d6bbe7dfe7e155658c65927f20eb6b49' = '1.6.0-prev006', '1.6.0-prev006'
+        'f4077560807d22ba53121badb1caa5bc8f1e41b8c2212e6cfa7c852ba3457edb' = '1.6.0-prev007', '1.6.0-prev019'
+        '66cc3cf46b865983209f8278defdf462e6d8759f0f1f3edbf1b5759f6edea418' = '1.6.0-prev020', '1.6.1'
     }
     'scripts/Install-MFBuildDependencies.ps1' = @{
         '75042ed5187ec528c756b87d82a2d90d224c2eaa5758ee884b3ccce30be497d3' = '1.4.0-prev003', '1.5.0-prev011'
-        '7a1564ee606a6c89e063e7fd18b903a3101b43f4c559f5d9c00b0716274bf89b' = '1.5.0-prev012', '1.5.0-prev012'
+        '7a1564ee606a6c89e063e7fd18b903a3101b43f4c559f5d9c00b0716274bf89b' = '1.5.0-prev012', '1.5.0-prev017'
+        'a8febdd7bc8594d34ce924fa66da128d06d19cced49806f9ea0055477e532942' = '1.5.0-prev018', '1.6.0-prev003'
+        '5b3e66645faf0a67f7ed6a4d805fb535bbec7f2fc7ffc4a33475a03c3565b907' = '1.6.0-prev004', '1.6.0-prev015'
+        'e866adedca9d1308223fb1a78732c47aac61ce567da05dc0387a35b5d8ca4b51' = '1.6.0-prev016', '1.6.0-prev018'
+        '9e8573ebd1fcfb614b2b91c1de523e0a67d01ae43f9a2e14142cfcd8d16ee97b' = '1.6.0-prev019', '1.6.1'
+    }
+    'scripts/Invoke-MFBuildTest.ps1' = @{
+        '40e58a8b839f6dcf45791422c11900f9f39f6085480c120d8527aefdbd24db2c' = '1.6.0-prev004', '1.6.1'
+    }
+    'scripts/Invoke-MFModuleAudit.ps1' = @{
+        '7f9f8a42e8c3d6f0af3d5cc940c2421be0418a021b3601e6546b509f2062c21a' = '1.6.0-prev010', '1.6.0-prev012'
+        'cb5dfbee36f21fd13b360a810ed33a4605b6d302e8391f4bab30571b80476cd6' = '1.6.0-prev013', '1.6.0-prev014'
+        'f48abc633c6d7043cd5977c1483e1e0107c2824620265cfff01056800e4bcbc2' = '1.6.0-prev015', '1.6.0-prev016'
+        'f1d9f2f03d6271291aec34f917e8b3b510c117a9294e0fb1abf15fc0d66f0dd9' = '1.6.0-prev017', '1.6.0-prev019'
+        '39320465e07b6be0a3e3b5f259f429a09f0f5106f4bb862afda0907c5c993327' = '1.6.0-prev020', '1.6.1'
     }
     'scripts/Invoke-MFPester.ps1' = @{
         '87014403e2a58a33a078c9d7fadf9b8b03974ace1055376d3cc2ccc2c8a32f80' = '1.3.0-prev006', '1.3.0-prev008'
         '9bcc4beb93e8158f810248eb6587b165194a0adf32ff03cbdbced0dd5f324a70' = '1.3.0-prev009', '1.4.0-prev002'
         '135dc12380c69124ce38eabcb21f1e65d136fd26990a4ef3236406b492609a1d' = '1.4.0-prev003', '1.5.0-prev007'
-        '0bf14e07fb88c1b44e2d9d98bdece283be459c362a047da1c2e9ca3f8a1adab5' = '1.5.0-prev008', '1.5.0-prev012'
+        '0bf14e07fb88c1b44e2d9d98bdece283be459c362a047da1c2e9ca3f8a1adab5' = '1.5.0-prev008', '1.5.0-prev013'
+        '813a4529acbf5fdcce38352018bff8d2cd2a8d71c57a59e26000f1951457cd56' = '1.5.0-prev014', '1.5.0-prev015'
+        '94cb591a8e9d68c0e10a61d80307c8078a69636ab232f22bef1a3a8fbc9ce3e4' = '1.5.0-prev016', '1.5.2'
+        'ea1315b37afd98c0157ced4588e64c2fac2c1225bf295abed70e8ce2af6e857b' = '1.6.0-prev001', '1.6.0-prev011'
+        'f74cc4d97ce80b070728350aab4659b647fbc4d626293275eea056ec462d4694' = '1.6.0-prev012', '1.6.1'
     }
     'scripts/Invoke-MFProjectRules.ps1' = @{
         'e1a685aef8129797e599f7d052b340fd66bad4398428fb29c993920164177fa3' = '1.4.0-prev002', '1.4.0-prev002'
         '4611a98f883bb5d1d7dedd971b3b69c5d2c149e4aaceccf2bb7b8959dafebf07' = '1.4.0-prev003', '1.4.0-prev003'
         '45b54212992e5d878f22eceb41d4aa088bc2f6d7ca7ed76419e5f642b36f9bc4' = '1.4.0-prev004', '1.5.0-prev002'
         '56ba454aa1597b00381803abeb8fd89add12c16b1625ca45c65ec0ed122da646' = '1.5.0-prev003', '1.5.0-prev007'
-        'c034871c265e3548f97454f01e6769b55cc61eb5aa39e4107fdeff346ae2c71b' = '1.5.0-prev008', '1.5.0-prev012'
+        'c034871c265e3548f97454f01e6769b55cc61eb5aa39e4107fdeff346ae2c71b' = '1.5.0-prev008', '1.5.0-prev017'
+        'f63bed0ba192488dc75c0082f91ef9dbb82c30e425b42ae8c002df482fdb2b45' = '1.5.0-prev018', '1.6.0-prev010'
+        'be3e7b0e4e4c62d89fd8b3d9bf9ffa0987f75610f9c4c6013e9d5432b081f845' = '1.6.0-prev011', '1.6.0-prev011'
+        '916501c8413baa32b4706932fee4fc6e3ce0e9594e7de2e05e1dcad6b1d1e1f6' = '1.6.0-prev012', '1.6.0-prev012'
+        '4ba6342f522196eaa5ecd9b9694208e75b0bb9e2bab2027c2393e5bdc721dbb0' = '1.6.0-prev013', '1.6.0-prev015'
+        '40c9c07b9edca244eb24dd9410a27f72e479a1c60ea25a243be6490c3fbf0b71' = '1.6.0-prev016', '1.6.0-prev019'
+        '71a6bcb83f7377cc016edf24c02d432d3803323f74055c279b92596427b5d7c9' = '1.6.0-prev020', '1.6.1'
+    }
+    'scripts/New-MFReleaseIdentity.ps1' = @{
+        'b06fc0645a6faa7577b9f23adcc2b140908d58b5eb64a834374a78e205ee0b0b' = '1.6.0-prev018', '1.6.1'
+    }
+    'scripts/Test-MFDependencyRecord.ps1' = @{
+        '939207955654198d3bf1c5925c8eefb18d9c8e48a426240b68cbac19982e627c' = '1.6.0-prev016', '1.6.1'
+    }
+    'scripts/Test-MFReleaseChecksum.ps1' = @{
+        '3b8a93e0f8c0a6a855966b2a000b0a64c646b3ea2cda612af3b22d7940c8c94f' = '1.6.0-prev018', '1.6.1'
+    }
+    'scripts/Test-MFReleaseIdentity.ps1' = @{
+        '4b892f51913e2d29e390f063e943065967a682428d2e4e87b0f402f757c2b5b0' = '1.6.0-prev018', '1.6.1'
     }
 }
