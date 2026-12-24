@@ -226,6 +226,15 @@ Describe 'Sign Release' {
             $ghCalls | Where-Object { $_ -like 'release upload*' } | Should -BeNullOrEmpty
         }
 
+        It 'says CLMCheck: Pass or Fail in the notes, when it was checked, and never fails for it' {
+            $null = & $runStep $releaseStep ($releaseEnvironment + @{ CLM_CHECK = 'Fail, with 14 findings unsigned and 1 signed' })
+            $ghCalls[-1] | Should -Match '(?m)^- CLMCheck: Fail, with 14 findings unsigned and 1 signed$'
+            $null = & $runStep $releaseStep ($releaseEnvironment + @{ CLM_CHECK = '' })
+            $ghCalls[-1] | Should -Not -Match 'CLMCheck'
+            $jobs.test | Should -Match ([regex]::Escape('clm_check: ${{ steps.clm.outputs.summary }}'))
+            $jobs.test | Should -Match '(?m)- name: CLMCheck.*\n +id: clm\n +continue-on-error: true'
+        }
+
         It 'fails when a file doesn''t upload' {
             $uploadFails = $true
             { & $runStep $releaseStep $releaseEnvironment } | Should -Throw '*Unable to create release v1.7.1+signed with its files*'

@@ -432,22 +432,34 @@ jobs:
 
   - pwsh: |
       $VerbosePreference = 'Continue'
-      $found = (./scripts/signing/Test-MFPackageSignature.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -UnsignedPackagePath $env:UNSIGNED_PATH -ModuleName $env:MODULE_NAME -Thumbprint $env:THUMBPRINT -ConstrainedLanguage).ConstrainedLanguage
-      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'constrainedLanguage.md'
-      @(
-        "### 🔒 Constrained Language Mode, in the signed files: $($found.Summary)"
+      $result = ./scripts/signing/Test-MFSignedLanguageMode.ps1 -PackagePath $env:NUGET_PACKAGE_PATH -UnsignedPackagePath $env:UNSIGNED_PATH -ModuleName $env:MODULE_NAME
+      $lines = @(
+        "### 🔒 CLMCheck: $($result.Summary)"
         ''
-        if($found.Findings)
+        if($result.Checked)
         {
-          'Machines locked down with App Control or AppLocker run signed code they trust in Full Language mode. These can still go wrong there. It''s advice, and doesn''t stop the release.'
+          '| File | Findings, unsigned | Findings, signed |'
+          '| --- | --- | --- |'
+          foreach($file in $result.Files){ "| ``$($file.Name)`` | $($file.Unsigned) | $($file.Signed) |" }
           ''
-          foreach($finding in $found.Findings){ "- ``$($finding.Name)``, line $($finding.Line): $($finding.Message)" }
+          if($result.Findings)
+          {
+            'What''s left once it''s signed:'
+            ''
+            foreach($finding in $result.Findings){ "- ``$($finding.Name)``, line $($finding.Line): $($finding.Message)" }
+            ''
+          }
+          'Constrained Language Mode is what machines locked down with App Control or AppLocker run. This is for ones whose policy trusts the certificate. It reads the code without running it, so it''s an idea, not proof, and never stops a release.'
           ''
         }
-      ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
+      )
+      write-host "CLMCheck: $($result.Summary)"
+      $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'languageMode.md'
+      $lines -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
       Write-Output "##vso[task.uploadsummary]$summaryPath"
-    #What could still go wrong where only signed code is trusted. It's advice, so it never stops a release
-    displayName: 'Check for Constrained Language Mode'
+    #Whether signing is enough for it to pass Constrained Language Mode, from the same files before and after. A Fail is
+    #only reported, and this never stops a release
+    displayName: 'CLMCheck'
     continueOnError: true
     env:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)

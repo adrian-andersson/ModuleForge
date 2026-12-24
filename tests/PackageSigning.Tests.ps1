@@ -13,6 +13,7 @@ BeforeAll{
     $listScript = join-path -path $scripts -childPath 'signing/Get-MFSigningFile.ps1'
     $signScript = join-path -path $scripts -childPath 'signing/Invoke-MFPackageSigning.ps1'
     $checkScript = join-path -path $scripts -childPath 'signing/Test-MFPackageSignature.ps1'
+    $languageScript = join-path -path $scripts -childPath 'signing/Test-MFSignedLanguageMode.ps1'
     $trustScript = join-path -path $scripts -childPath 'signing/Add-MFSigningTrust.ps1'
 
     $newPackage = {
@@ -125,6 +126,63 @@ Describe 'Add-MFSigningTrust' {
         }finally{
             foreach($item in $names){ [Environment]::SetEnvironmentVariable($item, $saved[$item]) }
         }
+    }
+}
+
+Describe 'Test-MFSignedLanguageMode' {
+    BeforeAll{
+        #What the rule looks for is the signature block's text, so this needs no certificate, and runs on any platform
+        $block = "`r`n# SIG # Begin signature block`r`n# AAAA`r`n# SIG # End signature block`r`n"
+        $signText = { param($Files) foreach($name in @($Files.Keys | Where-Object { $_ -in $filesSigned -and $_ -notlike '*.ps1xml' })){ $Files[$name] += $block } }
+        $unsignedPackage = Join-Path $TestDrive 'language-unsigned.nupkg'
+        $signedPackage = Join-Path $TestDrive 'language-signed.nupkg'
+        $compare = {
+            param([string]$Code, [string]$Manifest = "@{ RootModule = 'SignModule.psm1'; ModuleVersion = '1.2.0'; FunctionsToExport = 'Get-Thing' }")
+            $files = & $moduleFiles
+            $files['SignModule.psd1'] = $Manifest
+            $files['SignModule.psm1'] = $Code
+            & $newPackage $unsignedPackage $files
+            & $signText $files
+            & $newPackage $signedPackage $files
+            & $languageScript -PackagePath $signedPackage -UnsignedPackagePath $unsignedPackage -ModuleName SignModule
+        }
+    }
+
+    It 'says when signing makes it pass' {
+        $result = & $compare "Add-Type -AssemblyName System.Xml`n"
+        $result.Passes | Should -BeTrue
+        $result.Summary | Should -Be 'Pass, with 1 finding unsigned and none signed'
+        $result.Files.Where({ $_.Name -eq 'SignModule.psm1' }) | ForEach-Object { $_.Unsigned, $_.Signed } | Should -Be 1, 0
+        $result.Findings | Should -BeNullOrEmpty
+    }
+
+    It 'says when signing isn''t enough, and what''s left' {
+        $result = & $compare "Add-Type -AssemblyName System.Xml`n. `$PSScriptRoot/more.ps1`n"
+        $result.Passes | Should -BeFalse
+        $result.Summary | Should -Be 'Fail, with 2 findings unsigned and 1 signed'
+        $result.Findings.Name | Should -Be 'SignModule.psm1'
+        $result.Findings.Line | Should -Be 2
+    }
+
+    It 'counts validators, which the manifest loads into the caller''s session' {
+        $result = & $compare "function Get-Thing { 'thing' }`n" (& $moduleFiles)['SignModule.psd1']
+        $result.Passes | Should -BeFalse
+        $result.Findings.Message | Should -Match 'ScriptsToProcess'
+        $result.Files.Name | Should -Be 'SignModule.psd1', 'SignModule.psm1', 'SignModule.Validators.ps1'
+    }
+
+    It 'says when it passes either way' {
+        $result = & $compare "function Get-Thing { 'thing' }`n"
+        $result.Passes | Should -BeTrue
+        $result.Summary | Should -Be 'Pass, signed or not'
+    }
+
+    It 'says it wasn''t checked without PSScriptAnalyzer, rather than that it passes' {
+        Mock -CommandName Import-Module -MockWith {} -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
+        $result = & $compare "Add-Type -AssemblyName System.Xml`n"
+        $result.Checked | Should -BeFalse
+        $result.Passes | Should -BeNullOrEmpty
+        $result.Summary | Should -BeLike 'Not checked, as it needs PSScriptAnalyzer*'
     }
 }
 
@@ -470,30 +528,6 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
             "$($result.Problems)" | Should -Match 'doesn''t import under the AllSigned execution policy'
             #It's the module that was refused, not a command the check itself uses, and the policy was in force
             "$($result.Problems)" | Should -Not -Match 'prove nothing|Microsoft\.PowerShell\.Security'
-        }
-
-        It 'finds what still goes wrong in signed files under Constrained Language Mode, as advice' {
-            $risky = & $moduleFiles
-            #Dot-sourcing is still checked in a signed file, and Add-Type isn't, as the file runs in Full Language mode
-            $risky['SignModule.psm1'] = "Add-Type -AssemblyName System.Xml`n. `$PSScriptRoot/more.ps1`n"
-            & $newPackage $built $risky
-            Copy-Item -LiteralPath $built -Destination $package -Force
-            $null = & $signScript @sign
-            $result = & $checkScript @check -ConstrainedLanguage -FailOnProblem
-            $result.Passed | Should -BeTrue
-            $result.ConstrainedLanguage.Checked | Should -BeTrue
-            $result.ConstrainedLanguage.Findings.Where({ $_.Name -eq 'SignModule.psm1' }).Line | Should -Be 2
-            #The validators, which the manifest loads into the caller's scope
-            $result.ConstrainedLanguage.Findings.Where({ $_.Name -eq 'SignModule.psd1' }).Message | Should -Match 'ScriptsToProcess'
-            $result.ConstrainedLanguage.Summary | Should -Be '2 to look at'
-        }
-
-        It 'says so when it can''t check for Constrained Language Mode, rather than that there''s nothing' {
-            Mock -CommandName Import-Module -MockWith {} -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
-            $result = & $checkScript @check -ConstrainedLanguage
-            $result.ConstrainedLanguage.Checked | Should -BeFalse
-            $result.ConstrainedLanguage.Summary | Should -BeLike 'Not checked, as it needs PSScriptAnalyzer*'
-            (& $checkScript @check).ConstrainedLanguage.Summary | Should -Be 'Not asked for'
         }
 
         It 'skips the import for a module that requires others, and says so' {
