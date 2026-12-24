@@ -155,6 +155,52 @@ Describe 'Copy-MFPackageVersion' {
         $after['SignModule.psd1'] | Should -Match '^77u'
     }
 
+    It 'adds a byte order mark to a script with characters outside ASCII, so its signature reads the same everywhere' {
+        & $newPackage $package (& $moduleFiles)
+        $before = & $readPackage $package
+        $result = & $copyScript @copy
+        $after = & $readPackage $result.PackagePath
+        $result.MarkAdded | Should -Be 'SignModule.psm1'
+        $result.Changed | Should -Contain 'SignModule.psm1'
+        [Convert]::ToHexString([Convert]::FromBase64String($after['SignModule.psm1'])) | Should -BeExactly "EFBBBF$([Convert]::ToHexString([Convert]::FromBase64String($before['SignModule.psm1'])))"
+        #All ASCII, so it reads the same without one
+        $after['SignModule.psd1'] | Should -Not -Match '^77u'
+        $after['resource/data.txt'] | Should -BeExactly $before['resource/data.txt']
+    }
+
+    It 'adds one to a manifest that needs it, and to nothing that isn''t signed' {
+        $files = & $moduleFiles
+        $files['SignModule.psd1'] = $files['SignModule.psd1'].Replace('#A comment, kept', "#Ren$([char]0xE9)")
+        $files['SignModule.psm1'] = $files['SignModule.psm1'].Replace([string][char]0xE9, 'e')
+        $files['resource/data.txt'] = "caf$([char]0xE9)"
+        & $newPackage $package $files
+        $result = & $copyScript @copy
+        $result.MarkAdded | Should -Be 'SignModule.psd1'
+        $after = & $readPackage $result.PackagePath
+        $after['SignModule.psd1'] | Should -Match '^77u'
+        & $textOf $after['resource/data.txt'] | Should -BeExactly "caf$([char]0xE9)"
+        (& $manifestOf $result.PackagePath).ModuleVersion | Should -Be '1.7.1'
+    }
+
+    It 'adds none to a file that has one' {
+        & $newPackage $package (& $moduleFiles) -Mark
+        (& $copyScript @copy).MarkAdded | Should -HaveCount 0
+    }
+
+    It 'stops when a script has characters outside ASCII and isn''t UTF-8' {
+        & $newPackage $package (& $moduleFiles)
+        $zip = [IO.Compression.ZipFile]::Open($package, 'Update')
+        try{
+            $zip.GetEntry('SignModule.psm1').Delete()
+            $stream = $zip.CreateEntry('SignModule.psm1').Open()
+            try{ $stream.Write([Text.Encoding]::Latin1.GetBytes("'caf$([char]0xE9)'")) }finally{ $stream.Dispose() }
+        }finally{
+            $zip.Dispose()
+        }
+        { & $copyScript @copy } | Should -Throw '*SignModule.psm1 has characters outside ASCII but isn''t UTF-8*'
+        @(Get-ChildItem -Path $copy.Destination -File -ErrorAction Ignore) | Should -HaveCount 0
+    }
+
     It 'makes the same files each time, so another job can check them' {
         & $newPackage $package (& $moduleFiles)
         $first = & $readPackage (& $copyScript @copy).PackagePath

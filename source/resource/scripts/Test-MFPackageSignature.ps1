@@ -10,6 +10,8 @@
           - every file that shouldn't be signed is the same in both, byte for byte
           - every file that should be signed starts with exactly what was built, and all that follows is one signature
           - each of those signatures is Valid, from the certificate -Thumbprint names, with a timestamp
+          - each of those files reads the same on every machine: one with characters outside ASCII needs a byte order
+            mark, or its signature is only valid where the code page is the one it was signed with
 
         So whatever ran in the sign job, it can't have changed the module's code without this stopping the release.
 
@@ -118,6 +120,13 @@ try{
                 $sameCode = $false
                 $problems.Add("$name has more than a signature added to what was built")
             }
+        }
+
+        #One character for each byte. Get-AuthenticodeSignature can't show this, as it only knows this machine's code page
+        $raw = [Text.Encoding]::Latin1.GetString($after)
+        if($raw -cmatch '[^\x00-\x7F]' -and $raw -cnotmatch '\A(\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)')
+        {
+            $problems.Add("$name has characters outside ASCII and no byte order mark, so its signature can read as HashMismatch on another machine")
         }
 
         $folder = Join-Path -Path $working -ChildPath ([guid]::NewGuid().ToString('n'))

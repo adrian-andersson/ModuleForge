@@ -226,7 +226,7 @@ if($SignedFrom)
                 hashes = @([ordered]@{ alg = 'SHA-256'; content = $UnsignedPackageSHA256.ToLower() })
             }
         )
-        notes = "A signed copy of $SignedFrom. The code is the same. Only the version, the Signed tag and the signatures differ"
+        notes = "A signed copy of $SignedFrom. The code is the same. What differs is the version, the Signed tag, the signatures, and a byte order mark on a file that needed one"
     }
 }
 if($binFiles.Count)

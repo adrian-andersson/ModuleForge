@@ -11,8 +11,15 @@
             what ModuleForge recorded when it was built
           - the .nuspec, which a feed reads: its version, and the same tag, so a search shows which versions are signed
           - the package's own properties, which hold the version and tags again
-        Every other file is copied as it is, byte for byte. The manifest is edited in place, so its comments and layout
-        stay, then read back, and it stops if anything but those values differs.
+        The manifest is edited in place, so its comments and layout stay, then read back, and it stops if anything but
+        those values differs.
+
+        It also adds a byte order mark to a file that will be signed, where it has characters outside ASCII, such as an
+        emoji or an accent, and no mark. Without one, Windows guesses how to read the file when it signs it or checks its
+        signature, and usually takes the machine's own code page. So a file signed on one machine can read as
+        HashMismatch on another. The mark says the file is UTF-8, so every machine reads the same text.
+
+        Every other file is copied as it is, byte for byte.
 
         The same package and version always give the same files, so a job that never had the signing key can run this
         again on the package that was released, and compare.
@@ -26,7 +33,8 @@
         Writes ./renumbered/MyModule.1.7.1.nupkg, ready to sign.
 
     .OUTPUTS
-        [PSCustomObject] - the new package's PackagePath, SHA256 and Version, and Changed, each file that differs
+        [PSCustomObject] - the new package's PackagePath, SHA256 and Version, Changed, each file that differs, and
+        MarkAdded, those that were given a byte order mark
 
     .NOTES
         Author: Adrian Andersson
@@ -58,12 +66,16 @@ if(!$semver -or "$semver" -cne $Version -or $semver.BuildLabel){ throw "Version 
 $newNumber = "$($semver.Major).$($semver.Minor).$($semver.Patch)"
 
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
-#Text without its byte order mark, and whether it had one, so it's written back the same way
-$readText = {
+$readBytes = {
     param([IO.Compression.ZipArchiveEntry]$Entry)
     $stream = $Entry.Open()
     $memory = [IO.MemoryStream]::new()
-    try{ $stream.CopyTo($memory); $bytes = $memory.ToArray() }finally{ $memory.Dispose(); $stream.Dispose() }
+    try{ $stream.CopyTo($memory); , $memory.ToArray() }finally{ $memory.Dispose(); $stream.Dispose() }
+}
+#Text without its byte order mark, and whether it had one, so it's written back the same way
+$readText = {
+    param([IO.Compression.ZipArchiveEntry]$Entry)
+    $bytes = & $readBytes $Entry
     $mark = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
     [PSCustomObject]@{ Text = $utf8.GetString($bytes, $(if($mark){ 3 }else{ 0 }), $bytes.Length - $(if($mark){ 3 }else{ 0 })); Mark = $mark }
 }
@@ -181,6 +193,22 @@ try{
             $changes[$entry.FullName] = [PSCustomObject]@{ Text = & $addKeyword $text 'keywords' '</coreProperties>'; Mark = $property.Mark }
         }
 
+        #A signature covers the file's text, not its bytes, and without a mark Windows can read that in the machine's code page
+        $markAdded = foreach($name in & (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFSigningFile.ps1') -PackagePath $source.FullName -ModuleName $ModuleName)
+        {
+            $bytes = & $readBytes $zip.GetEntry($name)
+            #One character for each byte, so this finds any outside ASCII, then UTF-8's mark or UTF-16's
+            $raw = [Text.Encoding]::Latin1.GetString($bytes)
+            if($raw -cnotmatch '[^\x00-\x7F]' -or $raw -cmatch '\A(\xEF\xBB\xBF|\xFF\xFE|\xFE\xFF)'){ continue }
+            if(!$changes.Contains($name))
+            {
+                try{ $text = $utf8.GetString($bytes) }catch{ throw "$name has characters outside ASCII but isn't UTF-8, so its signature would depend on the machine that checks it. Save it as UTF-8, then build a new release" }
+                $changes[$name] = [PSCustomObject]@{ Text = $text; Mark = $false }
+            }
+            $changes[$name].Mark = $true
+            $name
+        }
+
         foreach($name in $changes.Keys)
         {
             $old = $zip.GetEntry($name)
@@ -210,4 +238,5 @@ try{
     SHA256 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower()
     Version = $Version
     Changed = @($changes.Keys)
+    MarkAdded = @($markAdded)
 }

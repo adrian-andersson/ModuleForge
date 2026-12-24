@@ -39,7 +39,8 @@ BeforeAll{
         [ordered]@{
             'SignModule.nuspec' = '<package />'
             'SignModule.psd1' = "@{`r`n    RootModule = 'SignModule.psm1'`r`n    ModuleVersion = '1.2.0'`r`n    GUID = '5b3f0b5e-6a0a-4d0a-9a53-0f3c5a5f2f11'`r`n    ScriptsToProcess = @('SignModule.Validators.ps1')`r`n    FormatsToProcess = 'SignModule.Format.ps1xml'`r`n    FunctionsToExport = 'Get-Thing'`r`n}`r`n"
-            'SignModule.psm1' = "function Get-Thing {`n    'caf$([char]0xE9)'`n}`n"
+            #With a byte order mark, as Copy-MFPackageVersion.ps1 gives a file with characters outside ASCII
+            'SignModule.psm1' = "$([char]0xFEFF)function Get-Thing {`n    'caf$([char]0xE9)'`n}`n"
             'SignModule.Validators.ps1' = "class ThingValidator {}`r`n"
             'SignModule.Format.ps1xml' = '<Configuration><ViewDefinitions></ViewDefinitions></Configuration>'
             'resource/planted.ps1' = "'not signed'"
@@ -327,6 +328,32 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
             & $newPackage $package $swapped
             $null = & $signScript @sign
             (& $checkScript @check).Problems | Should -Be 'SignModule.psm1 has more than a signature added to what was built'
+        }
+
+        It 'finds a signature that depends on the machine''s code page, as the file has no byte order mark' {
+            $unmarked = & $moduleFiles
+            $unmarked['SignModule.psm1'] = $unmarked['SignModule.psm1'].TrimStart([char]0xFEFF)
+            & $newPackage $built $unmarked
+            Copy-Item -LiteralPath $built -Destination $package -Force
+            $null = & $signScript @sign
+            (& $checkScript @check).Problems | Should -Be 'SignModule.psm1 has characters outside ASCII and no byte order mark, so its signature can read as HashMismatch on another machine'
+        }
+
+        It 'signs a file with a byte order mark by its UTF-8 text, whatever this machine''s code page' {
+            #Windows reads a few unmarked bytes as UTF-8 anyway, so the file has to be longer than that to show anything
+            $longer = & $moduleFiles
+            $longer['SignModule.psm1'] = $longer['SignModule.psm1'].Insert(1, "#$('a' * 2000)`n")
+            & $newPackage $package $longer
+            $null = & $signScript @sign
+            #Read without its mark, which is part of what was signed
+            $text = "$([char]0xFEFF)$(& $readEntry $package 'SignModule.psm1')"
+            $code, $block = $text -split "\r\n# SIG # Begin signature block\r\n", 2
+            $message = [Security.Cryptography.Pkcs.SignedCms]::new()
+            $message.Decode([Convert]::FromBase64String(($block -replace '# SIG # End signature block' -replace '[#\s]')))
+            #The digest is the last thing in what was signed
+            $digest = [Convert]::ToHexString($message.ContentInfo.Content[-32..-1])
+            $code | Should -Match "caf$([char]0xE9)"
+            [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::Unicode.GetBytes($code))) | Should -Be $digest
         }
 
         It 'finds an unsigned file that <Name>' -ForEach @(
