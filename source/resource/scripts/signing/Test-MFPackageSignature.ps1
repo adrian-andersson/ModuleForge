@@ -19,16 +19,29 @@
         locked-down machine would. A module that requires others is skipped there, as their signatures aren't this
         project's to vouch for, and Import says so.
 
+        With -ConstrainedLanguage, it also runs PSScriptAnalyzer's PSUseConstrainedLanguageMode on the signed files. On a
+        machine locked down with App Control for Business or AppLocker, a signed file the policy trusts runs in Full
+        Language mode, so the rule only looks for what still goes wrong there: dot-sourcing, parameters of types that aren't
+        allowed, wildcard exports, and a .ps1 the manifest loads. The CLM Project Rules read the source, where nothing is
+        signed, so they can't show this. What it finds is advice in ConstrainedLanguage, and never a problem.
+
         Reading signatures needs Windows, and the certificate's root trusted there: Add-MFSigningTrust.ps1 does that on
-        a hosted runner. Needs only PowerShell: it does not import or depend on ModuleForge.
+        a hosted runner. It does not import or depend on ModuleForge, and needs only PowerShell, apart from
+        -ConstrainedLanguage, which needs PSScriptAnalyzer 1.25.0 or newer.
 
     .EXAMPLE
         ./scripts/signing/Test-MFPackageSignature.ps1 -PackagePath ./signed/MyModule.1.2.0.nupkg -UnsignedPackagePath ./built/MyModule.1.2.0.nupkg -ModuleName MyModule -Thumbprint $env:SIGNING_THUMBPRINT -Import -FailOnProblem
 
         Stops when the signed package holds anything but what was built and valid signatures, or doesn't import.
 
+    .EXAMPLE
+        (./scripts/signing/Test-MFPackageSignature.ps1 -PackagePath $signed -UnsignedPackagePath $built -ModuleName MyModule -Thumbprint $thumbprint -ConstrainedLanguage).ConstrainedLanguage.Findings
+
+        What could still go wrong on a machine that only fully trusts signed code.
+
     .OUTPUTS
-        [PSCustomObject] - Passed, Files, each file that should be signed, with its Status, Import, and Problems
+        [PSCustomObject] - Passed, Files, each file that should be signed, with its Status, Import, ConstrainedLanguage,
+        with whether it was Checked, a Summary and the Findings, and Problems
 
     .NOTES
         Author: Adrian Andersson
@@ -52,6 +65,9 @@ PARAM(
     #Import the signed module in a new PowerShell under the AllSigned execution policy too
     [Parameter()]
     [switch]$Import,
+    #Look for what could still go wrong in the signed files under Constrained Language Mode, with PSScriptAnalyzer
+    [Parameter()]
+    [switch]$ConstrainedLanguage,
     #Throw when there are problems, naming each
     [Parameter()]
     [switch]$FailOnProblem
@@ -92,6 +108,18 @@ $built = & $readEntries $builtPackage.FullName
 $signed = & $readEntries $signedPackage.FullName
 foreach($name in $built.Keys | Where-Object { !$signed.ContainsKey($_) }){ $problems.Add("$name was built, but isn't in the signed package") }
 foreach($name in $signed.Keys | Where-Object { !$built.ContainsKey($_) }){ $problems.Add("$name is in the signed package, but wasn't built") }
+
+$constrained = [PSCustomObject]@{ Checked = $false; Summary = 'Not asked for'; Findings = @() }
+$analyze = $false
+if($ConstrainedLanguage)
+{
+    #Imported by name, so a machine without it, or with one from before the rule, says so rather than finding nothing
+    $analyzer = Import-Module -Name PSScriptAnalyzer -MinimumVersion 1.25.0 -PassThru -ErrorAction SilentlyContinue
+    $analyze = [bool]$analyzer
+    if(!$analyze){ $constrained.Summary = 'Not checked, as it needs PSScriptAnalyzer 1.25.0 or newer' }
+}
+#Not the project's clm.psd1, whose IgnoreSignatures has it treat every file as unsigned
+$constrainedSettings = @{ IncludeRules = @('PSUseConstrainedLanguageMode'); Rules = @{ PSUseConstrainedLanguageMode = @{ Enable = $true; IgnoreSignatures = $false } } }
 
 $working = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfSignature-$([guid]::NewGuid().ToString('n'))"
 $null = New-Item -ItemType Directory -Path $working
@@ -138,8 +166,13 @@ try{
         if($signature.Status -ne 'Valid'){ $problems.Add("$name reads as $($signature.Status), not Valid: $($signature.StatusMessage)") }
         if($signer -and $signer -ne $Thumbprint){ $problems.Add("$name is signed by $($signature.SignerCertificate.Subject), $signer, not by the certificate expected, $Thumbprint") }
         if($signer -and !$signature.TimeStamperCertificate){ $problems.Add("$name has no timestamp, so its signature stops being valid when the certificate expires") }
+        $findings = @(if($analyze -and $name -notlike '*.ps1xml')
+        {
+            Invoke-ScriptAnalyzer -Path $path -Settings $constrainedSettings | Select-Object @{ Name = 'Name'; Expression = { $name } }, Line, Message
+        })
         [PSCustomObject]@{
             Name = $name
+            ConstrainedLanguage = $findings
             Status = "$($signature.Status)"
             SameCode = $sameCode
             Timestamped = [bool]$signature.TimeStamperCertificate
@@ -193,10 +226,17 @@ try{
     Remove-Item -LiteralPath $working -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+if($analyze)
+{
+    $constrained.Checked = $true
+    $constrained.Findings = @($files.ConstrainedLanguage)
+    $constrained.Summary = if($constrained.Findings){ "$($constrained.Findings.Count) to look at" }else{ 'Nothing found' }
+}
 $result = [PSCustomObject]@{
     Passed = $problems.Count -eq 0
-    Files = @($files)
+    Files = @($files | Select-Object -Property Name, Status, SameCode, Timestamped)
     Import = $imported
+    ConstrainedLanguage = $constrained
     Problems = @($problems)
 }
 if($FailOnProblem -and !$result.Passed)

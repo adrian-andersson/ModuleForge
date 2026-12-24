@@ -69,6 +69,8 @@ BeforeAll{
                 $tag = $args[1].Split('/')[-1]
                 if($tags.Contains($tag)){ $tags[$tag] }else{ $global:LASTEXITCODE = 1 }
             }
+            'release view *' { if($existing){ $existing | ConvertTo-Json -Depth 4 }else{ $global:LASTEXITCODE = 1 } }
+            'release create *' { if($uploadFails){ $global:LASTEXITCODE = 1 } }
         }
     }
     $commit = 'ab' * 20
@@ -176,6 +178,81 @@ Describe 'Sign Release' {
             $ghCalls | Should -HaveCount 1
             $tags['v1.7.1+signed'] = 'cd' * 20
             { & $runStep $tagStep $tagEnvironment } | Should -Throw '*already exists, on another commit*'
+        }
+    }
+
+    Context 'What it releases' {
+        BeforeAll{
+            $handover = Join-Path $folder 'handover'
+            $null = New-Item -ItemType Directory -Path $handover -Force
+            $names = 'SignModule.1.7.1.nupkg', 'release.json', 'bom.json', 'signing-certificates.p7b'
+            foreach($name in $names){ Set-Content -LiteralPath (Join-Path $handover $name) -Value $name }
+            $hashOf = { param([string]$Name) (Get-FileHash -LiteralPath (Join-Path $handover $Name) -Algorithm SHA256).Hash.ToLower() }
+            @{ Tag = 'v1.7.1+signed'; Sbom = @{ SHA256 = & $hashOf 'bom.json' } } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $handover 'release.json')
+            $checkStep = & $getStep $jobs.release 'Check the package'
+            $checkEnvironment = @{ VERSION = '1.7.1'; PACKAGE_NAME = $names[0]; PACKAGE_SHA256 = & $hashOf $names[0]; IDENTITY_SHA256 = & $hashOf 'release.json'; CERTIFICATES_SHA256 = & $hashOf 'signing-certificates.p7b' }
+            $releaseStep = & $getStep $jobs.release 'Create GitHub Release'
+            $releaseEnvironment = @{ VERSION = '1.7.1'; SOURCE_TAG = 'v1.7.0'; COMMIT = $commit; MODULE_NAME = 'SignModule'; NUPKG_PATH = Join-Path $handover $names[0] }
+            #A release that's there already, with the files this run has
+            $released = { @{ isDraft = $false; assets = @($names | ForEach-Object { @{ name = $_; digest = "sha256:$(& $hashOf $_)" } }) } }
+        }
+        BeforeEach{
+            $ghCalls = [Collections.Generic.List[string]]::new()
+            $existing = $null
+            $uploadFails = $false
+        }
+
+        It 'checks every file against what the sign job handed over' {
+            (& $runStep $checkStep $checkEnvironment).Log | Should -Match 'are what was signed and tested'
+            $jobs.sign | Should -Match ([regex]::Escape('certificates_sha256: ${{ steps.record.outputs.certificates_sha256 }}'))
+        }
+
+        It 'stops when <_> changed on the way' -ForEach 'SignModule.1.7.1.nupkg', 'release.json', 'bom.json', 'signing-certificates.p7b' {
+            $path = Join-Path $handover $_
+            $before = [IO.File]::ReadAllBytes($path)
+            try{
+                Set-Content -LiteralPath $path -Value '{ "changed": true }'
+                { & $runStep $checkStep $checkEnvironment } | Should -Throw "*$_ has SHA-256*Nothing was released*"
+            }finally{
+                [IO.File]::WriteAllBytes($path, $before)
+            }
+        }
+
+        It 'makes the release with every file in one command, so it''s never there without them' {
+            $null = & $runStep $releaseStep $releaseEnvironment
+            $made = @($ghCalls | Where-Object { $_ -like 'release create*' })
+            $made | Should -HaveCount 1
+            foreach($name in $names){ $made[0] | Should -Match ([regex]::Escape((Join-Path $folder "handover/$name"))) }
+            $ghCalls | Where-Object { $_ -like 'release upload*' } | Should -BeNullOrEmpty
+        }
+
+        It 'fails when a file doesn''t upload' {
+            $uploadFails = $true
+            { & $runStep $releaseStep $releaseEnvironment } | Should -Throw '*Unable to create release v1.7.1+signed with its files*'
+        }
+
+        It 'leaves a whole release from an earlier attempt as it is' {
+            $existing = & $released
+            (& $runStep $releaseStep $releaseEnvironment).Log | Should -Match 'already exists, with every file'
+            $ghCalls | Should -HaveCount 1
+        }
+
+        It 'makes a draft that was never published again' {
+            $existing = & $released
+            $existing.isDraft = $true
+            $null = & $runStep $releaseStep $releaseEnvironment
+            $ghCalls[1] | Should -Be 'release delete v1.7.1+signed --yes'
+            $ghCalls[2] | Should -BeLike 'release create v1.7.1+signed *'
+        }
+
+        It 'fails for a published release that <Name>, and deletes nothing' -ForEach @(
+            @{ Name = 'has a file missing'; Change = { $existing.assets = @($existing.assets | Where-Object { $_.name -ne 'bom.json' }) }; Expected = '*already exists, but bom.json is missing. Delete that release, keeping its tag*' }
+            @{ Name = 'has another run''s package'; Change = { $existing.assets[0].digest = "sha256:$('00' * 32)" }; Expected = '*already exists, but SignModule.1.7.1.nupkg isn''t the one this run signed*' }
+        ) {
+            $existing = & $released
+            . $Change
+            { & $runStep $releaseStep $releaseEnvironment } | Should -Throw $Expected
+            $ghCalls | Should -HaveCount 1
         }
     }
 }

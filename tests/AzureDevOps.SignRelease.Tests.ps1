@@ -305,6 +305,28 @@ Describe 'Azure DevOps Sign Release' {
         { & $runStep (& $getStep $jobs.sign 'Sign the package') $environment } | Should -Throw $Expected
         Get-ChildItem -Path $agentTemp -Filter '*.pfx' | Should -BeNullOrEmpty
     }
+
+    It 'releases only what the sign job handed over, the public certificates included' {
+        $ownWorkspace = Join-Path $workspace 'signed'
+        $artifact = Join-Path $ownWorkspace 'release-package'
+        $null = New-Item -ItemType Directory -Path $artifact -Force
+        $files = 'SignModule.1.7.1.nupkg', 'release.json', 'bom.json', 'signing-certificates.p7b'
+        foreach($name in $files){ Set-Content -LiteralPath (Join-Path $artifact $name) -Value $name }
+        $hashOf = { param([string]$Name) (Get-FileHash -LiteralPath (Join-Path $artifact $Name) -Algorithm SHA256).Hash.ToLower() }
+        @{ Tag = 'v1.7.1+signed'; Sbom = @{ SHA256 = & $hashOf 'bom.json' } } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $artifact 'release.json')
+        $environment = @{ PIPELINE_WORKSPACE = $ownWorkspace; VERSION = '1.7.1'; PACKAGE_NAME = $files[0]; PACKAGE_SHA256 = & $hashOf $files[0]; IDENTITY_SHA256 = & $hashOf 'release.json'; CERTIFICATES_SHA256 = & $hashOf 'signing-certificates.p7b' }
+        $step = & $getStep $jobs.release 'Check the package'
+        (& $runStep $step $environment).Log | Should -Match 'are what was signed and tested'
+        Join-Path $agentTemp 'release-identity/signing-certificates.p7b' | Should -Exist
+        foreach($name in $files)
+        {
+            $path = Join-Path $artifact $name
+            $before = [IO.File]::ReadAllBytes($path)
+            Set-Content -LiteralPath $path -Value '{ "changed": true }'
+            { & $runStep $step $environment } | Should -Throw "*$name has SHA-256*Nothing was released*"
+            [IO.File]::WriteAllBytes($path, $before)
+        }
+    }
 }
 
 Describe 'Azure DevOps version tags' {

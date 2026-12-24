@@ -280,6 +280,86 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
             (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash | Should -Be $builtHash
         }
 
+        Context 'With a signer of its own' {
+            BeforeAll{
+                #The key stays in this one, as a vault keeps it: the script is only given its public certificate
+                $held = [Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $password)
+                $otherPfx = Join-Path $TestDrive 'other-signer.pfx'
+                $null = & $newCertificate $otherPfx
+                $other = [Security.Cryptography.X509Certificates.X509Certificate2]::new($otherPfx, $password)
+                $publicPath = Join-Path $TestDrive 'signer.cer'
+                [IO.File]::WriteAllBytes($publicPath, $held.RawData)
+            }
+            AfterAll{ foreach($item in $held, $other){ $item.Dispose() } }
+            BeforeEach{
+                $given = [Collections.Generic.List[object]]::new()
+                $external = @{ PackagePath = $package; ModuleName = 'SignModule'; SignerCertificatePath = $publicPath }
+            }
+
+            It 'gives it every file at once, checks what it did, and shows its output without returning it' {
+                $signer = { param([string[]]$Path) $given.Add($Path); foreach($file in $Path){ $null = & $realSet -LiteralPath $file -Certificate $held -HashAlgorithm SHA256 }; 'signed them' }
+                $public = Join-Path $TestDrive 'signer.p7b'
+                $result = & $signScript @external -Signer $signer -ExpectedSHA256 $builtHash -PublicCertificatePath $public
+                $given | Should -HaveCount 1
+                $given[0] | Split-Path -Leaf | Should -Be $filesSigned
+                @($result) | Should -HaveCount 1
+                $result.Files.Name | Should -Be $filesSigned
+                $result.Thumbprint | Should -Be $thumbprint
+                $public | Should -Exist
+                Should -Invoke -CommandName Set-AuthenticodeSignature -Times 0 -Exactly
+                (& $checkScript @check).Problems | Should -BeNullOrEmpty
+            }
+
+            It 'stops, and leaves the package as it was, when it <Name>' -ForEach @(
+                @{ Name = 'signs nothing'; Signer = { }; Expected = '*SignModule.psd1 couldn''t be signed*' }
+                @{ Name = 'fails'; Signer = { throw 'the vault said no' }; Expected = '*the vault said no*' }
+                @{ Name = 'signs with another certificate'; Signer = { param($Path) foreach($file in $Path){ $null = & $realSet -LiteralPath $file -Certificate $other -HashAlgorithm SHA256 } }; Expected = '*SignModule.psd1 is signed by*nothing was signed*' }
+                @{ Name = 'changes the code too'; Signer = { param($Path) foreach($file in $Path){ Set-Content -LiteralPath $file -Value "'swapped'"; $null = & $realSet -LiteralPath $file -Certificate $held -HashAlgorithm SHA256 } }; Expected = '*changed more than its signature*' }
+                @{ Name = 'leaves one file out'; Signer = { param($Path) foreach($file in $Path | Select-Object -SkipLast 1){ $null = & $realSet -LiteralPath $file -Certificate $held -HashAlgorithm SHA256 } }; Expected = '*SignModule.Format.ps1xml couldn''t be signed*' }
+            ) {
+                { & $signScript @external -Signer $Signer } | Should -Throw $Expected
+                (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash | Should -Be $builtHash
+            }
+
+            It 'stops when it adds no timestamp' {
+                Mock -CommandName Get-AuthenticodeSignature -MockWith { $found = & $readReal; $found.TimeStamperCertificate = $null; $found }
+                { & $signScript @external -Signer { param($Path) foreach($file in $Path){ $null = & $realSet -LiteralPath $file -Certificate $held -HashAlgorithm SHA256 } } } | Should -Throw '*signed without a timestamp*'
+                (Get-FileHash -LiteralPath $package -Algorithm SHA256).Hash | Should -Be $builtHash
+            }
+
+            It 'checks its certificate before asking it to sign' {
+                $null = & $newCertificate (Join-Path $TestDrive 'expired.pfx') -FromDays -10 -ToDays -1
+                $expired = [Security.Cryptography.X509Certificates.X509Certificate2]::new((Join-Path $TestDrive 'expired.pfx'), $password)
+                $external.SignerCertificatePath = Join-Path $TestDrive 'expired.cer'
+                [IO.File]::WriteAllBytes($external.SignerCertificatePath, $expired.RawData)
+                { & $signScript @external -Signer { $given.Add('asked') } } | Should -Throw '*expired on*'
+                $given | Should -BeNullOrEmpty
+            }
+
+            It 'refuses a file with the private key in it, as only the public certificate is needed' {
+                $external.SignerCertificatePath = Join-Path $TestDrive 'open.pfx'
+                [IO.File]::WriteAllBytes($external.SignerCertificatePath, ([Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $password, 'Exportable')).Export('Pfx'))
+                { & $signScript @external -Signer { $given.Add('asked') } } | Should -Throw '*has a private key in it*'
+                $given | Should -BeNullOrEmpty
+            }
+
+            It 'finds the signer''s certificate among its authorities' {
+                $rootKey, $leafKey = [Security.Cryptography.RSA]::Create(2048), [Security.Cryptography.RSA]::Create(2048)
+                $usages = [Security.Cryptography.OidCollection]::new()
+                $null = $usages.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+                $request = { param($Name, $Key, $Authority) $made = [Security.Cryptography.X509Certificates.CertificateRequest]::new($Name, $Key, 'SHA256', [Security.Cryptography.RSASignaturePadding]::Pkcs1); $made.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($Authority, $false, 0, $true)); $made.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usages, $false)); $made }
+                $root = (& $request 'CN=ModuleForge Test Root' $rootKey $true).CreateSelfSigned([DateTimeOffset]::UtcNow.AddDays(-2), [DateTimeOffset]::UtcNow.AddDays(90))
+                $issued = (& $request 'CN=ModuleForge Test Leaf' $leafKey $false).Create($root, [DateTimeOffset]::UtcNow.AddDays(-1), [DateTimeOffset]::UtcNow.AddDays(60), [byte[]](1..8))
+                $leaf = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::CopyWithPrivateKey($issued, $leafKey)
+                $chain = [Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+                foreach($item in $root, $leaf){ $null = $chain.Add([Security.Cryptography.X509Certificates.X509Certificate2]::new($item.RawData)) }
+                $external.SignerCertificatePath = Join-Path $TestDrive 'chain.p7b'
+                [IO.File]::WriteAllBytes($external.SignerCertificatePath, $chain.Export('Pkcs7'))
+                #Signed by another certificate, so the error names the one that was chosen
+                { & $signScript @external -Signer { param($Path) $null = & $realSet -LiteralPath $Path[0] -Certificate $held -HashAlgorithm SHA256 } } | Should -Throw '*not by CN=ModuleForge Test Leaf*'
+            }
+        }
+
         It 'won''t trust the certificate on a machine that isn''t a hosted runner' {
             $saved = $env:RUNNER_ENVIRONMENT, $env:AGENT_ISSELFHOSTED
             $env:RUNNER_ENVIRONMENT = 'self-hosted'
@@ -390,6 +470,30 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
             "$($result.Problems)" | Should -Match 'doesn''t import under the AllSigned execution policy'
             #It's the module that was refused, not a command the check itself uses, and the policy was in force
             "$($result.Problems)" | Should -Not -Match 'prove nothing|Microsoft\.PowerShell\.Security'
+        }
+
+        It 'finds what still goes wrong in signed files under Constrained Language Mode, as advice' {
+            $risky = & $moduleFiles
+            #Dot-sourcing is still checked in a signed file, and Add-Type isn't, as the file runs in Full Language mode
+            $risky['SignModule.psm1'] = "Add-Type -AssemblyName System.Xml`n. `$PSScriptRoot/more.ps1`n"
+            & $newPackage $built $risky
+            Copy-Item -LiteralPath $built -Destination $package -Force
+            $null = & $signScript @sign
+            $result = & $checkScript @check -ConstrainedLanguage -FailOnProblem
+            $result.Passed | Should -BeTrue
+            $result.ConstrainedLanguage.Checked | Should -BeTrue
+            $result.ConstrainedLanguage.Findings.Where({ $_.Name -eq 'SignModule.psm1' }).Line | Should -Be 2
+            #The validators, which the manifest loads into the caller's scope
+            $result.ConstrainedLanguage.Findings.Where({ $_.Name -eq 'SignModule.psd1' }).Message | Should -Match 'ScriptsToProcess'
+            $result.ConstrainedLanguage.Summary | Should -Be '2 to look at'
+        }
+
+        It 'says so when it can''t check for Constrained Language Mode, rather than that there''s nothing' {
+            Mock -CommandName Import-Module -MockWith {} -ParameterFilter { $Name -eq 'PSScriptAnalyzer' }
+            $result = & $checkScript @check -ConstrainedLanguage
+            $result.ConstrainedLanguage.Checked | Should -BeFalse
+            $result.ConstrainedLanguage.Summary | Should -BeLike 'Not checked, as it needs PSScriptAnalyzer*'
+            (& $checkScript @check).ConstrainedLanguage.Summary | Should -Be 'Not asked for'
         }
 
         It 'skips the import for a module that requires others, and says so' {
