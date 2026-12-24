@@ -224,10 +224,17 @@ So Sign Release adds that mark, called a byte order mark, to each file it signs 
 - **Only the Sign job has the key,** on a machine of its own, in one step. That job installs nothing, and runs none of your module's code.
 - **Signing can't change your code.** The Test job makes the unsigned copy again itself, from the package that was released, and compares the signed one with it. The only difference allowed is a signature at the end of each signed file.
 - **The signed package is the one that's tested.** It has to import with only signed scripts allowed, then pass your build tests, on Windows.
-- **The job that releases runs nothing from the repository.** On GitHub it's also the only one that can write.
+- **The job that releases runs nothing from the repository.** On GitHub it's also the only one that can write. It checks every file it releases against the hash the Sign job gave, the public certificates included, as those are what people are asked to trust.
+- **On GitHub, nobody sees half a release.** It's published once all its files are attached. If a run fails on the way, rerun the job: it makes the release again, and only leaves an existing one alone when every file in it matches.
 - **It never falls back to unsigned.** With a missing or expired certificate, no answer from the timestamp server, or a signature that doesn't check out, the run stops, and nothing is released.
 
 Each signature has a timestamp from DigiCert's public server, so it stays valid after your certificate expires. The server is sent a hash, never your code.
+
+### On locked-down machines
+
+With App Control for Business or AppLocker, a signed file the policy trusts runs in Full Language mode, so most of what [Constrained Language Mode](../Concepts/ProjectRuleSets.md#clm) blocks doesn't matter. A few things still do: dot-sourcing, parameters of unusual types, wildcard exports, and scripts the manifest loads into the caller's session. The Test job looks for those in the signed files, and lists what it finds in the run's summary. It's advice, and never stops a release.
+
+**A module with validation classes always has one finding.** ModuleForge loads validators through `ScriptsToProcess`, which runs them in the caller's session. If your module has any, try it on a locked-down machine before you rely on it there.
 
 ---
 
@@ -263,8 +270,8 @@ Send both out with Group Policy or Intune. `signing-certificates.p7b`, which com
 
 There are two ways to use a vault:
 
-- **The vault stores the `.pfx`, and hands it over.** In the `sign` job, one block of the script fetches the key. It's marked **Where the signing key comes from**. Change only that block. It has to leave a `.pfx` at `$certificatePath`, and its password in `$certificatePassword`. The key is still on the runner while it signs.
-- **The key never leaves the vault, which signs when asked.** This is safer, as there's nothing to steal, but it takes more changes, as `Invoke-MFPackageSigning.ps1` signs with a `.pfx`. [Signing with Azure Key Vault](./signing-azure-key-vault.md) has each step. ModuleForge doesn't do this for you yet, for Azure or any other service.
+- **The vault stores the `.pfx`, and hands it over.** In the `sign` job, one block of the script fetches the key. It's marked **What signs the files**. Change only that block, and leave `CertificatePath` and `CertificatePassword` in `$signer`. The key is still on the runner while it signs.
+- **The key never leaves the vault, which signs when asked.** This is safer, as there's nothing to steal. The same block takes a `Signer` instead: any script or tool that signs the files it's given, where they are. ModuleForge still picks the files, and checks the certificate before and each signature after, so a signer that misses a file, uses another certificate or changes your code stops the run. [Signing with Azure Key Vault](./signing-azure-key-vault.md) has each step for Azure. For any other service, `Signer` is the part to change.
 
 ---
 

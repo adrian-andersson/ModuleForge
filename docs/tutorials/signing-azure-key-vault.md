@@ -9,9 +9,9 @@ nav_order: 3.8
 
 [Sign Release](./signing-releases.md) normally signs with a `.pfx` file kept in a secret. This page changes it to sign with a private key that's **made in Azure Key Vault and can never leave it**. There's no key file, no password, and no secret in your repository.
 
-ModuleForge doesn't do this for you yet, though a workflow for it is planned. Until then, you change two files and add one, and look after them yourself.
+ModuleForge doesn't do this for you yet, though a workflow for it is planned. Until then, you change one file and add two, and look after them yourself.
 
-> **What's been tested.** The signing below has run on a GitHub Windows runner with a stand-in for the vault: every signature read as `Valid`, and the module imported under `AllSigned`. It hasn't been run against a real vault yet, or on Azure DevOps. So start with a dry run, in step 6.
+> **What's been tested.** The signing script has signed a whole package through ModuleForge's own checks, with a stand-in for the vault. An earlier version of it ran on a GitHub Windows runner, where every signature read as `Valid` and the module imported under `AllSigned`. It hasn't been run against a real vault yet, or on Azure DevOps. So start with a dry run, in step 6.
 
 ---
 
@@ -22,7 +22,7 @@ ModuleForge doesn't do this for you yet, though a workflow for it is planned. Un
 | Can the key be copied? | Yes, by anyone who can read the secret | No, not even by the vault's administrator |
 | If someone gets into the `sign` job | They have the key, until every machine stops trusting it | They can sign until you remove one role |
 | A record of each signature | No | Yes, if you turn the vault's logs on |
-| To look after | Two secrets | A vault, an app registration, and three files ModuleForge no longer updates for you |
+| To look after | Two secrets | A vault, an app registration, and a workflow ModuleForge no longer updates for you |
 
 It doesn't decide *what* gets signed. Anyone who can change `main` can still get code signed, as they can with a `.pfx`.
 
@@ -130,7 +130,7 @@ Give the certificate they send back to the vault, which joins it to the key:
 Import-AzKeyVaultCertificate -VaultName $vaultName -Name $certificateName -FilePath ./signing.cer
 ```
 
-Ask them for their own public certificates as a `.p7b` file as well, and commit it to your repository, such as `signing-authorities.p7b`. It isn't secret. The runner has never heard of your authority, so it needs them to check the signature.
+Ask them for their own public certificates as a `.p7b` file as well, such as `signing-authorities.p7b`. Step 5 uses it. It isn't secret. The runner has never heard of your authority, so it needs them to check the signature.
 
 ---
 
@@ -203,10 +203,10 @@ Save this as `scripts/signing/Set-KeyVaultSignature.ps1`:
 ```powershell
 <#
     .SYNOPSIS
-        Signs a PowerShell file with a key that never leaves Azure Key Vault.
+        Signs PowerShell files with a key that never leaves Azure Key Vault.
 
     .DESCRIPTION
-        Windows can only sign a file with a key it can reach, and a vault only signs a hash. So a throwaway key signs the
+        Windows can only sign a file with a key it can reach, and a vault only signs a hash. So a throwaway key signs each
         file first, which gets Windows to work out the hash. The vault then signs that same hash, and its signature
         replaces the throwaway one. The vault is sent a hash, never the file.
 
@@ -214,22 +214,21 @@ Save this as `scripts/signing/Set-KeyVaultSignature.ps1`:
 #>
 [CmdletBinding()]
 PARAM(
-    #The file to sign
+    #The files to sign, where they are
     [Parameter(Mandatory)]
-    [string]$LiteralPath,
-    #The signing certificate, without its key
+    [string[]]$Path,
+    #The vault that holds the signing certificate, by name
     [Parameter(Mandatory)]
-    [Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
-    #The address of the certificate's key: https://<vault>.vault.azure.net/keys/<name>/<version>
+    [string]$VaultName,
+    #The certificate's name in the vault
     [Parameter(Mandatory)]
-    [ValidatePattern('^https://[^/]+/keys/[^/]+/[^/]+$')]
-    [string]$KeyId,
-    #The authorities above the certificate, to go in the signature with it
-    [Parameter()]
-    [Security.Cryptography.X509Certificates.X509Certificate2[]]$Authority,
+    [string]$CertificateName,
+    #The certificate's public half, with any authorities above it, which go in the signature too
+    [Parameter(Mandatory)]
+    [string]$PublicCertificatePath,
     #An RFC 3161 timestamp server
-    [Parameter(Mandatory)]
-    [string]$TimestampServer
+    [Parameter()]
+    [string]$TimestampServer = 'http://timestamp.digicert.com'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -260,58 +259,70 @@ class KeyVaultRsa : Security.Cryptography.RSA
     [void] ImportParameters([Security.Cryptography.RSAParameters]$Parameters){ throw 'The key is in the vault, and can''t be replaced' }
 }
 
-$path = (Resolve-Path -LiteralPath $LiteralPath).ProviderPath
-$unsigned = [IO.File]::ReadAllBytes($path)
+#The certificate alone, and the address of its key, which stays in the vault
+$vaultCertificate = Get-AzKeyVaultCertificate -VaultName $VaultName -Name $CertificateName
+if(!$vaultCertificate){ throw "$VaultName has no certificate called $CertificateName, or this sign-in can't read it" }
+$certificate = $vaultCertificate.Certificate
+$authorities = [Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+$authorities.Import((Resolve-Path -LiteralPath $PublicCertificatePath).ProviderPath)
+
 $throwawayKey = [Security.Cryptography.RSA]::Create(2048)
-$vaultKey = [KeyVaultRsa]::new($KeyId, $Certificate.PublicKey.GetRSAPublicKey().KeySize)
+$vaultKey = [KeyVaultRsa]::new($vaultCertificate.KeyId, $certificate.PublicKey.GetRSAPublicKey().KeySize)
 try{
-    #1. A signature from a throwaway certificate, made here and trusted by nobody, so Windows hashes the file
+    #A throwaway certificate, made here and trusted by nobody
     $request = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Throwaway', $throwawayKey, $sha256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
     $usage = [Security.Cryptography.OidCollection]::new()
     $null = $usage.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
     $request.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usage, $true))
     $ephemeral = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-5), [DateTimeOffset]::UtcNow.AddHours(1))
     $throwaway = [Security.Cryptography.X509Certificates.X509Certificate2]::new($ephemeral.Export('Pfx'))
-    $null = Set-AuthenticodeSignature -LiteralPath $path -Certificate $throwaway -HashAlgorithm SHA256
-    $signedBytes = [IO.File]::ReadAllBytes($path)
-    $block = [Text.Encoding]::ASCII.GetString($signedBytes, $unsigned.Length, $signedBytes.Length - $unsigned.Length)
-    #In a script each line is a comment, starting '# '. In a .ps1xml it's '<!-- ' and ' -->'
-    $open, $close = if($block.Contains('<!-- SIG # Begin')){ '<!-- ', ' -->' }else{ '# ', '' }
-    $lines = $block -split '\r\n' | Where-Object { $_ -and $_ -notlike '*SIG # *' } | ForEach-Object { $_.Substring($open.Length, $_.Length - $open.Length - $close.Length) }
-    $windows = [Security.Cryptography.Pkcs.SignedCms]::new()
-    $windows.Decode([Convert]::FromBase64String(-join $lines))
+    foreach($file in (Resolve-Path -LiteralPath $Path).ProviderPath)
+    {
+        $unsigned = [IO.File]::ReadAllBytes($file)
+        try{
+            #1. The throwaway signature, so Windows hashes the file
+            $null = Set-AuthenticodeSignature -LiteralPath $file -Certificate $throwaway -HashAlgorithm SHA256
+            $signedBytes = [IO.File]::ReadAllBytes($file)
+            $block = [Text.Encoding]::ASCII.GetString($signedBytes, $unsigned.Length, $signedBytes.Length - $unsigned.Length)
+            #In a script each line is a comment, starting '# '. In a .ps1xml it's '<!-- ' and ' -->'
+            $open, $close = if($block.Contains('<!-- SIG # Begin')){ '<!-- ', ' -->' }else{ '# ', '' }
+            $lines = $block -split '\r\n' | Where-Object { $_ -and $_ -notlike '*SIG # *' } | ForEach-Object { $_.Substring($open.Length, $_.Length - $open.Length - $close.Length) }
+            $windows = [Security.Cryptography.Pkcs.SignedCms]::new()
+            $windows.Decode([Convert]::FromBase64String(-join $lines))
 
-    #2. The same hash, signed by the vault
-    $signer = [Security.Cryptography.Pkcs.CmsSigner]::new([Security.Cryptography.Pkcs.SubjectIdentifierType]::IssuerAndSerialNumber, $Certificate, $vaultKey)
-    $signer.DigestAlgorithm = [Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1') #SHA-256
-    $signer.IncludeOption = 'EndCertOnly'
-    foreach($item in $Authority | Where-Object { $_ }){ $null = $signer.Certificates.Add($item) }
-    #Authenticode's own details, as Windows wrote them
-    foreach($attribute in $windows.SignerInfos[0].SignedAttributes | Where-Object { $_.Oid.Value -like '1.3.6.1.4.1.311.*' }){ $null = $signer.SignedAttributes.Add($attribute.Values[0]) }
-    $vaultSigned = [Security.Cryptography.Pkcs.SignedCms]::new($windows.ContentInfo)
-    $vaultSigned.ComputeSignature($signer)
+            #2. The same hash, signed by the vault
+            $signer = [Security.Cryptography.Pkcs.CmsSigner]::new([Security.Cryptography.Pkcs.SubjectIdentifierType]::IssuerAndSerialNumber, $certificate, $vaultKey)
+            $signer.DigestAlgorithm = [Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1') #SHA-256
+            $signer.IncludeOption = 'EndCertOnly'
+            foreach($item in $authorities | Where-Object { $_.Thumbprint -ne $certificate.Thumbprint }){ $null = $signer.Certificates.Add($item) }
+            #Authenticode's own details, as Windows wrote them
+            foreach($attribute in $windows.SignerInfos[0].SignedAttributes | Where-Object { $_.Oid.Value -like '1.3.6.1.4.1.311.*' }){ $null = $signer.SignedAttributes.Add($attribute.Values[0]) }
+            $vaultSigned = [Security.Cryptography.Pkcs.SignedCms]::new($windows.ContentInfo)
+            $vaultSigned.ComputeSignature($signer)
 
-    #3. A timestamp, so the signature lasts after the certificate expires. The server is sent a hash of the signature
-    $query = [Security.Cryptography.Pkcs.Rfc3161TimestampRequest]::CreateFromSignerInfo($vaultSigned.SignerInfos[0], $sha256, $null, $null, $true)
-    $answer = Invoke-WebRequest -Uri $TimestampServer -Method Post -ContentType 'application/timestamp-query' -Body $query.Encode()
-    $read = 0
-    $token = $query.ProcessResponse([byte[]]$answer.Content, [ref]$read)
-    $vaultSigned.SignerInfos[0].AddUnsignedAttribute([Security.Cryptography.AsnEncodedData]::new('1.3.6.1.4.1.311.3.3.1', $token.AsSignedCms().Encode()))
+            #3. A timestamp, so the signature lasts after the certificate expires. The server is sent a hash of the signature
+            $query = [Security.Cryptography.Pkcs.Rfc3161TimestampRequest]::CreateFromSignerInfo($vaultSigned.SignerInfos[0], $sha256, $null, $null, $true)
+            $answer = Invoke-WebRequest -Uri $TimestampServer -Method Post -ContentType 'application/timestamp-query' -Body $query.Encode() -MaximumRetryCount 3 -RetryIntervalSec 5
+            $read = 0
+            $token = $query.ProcessResponse([byte[]]$answer.Content, [ref]$read)
+            $vaultSigned.SignerInfos[0].AddUnsignedAttribute([Security.Cryptography.AsnEncodedData]::new('1.3.6.1.4.1.311.3.3.1', $token.AsSignedCms().Encode()))
 
-    #4. In place of the throwaway signature
-    $text = [Convert]::ToBase64String($vaultSigned.Encode())
-    $newBlock = @(
-        ''
-        "$($open)SIG # Begin signature block$close"
-        for($at = 0; $at -lt $text.Length; $at += 64){ "$open$($text.Substring($at, [Math]::Min(64, $text.Length - $at)))$close" }
-        "$($open)SIG # End signature block$close"
-        ''
-    ) -join "`r`n"
-    [IO.File]::WriteAllBytes($path, $unsigned + [Text.Encoding]::ASCII.GetBytes($newBlock))
-}catch{
-    #Never leave the throwaway signature behind
-    [IO.File]::WriteAllBytes($path, $unsigned)
-    Write-Error "$(Split-Path -Path $path -Leaf) wasn't signed: $($_.Exception.Message)" -ErrorAction Continue
+            #4. In place of the throwaway signature
+            $text = [Convert]::ToBase64String($vaultSigned.Encode())
+            $newBlock = @(
+                ''
+                "$($open)SIG # Begin signature block$close"
+                for($at = 0; $at -lt $text.Length; $at += 64){ "$open$($text.Substring($at, [Math]::Min(64, $text.Length - $at)))$close" }
+                "$($open)SIG # End signature block$close"
+                ''
+            ) -join "`r`n"
+            [IO.File]::WriteAllBytes($file, $unsigned + [Text.Encoding]::ASCII.GetBytes($newBlock))
+        }catch{
+            #Never leave the throwaway signature behind
+            [IO.File]::WriteAllBytes($file, $unsigned)
+            throw "$(Split-Path -Path $file -Leaf) wasn't signed: $($_.Exception.Message)"
+        }
+    }
 }finally{
     foreach($item in $ephemeral, $throwaway, $throwawayKey, $vaultKey){ if($item){ $item.Dispose() } }
 }
@@ -321,45 +332,21 @@ try{
 
 ---
 
-## Step 5 - Change the two files
+## Step 5 - Change what signs
 
-### `scripts/signing/Invoke-MFPackageSigning.ps1`
+`Invoke-MFPackageSigning.ps1` doesn't change. It picks the files, hands them to whatever you choose, and checks everything before and after. So the only file to edit is `signRelease.yml`, and most of that is signing in to Azure.
 
-Three changes. Everything else stays, so every check it makes before and after signing still runs.
-
-**1. The parameters.** Replace `$CertificatePath` and `$CertificatePassword`, with their comments and `[Parameter(Mandatory)]` lines, with:
+First, commit the public certificate, so a signature from any other one is refused. It isn't a secret:
 
 ```powershell
-    #The vault that holds the signing certificate, by name
-    [Parameter(Mandatory)]
-    [string]$VaultName,
-    #The certificate's name in the vault
-    [Parameter(Mandatory)]
-    [string]$CertificateName,
-    #The public certificates of the authorities above it, as a .p7b or .cer. Leave it out for a self-signed one
-    [Parameter()]
-    [string]$AuthorityPath,
+$public = [Security.Cryptography.X509Certificates.X509Certificate2Collection]::new()
+$null = $public.Add((Get-AzKeyVaultCertificate -VaultName $vaultName -Name $certificateName).Certificate)
+#Only with your own authority: its certificates too, so the runner can check the signature
+#$public.Import("$PWD/signing-authorities.p7b")
+[IO.File]::WriteAllBytes("$PWD/scripts/signing-certificate.p7b", $public.Export('Pkcs7'))
 ```
 
-**2. Where it opens the certificate.** Replace everything from the comment `#The key goes to a temporary key file` to the line `$certificate = $withKey[0]` with:
-
-```powershell
-    #The certificate alone. Its key stays in the vault
-    $vaultCertificate = Get-AzKeyVaultCertificate -VaultName $VaultName -Name $CertificateName -ErrorAction Stop
-    if(!$vaultCertificate){ throw "$VaultName has no certificate called $CertificateName, or this sign-in can't read it. Nothing was signed" }
-    $certificate = [Security.Cryptography.X509Certificates.X509Certificate2]::new($vaultCertificate.Certificate.RawData)
-    if($AuthorityPath){ $certificates.Import((Resolve-Path -LiteralPath $AuthorityPath -ErrorAction Stop).ProviderPath) }
-    $authorities = @($certificates | Where-Object { $_.Thumbprint -ne $certificate.Thumbprint })
-    if($authorities.Count -eq $certificates.Count){ $null = $certificates.Add($certificate) }
-```
-
-**3. The line that signs.** Replace the one that starts `$null = Set-AuthenticodeSignature` with:
-
-```powershell
-$null = & (Join-Path -Path $PSScriptRoot -ChildPath 'Set-KeyVaultSignature.ps1') -LiteralPath $path -Certificate $certificate -KeyId $vaultCertificate.KeyId -Authority $authorities -TimestampServer $TimestampServer
-```
-
-### `signRelease.yml`, on GitHub
+### On GitHub
 
 In the `sign` job, change `permissions`, and uncomment `environment`:
 
@@ -381,26 +368,22 @@ In its **Sign the package** step, replace the two `SIGNING_CERTIFICATE` lines un
 ```
 {% endraw %}
 
-In the same step's script, replace everything from the line that starts `$certificatePath =` to the closing `}` of `finally` with:
+In the same step's script, replace the block marked **What signs the files** with:
 
 ```powershell
 #Sign in as the app registration, for this step alone. GitHub vouches for the job, so there's no secret
 $oidc = Invoke-RestMethod -Uri "$($env:ACTIONS_ID_TOKEN_REQUEST_URL)&audience=api://AzureADTokenExchange" -Headers @{ Authorization = "Bearer $($env:ACTIONS_ID_TOKEN_REQUEST_TOKEN)" }
 $null = Connect-AzAccount -ServicePrincipal -Tenant $env:AZURE_TENANT_ID -ApplicationId $env:AZURE_CLIENT_ID -FederatedToken $oidc.value -Scope Process
-$signSplat = @{
-  PackagePath = $package.FullName
-  ModuleName = $env:MODULE_NAME
-  VaultName = $env:SIGNING_VAULT
-  CertificateName = $env:SIGNING_CERTIFICATE_NAME
-  ExpectedSHA256 = $env:PACKAGE_SHA256
-  PublicCertificatePath = Join-Path -Path $handover -ChildPath 'signing-certificates.p7b'
-  #A signature only reads as Valid where its certificate is trusted. A hosted runner is thrown away after this job
-  TrustOnHostedRunner = $env:RUNNER_ENVIRONMENT -eq 'github-hosted'
+$signer = @{
+  Signer = {
+    param([string[]]$Path)
+    ./scripts/signing/Set-KeyVaultSignature.ps1 -Path $Path -VaultName $env:SIGNING_VAULT -CertificateName $env:SIGNING_CERTIFICATE_NAME -PublicCertificatePath ./scripts/signing-certificate.p7b
+  }
+  SignerCertificatePath = './scripts/signing-certificate.p7b'
 }
-$signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat
 ```
 
-### `signRelease.yml`, on Azure DevOps
+### On Azure DevOps
 
 In the `sign` job, add these to `variables`, with your own values:
 
@@ -411,7 +394,7 @@ In the `sign` job, add these to `variables`, with your own values:
     value: 'powershell-signing'
 ```
 
-Replace the whole **Sign the package** step, from its `- pwsh: |` to the end of its `env`, with:
+The **Sign the package** step has to run as a task that signs in to Azure. Change its first line, `- pwsh: |`, to this, and indent its script by four more spaces:
 
 ```yaml
   - task: AzurePowerShell@5
@@ -423,34 +406,21 @@ Replace the whole **Sign the package** step, from its `- pwsh: |` to the end of 
       workingDirectory: '$(Build.SourcesDirectory)'
       ScriptType: 'InlineScript'
       Inline: |
-        $VerbosePreference = 'Continue'
-        $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
-        $null = New-Item -ItemType Directory -Path $handover -Force
-        $package = Copy-Item -LiteralPath (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "signing-source/unsigned/$($env:PACKAGE_NAME)") -Destination $handover -PassThru
-        $signSplat = @{
-          PackagePath = $package.FullName
-          ModuleName = $env:MODULE_NAME
-          VaultName = $env:SIGNING_VAULT
-          CertificateName = $env:SIGNING_CERTIFICATE_NAME
-          ExpectedSHA256 = $env:PACKAGE_SHA256
-          PublicCertificatePath = Join-Path -Path $handover -ChildPath 'signing-certificates.p7b'
-          #A signature only reads as Valid where its certificate is trusted. A hosted agent is thrown away after this job
-          TrustOnHostedRunner = $env:AGENT_ISSELFHOSTED -eq '0'
-        }
-        $signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat
-        $signed.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
-        $signed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signed.json')
 ```
 
-### With your own authority
+Take out the step's old `displayName`, and its `env` with the two `SIGNING_CERTIFICATE` lines. Then replace the block marked **What signs the files** with the `$signer` part of the GitHub one above, from `$signer = @{` to its closing `}`. The task has signed in already.
 
-On either platform, add this line to `$signSplat`, so the runner can check the signature:
+### Or sign with AzureSignTool, as Pester does
+
+[AzureSignTool](https://github.com/vcsjones/AzureSignTool) signs with a Key Vault key in one command, so it can take the place of step 4's script. [Pester signs its own releases](https://github.com/pester/Pester/blob/main/publish/signModule.ps1) this way. Inside `Signer`, it's:
 
 ```powershell
-AuthorityPath = './signing-authorities.p7b'
+param([string[]]$Path)
+$token = Get-AzAccessToken -ResourceUrl 'https://vault.azure.net' -AsSecureString
+azuresigntool sign -kvu "https://$($env:SIGNING_VAULT).vault.azure.net" -kvc $env:SIGNING_CERTIFICATE_NAME -kva ([Net.NetworkCredential]::new('', $token.Token).Password) -tr http://timestamp.digicert.com $Path
 ```
 
-On GitHub, the `sign` job only checks out `scripts/`, so keep the file in there, and give that path.
+It has to be installed first, in the job that can use your key, so pin its version: `dotnet tool install --global AzureSignTool --version <version>`. That's the trade: less code of your own to look after, and someone else's to trust. We haven't run this one ourselves. If it signs with the wrong certificate, misses a file or leaves out a timestamp, the checks afterwards stop the run.
 
 ---
 
@@ -470,9 +440,9 @@ The certificates to send to your machines are in `signing-certificates.p7b`, whi
 
 ## Looking after it
 
-- **Updates.** `Update-MFProjectTemplate` leaves the two files you changed as they are. After a ModuleForge update, run it with `-WriteNew`, and bring the new version's changes across [by hand](./updating-scaffold.md#5-compare-the-files-youve-changed).
+- **Updates.** `Update-MFProjectTemplate` leaves the workflow you changed as it is. After a ModuleForge update, run it with `-WriteNew`, and bring the new version's changes across [by hand](./updating-scaffold.md#5-compare-the-files-youve-changed).
 - **Logs.** Send the vault's **Audit** logs to a Log Analytics workspace, and each signature is recorded. One that doesn't match a Sign Release run is worth a look.
-- **Renewing.** Running step 2 again makes a new version of the certificate, and the next release signs with it at once. So send the new certificate to your machines first. Older releases are timestamped, so they stay valid as long as machines still trust the old one.
+- **Renewing.** Running step 2 again makes a new version of the certificate, and the vault signs with it at once. So send the new certificate to your machines first, and commit it over `scripts/signing-certificate.p7b`. Until you do, Sign Release stops, saying the files are signed by another certificate. Older releases are timestamped, so they stay valid as long as machines still trust the old one.
 - **If something looks wrong.** Remove the app's *Key Vault Crypto User* role, and signing stops. Nobody has a copy of the key, but anything already signed is still trusted. [If the key leaks](./signing-releases.md#if-the-key-leaks) covers what to weigh up.
 
 ---
@@ -485,8 +455,9 @@ The certificates to send to your machines are in `signing-certificates.p7b`, whi
 | `ACTIONS_ID_TOKEN_REQUEST_URL` is empty, or the sign-in address isn't valid | `id-token: write` is missing from the `sign` job |
 | `Forbidden`, or the caller isn't authorized | The app is missing a role, or it was added in the last few minutes. If the vault limits which networks can reach it, a hosted runner can't |
 | `has no certificate called` | Check the two names. If you asked your own authority, the certificate they sent back hasn't been imported yet |
-| `gave no timestamp ... Trying again`, then `couldn't be signed` | Read the error just above it, which says what failed: the vault or the timestamp server |
-| `reads as UnknownError after signing, not Valid` | Your authority's certificates are missing: see [With your own authority](#with-your-own-authority) |
+| `wasn't signed:` | The rest of the line says what failed: the vault or the timestamp server |
+| `is signed by ..., not by ...` | The certificate in the vault isn't the one in `scripts/signing-certificate.p7b`. After renewing, commit the new one |
+| `reads as UnknownError after signing, not Valid` | Your authority's certificates are missing from `scripts/signing-certificate.p7b`: see [step 5](#step-5---change-what-signs) |
 
 ---
 
