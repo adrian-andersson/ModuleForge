@@ -11,6 +11,7 @@ BeforeAll{
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Invoke-MFChildPowerShell.ps1'
+        'Get-MFProjectTemplate.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -20,7 +21,7 @@ BeforeAll{
     $newContext = {
         param($Root = $withScript, [scriptblock]$GetSince = { @{ Base = 'abc123'; From = 'since it left main' } })
         @{
-            Root = $Root; OnOutput = {}; GetSince = $GetSince
+            Root = $Root; ConfigFile = 'moduleForgeConfig.xml'; OnOutput = {}; GetSince = $GetSince
             Quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
             NewResult = { param($Step, $Status, $Summary, $Detail, $Suggestion) [PSCustomObject]@{ Step = $Step; Status = $Status; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion } }
         }
@@ -54,6 +55,28 @@ Describe 'Get-MFPreFlightExceptionResult' {
         $result.Status | Should -Be 'Findings'
         $result.Summary | Should -Be '1 suppression, 2 skipped tests since it left main, each a decision to check'
         $result.Detail[0] | Should -Be 'source/a.ps1:4 Suppression: PSAvoidUsingWriteHost: Justification: a console tool'
+    }
+
+    It 'Should list a workflow someone edited, but not one an update brought to a ModuleForge version' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @(
+            [PSCustomObject]@{ Kind = 'Template'; Where = '.github/workflows/pesterTest.yml'; Name = 'pesterTest.yml'; Detail = 'Changed, 1 line added and 1 removed' }
+            [PSCustomObject]@{ Kind = 'Template'; Where = 'scripts/Invoke-MFPester.ps1'; Name = 'Invoke-MFPester.ps1'; Detail = 'Changed' }
+            [PSCustomObject]@{ Kind = 'Template'; Where = 'scripts/Invoke-MFBuildTest.ps1'; Name = 'Invoke-MFBuildTest.ps1'; Detail = 'Removed' }
+        ) } }
+        Mock Get-MFProjectTemplate {
+            [PSCustomObject]@{ Path = '.github/workflows/pesterTest.yml'; Status = 'Customised' }
+            [PSCustomObject]@{ Path = 'scripts/Invoke-MFPester.ps1'; Status = 'Current' }
+            [PSCustomObject]@{ Path = 'scripts/Invoke-MFBuildTest.ps1'; Status = 'Missing' }
+        }
+        $result = Get-MFPreFlightExceptionResult -Context (& $newContext)
+        $result.Summary | Should -Be '2 ModuleForge workflows or scripts edited since it left main, each a decision to check'
+        $result.Detail | Should -Not -Match 'Invoke-MFPester'
+    }
+
+    It 'Should pass when an update is all that changed the workflows' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @([PSCustomObject]@{ Kind = 'Template'; Where = 'scripts/Invoke-MFPester.ps1'; Name = 'Invoke-MFPester.ps1'; Detail = 'Changed' }) } }
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'scripts/Invoke-MFPester.ps1'; Status = 'Current' } }
+        (Get-MFPreFlightExceptionResult -Context (& $newContext)).Status | Should -Be 'Passed'
     }
 
     It 'Should pass when nothing was added' {

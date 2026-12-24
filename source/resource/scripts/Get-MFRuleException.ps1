@@ -17,6 +17,9 @@
           RuleSet      a Project Rules set removed or changed under PSScriptAnalyzer, as a change to a rule can change
                        what it finds
           Lint         a rule newly excluded, or a severity no longer checked, in the lint workflow
+          Template     one of ModuleForge's workflows, pipelines or scripts/ files changed or removed, with how many lines, as
+                       they run the checks. Expected when Update-MFProjectTemplate updated them, which this can't tell from
+                       an edit without ModuleForge. Invoke-MFPreFlight can, so it lists only the edits
 
         Suppressions and skips are read from each changed file's syntax, on both sides, so reformatting one isn't listed.
         One that was in a deleted file isn't listed either, wherever it is now, so moving files, committed or not, or
@@ -92,6 +95,16 @@ $checkDefaults = [ordered]@{
     lintMustPass                = $false
     projectRulesMustPass        = @()
 }
+
+#The files ModuleForge gives a project to run its checks and releases, so a change to one of the project's own workflows or
+#scripts isn't listed. A test checks this against ModuleForge's templates
+$workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'scriptAnalyzerLintReport', 'signRelease'
+$scriptNames = @(
+    'Add-MFSigningTrust', 'Copy-MFPackageVersion', 'Get-MFAzureSigningRun', 'Get-MFBuildRepository', 'Get-MFCommitSummary', 'Get-MFDependencyRecord'
+    'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFSigningFile', 'Get-MFSigningRun', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
+    'Install-MFBuildDependencies', 'Invoke-MFBuildTest', 'Invoke-MFModuleAudit', 'Invoke-MFPackageSigning', 'Invoke-MFPester', 'Invoke-MFProjectRules'
+    'New-MFReleaseIdentity', 'New-MFReleaseSbom', 'Test-MFDependencyRecord', 'Test-MFPackageSignature', 'Test-MFReleaseIdentity', 'Test-MFSignedLanguageMode', 'Test-MFSigningSource'
+)
 
 #The Justification of the suppression New-MFFunction's test template starts a test file with. A test checks the two agree
 $templateJustification = 'PSScriptAnalyzer cannot see Pester BeforeAll scoping'
@@ -418,6 +431,27 @@ try
         foreach($rule in $now.Exclude.Where({ $_ -notin $was.Exclude })){ & $newException 'Lint' $lintPath 0 $rule 'Newly excluded, so lint no longer reports it' }
         foreach($severity in $was.Severity.Where({ $_ -notin $now.Severity })){ & $newException 'Lint' $lintPath 0 $severity 'No longer checked, so lint no longer reports findings at this severity' }
     }
+
+    #Templates: ModuleForge's own workflows and scripts, changed or removed. One added is a new check, not a looser one, and
+    #one that only moved, as an update moves scripts into subfolders, is still there under its own name
+    $isTemplate = {
+        param([string]$Path)
+        $name = [IO.Path]::GetFileNameWithoutExtension($Path)
+        ($Path -match '^(\.github/workflows|\.azuredevops/pipelines)/[^/]+\.yml$' -and $name -in $workflowNames) -or ($Path -match '^scripts/.+\.ps1$' -and $name -in $scriptNames)
+    }
+    foreach($file in $changed.Where({ $_.Status -ne 'A' -and (& $isTemplate $_.BasePath) }))
+    {
+        $name = [IO.Path]::GetFileName($file.BasePath)
+        if($file.Status -eq 'D')
+        {
+            if(!$changed.Where({ $_.Status -ne 'D' -and [IO.Path]::GetFileName($_.Path) -eq $name })){ & $newException 'Template' $file.Path 0 $name 'Removed' }
+            continue
+        }
+        $counts = "$(git diff --numstat -M $mergeBase -- $file.BasePath $file.Path 2>$null | Select-Object -First 1)" -split '\s+'
+        $lines = if($counts[0] -match '^\d+$' -and $counts[1] -match '^\d+$'){ ", $($counts[0]) line$(if($counts[0] -ne '1'){ 's' }) added and $($counts[1]) removed" }
+        if($lines -and $counts[0] -eq '0' -and $counts[1] -eq '0'){ continue }
+        & $newException 'Template' $file.Path 0 $name "Changed$lines"
+    }
 }
 finally
 {
@@ -445,15 +479,18 @@ if(!$exceptions.Count)
         $suppressions = @($exceptions.Where({ $_.Kind -eq 'Suppression' })).Count
         $skips = @($exceptions.Where({ $_.Kind -eq 'Skip' })).Count
         $loosened = @($exceptions.Where({ $_.Kind -in 'Setting', 'RuleSet', 'Lint' })).Count
+        $templates = @($exceptions.Where({ $_.Kind -eq 'Template' })).Count
         if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
         if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
         if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
+        if($templates){ & $plural $templates 'ModuleForge workflow or script changed' 'ModuleForge workflows or scripts changed' }
     ) -join ', '
     $report.Add("🔎 **$counts** since this left ``$baseLabel``. Each is a decision to check, not a fault: that it has a reason, and the reason holds.")
     $tables = @(
         @{ Kinds = @('Suppression'); Title = 'Suppressions'; Header = '| Where | Rule, and what it applies to | Reason |' }
         @{ Kinds = @('Skip'); Title = 'Skipped tests'; Header = '| Where | Test | How |' }
         @{ Kinds = @('Setting', 'RuleSet', 'Lint'); Title = 'Checks loosened or changed'; Header = '| Where | What | Change |' }
+        @{ Kinds = @('Template'); Title = 'ModuleForge''s workflows and scripts'; Note = 'Expected when `Update-MFProjectTemplate` updated them. Otherwise read each one, as they run the checks and the release.'; Header = '| Where | File | Change |' }
     )
     foreach($table in $tables)
     {
@@ -462,6 +499,7 @@ if(!$exceptions.Count)
         $report.Add('')
         $report.Add("#### $($table.Title)")
         $report.Add('')
+        if($table.Note){ $report.Add($table.Note); $report.Add('') }
         $report.Add($table.Header)
         $report.Add('|-|-|-|')
         $rows | Select-Object -First $Top | ForEach-Object { $report.Add("| $(& $where $_) | $(& $escape $_.Name) | $(& $escape $_.Detail) |") }
