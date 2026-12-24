@@ -95,6 +95,19 @@ Start from the [function sample](#a-function), or `New-MFFunction`. What it show
 - **Aliases** go on the function, with `[Alias('gt')]`.
 - **Argument completers must use a public function.** A completer runs outside the module, so it can only find what the module exports.
 
+### A function or a script
+
+**Write a function, unless there's a reason it has to be a script.** A function is tested, linted, versioned and released with the module. A script in `scripts/` gets none of that on its own, and stays in this repository: it's never part of the module.
+
+| It's for | Make it |
+| --- | --- |
+| Anyone who uses the module | A function in the exported folder |
+| The module's own functions | A function in `source/private/` |
+| Working on this repository, such as making test data | A script in `scripts/` |
+| A pull request's checks, or a job that shouldn't load the module, such as one holding a key | A script in `scripts/` |
+
+A workflow step longer than a few lines is better as a script too, as it can then be run and tested without the workflow. If a script grows into something the module's users would want, move the code into a function.
+
 ### Resources
 
 Large blocks of text, such as templates, go in a file in `source/resource/`, not in the code. Read them relative to the module:
