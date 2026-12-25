@@ -21,7 +21,7 @@ function Get-MFFunctionTerm
 
         .OUTPUTS
             [PSCustomObject] - Name, Source, Path, Line, Summary, Parameters, one line each, Calls, a set of command names,
-            Terms, a hashtable of counts, and Words, a hashtable of weights
+            Terms, a hashtable of counts, Words, a hashtable of weights, and Pieces, a set of numbers, empty without -PieceId
 
         .NOTES
             Author: Adrian Andersson
@@ -36,7 +36,11 @@ function Get-MFFunctionTerm
         #Where the function is, Public or Private, for the result
         [Parameter(Mandatory)]
         [ValidateSet('Public', 'Private')]
-        [string]$Source
+        [string]$Source,
+        #Read the structure of the code too, for Measure-MFFunctionOverlap, numbering its pieces with this. Give the same
+        #hashtable for every file in the module, empty at first
+        [Parameter()]
+        [hashtable]$PieceId
     )
     begin{
         #In a search, a word in the name or synopsis says more about what a function does than one in its description
@@ -69,6 +73,8 @@ function Get-MFFunctionTerm
             $help = $function.GetHelpContent()
             $summary = "$($help.Synopsis)".Trim()
             foreach($word in Get-MFSearchWord -Text ($function.Name -split '-', 2)[-1], $summary, "$($help.Description)"){ $terms["help:$word"] = 1 + [int]$terms["help:$word"] }
+            $pieces = [Collections.Generic.HashSet[int]]::new()
+            if($null -ne $PieceId){ $pieces.UnionWith([int[]]@(Get-MFFunctionPiece -Function $function -Id $PieceId)) }
             $words = @{}
             foreach($word in Get-MFSearchWord -Text $function.Name, $summary -ForSearch){ $words[$word] = $nameWeight + [int]$words[$word] }
             foreach($word in Get-MFSearchWord -Text "$($help.Description)" -ForSearch){ $words[$word] = 1 + [int]$words[$word] }
@@ -82,6 +88,7 @@ function Get-MFFunctionTerm
                 Calls = $calls
                 Terms = $terms
                 Words = $words
+                Pieces = $pieces
             }
         }
     }

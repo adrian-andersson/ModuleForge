@@ -100,7 +100,8 @@ Start from the [function sample](#a-function), or `New-MFFunction`. What it show
 A fix made to one copy of some code misses the others. So look before adding, and check after:
 
 - **`Find-MFSimilarFunction -Text 'turn a title into a safe file name'`** finds functions by what they do, from the words in their names and help. Run it before writing one, with two or three wordings, as it matches words, not meaning. Its results give each function's parameters, and how many others call it.
-- **`Find-MFSimilarFunction -Name Get-Thing`** compares a function with the rest of the module's, and lists the ones most like it, by the commands and words they share. Run it on each new function, before committing it, and read what it finds.
+- **`Find-MFSimilarFunction -Name Get-Thing`** compares a function with the rest of the module's, and lists the ones most like it, by the commands and words they share, and by how much of the smaller one's code is in the other. Run it on each new function, before committing it, and read what it finds.
+- **`Find-MFSimilarFunction -All`** lists every pair of functions that share half or more of the smaller one's code. Run it when tidying a module, rather than on each change.
 - **`Invoke-MFPreFlight`'s Audit** lists code repeated across functions, even with its variable names changed, as a hint. `Get-MFProject -Audit` gives the same.
 
 For what either finds, consider these, in this order:

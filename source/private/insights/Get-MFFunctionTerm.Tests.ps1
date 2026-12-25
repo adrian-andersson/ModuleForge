@@ -61,6 +61,17 @@ Describe 'Get-MFFunctionTerm' {
         $read.Words['day'] | Should -Be 1 -Because 'only the description has it'
         $read.Words.Keys | Should -Not -Contain 'cach' -Because 'the words of its strings aren''t searched'
     }
+    It 'Should read the structure of the code only with -PieceId, numbering it across files' {
+        $read.Pieces.Count | Should -Be 0
+        . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFFunctionPiece.ps1')
+        $ids = @{}
+        $first = Get-MFFunctionTerm -Path $file -Source Private -PieceId $ids
+        $first.Pieces.Count | Should -BeGreaterThan 0
+        $count = $ids.Count
+        $again = Get-MFFunctionTerm -Path $file -Source Private -PieceId $ids
+        $again.Pieces.SetEquals($first.Pieces) | Should -BeTrue
+        $ids.Count | Should -Be $count
+    }
     It 'Should leave out variable names' {
         $read.Terms.Keys | Where-Object { $_ -match 'unlikely' } | Should -BeNullOrEmpty
     }

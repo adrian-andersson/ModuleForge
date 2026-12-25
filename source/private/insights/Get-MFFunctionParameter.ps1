@@ -36,7 +36,7 @@ function Get-MFFunctionParameter
     )
     begin{
         #[Parameter(Mandatory)] and [Parameter(Mandatory = $true)] both turn a switch on
-        $isOn = { param($Attribute, [string]$Name) [bool]$Attribute.NamedArguments.Where({ $_.ArgumentName -eq $Name -and ($_.ExpressionOmitted -or $_.Argument.Extent.Text -ne '$false') }) }
+        $isOn = { param($Attribute, [string]$Argument) [bool]($Attribute.NamedArguments | Where-Object ArgumentName -EQ $Argument | Where-Object { $_.ExpressionOmitted -or $_.Argument.Extent.Text -ne '$false' }) }
     }
     process{
         #A function has its parameters in a param block, or after its name
@@ -44,6 +44,7 @@ function Get-MFFunctionParameter
         Write-Verbose "$($Function.Name) has $(@($parameters).Count) parameters"
         foreach($parameter in $parameters)
         {
+            Write-Verbose "Reading $($parameter.Name)"
             $attributes = @($parameter.Attributes.Where({ $_ -is [Management.Automation.Language.AttributeAst] -and $_.TypeName.Name -in 'Parameter', 'ParameterAttribute' }))
             if($attributes.Where({ & $isOn $_ 'DontShow' })){ continue }
             $line = "-$($parameter.Name.VariablePath.UserPath)"
