@@ -28,7 +28,8 @@ It's about signing a release, for the places that need it, and about a project t
 - **PSGallery Release can wait for a reviewer**, with [one line to uncomment](./tutorials/github/psGallery-Release-Workflow.md#have-someone-approve-each-publish).
 
 **Code that isn't written twice**
-- **`Find-MFSimilarFunction`** finds the functions most like the one you name, by what they call and the words they use, so a new function doesn't repeat one that's there.
+- **`Find-MFSimilarFunction -Text`** finds functions by what they do, such as `'turn a title into a safe file name'`, so you can look before writing one.
+- **`Find-MFSimilarFunction -Name`** finds the functions most like the one you name, by what they call and the words they use, so a new function doesn't repeat one that's there.
 - **The audit finds copied code**, even with its variable names changed, and says where the copies have drifted apart. Where two functions are alike on purpose, say so once, in the code, and it's listed as justified.
 - See [Finding Repeated and Similar Code](./tutorials/repeated-code.md).
 

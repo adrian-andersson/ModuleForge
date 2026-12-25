@@ -8,14 +8,44 @@ nav_order: 2.7
 
 The same code in two functions gets fixed in one of them. It's an easy thing to add without noticing, and easier still for an AI assistant, which writes a new helper more readily than it looks for the one that's there.
 
-ModuleForge 1.7 has two ways to find it, for two different problems:
+ModuleForge 1.7 has three ways to find it, for three different moments:
 
 | | Finds | When to use it |
 | --- | --- | --- |
+| **`Find-MFSimilarFunction -Text`** | A function that **may already do the job**, from a description of it | Before you write one |
+| **`Find-MFSimilarFunction -Name`** | A function that **does the same job**, even when it's written differently | On each new function, before you commit it |
 | **The audit's Similar check** | Code that was **copied**, even with its variable names changed | It runs by itself, in `Invoke-MFPreFlight` |
-| **`Find-MFSimilarFunction`** | A function that **does the same job**, even when it's written differently | On each new function, before you commit it |
 
-Neither ever fails a check. Both point at code for a person to read.
+None of them ever fails a check. They point at code for a person to read.
+
+---
+
+## Before you write a function
+
+```powershell
+Find-MFSimilarFunction -Text 'turn a title into a safe file name'
+```
+
+```text
+Function             Source  CalledBy Summary
+--------             ------  -------- -------
+ConvertTo-ABCSlug    Private        6 Turn a title into a name that's safe for a file
+Get-ABCArticleTitle  Public         2 Read the title of an article from its file
+```
+
+Say what the function should do, and it searches the names, synopses and descriptions of the module's functions, public and private, best match first. `CalledBy` is how many of the module's functions call it, which tells a shared helper from a one-off.
+
+`Format-List -Property *` shows its parameters, the words it matched, and its file and line, so you can tell whether to call it without opening it.
+
+**It matches words, not meaning**, so a search for "mask" misses a function whose help says "hide". Give it a few wordings at once:
+
+```powershell
+Find-MFSimilarFunction -Text 'mask credentials', 'remove passwords from text' -AsJson
+```
+
+With `-AsJson`, `Unmatched` lists the words that no function has, so you know which to say another way. Several wordings are worth it: in a trial on a module of 242 functions, one wording put the right function in the top five 63% of the time, and three wordings 75%. Finding nothing doesn't mean there's nothing there.
+
+It can only find what the help says. A synopsis that says what a function does, in everyday words, is what makes it findable.
 
 ---
 
@@ -33,7 +63,7 @@ Export Export-ABCWorkbook Public         75
 
 It compares the function with every other in the module, public and private: the commands each calls, their parameters, the types and members they use, the words in their strings, and their names and help. What few functions have in common counts for more than what they all do. `Similarity` is a percentage, and only functions at 25% or more are listed, up to five. Change those with `-Threshold` and `-First`.
 
-`Format-List -Property *` shows the rest: what the two share, the other function's synopsis, and its file. `-AsJson` gives it all to a script or an AI assistant.
+`Format-List -Property *` shows the rest: what the two share, the other function's synopsis and parameters, how many functions call it, and its file and line. `-AsJson` gives it all to a script or an AI assistant.
 
 **It's a place to look, not a verdict.** `Import-` and `Export-` above score well because they work on the same thing, and both belong. And it misses some: a rewrite that uses neither the same commands nor the same words scores low. In a trial on a module of 242 functions, 12 were rewritten under new names, and it found the original for 9.
 

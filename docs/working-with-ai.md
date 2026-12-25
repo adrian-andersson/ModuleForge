@@ -15,7 +15,7 @@ ModuleForge is built to work well with AI coding assistants, such as Claude Code
 | What this ModuleForge can do | `Get-MFVersion`, which lists its features by name |
 | Where the project stands | `Get-MFProject`, in about a second, or `Get-MFProject -AsJson` |
 | The right way to add things | `New-MFFunction`, and the commands in the Project facts |
-| To know what's already there | `Find-MFSimilarFunction`, which finds the functions most like a new one |
+| To know what's already there | `Find-MFSimilarFunction`, which finds functions by what they do, and those most like a new one |
 | Commit messages the release notes will list | `Test-MFCommitMessage`, before each commit, and `-Range` for a whole branch |
 | Proof the change works | `Invoke-MFPreFlight`, which runs what the pipelines will, on a snapshot, so work can go on meanwhile |
 | A reviewer who can see what was loosened | The Exceptions check: every new suppression, skipped test and lowered target |
@@ -116,7 +116,17 @@ For how ModuleForge itself works, `Get-Help about_ModuleForge` sets out the work
 - **`./scripts/Invoke-MFPester.ps1`** runs the tests with coverage, as the pull request pipeline does. With `-AsJson`, it writes only a summary: the counts, and each failed test with its file and the first line of its error.
 - **`Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest`** is the quick check while working. It runs the tests for the files changed on the branch, including ones not yet committed, and for every file that uses them, found from the dependency tree, so a change to a private function also runs the tests of the functions that call it. Lint and Project Rules check everything, in a fraction of the time. `-TestScope Changed` runs only the tests for the changed files, which is quicker still. The Tests result's Detail names any changed file that no test mentions, which is often a test still to write. Neither measures coverage, so they don't replace the full preflight below.
 
-### After each new function: Find-MFSimilarFunction
+### Before a new function: Find-MFSimilarFunction -Text
+
+An assistant can ask whether the module has a function for the job before writing one, in a few wordings at once:
+
+```powershell
+Find-MFSimilarFunction -Text 'mask credentials', 'remove passwords from text' -AsJson
+```
+
+Each result has the function's parameters, how many others call it, and its file and line, so the assistant can judge it without opening every file.
+
+### After each new function: Find-MFSimilarFunction -Name
 
 An assistant that can't see the whole module writes a helper it already has. From 1.7, one command checks:
 
