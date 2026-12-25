@@ -8,13 +8,14 @@ nav_order: 2.7
 
 The same code in two functions gets fixed in one of them. It's an easy thing to add without noticing, and easier still for an AI assistant, which writes a new helper more readily than it looks for the one that's there.
 
-ModuleForge 1.7 has three ways to find it, for three different moments:
+ModuleForge 1.7 has four ways to find it, for four different moments:
 
 | | Finds | When to use it |
 | --- | --- | --- |
 | **`Find-MFSimilarFunction -Text`** | A function that **may already do the job**, from a description of it | Before you write one |
 | **`Find-MFSimilarFunction -Name`** | A function that **does the same job**, even when it's written differently | On each new function, before you commit it |
 | **The audit's Similar check** | Code that was **copied**, even with its variable names changed | It runs by itself, in `Invoke-MFPreFlight` |
+| **`Find-MFSimilarFunction -All`** | Every **pair of functions** that share code, even with edits spread through it | When you're tidying a module |
 
 None of them ever fails a check. They point at code for a person to read.
 
@@ -56,14 +57,18 @@ Find-MFSimilarFunction -Name Import-ABCWorkbook
 ```
 
 ```text
-Verb   Function           Source Similarity
-----   --------           ------ ----------
-Export Export-ABCWorkbook Public         75
+Function           Source Similarity Covered
+--------           ------ ---------- -------
+Export-ABCWorkbook Public         75      62
 ```
 
-It compares the function with every other in the module, public and private: the commands each calls, their parameters, the types and members they use, the words in their strings, and their names and help. What few functions have in common counts for more than what they all do. `Similarity` is a percentage, and only functions at 25% or more are listed, up to five. Change those with `-Threshold` and `-First`.
+It compares the function with every other in the module, public and private: the commands each calls, their parameters, the types and members they use, the words in their strings, and their names and help. What few functions have in common counts for more than what they all do. That's `Similarity`, a percentage.
 
-`Format-List -Property *` shows the rest: what the two share, the other function's synopsis and parameters, how many functions call it, and its file and line. `-AsJson` gives it all to a script or an AI assistant.
+`Covered` compares the structure of the code instead, whatever its variables and values: how much of the smaller function is in the larger. It finds a function that a bigger one could replace, which `Similarity` can rank low.
+
+Functions at 25% `Similarity` or 50% `Covered` are listed, up to five. Change those with `-Threshold`, `-CoveredThreshold` and `-First`.
+
+`Format-List -Property *` shows the rest: `Alike`, how much of the code in either is in both, what the two share, the other function's synopsis and parameters, how many functions call it, and its file and line. `-AsJson` gives it all to a script or an AI assistant.
 
 **It's a place to look, not a verdict.** `Import-` and `Export-` above score well because they work on the same thing, and both belong. And it misses some: a rewrite that uses neither the same commands nor the same words scores low. In a trial on a module of 242 functions, 12 were rewritten under new names, and it found the original for 9.
 
@@ -87,6 +92,30 @@ Get-Two (source/private/Get-Two.ps1:7). Their values differ: 10 at line 9 and 25
 ```
 
 `Get-MFProject -Audit` gives the same, without running the other checks. It's only a hint, so it never changes the step's status. Short runs, under 40 tokens of code, and plain tables of values aren't listed.
+
+---
+
+## Looking over a whole module
+
+```powershell
+Find-MFSimilarFunction -All
+```
+
+```text
+Function           Other              Alike Covered
+--------           -----              ----- -------
+Get-ABCNextWorkday Get-ABCForecast       16      81
+Read-ABCTagGroup   Read-ABCOwnerGroup    57      75
+```
+
+It lists each pair once, the smaller function first, where half or more of its code is in the other. The two numbers together say what to look for:
+
+- **High for both:** near copies. One function, with an extra parameter, may do for both.
+- **High `Covered`, low `Alike`:** a small function's job is also done inside a bigger one. Have the bigger one call it.
+
+Some of what it lists will be nothing: a small function's few steps can turn up in a bigger one by chance. It finds more than the audit's check, which needs an unbroken run of code, and it doesn't read the justifications below, so pairs you've accounted for are still listed.
+
+Functions with little code aren't compared, and neither are `param` and `begin` blocks, or pairs where one calls the other. `-CoveredThreshold` sets how much has to be shared.
 
 ---
 

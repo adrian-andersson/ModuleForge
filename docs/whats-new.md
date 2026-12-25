@@ -30,6 +30,7 @@ It's about signing a release, for the places that need it, and about a project t
 **Code that isn't written twice**
 - **`Find-MFSimilarFunction -Text`** finds functions by what they do, such as `'turn a title into a safe file name'`, so you can look before writing one.
 - **`Find-MFSimilarFunction -Name`** finds the functions most like the one you name, by what they call and the words they use, so a new function doesn't repeat one that's there.
+- **`Find-MFSimilarFunction -All`** lists every pair of functions that share code, such as a small one whose job a bigger one also does.
 - **The audit finds copied code**, even with its variable names changed, and says where the copies have drifted apart. Where two functions are alike on purpose, say so once, in the code, and it's listed as justified.
 - See [Finding Repeated and Similar Code](./tutorials/repeated-code.md).
 
