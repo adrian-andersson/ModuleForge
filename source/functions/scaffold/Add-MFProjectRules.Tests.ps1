@@ -25,6 +25,7 @@ BeforeAll{
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
         'Add-MFBuildDependency.ps1'
         'Add-MFProjectWorkflow.ps1'
@@ -151,6 +152,26 @@ Describe 'Add-MFProjectRules rule sets' {
         Add-MFProjectRules -ModulePath $path -WarningVariable first -WarningAction SilentlyContinue
         Add-MFProjectRules -ModulePath $path -RuleSet CLM -Force -WarningVariable asked -WarningAction SilentlyContinue
         @(@($first) + @($asked)).Where({ "$_" -like 'Added the rule sets*' }) | Should -BeNullOrEmpty
+    }
+    It 'Should have SecretsScan findings fail the check in a new project nobody has chosen for: <Name>' -ForEach @(
+        @{ Name = 'New'; Config = @{ projectRulesMustPass = $null }; Splat = @{}; Expected = 'SecretsScan' }
+        @{ Name = 'NewWithoutSecrets'; Config = @{ projectRulesMustPass = $null }; Splat = @{ RuleSet = 'Pitfalls' }; Expected = $null }
+        @{ Name = 'ChoseNone'; Config = @{ projectRulesMustPass = [string[]]@() }; Splat = @{}; Expected = $null }
+        @{ Name = 'BeforeTheSetting'; Config = @{}; Splat = @{}; Expected = $null }
+    ) {
+        $path = New-TestProject -Name "mustPass$Name"
+        [PSCustomObject](@{ moduleName = 'MustPass' } + $Config) | Export-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')
+        Add-MFProjectRules -ModulePath $path @Splat -WarningAction SilentlyContinue
+        $saved = Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')
+        @($saved.projectRulesMustPass | Where-Object { $_ }) | Should -Be @($Expected | Where-Object { $_ })
+        $saved.moduleName | Should -Be 'MustPass'
+    }
+    It 'Should not change what must pass in a project that already has rule sets' {
+        $path = New-TestProject -Name 'mustPassLater'
+        [PSCustomObject]@{ projectRulesMustPass = $null } | Export-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')
+        Add-MFProjectRules -ModulePath $path -RuleSet Pitfalls -WarningAction SilentlyContinue
+        Add-MFProjectRules -ModulePath $path -RuleSet SecretsScan -WarningAction SilentlyContinue
+        (Import-Clixml (Join-Path $path 'moduleForgeConfig.xml')).projectRulesMustPass | Should -BeNullOrEmpty
     }
     It 'Should add the project scripts the workflow calls' {
         $path = New-TestProject -Name 'scripts'
@@ -564,6 +585,7 @@ Describe 'SecretsScan rule' {
             PemBody  = 'MIIEow' + ('IBAAKCAQEAvB3' * 5)
             Account  = 'AccountKey=' + ('Zm9vYmFy' * 11)
             Password = 'Pass' + 'word=' + 'Sup3rS' + 'ecret!'
+            Web      = 'https' + '://svc-build:' + 'Sup3rS' + 'ecret9' + '@feed.contoso.com/nuget'
         }
         $fixture = @"
 function Get-Secrets {
@@ -584,6 +606,11 @@ function Get-Secrets {
     `$pwd = 'C:\work'
     `$g = 'ghp_short'
     # a header on its own isn't a key: $($fake.PemStart)
+    `$h = '$($fake.Web)'
+    `$i = "https://build:`$(`$env:FEED_TOKEN)@feed.contoso.com/nuget"
+    `$j = 'https://{0}:{1}@feed.contoso.com' -f 'build', `$env:FEED_TOKEN
+    # such as https://user:password@feed.contoso.com, or https://feed.contoso.com:8080/a@b
+    `$k = 'https://build:$($fake.GitHub)@github.com/contoso/thing'
 }
 function Connect-Thing {
     param([string]`$ApiKey = 'k3y-v4lue-123')
@@ -620,11 +647,14 @@ function Get-Suppressed {
         (& $findingFor 'Publish-PSResource').Message | Should -Match 'PowerShell Gallery API key'
     }
     It 'Should never show the secret in the message' {
-        foreach($value in $fake.GitHub,$fake.Aws,$fake.NuGet,$fake.Jwt,'Hunter2Hunter2')
+        foreach($value in $fake.GitHub,$fake.Aws,$fake.NuGet,$fake.Jwt,'Hunter2Hunter2',($fake.Web -split '[:@]')[2])
         {
             $findings.Message -join "`n" | Should -Not -BeLike "*$value*"
         }
-        (& $findingFor '$a = ').Message | Should -Match 'starting ghp_, 40 characters'
+        #Not even how it starts, as that's part of a password too
+        (& $findingFor '$a = ').Message | Should -BeLike 'GitHub token in the code (40 characters)*'
+        (& $findingFor "`$password = 'Hunter2").Message | Should -BeLike '*(14 characters)*'
+        $findings.Message -join "`n" | Should -Not -Match 'starting|Hunt|Zx9-'
     }
     It 'Should report a private key, but not a header on its own' {
         & $reportFor '$b = ' | Should -Be 'PrivateKey:Error'
@@ -633,6 +663,13 @@ function Get-Suppressed {
     It 'Should report secrets in connection strings: keys as Errors, passwords as Warnings' {
         & $reportFor '$c = ' | Should -Be 'ConnectionString:Error'
         & $reportFor '$d = ' | Should -Be 'ConnectionString:Warning'
+    }
+    It 'Should warn about a password in a web address, but not one filled in at runtime, an example or a port' {
+        & $reportFor '$h = ' | Should -Be 'ConnectionString:Warning'
+        (& $findingFor '$h = ').Message | Should -BeLike '*password in a web address*'
+        foreach($text in '$i = ','$j = ','such as https'){ & $findingFor $text | Should -BeNullOrEmpty }
+        #A token there is reported once, as what it is
+        & $reportFor '$k = ' | Should -Be 'Token:Error'
     }
     It 'Should warn about literal values given to something named like a secret' {
         & $reportFor "`$password = 'Hunter2" | Should -Be 'Password:Warning'
@@ -656,7 +693,7 @@ function Get-Suppressed {
         & $findingFor 'Hunter3' | Should -BeNullOrEmpty
     }
     It 'Should report only what the fixture expects' {
-        $findings | Should -HaveCount 12
+        $findings | Should -HaveCount 14
     }
 }
 

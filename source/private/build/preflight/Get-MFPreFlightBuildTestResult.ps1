@@ -12,6 +12,7 @@ function Get-MFPreFlightBuildTestResult
                 - Root, the project root, or the snapshot being checked
                 - NewResult, the script block that makes a result
                 - Built, the version the Build check built, or null
+                - WorkFolder, the run's temporary folder, with the build in its build folder
                 - Quote, the script block that quotes text for a script
                 - OnOutput, the script block that shows a check's last line
                 - FailedTestLines, the script that lists each failed test
@@ -42,6 +43,7 @@ function Get-MFPreFlightBuildTestResult
         $onOutput = $Context.OnOutput
         $failedTestLines = $Context.FailedTestLines
         Write-Verbose "Testing the build of $root"
+        $buildFolder = Join-Path -Path $Context.WorkFolder -ChildPath 'build'
         $buildTestFolder = Join-Path -Path $root -ChildPath 'buildTest'
         if(!(Test-Path -LiteralPath $buildTestFolder))
         {
@@ -58,7 +60,7 @@ function Get-MFPreFlightBuildTestResult
         if(Test-Path -LiteralPath $buildTestScript)
         {
             $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$r = & $(& $quote $buildTestScript) -ProjectPath $(& $quote $root) -ModuleFolder $(& $quote (Join-Path -Path $root -ChildPath 'build')) -Output None 3>`$null
+`$r = & $(& $quote $buildTestScript) -ProjectPath $(& $quote $root) -ModuleFolder $(& $quote $buildFolder) -Output None 3>`$null
 `$result = @{ Passed = `$r.Passed; Failed = `$r.Failed; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainers; FailedTests = @(`$r.FailedTests); Note = "`$(`$r.Note)" }
 "@
             if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
@@ -70,7 +72,7 @@ function Get-MFPreFlightBuildTestResult
         }
         #The build folder first in PSModulePath, so the tests find the local build as Build Test finds the release
         $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-`$env:PSModulePath = $(& $quote (Join-Path -Path $root -ChildPath 'build')) + [IO.Path]::PathSeparator + `$env:PSModulePath
+`$env:PSModulePath = $(& $quote $buildFolder) + [IO.Path]::PathSeparator + `$env:PSModulePath
 `$r = Invoke-Pester -Path $(& $quote $buildTestFolder) -PassThru -Output None
 $failedTestLines
 `$result = @{ Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount; FailedTests = @(& `$failedTestLines `$r) }

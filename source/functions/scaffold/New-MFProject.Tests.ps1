@@ -19,6 +19,7 @@ BeforeAll{
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'Update-MFProject.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
@@ -30,6 +31,7 @@ BeforeAll{
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
         'Add-MFBuildDependency.ps1'
         'Add-MFProjectWorkflow.ps1'
@@ -402,10 +404,35 @@ Describe 'New-MFProject trims a trailing path separator' {
         $saved.fileCoverageMustPass | Should -BeTrue
         $saved.noFilesWithZeroCoverage | Should -BeFalse
         $saved.lintMustPass | Should -BeFalse
-        @($saved.projectRulesMustPass).Count | Should -Be 0
+        #No value, rather than an empty list, until Project Rules are added, as nobody has chosen yet
+        $saved.PSObject.Properties.Name | Should -Contain 'projectRulesMustPass'
+        $saved.projectRulesMustPass | Should -BeNullOrEmpty
     }
-    It 'Should let any branch release by default' {
-        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -BeNullOrEmpty
+    It 'Should let only main release by default, without a repository' {
+        $saved = (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).limitReleasesToBranches
+        $saved -is [Collections.IList] | Should -BeTrue
+        @($saved) | Should -Be @('main')
+    }
+    It 'Should let only the repository''s default branch release, and any with @()' {
+        Mock Get-MFDefaultBranch { 'trunk' }
+        foreach($case in @{ Name = 'defaultBranch'; Splat = @{}; Expected = 'trunk' }, @{ Name = 'anyBranch'; Splat = @{ LimitReleasesToBranches = @() }; Expected = $null })
+        {
+            $path = Join-Path $TestDrive $case.Name
+            $null = New-Item -ItemType Directory -Path $path -Force
+            $splat = $case.Splat
+            New-MFProject -ModuleName 'BranchModule' -Description 'Releases' -ModulePath $path @splat 6>$null
+            (Import-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')).limitReleasesToBranches | Should -Be $case.Expected
+        }
+    }
+    It 'Should have SecretsScan findings fail the check with -ProjectRules, and leave them advisory with @()' {
+        foreach($case in @{ Name = 'secretsFail'; Splat = @{}; Expected = 'SecretsScan' }, @{ Name = 'secretsAdvice'; Splat = @{ ProjectRulesMustPass = @() }; Expected = $null }, @{ Name = 'secretsOther'; Splat = @{ ProjectRulesMustPass = 'Pitfalls' }; Expected = 'Pitfalls' })
+        {
+            $path = Join-Path $TestDrive $case.Name
+            $null = New-Item -ItemType Directory -Path $path -Force
+            $splat = $case.Splat
+            New-MFProject -ModuleName 'RulesModule' -Description 'Rules' -ModulePath $path -ProjectRules @splat 6>$null 3>$null
+            @((Import-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')).projectRulesMustPass | Where-Object { $_ }) | Should -Be @($case.Expected | Where-Object { $_ })
+        }
     }
     It 'Should default changelogAttribution to off' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).changelogAttribution | Should -BeFalse

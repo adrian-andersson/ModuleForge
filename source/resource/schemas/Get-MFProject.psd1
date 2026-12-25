@@ -1,7 +1,7 @@
 #The shape of Get-MFProject -AsJson, as JSON Schema. Get-MFVersion -Schema Get-MFProject writes it out.
 #Raise Version when a field is added, renamed or removed, or changes type. Get-MFProject.Tests.ps1 checks the fields match
 @{
-    Version = 8
+    Version = 9
     Schema = @{
         '$schema' = 'https://json-schema.org/draft/2020-12/schema'
         title = 'Get-MFProject -AsJson'
@@ -34,6 +34,7 @@
             AllowPSGalleryPublishForPrivateRepo = @{ type = 'boolean' }
             AllowAZDTagRelease = @{ type = 'boolean' }
             AutoSignReleases = @{ type = 'string'; enum = 'Stable', 'All', 'None'; description = 'Which releases are signed once they''re out, where OptionalWorkflows has SignRelease. A signed copy''s tag ends +signed' }
+            StageBuilds = @{ type = 'boolean'; description = 'Whether a build replaces the last one in build/ only once it has worked' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }
             ModuleForgePinPrerelease = @{ type = 'boolean' }
             PesterCoverageRunner = @{ type = 'string'; enum = 'Linux', 'Windows', 'None'; description = 'The runner that measures coverage and posts the Pester comment' }
@@ -110,12 +111,29 @@
                     Summary = @{ type = 'string' }
                 }
             }
+            DefaultDifferences = @{
+                type = 'array'
+                description = 'Each setting that checks less than a new project''s defaults do. An upgrade never changes a project''s settings. Empty for a new project'
+                items = @{ type = 'object'; properties = @{
+                    Setting = @{ type = 'string' }
+                    Value = @{ description = 'What the project has, or what the setting means when it isn''t saved' }
+                    NewProjectDefault = @{ description = 'What New-MFProject gives a new project' }
+                    Chosen = @{ type = 'boolean'; description = 'Whether the project has saved the setting. When false, nobody has chosen it' }
+                    Change = @{ type = 'string'; description = 'The Update-MFProject call that gives it the new project''s default' }
+                } }
+            }
             Audit = @{
                 type = 'array', 'null'
                 description = 'With -Audit, each check of scripts/Invoke-MFModuleAudit.ps1, with its findings. Null without -Audit'
                 items = @{ type = 'object'; properties = @{
-                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint' }
-                    Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize, which never gives findings' }
+                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint. Similar: code repeated across functions, as a hint' }
+                    Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize and Similar, which never give findings' }
+                    Note = @{ type = 'string', 'null'; description = 'What to do about the findings. Only Similar has one' }
+                    Justified = @{ type = 'array'; description = 'Repeated code that''s alike on purpose, by an MFAuditSimilar suppression in the code, with its reason. Empty for the other checks'; items = @{ type = 'object'; properties = @{
+                        Path = @{ type = 'string'; description = 'From the project root' }
+                        Name = @{ type = 'string'; description = 'The functions' }
+                        Reason = @{ type = 'string' }
+                    } } }
                     Findings = @{ type = 'array'; items = @{ type = 'object'; properties = @{
                         Path = @{ type = 'string'; description = 'From the project root' }
                         Name = @{ type = 'string'; description = 'The file or function' }

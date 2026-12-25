@@ -107,6 +107,29 @@ Describe 'Add-MFConventions to a project with its own' {
         (& $textOf $root 'CONVENTIONS.md').Contains('# Conventions for ConventionModule') | Should -BeTrue
     }
 
+    It 'Should write ModuleForge''s text beside the project''s own with -WriteNew, changing nothing in it' {
+        $root = & $newProject 'writeNew'
+        $null = Add-MFConventions -ModulePath $root
+        $path = Join-Path $root 'CONVENTIONS.md'
+        $latest = & $textOf $root 'CONVENTIONS.md'
+        [IO.File]::WriteAllText($path, "# Our own rules`r`n`r`n" + $latest.Substring($latest.IndexOf('<!-- moduleforge:start')))
+        $before = & $textOf $root 'CONVENTIONS.md'
+        $result = Add-MFConventions -ModulePath $root -WriteNew
+        $result.Path | Should -Be 'CONVENTIONS.md.new'
+        $result.Action | Should -Be 'WroteNewBeside'
+        & $textOf $root 'CONVENTIONS.md' | Should -BeExactly $before
+        & $textOf $root 'CONVENTIONS.md.new' | Should -BeExactly $latest
+    }
+
+    It 'Should write nothing beside it with -WriteNew when the text is already ModuleForge''s' {
+        $root = & $newProject 'writeNewSame'
+        $null = Add-MFConventions -ModulePath $root
+        $path = Join-Path $root 'CONVENTIONS.md'
+        [IO.File]::WriteAllText($path, ((& $textOf $root 'CONVENTIONS.md') -replace 'Has conventions', 'An old description' -replace "`n", "`r`n"))
+        (Add-MFConventions -ModulePath $root -WriteNew).Action | Should -Be 'Updated' -Because 'only its block was out of date'
+        Test-Path -LiteralPath "$path.new" | Should -BeFalse
+    }
+
     It 'Should leave an AGENTS.md the project has, warning when it doesn''t mention CONVENTIONS.md' {
         $root = & $newProject 'ownAgents'
         [IO.File]::WriteAllText((Join-Path $root 'AGENTS.md'), "Be careful.`n")

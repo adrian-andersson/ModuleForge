@@ -168,6 +168,9 @@ function Update-MFProject
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges. See New-MFProject
         [Parameter()]
         [bool]$AllowAZDTagRelease,
+        #Whether a build replaces the last one only once it has worked. See New-MFProject
+        [Parameter()]
+        [bool]$StageBuilds,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
@@ -396,11 +399,12 @@ function Update-MFProject
         }
 
         #Checked by whether it was passed, as $false is a value to set, not a missing one
-        if($PSBoundParameters.ContainsKey('AllowAZDTagRelease'))
+        $switches = [ordered]@{ allowAZDTagRelease = $AllowAZDTagRelease; stageBuilds = $StageBuilds }
+        foreach($setting in @($switches.Keys).Where({ $PSBoundParameters.ContainsKey($_) }))
         {
-            write-verbose "Updating Module allowAZDTagRelease from: $($config.allowAZDTagRelease) -> $($AllowAZDTagRelease)"
-            #Configs made before this setting existed don't have the property yet
-            $config|Add-Member -NotePropertyName 'allowAZDTagRelease' -NotePropertyValue $AllowAZDTagRelease -Force
+            write-verbose "Updating Module $setting from: $($config.$setting) -> $($switches[$setting])"
+            #Configs made before the setting existed don't have the property yet
+            $config|Add-Member -NotePropertyName $setting -NotePropertyValue $switches[$setting] -Force
         }
 
         #Checked by whether it was passed, as @() is a value to set, letting any branch release

@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: read #Checkout, with the tags the version is worked out from
       packages: read #Dependencies from GitHub Packages, if BuildDependencies.psd1 names any
-      actions: read #The Pester check reads this repository's workflow runs
+      actions: read #The check on required workflows reads this repository's workflow runs
     outputs:
       next_version: ${{ steps.generate_tag.outputs.next_version }}
       module_name: ${{ steps.handover.outputs.module_name }}
@@ -132,50 +132,67 @@ jobs:
           write-verbose "GitVersion: $gitVer"
           write-verbose "IsGitWorkingDirectory: $gitFolder"
 
-      - name: Check Pester Test Workflow status
+      - name: Check the required workflows passed #Pester always, and Lint and Project Rules where the project's settings say their findings fail the check
         shell: pwsh
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $VerbosePreference = 'Continue'
-          $workflow = 'pesterTest.yml'
+          $config = Import-Clixml ./moduleForgeConfig.xml
+          $required = [ordered]@{ Pester = 'pesterTest.yml' }
+          if($config.lintMustPass -eq $true){ $required['Lint'] = 'scriptAnalyzerLintReport.yml' }
+          if(@($config.projectRulesMustPass | Where-Object { $_ }).Count){ $required['Project Rules'] = 'projectRules.yml' }
+          write-host "Required to pass before a release: $($required.Keys -join ', ')"
           $headers = @{
             Authorization = "token $env:GITHUB_TOKEN"
             Accept = 'application/vnd.github.v3+json'
           }
-          #The commit being released, and for a merge, the pull request's last commit, which is what Pester ran on.
-          #Looked up by commit, so a Pester run on another branch or pull request doesn't count, for or against
+          #The commit being released, and for a merge, the pull request's last commit, which is what the workflows ran on.
+          #Looked up by commit, so a run on another branch or pull request doesn't count, for or against
           $head = git rev-parse HEAD
           $parents = @((git rev-list --parents -n 1 HEAD) -split ' ' | Select-Object -Skip 1)
           $candidates = @($head) + @(if($parents.Count -gt 1){ $parents[1] })
+          $problems = [Collections.Generic.List[string]]::new()
+          $waitingFor = @($required.Keys)
+          #A required workflow the repository doesn't have can never pass, so say so rather than look for its runs
+          foreach($name in @($waitingFor | Where-Object { !(Test-Path "./.github/workflows/$($required[$_])") }))
+          {
+            $problems.Add("$name has to pass, but there's no .github/workflows/$($required[$name]). Add it, with $(if($name -eq 'Project Rules'){ 'Add-MFProjectRules' }else{ 'Update-MFProjectTemplate' }), or change the setting that asks for it")
+            $waitingFor = @($waitingFor | Where-Object { $_ -ne $name })
+          }
           #Finished runs are picked out here, not with the API's status filter, so there's one filter fewer to go wrong.
           #GitHub can take a moment to list a run just after a merge, so look again, twice, before giving up
           $attempts = 3
-          for($attempt = 1; $attempt -le $attempts; $attempt++)
+          for($attempt = 1; $attempt -le $attempts -and $waitingFor; $attempt++)
           {
-            foreach($sha in $candidates)
+            foreach($name in $waitingFor)
             {
-              $apiUri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/$workflow/runs?head_sha=$sha&per_page=50"
-              write-verbose "apiUri: $apiUri"
-              $runs = @((Invoke-RestMethod -Uri $apiUri -Headers $headers).workflow_runs | Where-Object { $_ })
-              write-host "Pester runs on $sha`: $(if($runs){ ($runs | Group-Object -Property status | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ' }else{ 'none' })"
-              $run = $runs | Where-Object { $_.status -eq 'completed' } | Sort-Object -Property created_at -Descending | Select-Object -First 1
-              if(!$run){ continue }
-              write-verbose "Latest finished Pester run on $sha`: $($run.conclusion), $($run.html_url)"
-              if($run.conclusion -ne 'success')
+              foreach($sha in $candidates)
               {
-                throw "❌ The latest Pester run on $sha didn't pass: $($run.html_url). Fix the issues before releasing"
+                $apiUri = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/workflows/$($required[$name])/runs?head_sha=$sha&per_page=50"
+                write-verbose "apiUri: $apiUri"
+                $runs = @((Invoke-RestMethod -Uri $apiUri -Headers $headers).workflow_runs | Where-Object { $_ })
+                write-host "$name runs on $sha`: $(if($runs){ ($runs | Group-Object -Property status | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ' }else{ 'none' })"
+                $run = $runs | Where-Object { $_.status -eq 'completed' } | Sort-Object -Property created_at -Descending | Select-Object -First 1
+                if(!$run){ continue }
+                write-verbose "Latest finished $name run on $sha`: $($run.conclusion), $($run.html_url)"
+                if($run.conclusion -eq 'success'){ write-host "✅ $name passed on $sha$(if($sha -ne $head){ ', the last commit of the pull request merged' }): $($run.html_url)" }
+                else{ $problems.Add("The latest $name run on $sha didn't pass: $($run.html_url). Fix the issues before releasing") }
+                $waitingFor = @($waitingFor | Where-Object { $_ -ne $name })
+                break
               }
-              write-host "✅ Pester passed on $sha$(if($sha -ne $head){ ', the last commit of the pull request merged' }): $($run.html_url)"
-              return
             }
-            if($attempt -lt $attempts)
+            if($waitingFor -and $attempt -lt $attempts)
             {
-              write-host "No finished Pester run found yet. Looking again in 10 seconds ($attempt of $attempts)"
+              write-host "No finished run found yet for $($waitingFor -join ', '). Looking again in 10 seconds ($attempt of $attempts)"
               Start-Sleep -Seconds 10
             }
           }
-          throw "❌ No finished Pester run for $head$(if($candidates.Count -gt 1){ ", or $($candidates[1]), the last commit of the pull request merged" }). Run Pester on it, from a pull request or by hand, before releasing. If the pull request shows Pester passed, GitHub may not have listed the run yet: re-run this job"
+          foreach($name in $waitingFor)
+          {
+            $problems.Add("No finished $name run for $head$(if($candidates.Count -gt 1){ ", or $($candidates[1]), the last commit of the pull request merged" }). Run $name on it, from a pull request or by hand, before releasing. If the pull request shows $name passed, GitHub may not have listed the run yet: re-run this job")
+          }
+          if($problems.Count){ throw "❌ $($problems -join "`n❌ ")" }
 
       - name: Check Promote to Stable #Before installing anything, so a promotion that cannot go ahead stops straight away
         if: startsWith(inputs.release, 'Promote to Stable')

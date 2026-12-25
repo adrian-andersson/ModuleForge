@@ -7,7 +7,7 @@ BeforeAll{
     . (Join-Path $PSScriptRoot 'Get-MFSharedChange.ps1')
     $newContext = {
         param([string]$Scope = 'Affected', [scriptblock]$GetSince = { @{ Base = 'abc123' } })
-        @{ Root = "$TestDrive"; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; GetSince = $GetSince }
+        @{ Root = "$TestDrive"; ConfigFile = 'moduleForgeConfig.xml'; TestScope = $Scope; GetTestSince = $GetSince }
     }
 }
 

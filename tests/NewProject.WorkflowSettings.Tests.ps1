@@ -27,6 +27,7 @@ BeforeAll{
         'ConvertTo-MFSafeUri.ps1'
         'Test-MFModuleName.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
         'Add-MFGithubScaffold.ps1'
@@ -37,6 +38,7 @@ BeforeAll{
         'Get-MFTemplateUnreadSetting.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
         'Add-MFBuildDependency.ps1'
         'Add-MFProjectWorkflow.ps1'
@@ -47,6 +49,7 @@ BeforeAll{
         'ConvertTo-MFConventionsBlock.ps1'
         'Update-MFConventionsBlock.ps1'
         'New-MFProject.ps1'
+        'Compare-MFProjectDefault.ps1'
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
         'Get-MFMovedScript.ps1'
@@ -89,7 +92,14 @@ Describe 'The <Name> workflows of a new project, reading the settings it was mad
         & $readSettings "$Folder/scriptAnalyzerLintReport.yml" 'lint setting' 'lintMustPass' | Should -Be 'false'
     }
 
-    It 'Should name no Project Rules sets that must pass' {
-        & $readSettings "$Folder/projectRules.yml" 'project rules setting' 'mustPass' | Should -BeExactly ''
+    It 'Should have SecretsScan''s findings fail the check, and no other set''s' {
+        & $readSettings "$Folder/projectRules.yml" 'project rules setting' 'mustPass' | Should -BeExactly 'SecretsScan'
+    }
+}
+
+Describe 'A new project''s settings, compared with a new project''s defaults' {
+    It 'Should show no differences' {
+        $facts = Get-MFProjectFacts -ModulePath $project -Catalog @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $sourcePath 'resource'))
+        Compare-MFProjectDefault -Facts $facts -ConfigPath (Join-Path $project 'moduleForgeConfig.xml') -DefaultBranch 'main' | Should -BeNullOrEmpty
     }
 }

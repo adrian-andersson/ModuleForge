@@ -13,7 +13,8 @@
             it ran on, so this also shows the file was one that had been merged
           - the release's tag is on that same commit
 
-        Build and Release can start Sign Release as its last step, so a run that's still finishing is waited for.
+        Build and Release can start Sign Release as its last step, so a run that's still finishing is waited for. That
+        has to be the run's last job too: with one parallel job, one after it can't start until this gives up.
 
         Then it downloads the package and release.json from the run's artifacts.
 
@@ -122,13 +123,16 @@ while($run.status -ne 'completed' -and [DateTime]::UtcNow -lt $giveUpAt)
     $run = & $ask "build/builds/$RunId" "run $RunId"
 }
 
+#Nothing is wrong with the run yet, so this is apart from the checks below
+if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. With one parallel job, run $RunId may be waiting for the agent this run has: that happens when it has a job after the one that starts Sign Release. Once run $RunId finishes, rerun this job" }
+
 $problems = [Collections.Generic.List[string]]::new()
 #At the revision the run used, as a pipeline can be pointed at another file, then back again
 $definition = & $ask "build/definitions/$($run.definition.id)?revision=$($run.definition.revision)" "the pipeline run $RunId ran"
 if(!(& $isBuildAndRelease $definition)){ $problems.Add("its pipeline ran $($definition.process.yamlFilename), from $($definition.repository.name), not this repository's Build and Release") }
 if("$($run.repository.id)" -ne $env:BUILD_REPOSITORY_ID){ $problems.Add('it ran code from another repository') }
 if($run.reason -ne 'manual'){ $problems.Add("it was started by $($run.reason), and Build and Release is only started by hand or by the Release Handover") }
-if($run.status -ne 'completed'){ $problems.Add("it's still $($run.status)") }elseif($run.result -ne 'succeeded'){ $problems.Add("it ended as $($run.result), not succeeded. Rerun its failed jobs first") }
+if($run.result -ne 'succeeded'){ $problems.Add("it ended as $($run.result), not succeeded. Rerun its failed jobs first") }
 
 $commit = "$($run.sourceVersion)"
 $branch = & $allowedName "$($run.sourceBranch)"

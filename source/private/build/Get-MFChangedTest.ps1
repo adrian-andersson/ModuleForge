@@ -58,6 +58,9 @@ function Get-MFChangedTest
         #The commit, branch or tag the changes are since
         [Parameter(Mandatory)]
         [string]$Since,
+        #The git tree of the project now, when Since is an earlier one. Without it, the files as they are
+        [Parameter()]
+        [string]$To,
         #Also the tests for every source file that uses a changed one, directly or through others
         [Parameter()]
         [switch]$Affected
@@ -73,8 +76,11 @@ function Get-MFChangedTest
         try{
             #Committed, staged and unstaged changes, and new files, relative to the project's root. Deleted files are left out
             $changed = @(
-                git diff --name-only --relative $Since 2>$null
-                git ls-files --others --exclude-standard 2>$null
+                if($To){ git diff --name-only --relative $Since $To 2>$null }
+                else{
+                    git diff --name-only --relative $Since 2>$null
+                    git ls-files --others --exclude-standard 2>$null
+                }
             ) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Leaf) } | Sort-Object -Unique
 
             #The test files Invoke-MFPester.ps1 runs: under source, and in a root tests folder

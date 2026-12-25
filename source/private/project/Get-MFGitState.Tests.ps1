@@ -10,6 +10,7 @@ BeforeAll{
     #Load This File
     $functionName = 'Get-MFGitState'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . (Join-Path $PSScriptRoot 'Get-MFDefaultBranch.ps1')
 
     #A remote with three commits on main, and a clone of it, so the clone has origin/HEAD and an upstream
     $remote = New-MFTestGitRepo -History @(

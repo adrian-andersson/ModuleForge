@@ -67,6 +67,19 @@ Describe 'Get-MFPreFlightAuditResult' {
         $result.Summary | Should -Be '1 file with no test. A hint: 2 tests are at least 5 times as long as the code tested'
     }
 
+    It 'Should add repeated code to the hints, with what to do about it, and mark what the code justifies' {
+        $similar = [PSCustomObject]@{ Name = 'Similar'; Status = 'Hints'; Findings = 1; Note = 'Move it into a private function'; Justified = @('source/a.ps1:4: Get-A is like Get-B: on purpose'); All = @([PSCustomObject]@{ Path = 'source/c.ps1:9'; Name = 'Get-C, Get-D'; Reason = 'The same code' }) }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 0), [PSCustomObject]@{ Name = 'TestSize'; Status = 'Hints'; Findings = 1 }, $similar) } }
+        $result = Get-MFPreFlightAuditResult -Context (& $newContext)
+        $result.Status | Should -Be 'Passed'
+        $result.Summary | Should -BeLike '*. Hints: 1 test is at least 5 times as long as the code tested, 1 place where functions repeat the same code. 1 repeat is justified in the code'
+        $detail = $result.Detail.Where({ $_.Name -eq 'Similar' })[0]
+        $detail.Where | Should -Be 'source/c.ps1:9: The same code'
+        $detail.Note | Should -Be 'Move it into a private function'
+        $detail.Justified | Should -Be 'source/a.ps1:4: Get-A is like Get-B: on purpose'
+        $result.Detail.Where({ $_.Name -eq 'LeftOut' })[0].PSObject.Properties.Name | Should -Not -Contain 'Justified'
+    }
+
     It 'Should list each check''s first 20 findings, and save every finding to the file it names when there are more' {
         $untested = [PSCustomObject]@{ Name = 'Untested'; Status = 'Findings'; Findings = 22; All = @(1..22 | ForEach-Object { [PSCustomObject]@{ Path = "source/f$_.ps1"; Name = "Get-F$_"; Reason = 'No test' } }) }
         $uncalled = [PSCustomObject]@{ Name = 'Uncalled'; Status = 'Findings'; Findings = 1; All = @([PSCustomObject]@{ Path = 'source/private/Get-U.ps1'; Name = 'Get-U'; Reason = 'Nothing in the module calls it' }) }

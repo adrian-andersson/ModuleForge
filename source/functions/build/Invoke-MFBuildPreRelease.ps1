@@ -66,6 +66,9 @@ function Invoke-MFBuildPreRelease
         [string]$Version,
         #Remove the module from the session and import the new build
         [switch]$Import,
+        #The folder to put the module's folder in, instead of the project's build folder. Invoke-MFPreFlight gives a temporary one
+        [Parameter(DontShow)]
+        [string]$OutputFolder,
         #Name of the ModuleForge config file
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml'
@@ -101,12 +104,13 @@ function Invoke-MFBuildPreRelease
         }
         write-verbose "Building $nextVersion"
         #Only the version is returned. Build-MFProject reports what it did on the information stream
-        $null = Build-MFProject -Version $nextVersion -ModulePath $root -ConfigFile $ConfigFile
+        $null = Build-MFProject -Version $nextVersion -ModulePath $root -ConfigFile $ConfigFile -OutputFolder $OutputFolder
 
         if($Import)
         {
             $moduleName = (Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile)).moduleName
-            $manifest = Join-Path -Path $root -ChildPath 'build' -AdditionalChildPath $moduleName, "$moduleName.psd1"
+            $buildFolder = if($OutputFolder){ $OutputFolder }else{ Join-Path -Path $root -ChildPath 'build' }
+            $manifest = Join-Path -Path $buildFolder -ChildPath $moduleName -AdditionalChildPath "$moduleName.psd1"
             #An old copy left loaded would hide the new build's changes. Classes from it can only be stale if there was one
             $wasLoaded = [bool](Get-Module -Name $moduleName)
             #It may not be loaded, which is fine: this only makes sure no old copy is

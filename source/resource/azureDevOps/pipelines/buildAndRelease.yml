@@ -132,6 +132,78 @@ jobs:
       Write-Host "Repo URI: $repoUri"
     displayName: 'Git Check'
 
+  # Nothing is released in a dry run, so it needs nothing to have passed, and can run from a pull request's branch
+  - ${{ if eq(parameters.dry_run, false) }}:
+    - pwsh: |
+        $VerbosePreference = 'Continue'
+        #A Required build validation stops a merge that didn't pass, but each has to be set up, and a policy can be bypassed.
+        #So the release checks too: Pester always, and Lint and Project Rules where the settings say their findings fail the check
+        $config = Import-Clixml ./moduleForgeConfig.xml
+        $required = [ordered]@{ Pester = 'pesterTest.yml' }
+        if($config.lintMustPass -eq $true){ $required['Lint'] = 'scriptAnalyzerLintReport.yml' }
+        if(@($config.projectRulesMustPass | Where-Object { $_ }).Count){ $required['Project Rules'] = 'projectRules.yml' }
+        write-host "Required to pass before a release: $($required.Keys -join ', ')"
+        $project = "$($env:COLLECTION_URI.TrimEnd('/'))/$($env:PROJECT_ID)"
+        $repoApi = "$project/_apis/git/repositories/$($env:REPO_ID)"
+        $headers = @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" }
+        function Invoke-AzdApi([string]$Uri, [string]$Method = 'Get', $Body)
+        {
+          $request = @{ Uri = "$Uri$(if($Uri.Contains('?')){ '&' }else{ '?' })api-version=7.1"; Method = $Method; Headers = $headers; ErrorAction = 'Stop' }
+          if($null -ne $Body){ $request.ContentType = 'application/json; charset=utf-8'; $request.Body = $Body | ConvertTo-Json -Depth 10 -Compress }
+          Invoke-RestMethod @request
+        }
+
+        #The commit being released, and the pull request it completed, if it did, with that one's last commit. A pipeline a
+        #pull request started runs on refs/pull/N/merge, a merge made for the test, so its runs are found by the pull request
+        $head = git rev-parse HEAD
+        $query = Invoke-AzdApi -Uri "$repoApi/pullrequestquery" -Method Post -Body @{ queries = @(@{ type = 'lastMergeCommit'; items = @($head) }) }
+        $found = @($query.results | ForEach-Object { $_.$head } | Where-Object { $_ }) | Select-Object -First 1
+        $pr = if($found){ Invoke-AzdApi -Uri "$repoApi/pullRequests/$($found.pullRequestId)" }
+        $prHead = "$($pr.lastMergeSourceCommit.commitId)"
+        $wanted = @(@($head, $prHead) | Where-Object { $_ })
+        $branches = @(@($(if($pr){ "refs/pull/$($pr.pullRequestId)/merge"; $pr.sourceRefName }), $env:SOURCE_BRANCH) | ForEach-Object { $_ } | Where-Object { $_ } | Select-Object -Unique)
+
+        #The commit a run tested. For a pull request's run, the branch's last commit then: from what started the run, or
+        #from the parents of the merge it tested
+        $testedCommit = {
+          param($Run)
+          if("$($Run.sourceBranch)" -notlike 'refs/pull/*'){ return "$($Run.sourceVersion)" }
+          $fromTrigger = "$($Run.triggerInfo.'pr.sourceSha')"
+          if($fromTrigger){ return $fromTrigger }
+          $fromParameters = if("$($Run.parameters)" -match '"system\.pullRequest\.sourceCommitId"\s*:\s*"([0-9a-f]{40})"'){ $Matches[1] }
+          if($fromParameters){ return $fromParameters }
+          try{ "$(@((Invoke-AzdApi -Uri "$repoApi/commits/$($Run.sourceVersion)").parents)[1])" }
+          catch{ write-verbose "Unable to read the commit run $($Run.id) tested: $($_.Exception.Message)" }
+        }
+
+        $definitions = @((Invoke-AzdApi -Uri "$project/_apis/build/definitions?repositoryId=$($env:REPO_ID)&repositoryType=TfsGit&includeAllProperties=true").value)
+        $problems = foreach($name in $required.Keys)
+        {
+          #Whichever pipelines in this project run its file from this repository
+          $file = ".azuredevops/pipelines/$($required[$name])"
+          $ids = @($definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq $file } | ForEach-Object { $_.id })
+          if(!$ids){ "$name has to pass, but no pipeline in this project runs $file. Create one, or change the setting that asks for it"; continue }
+          #Retention removes a pull request's runs before others, so removed ones are asked for too, as they still say how they ended
+          $runs = @(foreach($branch in $branches)
+          {
+            @((Invoke-AzdApi -Uri "$project/_apis/build/builds?definitions=$($ids -join ',')&branchName=$([uri]::EscapeDataString($branch))&deletedFilter=includeDeleted&queryOrder=queueTimeDescending&`$top=50").value) | Where-Object { $_ }
+          })
+          write-host "$name runs on $($branches -join ', '): $(if($runs){ ($runs | Group-Object -Property status | ForEach-Object { "$($_.Count) $($_.Name)" }) -join ', ' }else{ 'none' })"
+          $run = $runs | Where-Object { $_.status -eq 'completed' } | Sort-Object -Property { [datetime]$_.queueTime } -Descending | Where-Object { (& $testedCommit $_) -in $wanted } | Select-Object -First 1
+          $address = "$($run._links.web.href)"
+          #partiallySucceeded is a run whose findings the settings leave as a warning
+          if(!$run){ "No finished $name run for $head$(if($prHead){ ", or $prHead, the last commit of pull request $($pr.pullRequestId)" }). Run that pipeline on this branch, at this commit, then run this one again" }
+          elseif($run.result -notin 'succeeded','partiallySucceeded'){ "The latest $name run on this didn't pass: $address. Fix the issues before releasing" }
+          else{ write-host "✅ $name passed$(if($prHead){ " for pull request $($pr.pullRequestId)" }): $address" }
+        }
+        if($problems){ throw "❌ $(@($problems) -join "`n❌ ")" }
+      displayName: 'Check the required pipelines passed'
+      env:
+        SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+        COLLECTION_URI: $(System.CollectionUri)
+        PROJECT_ID: $(System.TeamProjectId)
+        REPO_ID: $(Build.Repository.ID)
+        SOURCE_BRANCH: $(Build.SourceBranch)
 
   - pwsh: |
       $VerbosePreference = 'Continue'
@@ -864,7 +936,8 @@ jobs:
           Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Sign Release didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Sign Release for this project's build service. Run it by hand"
         }
       displayName: 'Start Sign Release'
-      #Last, as it waits for this run to finish. Where the build job decided this release is signed
+      #Last, as it waits for this run to finish. Where the build job decided this release is signed. Put no job after this
+      #one: with one parallel job, Sign Release holds the only agent while it waits. Move this step to your last job instead
       condition: and(succeeded(), eq(variables['SIGN'], 'true'))
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)

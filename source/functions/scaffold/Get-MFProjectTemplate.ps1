@@ -26,12 +26,15 @@ function Get-MFProjectTemplate
                            on with Add-MFProjectWorkflow, which keeps any changes made to it. Or a script this ModuleForge
                            has moved, or doesn't need. Removable says whether Update-MFProjectTemplate deletes it, as
                            it does when it's unchanged and nothing calls it
-              Merge        a .new file Update-MFProjectTemplate -WriteNew wrote beside one with your changes. Bring across
-                           what you need from it, then delete it
+              Merge        a .new file Update-MFProjectTemplate -WriteNew wrote beside one with your changes, or
+                           Add-MFConventions -WriteNew beside CONVENTIONS.md. Bring across what you need from it, then
+                           delete it
 
             CONVENTIONS.md, from Add-MFConventions, is the project's own, apart from the block of project facts between
             its <!-- moduleforge:start --> and <!-- moduleforge:end --> markers. That block is Current when it matches the
             project's settings, and Outdated when they've changed, such as a workflow turned on, or a prefix added.
+
+            It also warns when git doesn't ignore build/, which a local build writes.
 
             Line endings and white space at the end of a file are ignored, as git and editors change them.
             Update-MFProjectTemplate brings Outdated and Missing files up to date, and sets out the changes for Customised ones.
@@ -123,6 +126,16 @@ function Get-MFProjectTemplate
         $history = if(Test-Path -LiteralPath $historyPath){ Import-PowerShellDataFile -LiteralPath $historyPath }else{ @{} }
         $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder)
         $collected = [Collections.Generic.List[psobject]]::new()
+
+        #One row, with every field whichever kind it is, so a caller can read any of them
+        $newRow = {
+            param([hashtable]$Field)
+            $row = [ordered]@{ PSTypeName = 'ModuleForge.ProjectTemplate' }
+            foreach($name in 'Path','Status','Version','Platform','Kind','Name','FullPath','Source','MovedTo','Removable','Block','Note'){ $row[$name] = $Field[$name] }
+            if(!$row.Platform){ $row.Platform = 'Any' }
+            $row.Removable = [bool]$row.Removable
+            [PSCustomObject]$row
+        }
     }
     process{
         #Gathered, so -AsJson can return them together
@@ -197,8 +210,7 @@ function Get-MFProjectTemplate
                     $templateNote = "Doesn't read $($unread -join ', '), which this project sets and ModuleForge's template reads, so $(if($unread.Count -eq 1){ 'it does' }else{ 'they do' }) nothing here. Update-MFProjectTemplate -WriteNew writes the template beside it, to bring the change across"
                 }
 
-                [PSCustomObject]@{
-                    PSTypeName = 'ModuleForge.ProjectTemplate'
+                & $newRow @{
                     Path       = $template.ProjectPath
                     Status     = $status
                     Version    = $found.Version
@@ -207,9 +219,6 @@ function Get-MFProjectTemplate
                     Name       = $template.Name
                     FullPath   = $fullPath
                     Source     = $source
-                    MovedTo    = $null
-                    Removable  = $false
-                    Block      = $null
                     Note       = $templateNote
                 }
 
@@ -217,19 +226,13 @@ function Get-MFProjectTemplate
                 $written = "$fullPath.new"
                 if(Test-Path -LiteralPath $written -PathType Leaf)
                 {
-                    [PSCustomObject]@{
-                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                    & $newRow @{
                         Path       = "$($template.ProjectPath).new"
                         Status     = 'Merge'
-                        Version    = $null
                         Platform   = $template.Platform
                         Kind       = $template.Kind
                         Name       = $template.Name
                         FullPath   = $written
-                        Source     = $null
-                        MovedTo    = $null
-                        Removable  = $false
-                        Block      = $null
                         Note       = "Bring across what you need to $($template.ProjectPath), then delete it"
                     }
                 }
@@ -248,25 +251,24 @@ function Get-MFProjectTemplate
                     }else{
                         "Add-MFProjectWorkflow -Name $turnOn turns it on, keeping any changes made to it. Or delete it"
                     }
-                    [PSCustomObject]@{
-                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                    & $newRow @{
                         Path       = "$($template.ProjectPath).example"
                         Status     = 'Leftover'
-                        Version    = $null
                         Platform   = $template.Platform
                         Kind       = $template.Kind
                         Name       = $turnOn
                         FullPath   = $leftover
-                        Source     = $null
-                        MovedTo    = $null
-                        Removable  = $false
-                        Block      = $null
                         Note       = $note
                     }
                 }
             }
 
             $moved
+
+            #New-MFProject's .gitignore has it, but a project made another way, or before that, shows every build as new files.
+            #The project's own file, so it's said rather than changed. A folder that isn't a repository ignores nothing
+            $ignored = try{ Get-MFIgnoredOutput -ModulePath $root -ErrorAction Stop }catch{ write-verbose "Can't say what git ignores: $($_.Exception.Message)" }
+            if($ignored -and !$ignored.Build){ Write-Warning "git doesn't ignore build/, which every local build writes, so its files show as new. Add a line to .gitignore: /build/" }
 
             #CONVENTIONS.md is the project's own, apart from the block of facts between ModuleForge's markers, which is
             #checked against what the project's settings give now
@@ -279,23 +281,25 @@ function Get-MFProjectTemplate
                 {
                     $block = ConvertTo-MFConventionsBlock -Facts (Get-MFProjectFacts -ModulePath $root -Catalog $catalog -ConfigFile $ConfigFile)
                     $isCurrent = ($found.Value -replace "`r`n", "`n").Trim() -ceq $block.Trim()
-                    [PSCustomObject]@{
-                        PSTypeName = 'ModuleForge.ProjectTemplate'
+                    & $newRow @{
                         Path       = 'CONVENTIONS.md'
                         Status     = $(if($isCurrent){ 'Current' }else{ 'Outdated' })
-                        Version    = $null
-                        Platform   = 'Any'
                         Kind       = 'Conventions'
-                        Name       = $null
                         FullPath   = $conventions
-                        Source     = $null
-                        MovedTo    = $null
-                        Removable  = $false
                         Block      = $block
-                        Note       = $null
                     }
                 }else{
                     write-verbose 'CONVENTIONS.md has no ModuleForge block, so it''s all the project''s own'
+                }
+            }
+            if(Test-Path -LiteralPath "$conventions.new" -PathType Leaf)
+            {
+                & $newRow @{
+                    Path       = 'CONVENTIONS.md.new'
+                    Status     = 'Merge'
+                    Kind       = 'Conventions'
+                    FullPath   = "$conventions.new"
+                    Note       = 'Bring across what you need to CONVENTIONS.md, then delete it'
                 }
             }
         })

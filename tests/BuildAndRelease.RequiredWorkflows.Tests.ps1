@@ -8,18 +8,18 @@ BeforeDiscovery{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    #Azure DevOps has no gate in Build and Release, as its branch policy's build validation runs Pester
+    #Azure DevOps' own is checked in AzureDevOps.RequiredPipelines.Tests.ps1
     $workflows = @(
         @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml' }
         @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/buildandrelease.yml' }
     )
 }
 
-Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
+Describe 'Build and Release: the required workflows, in the <Name>' -ForEach $workflows {
     BeforeAll{
         $lines = (Get-Content -Path $Path -Raw) -split '\r?\n'
         #The step's own script, run as it is
-        $step = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('- name: Check Pester Test Workflow status') })
+        $step = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l.Contains('- name: Check the required workflows passed') })
         $first = [array]::FindIndex($lines, $step, [Predicate[string]]{ param($l) $l.Trim() -eq 'run: |' }) + 1
         $next = [array]::FindIndex($lines, $first, [Predicate[string]]{ param($l) $l.TrimStart().StartsWith('- name: ') })
         $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
@@ -41,15 +41,17 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
         git commit -q --allow-empty -m 'fix: on main meanwhile'
         git merge -q --no-ff feature -m 'Merge pull request #1 from feature'
         $mergeCommit = git rev-parse HEAD
+        $workflowFolder = New-Item -ItemType Directory -Path '.github/workflows'
+        foreach($file in 'pesterTest.yml','scriptAnalyzerLintReport.yml','projectRules.yml'){ $null = New-Item -ItemType File -Path (Join-Path $workflowFolder $file) }
         Pop-Location
 
-        #Pester runs by commit, as the GitHub API would list them for ?head_sha=
+        #Runs by commit, as the GitHub API would list them for ?head_sha=, and Pester's unless the key names a workflow file
         $runsBySha = @{}
         #Runs GitHub only lists from a given call on, standing in for a run it's slow to list
         $lateRuns = @{}
         $calls = @{ Count = 0; Sleeps = 0 }
         $invokeGate = {
-            param([hashtable]$Runs, [hashtable]$Late = @{}, [int]$LateFromCall = 0)
+            param([hashtable]$Runs, [hashtable]$Late = @{}, [int]$LateFromCall = 0, [hashtable]$Setting = @{})
             $runsBySha.Clear()
             foreach($key in $Runs.Keys){ $runsBySha[$key] = $Runs[$key] }
             $lateRuns.Clear()
@@ -61,13 +63,15 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
                 $calls.Count++
                 if($Uri.Contains('status=')){ throw 'The gate should pick out finished runs itself, not ask the API to' }
                 $sha = [regex]::Match($Uri, 'head_sha=([0-9a-f]+)').Groups[1].Value
-                $found = @($runsBySha[$sha]) + @(if($LateFromCall -and $calls.Count -ge $LateFromCall){ $lateRuns[$sha] })
+                $workflowFile = [regex]::Match($Uri, 'workflows/([^/]+)/runs').Groups[1].Value
+                $found = @(if($workflowFile -eq 'pesterTest.yml'){ $runsBySha[$sha] }else{ $runsBySha["$workflowFile $sha"] }) + @(if($LateFromCall -and $calls.Count -ge $LateFromCall){ $lateRuns[$sha] })
                 [PSCustomObject]@{ workflow_runs = $found }
             }
             function Start-Sleep { param($Seconds) $calls.Sleeps++ }
             $env:GITHUB_REPOSITORY = 'owner/repo'
             $env:GITHUB_TOKEN = 'not-a-token'
             Push-Location $repo
+            [PSCustomObject]$Setting | Export-Clixml -Path ./moduleForgeConfig.xml
             try{
                 & $gate 6>&1 4>$null
             }finally{
@@ -124,5 +128,47 @@ Describe 'Build and Release Pester gate in the <Name>' -ForEach $workflows {
 
     It 'Should log how many runs it found on each commit, by status' {
         "$(& $invokeGate @{ $prHead = @((& $newRun 'success'), (& $newRun '' '2026-12-02T00:00:00Z' 'queued')) })" | Should -BeLike '*Pester runs on*1 completed, 1 queued*'
+    }
+
+    It 'Should not look at Lint or Project Rules when the settings leave their findings as advice' {
+        $output = "$(& $invokeGate @{ $prHead = & $newRun 'success' } -Setting @{ lintMustPass = $false; projectRulesMustPass = @() })"
+        $output | Should -BeLike '*Required to pass before a release: Pester*'
+        $output | Should -Not -Match 'Lint|Project Rules'
+    }
+
+    It 'Should pass when Pester, Lint and Project Rules all passed, where the settings require them' {
+        $output = "$(& $invokeGate @{
+            $prHead = & $newRun 'success'
+            "scriptAnalyzerLintReport.yml $prHead" = & $newRun 'success'
+            "projectRules.yml $prHead" = & $newRun 'success'
+        } -Setting @{ lintMustPass = $true; projectRulesMustPass = @('SecretsScan') })"
+        foreach($name in 'Pester','Lint','Project Rules'){ $output | Should -BeLike "*$name passed on*" }
+    }
+
+    It 'Should fail when <Workflow> failed, where the settings require it, though Pester passed' -ForEach @(
+        @{ Workflow = 'Lint'; File = 'scriptAnalyzerLintReport.yml'; Setting = @{ lintMustPass = $true } }
+        @{ Workflow = 'Project Rules'; File = 'projectRules.yml'; Setting = @{ projectRulesMustPass = @('SecretsScan') } }
+    ) {
+        { & $invokeGate @{ $prHead = & $newRun 'success'; "$File $prHead" = & $newRun 'failure' } -Setting $Setting } | Should -Throw "*latest $Workflow run*didn't pass*"
+    }
+
+    It 'Should fail when a required workflow never ran on it, naming only that one' {
+        $message = try{ $null = & $invokeGate @{ $prHead = & $newRun 'success' } -Setting @{ lintMustPass = $true } }catch{ $_.Exception.Message }
+        $message | Should -BeLike '*No finished Lint run*'
+        $message | Should -Not -Match 'Pester'
+    }
+
+    It 'Should name every problem in one go' {
+        { & $invokeGate @{ $prHead = & $newRun 'failure' } -Setting @{ lintMustPass = $true } } | Should -Throw '*Pester run*didn''t pass*No finished Lint run*'
+    }
+
+    It 'Should say a required workflow isn''t in the repository, rather than look for its runs' {
+        Rename-Item -LiteralPath (Join-Path $repo '.github/workflows/projectRules.yml') -NewName 'projectRules.off'
+        try{
+            { & $invokeGate @{ $prHead = & $newRun 'success' } -Setting @{ projectRulesMustPass = @('SecretsScan') } } | Should -Throw '*no .github/workflows/projectRules.yml*Add-MFProjectRules*'
+            $calls.Sleeps | Should -Be 0
+        }finally{
+            Rename-Item -LiteralPath (Join-Path $repo '.github/workflows/projectRules.off') -NewName 'projectRules.yml'
+        }
     }
 }

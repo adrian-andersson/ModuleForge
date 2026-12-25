@@ -14,6 +14,9 @@ function Get-MFPreFlightExceptionResult
                 - GetSince, the script block that finds where the work began
                 - Quote, the script block that quotes text for a script
                 - OnOutput, the script block that shows a check's last line
+                - ConfigFile, the config file name
+            The script lists each of ModuleForge's workflows and scripts that changed. Those as a ModuleForge release has them
+            came from an update, so they're left out here, where ModuleForge can tell.
 
         .EXAMPLE
             Get-MFPreFlightExceptionResult -Context $context
@@ -65,14 +68,22 @@ function Get-MFPreFlightExceptionResult
 "@
         if($run.Error){ & $newResult $step 'Failed' "Didn't run: $($run.Error)"; return }
         $found = @($run.Exceptions | Where-Object { $_ })
+        #A changed workflow or script that's as a ModuleForge release has it came from an update, so only the edits are left
+        if($found.Where({ $_.Kind -eq 'Template' }, 'First'))
+        {
+            $asShipped = try{ @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $Context.ConfigFile -ErrorAction Stop -WarningAction SilentlyContinue).Where({ $_.Status -in 'Current','Outdated' }).Path }catch{ Write-Verbose "Unable to compare the templates: $($_.Exception.Message)" }
+            $found = @($found.Where({ $_.Kind -ne 'Template' -or $_.Where -notin $asShipped }))
+        }
         $plural = { param([int]$Number, [string]$One, [string]$Many) if($Number -eq 1){ "1 $One" }else{ "$Number $Many" } }
         $suppressions = @($found.Where({ $_.Kind -eq 'Suppression' })).Count
         $skips = @($found.Where({ $_.Kind -eq 'Skip' })).Count
-        $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip' })).Count
+        $templates = @($found.Where({ $_.Kind -eq 'Template' })).Count
+        $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip', 'Template' })).Count
         $summary = @(
             if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
             if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
             if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
+            if($templates){ & $plural $templates 'ModuleForge workflow or script edited' 'ModuleForge workflows or scripts edited' }
         ) -join ', '
         #Each is a decision for a person to check, not a fault, so Findings, never Failed
         if($summary)

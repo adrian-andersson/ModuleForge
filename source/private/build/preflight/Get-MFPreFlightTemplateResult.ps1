@@ -4,7 +4,8 @@ function Get-MFPreFlightTemplateResult
     <#
         .SYNOPSIS
             Preflight's Templates check: whether the project's workflows and scripts match ModuleForge's templates, and
-            each script a workflow calls is there.
+            each script a workflow calls is there. Then, in its summary, how many settings are still what they meant before
+            ModuleForge had them, and check less than a new project's, as an upgrade changes the templates and not those.
 
         .DESCRIPTION
             One of Invoke-MFPreFlight's checks, run in its own function so each can be read and tested alone. Returns the
@@ -39,10 +40,14 @@ function Get-MFPreFlightTemplateResult
         Write-Verbose "Checking the templates in $root"
         #A failure here, such as a config the Project facts can't be read from, is this check's result, not the run's
         try{
-            $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop)
+            $templates = @(Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -ErrorAction Stop -WarningAction SilentlyContinue)
             $resourceFolder = Join-Path -Path $(if($mockPsScriptRoot){ $mockPsScriptRoot }else{ $PSScriptRoot }) -ChildPath 'resource'
             $catalog = @(Get-MFTemplateCatalog -ResourceFolder $resourceFolder -ErrorAction Stop)
             $absent = @(Get-MFWorkflowScript -ModulePath $root -Catalog $catalog -ErrorAction Stop).Where({ !$_.Exists })
+            #Only the ones nobody has set, as one that's set may be a choice. Get-MFProject lists both
+            $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog -ConfigFile $ConfigFile -ErrorAction Stop
+            $defaultBranch = "$(Get-MFDefaultBranch -ModulePath $root -ErrorAction Stop)"
+            $differences = @(Compare-MFProjectDefault -Facts $facts -ConfigPath (Join-Path -Path $root -ChildPath $ConfigFile) -DefaultBranch $defaultBranch -ErrorAction Stop).Where({ !$_.Chosen })
         }catch{
             & $newResult $step 'Failed' "Couldn't check the templates: $($_.Exception.Message)"
             return
@@ -76,7 +81,8 @@ function Get-MFPreFlightTemplateResult
         #A leftover changes nothing CI does, but it's clutter, and a .example can be mistaken for the real workflow
         $leftoverText = if($leftover){ ", $leftover left from an earlier ModuleForge" }
         $mergeText = if($merge){ ", $merge .new to bring across and delete" }
-        if($outdated -or $missing -or $moved)
+        $settingsText = if($differences){ ". $($differences.Count) setting$(if($differences.Count -ne 1){ 's' }) not set here check$(if($differences.Count -eq 1){ 's' }) less than in a new project: $($differences.Setting -join ', '). (Get-MFProject).DefaultDifferences has what each would change to" }
+        $result = if($outdated -or $missing -or $moved)
         {
             & $newResult $step 'Warning' "$outdated outdated, $missing missing$neededText$movedText, $customised changed by you$leftoverText$mergeText. Update-MFProjectTemplate updates them$(if($lost){ ". $lostText" })" $attention -Suggestion 'Update-MFProjectTemplate'
         }elseif($lost){
@@ -89,5 +95,7 @@ function Get-MFPreFlightTemplateResult
         }else{
             & $newResult $step 'Passed' "$current current, $customised changed by you" $attention
         }
+        $result.Summary += $settingsText
+        $result
     }
 }

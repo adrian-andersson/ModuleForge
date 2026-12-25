@@ -324,8 +324,53 @@ Describe 'Get-Thing' {
             $root = New-ExceptionRepo -Files @{ '.github/workflows/scriptAnalyzerLintReport.yml' = $lint }
             Set-RepoFile $root '.github/workflows/scriptAnalyzerLintReport.yml' $lint.Replace("'Warning','Information'", "'Warning'").Replace("            )", "                'PSUseSingularNouns'`n            )")
             $exceptions = @((Get-Exception $root).Exceptions)
-            $exceptions.Kind | Select-Object -Unique | Should -Be 'Lint'
-            $exceptions.Name | Should -Be @('PSUseSingularNouns', 'Information')
+            #The workflow is one of ModuleForge's, so its edit is listed too
+            $exceptions.Kind | Should -Be @('Lint', 'Lint', 'Template')
+            $exceptions.Where({ $_.Kind -eq 'Lint' }).Name | Should -Be @('PSUseSingularNouns', 'Information')
+        }
+    }
+
+    Context 'ModuleForge''s workflows and scripts' {
+
+        It 'knows every workflow and script ModuleForge gives a project, and no other' {
+            foreach($name in 'ConvertTo-MFTemplateProjectPath.ps1', 'Get-MFTemplateCatalog.ps1'){ . (Join-Path $projectRoot "source/private/templates/$name") }
+            $expected = @(Get-MFTemplateCatalog -ResourceFolder (Join-Path $projectRoot 'source/resource')).Where({ $_.Kind -in 'Workflow', 'Script' })
+            $ast = [Management.Automation.Language.Parser]::ParseFile($scriptPath, [ref]$null, [ref]$null)
+            foreach($list in @{ Variable = '$workflowNames'; Kind = 'Workflow' }, @{ Variable = '$scriptNames'; Kind = 'Script' })
+            {
+                $assignment = $ast.Find({ $args[0] -is [Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left.Extent.Text -eq $list.Variable }, $true)
+                $names = & ([scriptblock]::Create($assignment.Right.Extent.Text))
+                $wanted = @($expected.Where({ $_.Kind -eq $list.Kind }) | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($_.ProjectPath).ToLowerInvariant() } | Sort-Object -Unique)
+                @($names | ForEach-Object { $_.ToLowerInvariant() } | Sort-Object) | Should -Be $wanted -Because "$($list.Variable) should match the templates"
+            }
+        }
+
+        It 'lists one changed, with its lines, and one removed, but not the project''s own or one added' {
+            $root = New-ExceptionRepo -Files @{
+                '.github/workflows/pesterTest.yml' = "one`ntwo`nthree`n"; '.azuredevops/pipelines/buildAndRelease.yml' = "one`n"; '.github/workflows/mine.yml' = "one`n"
+                'scripts/Invoke-MFPester.ps1' = "'one'`n"; 'scripts/Update-Mine.ps1' = "'one'`n"
+            }
+            Set-RepoFile $root '.github/workflows/pesterTest.yml' "one`ntwo changed`nthree`nfour`n"
+            Set-RepoFile $root '.github/workflows/mine.yml' "two`n"
+            Set-RepoFile $root '.github/workflows/projectRules.yml' "new`n"
+            Set-RepoFile $root 'scripts/Update-Mine.ps1' "'two'`n"
+            Remove-Item -LiteralPath (Join-Path $root 'scripts/Invoke-MFPester.ps1')
+            Set-RepoFile $root '.azuredevops/pipelines/buildAndRelease.yml' "one`ntwo`n"
+            $found = @((Get-Exception $root).Exceptions)
+            $found.Kind | Select-Object -Unique | Should -Be 'Template'
+            @($found | ForEach-Object { "$($_.Path): $($_.Detail)" } | Sort-Object) | Should -Be @(
+                '.azuredevops/pipelines/buildAndRelease.yml: Changed, 1 line added and 0 removed'
+                '.github/workflows/pesterTest.yml: Changed, 2 lines added and 1 removed'
+                'scripts/Invoke-MFPester.ps1: Removed'
+            )
+            (Get-Exception $root).Report | Should -Match '3 ModuleForge workflows or scripts changed(?s:.)*#### ModuleForge''s workflows and scripts\n\nExpected when `Update-MFProjectTemplate` updated them'
+        }
+
+        It 'leaves alone a script that moved, as an update moves them into subfolders' {
+            $root = New-ExceptionRepo -Files @{ 'scripts/Get-MFCommitSummary.ps1' = "'one'`n'two'`n" }
+            Remove-Item -LiteralPath (Join-Path $root 'scripts/Get-MFCommitSummary.ps1')
+            Set-RepoFile $root 'scripts/pull-request/Get-MFCommitSummary.ps1' "'one'`n'two'`n"
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
         }
     }
 

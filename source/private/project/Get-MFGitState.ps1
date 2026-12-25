@@ -76,12 +76,7 @@ function Get-MFGitState
             }
         }
 
-        $default = "$(git -C $ModulePath symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/', ''
-        if(!$default)
-        {
-            #The commit git prints is dropped, so only whether the branch exists decides
-            $default = @('main', 'master').Where({ $null = git -C $ModulePath rev-parse --verify --quiet "refs/heads/$_" 2>$null; !$LASTEXITCODE }, 'First')[0]
-        }
+        $default = Get-MFDefaultBranch -ModulePath $ModulePath
         $state.DefaultBranch = $default
         $state.OnDefaultBranch = [bool]($state.Branch -and $state.Branch -eq $default)
         Write-Verbose "On $($state.Branch), default $default, $($state.Staged) staged, $($state.Unstaged) unstaged, $($state.Untracked) untracked"

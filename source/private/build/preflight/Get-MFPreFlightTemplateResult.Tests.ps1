@@ -10,7 +10,13 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
     #The commands it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFProjectTemplate.ps1'
+        'Read-MFProjectConfig.ps1'
+        'Get-MFDefaultBranch.ps1'
+        'Get-MFProjectFacts.ps1'
+        'New-MFProject.ps1'
+        'Compare-MFProjectDefault.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFWorkflowFile.ps1'
@@ -35,6 +41,17 @@ Describe 'Get-MFPreFlightTemplateResult' {
     BeforeAll{
         Mock Get-MFTemplateCatalog { [PSCustomObject]@{ ProjectPath = 'scripts/A.ps1' } }
         Mock Get-MFWorkflowScript { [PSCustomObject]@{ Path = 'scripts/A.ps1'; UsedBy = 'a.yml'; Exists = $true } }
+        Mock Get-MFProjectFacts { [PSCustomObject]@{ ModuleName = 'Thing' } }
+        Mock Get-MFDefaultBranch { 'main' }
+        Mock Compare-MFProjectDefault {}
+    }
+
+    It 'Should name the settings nobody has set that check less than in a new project, leaving the status and the ones that are set alone' {
+        Mock Get-MFProjectTemplate { [PSCustomObject]@{ Path = 'a.yml'; Status = 'Current' } }
+        Mock Compare-MFProjectDefault { [PSCustomObject]@{ Setting = 'CoverageMustPass'; Chosen = $false }; [PSCustomObject]@{ Setting = 'FileCoverageMustPass'; Chosen = $false }; [PSCustomObject]@{ Setting = 'CoverageTarget'; Chosen = $true } }
+        $result = Get-MFPreFlightTemplateResult -Context $context
+        $result.Status | Should -Be 'Passed'
+        $result.Summary | Should -Be '1 current, 0 changed by you. 2 settings not set here check less than in a new project: CoverageMustPass, FileCoverageMustPass. (Get-MFProject).DefaultDifferences has what each would change to'
     }
 
     It 'Should warn about a script a workflow calls that isn''t there, naming both' {

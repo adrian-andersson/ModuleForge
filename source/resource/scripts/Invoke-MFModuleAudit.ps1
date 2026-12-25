@@ -1,7 +1,8 @@
 <#
     .SYNOPSIS
         Checks a ModuleForge project across its files: what the build leaves out, what has no test, private functions
-        nothing calls, commands it calls that nothing provides, and tests many times longer than their code.
+        nothing calls, commands it calls that nothing provides, tests many times longer than their code, and code
+        repeated across functions.
 
     .DESCRIPTION
         Checks a PSScriptAnalyzer rule can't make, as a rule sees one script block at a time. Each check reports what it
@@ -34,6 +35,15 @@
                       Only a hint, as a long test can be right, such as one with many cases, so it reports Hints, never
                       Findings. A test far longer than its function often re-states the code, or tests mocks or
                       PowerShell itself. Code lines leave out blank lines and comments, help included
+          Similar     code repeated across functions: runs of 40 or more tokens that are the same once variable names,
+                      strings and numbers are left out of it, so a copy with its names changed is found. Each finding is
+                      one repeated block, naming every function that has it, longest first, those in files the branch
+                      has changed before the rest. Where copies differ in a string or a number, it says so, as that's
+                      where one was fixed and another missed. Only a hint, so it reports Hints, never Findings, with
+                      what to do in Note. A function alike on purpose says so with a suppression for MFAuditSimilar that
+                      names the other function, and a Justification. One in either function is enough, and a function can
+                      have several. Those blocks are in Justified, with the reason, and a suppression for a function
+                      that's no longer alike, or no longer there, is listed again as out of date
 
         Reads only, and needs nothing but PowerShell, so CI can run it without ModuleForge.
 
@@ -53,9 +63,16 @@
         Put above a function's param block, in a file with no test of its own name, this tells the Untested check which
         test file tests it. The check then leaves the file out, while Remove-Thing.Tests.ps1 is there and names it.
 
+    .EXAMPLE
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditSimilar', 'Read-OtherThing', Justification = 'Why the two are alike on purpose')]
+
+        Put above a function's param block, this tells the Similar check that its code is like Read-OtherThing's on
+        purpose, and why. The check then lists the block they share as justified.
+
     .OUTPUTS
-        [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize)
-        and Findings, each with its Path from the project root, Name and Reason
+        [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize
+        and Similar), Findings, each with its Path from the project root, Name and Reason, Note, with what to do about
+        them, and Justified, each block of repeated code that's alike on purpose, with its Path, Name and Reason
 
     .NOTES
         Author: Adrian Andersson
@@ -68,8 +85,8 @@ PARAM(
     [string]$ProjectPath,
     #The checks to run. Every one by default
     [Parameter()]
-    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')]
-    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')
+    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')]
+    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')
 )
 
 if(!$ProjectPath)
@@ -156,6 +173,17 @@ $findTests = {
     }
     $cache.Tests
 }
+#Each SuppressMessageAttribute for one of this script's checks, with its target, the second argument, and Justification
+$suppressionsOf = {
+    param($Ast, [string]$Rule)
+    foreach($attribute in $Ast.FindAll({ $args[0] -is [Management.Automation.Language.AttributeAst] -and $args[0].TypeName.Name -match '^(System\.)?(Diagnostics\.CodeAnalysis\.)?SuppressMessage(Attribute)?$' }, $true))
+    {
+        $values = @($attribute.PositionalArguments | ForEach-Object { if($_ -is [Management.Automation.Language.StringConstantExpressionAst]){ $_.Value }else{ '' } })
+        if(!$values -or $values[0] -ne $Rule){ continue }
+        $justification = $attribute.NamedArguments.Where({ $_.ArgumentName -eq 'Justification' -and $_.Argument -is [Management.Automation.Language.StringConstantExpressionAst] }, 'First')[0].Argument.Value
+        [PSCustomObject]@{ Target = "$($values[1])"; Justification = "$justification".Trim(); Line = $attribute.Extent.StartLineNumber }
+    }
+}
 #A file with no test of its own name can say which test file tests it, such as a function only ever tested with its
 #pair: a SuppressMessageAttribute for MFAuditUntested whose Justification names that test file. The claim is checked, so
 #it can't outlive the test: the file named must be in source or tests, and must name what it's said to test
@@ -163,16 +191,9 @@ $testedElsewhere = {
     param([IO.FileInfo]$File, $Tests)
     $tokens = $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseFile($File.FullName, [ref]$tokens, [ref]$errors)
-    $attribute = $ast.FindAll({
-        $args[0] -is [Management.Automation.Language.AttributeAst] -and
-        $args[0].TypeName.Name -match '^(System\.)?(Diagnostics\.CodeAnalysis\.)?SuppressMessage(Attribute)?$' -and
-        $args[0].PositionalArguments.Count -gt 0 -and
-        $args[0].PositionalArguments[0] -is [Management.Automation.Language.StringConstantExpressionAst] -and
-        $args[0].PositionalArguments[0].Value -eq 'MFAuditUntested'
-    }, $true) | Select-Object -First 1
-    if(!$attribute){ return [PSCustomObject]@{ Claimed = $false; Problem = $null } }
-    $justification = @($attribute.NamedArguments.Where({ $_.ArgumentName -eq 'Justification' -and $_.Argument -is [Management.Automation.Language.StringConstantExpressionAst] }))[0].Argument.Value
-    $named = [regex]::Match("$justification", '[\w.-]+\.Tests\.ps1', 'IgnoreCase')
+    $claim = & $suppressionsOf $ast 'MFAuditUntested' | Select-Object -First 1
+    if(!$claim){ return [PSCustomObject]@{ Claimed = $false; Problem = $null } }
+    $named = [regex]::Match($claim.Justification, '[\w.-]+\.Tests\.ps1', 'IgnoreCase')
     $testPath = $null
     $problem = if(!$named.Success){ 'Its MFAuditUntested suppression must name the .Tests.ps1 file that tests it, in its Justification' }
                elseif(!$Tests.TryGetValue(($named.Value -ireplace '\.tests\.ps1$'), [ref]$testPath)){ "Its MFAuditUntested suppression names $($named.Value), which isn't in source or tests" }
@@ -222,8 +243,156 @@ $isGuarded = {
 $testSizeRatio = 5
 $testSizeLines = 50
 
+#The shortest run of the same code worth naming. Shorter ones are mostly the shapes any two functions share
+$similarTokens = 40
+$similarNote = 'For each, in this order. 1. Move the repeated code into one private function, and have each function call it with its own parameters. 2. If the functions do nearly the same job, see whether one of them, with an extra parameter and a small change, would do for all. 3. If neither suits, say why they''re alike on purpose, above the param block of one of them, naming the other: [Diagnostics.CodeAnalysis.SuppressMessageAttribute(''MFAuditSimilar'', ''<the other function>'', Justification = ''<why>'')]'
+#Each function's code after its param block as a list of tokens, with names and values reduced to a letter each
+$readTokens = {
+    foreach($item in $built)
+    {
+        $tokens = $errors = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile($item.File.FullName, [ref]$tokens, [ref]$errors)
+        foreach($function in $ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Parent -isnot [Management.Automation.Language.FunctionMemberAst] }, $false))
+        {
+            $from = if($function.Body.ParamBlock){ $function.Body.ParamBlock.Extent.EndOffset }else{ $function.Body.Extent.StartOffset }
+            $kept = [Collections.Generic.List[object]]::new()
+            $shape = [Collections.Generic.List[string]]::new()
+            foreach($token in $tokens)
+            {
+                if($token.Extent.StartOffset -lt $from -or $token.Extent.EndOffset -gt $function.Body.Extent.EndOffset){ continue }
+                $reduced = switch -Regex ("$($token.Kind)")
+                {
+                    '^(Comment|NewLine|LineContinuation|EndOfInput)$' { $null; break }
+                    '^(Variable|SplattedVariable)$' { 'V'; break }
+                    '^(StringLiteral|StringExpandable|HereStringLiteral|HereStringExpandable)$' { 'S'; break }
+                    '^Number$' { 'N'; break }
+                    default { $token.Text.ToLowerInvariant() }
+                }
+                if($null -ne $reduced){ $shape.Add($reduced); $kept.Add($token) }
+            }
+            if($shape.Count -lt $similarTokens){ continue }
+            [PSCustomObject]@{ Name = $function.Name; Path = & $relative $item.File.FullName; Shape = $shape; Tokens = $kept; Suppressions = @(& $suppressionsOf $function 'MFAuditSimilar') }
+        }
+    }
+}
+#Every run of the same code in two functions: which functions, where it starts in each, and how long it is
+$findRuns = {
+    param($Functions)
+    $windows = [Collections.Generic.Dictionary[string, Collections.Generic.List[int[]]]]::new()
+    for($f = 0; $f -lt $Functions.Count; $f++)
+    {
+        $shape = $Functions[$f].Shape
+        for($i = 0; $i -le $shape.Count - $similarTokens; $i++)
+        {
+            $key = [string]::Join(' ', $shape.GetRange($i, $similarTokens))
+            $places = $null
+            if(!$windows.TryGetValue($key, [ref]$places)){ $places = [Collections.Generic.List[int[]]]::new(); $windows[$key] = $places }
+            $places.Add(@($f, $i))
+        }
+    }
+    #Matching windows for each pair of functions, by how far apart they are, so windows that follow on are one run
+    $pairs = @{}
+    foreach($window in $windows.GetEnumerator())
+    {
+        $places = $window.Value
+        if($places.Count -lt 2){ continue }
+        #A list of values, such as a table of strings, repeats the same few tokens, and isn't code to share
+        if([Collections.Generic.HashSet[string]]::new([string[]]$window.Key.Split(' ')).Count -lt 10){ continue }
+        for($a = 0; $a -lt $places.Count; $a++)
+        {
+            #In a block many functions share, each is compared with the next few, which still joins them all
+            for($b = $a + 1; $b -lt [Math]::Min($places.Count, $a + 13); $b++)
+            {
+                if($places[$a][0] -eq $places[$b][0]){ continue }
+                $key = "$($places[$a][0])|$($places[$b][0])|$($places[$a][1] - $places[$b][1])"
+                if(!$pairs.ContainsKey($key)){ $pairs[$key] = [Collections.Generic.List[int]]::new() }
+                $pairs[$key].Add($places[$a][1])
+            }
+        }
+    }
+    foreach($key in $pairs.Keys)
+    {
+        $first, $second, $offset = [int[]]($key -split '\|')
+        $starts = $pairs[$key]
+        $starts.Sort()
+        $start = $previous = $starts[0]
+        foreach($next in @($starts | Select-Object -Skip 1) + @([int]::MaxValue))
+        {
+            if($next -ne $previous + 1)
+            {
+                [PSCustomObject]@{ First = $first; Second = $second; Start = $start; SecondStart = $start - $offset; Length = $previous - $start + $similarTokens }
+                $start = $next
+            }
+            $previous = $next
+        }
+    }
+}
+#The runs that are one repeated block: they share a function, and at least half of the shorter one's code there
+$joinRuns = {
+    param($Runs)
+    $group = @{}
+    $rootOf = { param([int]$Index) while($group[$Index] -ne $Index){ $Index = $group[$Index] }; $Index }
+    $byFunction = @{}
+    for($i = 0; $i -lt $Runs.Count; $i++)
+    {
+        $group[$i] = $i
+        $run = $Runs[$i]
+        foreach($place in @($run.First, $run.Start), @($run.Second, $run.SecondStart))
+        {
+            $entry = @($i, $place[1], ($place[1] + $run.Length))
+            if(!$byFunction.ContainsKey($place[0])){ $byFunction[$place[0]] = [Collections.Generic.List[object]]::new() }
+            foreach($other in $byFunction[$place[0]])
+            {
+                $shared = [Math]::Min($entry[2], $other[2]) - [Math]::Max($entry[1], $other[1])
+                if($shared * 2 -ge [Math]::Min($entry[2] - $entry[1], $other[2] - $other[1])){ $group[(& $rootOf $i)] = & $rootOf $other[0] }
+            }
+            $byFunction[$place[0]].Add($entry)
+        }
+    }
+    $blocks = @{}
+    for($i = 0; $i -lt $Runs.Count; $i++)
+    {
+        $root = & $rootOf $i
+        if(!$blocks.ContainsKey($root)){ $blocks[$root] = [Collections.Generic.List[object]]::new() }
+        $blocks[$root].Add($Runs[$i])
+    }
+    #Functions that share several blocks are one finding, with every run, rather than one for each block
+    $blocks.Values | Group-Object -Property { @($_ | ForEach-Object { $_.First; $_.Second } | Sort-Object -Unique) -join '|' } | ForEach-Object {
+        [PSCustomObject]@{ Blocks = $_.Count; Runs = @($_.Group | ForEach-Object { $_ } | Sort-Object -Property Length -Descending) }
+    }
+}
+#The strings and numbers that differ between the two copies of a run, where a fix may have been made to only one
+$findDifferences = {
+    param($Run, $Functions)
+    $short = { param([string]$Text) $Text = ($Text -replace '\s+', ' ').Trim(); if($Text.Length -gt 40){ $Text.Substring(0, 37) + '...' }else{ $Text } }
+    for($i = 0; $i -lt $Run.Length; $i++)
+    {
+        if($Functions[$Run.First].Shape[$Run.Start + $i] -notin 'S', 'N'){ continue }
+        $one = $Functions[$Run.First].Tokens[$Run.Start + $i]
+        $two = $Functions[$Run.Second].Tokens[$Run.SecondStart + $i]
+        if($one.Text.Trim('"''') -cne $two.Text.Trim('"''')){ "$(& $short $one.Text) at line $($one.Extent.StartLineNumber) and $(& $short $two.Text) at line $($two.Extent.StartLineNumber)" }
+    }
+}
+#The files changed since the branch left the default branch, or not committed, so what a branch adds is read first. None
+#without git, or on the default branch with nothing uncommitted
+$findChanged = {
+    $exitCode = $global:LASTEXITCODE
+    try{
+        $default = "$(git -C $ProjectPath symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
+        if(!$default){ $default = @('main', 'master').Where({ git -C $ProjectPath rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
+        $base = if($default){ "$(git -C $ProjectPath merge-base HEAD $default 2>$null)".Trim() }
+        if($base){ git -C $ProjectPath diff --name-only --relative $base 2>$null; git -C $ProjectPath ls-files --others --exclude-standard 2>$null }
+    }catch{
+        Write-Verbose "Unable to tell what the branch changed: $($_.Exception.Message)"
+    }finally{
+        #git fails outside a repository, and a CI step that ends with its exit code would fail with it
+        $global:LASTEXITCODE = $exitCode
+    }
+}
+
 $checks = foreach($name in $Check)
 {
+    $justified = [Collections.Generic.List[psobject]]::new()
     $findings = switch($name)
     {
         'LeftOut' { $leftOut.ToArray() }
@@ -253,6 +422,63 @@ $checks = foreach($name in $Check)
                 $ratio = [Math]::Round($testLines / $sourceLines, 1)
                 if($ratio -lt $testSizeRatio){ continue }
                 & $newFinding (& $relative $testPath) $item.File.BaseName "$testLines code lines, $ratio times the $sourceLines in $(& $relative $item.File.FullName). Only a hint, as a long test can be right, such as one with many cases. Check it tests what a caller relies on, rather than re-stating the code, or testing mocks or PowerShell itself"
+            }
+        }
+        'Similar' {
+            $functions = @(& $readTokens)
+            $changed = @(& $findChanged)
+            #Which functions a block joins, to tell a suppression that still holds from one that doesn't
+            $alike = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            $listed = foreach($block in & $joinRuns @(& $findRuns $functions))
+            {
+                $members = @($block.Runs | ForEach-Object { $_.First; $_.Second } | Select-Object -Unique)
+                foreach($one in $members){ foreach($two in $members){ $null = $alike.Add("$($functions[$one].Name)|$($functions[$two].Name)") } }
+                #Joined by their suppressions, with a reason given. When that reaches every function, the whole block is on purpose
+                $names = @($members | ForEach-Object { $functions[$_].Name })
+                $reasons = [Collections.Generic.List[string]]::new()
+                $side = @{}
+                foreach($member in $names){ $side[$member] = $member }
+                foreach($member in $members)
+                {
+                    foreach($claim in $functions[$member].Suppressions.Where({ $_.Justification -and $_.Target -in $names }))
+                    {
+                        $reasons.Add("$($functions[$member].Name) is like $($claim.Target): $($claim.Justification)")
+                        $from, $to = $side[$functions[$member].Name], $side[$claim.Target]
+                        foreach($member2 in $names){ if($side[$member2] -eq $from){ $side[$member2] = $to } }
+                    }
+                }
+                $longest = $block.Runs[0]
+                $lines = $functions[$longest.First].Tokens[$longest.Start + $longest.Length - 1].Extent.EndLineNumber - $functions[$longest.First].Tokens[$longest.Start].Extent.StartLineNumber + 1
+                $size = "$lines line$(if($lines -ne 1){ 's' })$(if($block.Blocks -gt 1){ ", and $($block.Blocks - 1) shorter block$(if($block.Blocks -gt 2){ 's' })," })"
+                #Each function once, at its longest copy
+                $places = [ordered]@{}
+                foreach($run in $block.Runs){ foreach($place in @($run.First, $run.Start), @($run.Second, $run.SecondStart)){ $function = $functions[$place[0]]; if(!$places.Contains($function.Name)){ $places[$function.Name] = "$($function.Path):$($function.Tokens[$place[1]].Extent.StartLineNumber)" } } }
+                $path = @($places.Values)[0]
+                $where = (@($places.Keys) | ForEach-Object { "$_ ($($places[$_]))" }) -join ', '
+                $title = @($places.Keys) -join ', '
+                if(@($side.Values | Select-Object -Unique).Count -eq 1)
+                {
+                    $justified.Add((& $newFinding $path $title "$($reasons -join '. '). $size in $where"))
+                    continue
+                }
+                $differences = @(& $findDifferences $longest $functions)
+                $isNew = @($members | Where-Object { $functions[$_].Path -in $changed }).Count -gt 0
+                $reason = "$(if($isNew){ 'Changed on this branch. ' })The same code, but for names and values: $size in $where"
+                if($differences){ $reason += ". Their values differ: $(($differences | Select-Object -First 3) -join '; ')$(if($differences.Count -gt 3){ "; and $($differences.Count - 3) more" })" }
+                if($reasons){ $reason += ". Justified in part: $($reasons -join '. ')" }
+                [PSCustomObject]@{ New = $isNew; Length = $longest.Length; Finding = & $newFinding $path $title $reason }
+            }
+            $listed | Sort-Object -Property @{ Expression = 'New'; Descending = $true }, @{ Expression = 'Length'; Descending = $true } | ForEach-Object { $_.Finding }
+            foreach($function in $functions)
+            {
+                foreach($claim in $function.Suppressions)
+                {
+                    $problem = if(!$claim.Target){ 'names no function. Give the one it''s like as the second argument' }
+                               elseif($claim.Target -notin $functions.Name){ "names $($claim.Target), which isn't in the module, or is now too short to compare. Remove it" }
+                               elseif(!$alike.Contains("$($function.Name)|$($claim.Target)")){ "names $($claim.Target), which it no longer shares code with. Remove it" }
+                               elseif(!$claim.Justification){ "names $($claim.Target), but gives no Justification" }
+                    if($problem){ & $newFinding "$($function.Path):$($claim.Line)" $function.Name "Its MFAuditSimilar suppression $problem" }
+                }
             }
         }
         'Uncalled' {
@@ -402,8 +628,10 @@ $checks = foreach($name in $Check)
     Write-Verbose "${name}: $($findings.Count) findings"
     [PSCustomObject][ordered]@{
         Name     = $name
-        Status   = $(if(!$findings.Count){ 'Clean' }elseif($name -eq 'TestSize'){ 'Hints' }else{ 'Findings' })
+        Status   = $(if(!$findings.Count){ 'Clean' }elseif($name -in 'TestSize', 'Similar'){ 'Hints' }else{ 'Findings' })
         Findings = $findings
+        Note     = $(if($name -eq 'Similar' -and $findings.Count){ $similarNote })
+        Justified = $justified.ToArray()
     }
 }
 

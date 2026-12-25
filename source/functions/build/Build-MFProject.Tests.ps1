@@ -24,6 +24,7 @@ BeforeAll{
         'ConvertTo-MFCommentText.ps1'
         'Format-MFManifestBlock.ps1'
         'Initialize-MFBuildFolder.ps1'
+        'Publish-MFStagedBuild.ps1'
         'Get-MFBuildProvenance.ps1'
         'Write-MFBuildModuleContent.ps1'
         'Copy-MFBuildContent.ps1'
@@ -33,6 +34,7 @@ BeforeAll{
         'Get-MFFolderItemDetails.ps1'
         'Get-MFMissingBuildFunction.ps1'
         'Get-MFLicenseUri.ps1'
+        'Get-MFDefaultBranch.ps1'
         'New-MFProject.ps1'
         'Register-MFLocalPsResourceRepository.ps1'
         'Remove-MFLocalPsResourceRepository.ps1'
@@ -414,6 +416,41 @@ describe 'Build-MFProject' {
     }
     it 'Should rebuild the project as a single file ' {
         (get-childItem -path 'build' -recurse -filter '*.Validators.ps1').count |Should -Be 0
+    }
+}
+
+describe 'Build-MFProject with stageBuilds, and with -OutputFolder' {
+    beforeAll {
+        Set-Location $testPath
+        $cfgPath = join-path $testPath 'moduleForgeConfig.xml'
+        $cfg = Import-Clixml $cfgPath
+        $cfg | Add-Member -NotePropertyName 'stageBuilds' -NotePropertyValue $true -Force
+        $cfg | Export-Clixml $cfgPath
+        $builtVersion = { (Import-PowerShellDataFile -LiteralPath (join-path $testPath 'build' 'TestModule' 'TestModule.psd1')).PrivateData.PSData.Prerelease }
+    }
+    afterAll {
+        $cfg.stageBuilds = $false
+        $cfg | Export-Clixml $cfgPath
+    }
+
+    it 'Should replace the last build, and leave no staging folder' {
+        Build-MFProject -version '1.0.0-PREv020'
+        & $builtVersion | Should -Be 'PREv020'
+        Test-Path -LiteralPath (join-path $testPath 'build' '.staging') | Should -BeFalse
+    }
+
+    it 'Should leave the last build in place when a build fails' {
+        Mock Get-MFMissingBuildFunction { [PSCustomObject]@{ Function = 'Get-Gone'; File = 'Get-Gone.ps1'; Problem = 'not there' } }
+        { Build-MFProject -version '1.0.0-PREv021' } | Should -Throw '*missing functions from the source*'
+        & $builtVersion | Should -Be 'PREv020'
+        Test-Path -LiteralPath (join-path $testPath 'build' '.staging') | Should -BeFalse
+    }
+
+    it 'Should build in -OutputFolder, leaving the project''s build folder alone' {
+        $output = join-path $TestDrive 'buildOutput'
+        Build-MFProject -version '1.0.0-PREv022' -OutputFolder $output
+        (Import-PowerShellDataFile -LiteralPath (join-path $output 'TestModule' 'TestModule.psd1')).PrivateData.PSData.Prerelease | Should -Be 'PREv022'
+        & $builtVersion | Should -Be 'PREv020'
     }
 }
 

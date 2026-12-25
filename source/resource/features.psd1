@@ -10,11 +10,14 @@
     'CommitMessage.Check'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Message' }
     'CommitMessage.Range'              = @{ Command = 'Test-MFCommitMessage'; Parameter = 'Range' }
     'Conventions'                      = @{ Command = 'Add-MFConventions' }
+    'Conventions.WriteNew'             = @{ Command = 'Add-MFConventions'; Parameter = 'WriteNew' }
     'Dependencies.Install'             = @{ Command = 'Install-MFProjectDependency' }
     'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
+    'Function.Similar'                 = @{ Command = 'Find-MFSimilarFunction' }
     'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
     'PreFlight.FailOnError'            = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'FailOnError' }
+    'PreFlight.LastPass'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Since' }
     'PreFlight.RemoveSnapshots'        = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'RemoveSnapshots' }
     'PreFlight.Snapshot'               = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Snapshot' }
     'Project.AgentFiles'               = @{ Command = 'Get-MFProject'; Output = 'AgentFiles' }
@@ -24,6 +27,7 @@
     'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
     'PreFlight.Exceptions'             = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Exceptions' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
+    'Project.DefaultDifferences'       = @{ Command = 'Get-MFProject'; Output = 'DefaultDifferences' }
     'Project.Dependencies'             = @{ Command = 'Get-MFProject'; Output = 'Dependencies' }
     'Project.GitState'                 = @{ Command = 'Get-MFProject'; Output = 'Git' }
     'Project.IgnoredOutputs'           = @{ Command = 'Get-MFProject'; Output = 'IgnoredOutputs' }
@@ -51,6 +55,7 @@
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Settings.AutoSignReleases'        = @{ Command = 'Update-MFProject'; Parameter = 'AutoSignReleases' }
+    'Settings.StageBuilds'             = @{ Command = 'Update-MFProject'; Parameter = 'StageBuilds' }
     'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
     'Settings.CoverageTargets'         = @{ Command = 'Update-MFProject'; Parameter = 'FileCoverageTarget' }
     'Templates.AsJson'                 = @{ Command = 'Get-MFProjectTemplate'; Parameter = 'AsJson' }

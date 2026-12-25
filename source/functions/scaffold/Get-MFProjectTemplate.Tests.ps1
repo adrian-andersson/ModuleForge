@@ -13,6 +13,7 @@ BeforeAll{
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
+        'Get-MFIgnoredOutput.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFProjectPlatform.ps1'
         'Get-MFChangeLogPrefix.ps1'
@@ -259,6 +260,29 @@ Describe 'Get-MFProjectTemplate leftover .example files' {
             Remove-Item -LiteralPath $written
         }
         & $statusOf @(Get-MFProjectTemplate -ModulePath $project) '.github/workflows/pesterTest.yml.new' | Should -BeNullOrEmpty
+    }
+
+    It 'Should report the CONVENTIONS.md.new Add-MFConventions -WriteNew wrote' {
+        $written = Join-Path $project 'CONVENTIONS.md.new'
+        try{
+            Set-Content -LiteralPath $written -Value '# Conventions'
+            (& $statusOf @(Get-MFProjectTemplate -ModulePath $project) 'CONVENTIONS.md.new').Status | Should -Be 'Merge'
+        }finally{
+            Remove-Item -LiteralPath $written
+        }
+    }
+
+    It 'Should warn when git doesn''t ignore build/, and not when it does, or when the project isn''t a repository' {
+        Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $false; Coverage = $true } }
+        $null = Get-MFProjectTemplate -ModulePath $project -WarningVariable warned -WarningAction SilentlyContinue
+        $warned.Count | Should -Be 1
+        "$warned" | Should -Match 'Add a line to \.gitignore: /build/'
+        Mock Get-MFIgnoredOutput { [PSCustomObject]@{ Build = $true; Coverage = $true } }
+        $null = Get-MFProjectTemplate -ModulePath $project -WarningVariable warned -WarningAction SilentlyContinue
+        $warned | Should -BeNullOrEmpty
+        Mock Get-MFIgnoredOutput { throw 'not a repository' }
+        $null = Get-MFProjectTemplate -ModulePath $project -WarningVariable warned -WarningAction SilentlyContinue
+        $warned | Should -BeNullOrEmpty
     }
 
     It 'Should give every row a Note, empty when there''s nothing to do' {

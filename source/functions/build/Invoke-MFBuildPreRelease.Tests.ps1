@@ -23,7 +23,8 @@ BeforeAll{
         param(
             [Parameter()]$Version,
             [Parameter()]$ModulePath,
-            [Parameter()]$ConfigFile
+            [Parameter()]$ConfigFile,
+            [Parameter()]$OutputFolder
         )
         throw "Stub should be mocked"
     }

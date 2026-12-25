@@ -24,7 +24,7 @@ function Expand-MFPreFlightScope
 
     [CmdletBinding()]
     PARAM(
-        #The run's shared state, from Invoke-MFPreFlight. It reads Root, ConfigFile, TestScope and GetSince
+        #The run's shared state, from Invoke-MFPreFlight. It reads Root, ConfigFile, TestScope and GetTestSince
         [Parameter(Mandatory)]
         [hashtable]$Context
     )
@@ -36,7 +36,7 @@ function Expand-MFPreFlightScope
     }
     process{
         if($Context.TestScope -ne 'Affected'){ return }
-        $getSince = $Context.GetSince
+        $getSince = $Context.GetTestSince
         Push-Location -LiteralPath $Context.Root
         try{
             $since = & $getSince
@@ -48,7 +48,7 @@ function Expand-MFPreFlightScope
             Pop-Location
         }
         if(!$since.Base){ return }
-        $shared = @(Get-MFSharedChange -ModulePath $Context.Root -Since $since.Base -ConfigFile $Context.ConfigFile)
+        $shared = @(Get-MFSharedChange -ModulePath $Context.Root -Since $since.Base -To $since.To -ConfigFile $Context.ConfigFile)
         if(!$shared){ return }
         write-verbose "Running everything, as these can affect any test: $($shared -join ', ')"
         $Context.TestScope = 'All'

@@ -62,9 +62,10 @@ function Build-MFProject
         #the manifest PrivateData, including the CI source and run). Provenance is on by default - the SHA256 hashes it records match the checksums
         #published on the ModuleForge release, so impacted builds can be traced if a vulnerability is found in the tooling
         [Parameter()]
-        [switch]$NoBuildProvenance
-
-
+        [switch]$NoBuildProvenance,
+        #The folder to put the module's folder in, instead of the project's build folder. Invoke-MFPreFlight gives a temporary one
+        [Parameter(DontShow)]
+        [string]$OutputFolder
     )
     begin{
         #Return the script name when running verbose, makes it tidier
@@ -112,7 +113,10 @@ function Build-MFProject
         #Reference version as a string
         $VersionString = $Version.tostring()
 
-        $moduleOutputFolder = Initialize-MFBuildFolder -ModulePath $ModulePath -ModuleName $config.moduleName
+        #With stageBuilds, the build is made beside the last one, and only replaces it once it has worked
+        $stagingFolder = if($config.stageBuilds -eq $true -and !$OutputFolder){ Join-Path -Path $ModulePath -ChildPath 'build' -AdditionalChildPath '.staging' }
+        $buildFolder = if($stagingFolder){ $stagingFolder }else{ $OutputFolder }
+        $moduleOutputFolder = Initialize-MFBuildFolder -ModulePath $ModulePath -ModuleName $config.moduleName -BuildFolder $buildFolder
 
         #The ModuleForge that built this, its hashes and the CI run, for the psm1 header and the manifest.
         #Suppressed entirely (header and manifest keys) when -NoBuildProvenance is set.
@@ -234,20 +238,9 @@ function Build-MFProject
         if($config.projecturi){
             $splatManifest.projecturi = ConvertTo-MFSafeUri -Uri $config.projecturi
         }
-        if($config.tags){
-            $splatManifest.tags = $config.tags
-        }
-        if($config.iconUri){
-            $splatManifest.iconUri = $config.iconUri
-        }
-        if($config.requiredModules){
-            $splatManifest.requiredModules = $config.RequiredModules
-        }
-        if($config.ExternalModuleDependencies){
-            $splatManifest.ExternalModuleDependencies = $config.ExternalModuleDependencies
-        }
-        if($config.DefaultCommandPrefix){
-            $splatManifest.DefaultCommandPrefix = $config.DefaultCommandPrefix
+        foreach($setting in 'Tags', 'IconUri', 'RequiredModules', 'ExternalModuleDependencies', 'DefaultCommandPrefix')
+        {
+            if($config.$setting){ $splatManifest.$setting = $config.$setting }
         }
         if($config.PrivateData){
             #Recast to a clean hashtable. The value comes back from Import-Clixml as a deserialized hashtable
@@ -360,6 +353,12 @@ function Build-MFProject
             Write-MFManifestProvenance -ManifestFile $manifestFile -Placeholder $provenancePlaceholder -Provenance $provenance
         }
         Write-Information 'Created Module Manifest' -tags 'CreatedModuleManifest'
+
+        if($stagingFolder){ Publish-MFStagedBuild -StagingFolder $stagingFolder -ModuleName $config.moduleName }
     }
-    
+    clean{
+        #However the build ended, so a script that looks through build/ never finds half a module there
+        if($stagingFolder -and (Test-Path -LiteralPath $stagingFolder)){ Remove-Item -LiteralPath $stagingFolder -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
 }

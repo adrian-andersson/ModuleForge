@@ -147,7 +147,7 @@ function Add-MFProjectWorkflow
                         continue
                     }
                     #Safe to replace when it's an unchanged ModuleForge template, such as the short pull request template
-                    $status = (Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile).Where({ $_.Path -eq $template.ProjectPath }, 'First')[0].Status
+                    $status = (Get-MFProjectTemplate -ModulePath $root -ConfigFile $ConfigFile -WarningAction SilentlyContinue).Where({ $_.Path -eq $template.ProjectPath }, 'First')[0].Status
                     if($status -notin 'Current','Outdated' -and !$Force)
                     {
                         Write-Warning "$($template.ProjectPath) is there, with changes, so it's left as it is. Use -Force to replace it"

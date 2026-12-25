@@ -56,25 +56,39 @@ function Invoke-MFPreFlight
               Exceptions     the project's own scripts/Get-MFRuleException.ps1: the exceptions the work makes to the
                              checks since the branch left the default branch, or on it, since the last release, uncommitted
                              work included. New or changed suppressions with their Justification, tests newly skipped, and
-                             checks loosened, such as a coverage target lowered or a rule set removed. The Detail lists
+                             checks loosened, such as a coverage target lowered or a rule set removed. Also edits to
+                             ModuleForge's own workflows and scripts, but not what an update changed in them. The Detail lists
                              each. Findings, never Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, private functions nothing calls, and commands the code calls that nothing
                              provides. The Detail gives each check, with its first 20 findings, and when a check has
                              more, the file that holds them all. Findings, never Failed, as each is for a person to
-                             decide on. Tests at least 5 times as long as the code they test are a hint in the
-                             summary, which never changes the status
+                             decide on. Tests at least 5 times as long as the code they test, and code repeated across
+                             functions, are hints in the summary, which never change the status. For repeated code,
+                             the Detail's Note says what to do, and Justified lists what the code says is on purpose
               Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has.
+                             It's made in a temporary folder and removed at the end, so build/ is left as it was. Run
+                             Invoke-MFBuildPreRelease for one to keep
                              Skipped in a project with nothing under source to build yet
               BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
               NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
                              release: New Prerelease Series: major for a breaking change, minor for a new feature, or
-                             Next Prerelease, when the series is already at that level, or the changes need neither
+                             Next Prerelease, when the series is already at that level, or the changes need neither.
+                             A Warning when the remote has a newer version tag than this copy of the repository, as the
+                             choice is worked out from the tags here. git fetch --tags brings them. An unreachable
+                             remote isn't mentioned, and gives up after 10 seconds
               ReleaseNotes   the next release's notes, with the title Build and Release gives them
 
             Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
             change the result, and your session is left as it was. -Skip leaves checks out. While a check runs, the
             progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
+
+            A run in which no check failed is remembered, in the repository's .git folder. The next run doesn't repeat the Tests,
+            Lint, ProjectRules, Audit, Build and BuildTest checks when no file has changed since, committed or not: it gives
+            their results again, and says when they're from. The other checks read the history, the remote or the gallery, so
+            they always run. -Force runs everything, such as after updating a module the tests use.
+            -TestScope Affected -Since LastPass tests only what has changed since that run, and what uses it. -Since also takes a
+            commit, branch or tag.
 
             Without -Snapshot, the checks read the project as they go, so it mustn't be edited, stashed or switched to
             another branch until they end. -Snapshot checks a copy instead: a git worktree at the project's commit, with
@@ -163,6 +177,19 @@ function Invoke-MFPreFlight
             ]
 
         .EXAMPLE
+            Invoke-MFPreFlight -TestScope Affected -Since LastPass
+
+            #### DESCRIPTION
+            After a small fix to work that has already passed: the tests for what has changed since that run, and what uses it.
+
+            #### OUTPUT
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ...
+            Tests        Passed   00:00:04 6 passed, 0 failed, from 1 test files for the 1 files changed since the last pass, at 2026-12-25 14:02. Only these, so no coverage
+            ...
+
+        .EXAMPLE
             Invoke-MFPreFlight -Snapshot -AsJson
 
             #### DESCRIPTION
@@ -230,6 +257,13 @@ function Invoke-MFPreFlight
         [Parameter()]
         [ValidateSet('All','Changed','Affected')]
         [string]$TestScope = 'All',
+        #What -TestScope Changed and Affected compare with, instead of where the branch began: LastPass, the last run in which
+        #no check failed, or a commit, branch or tag
+        [Parameter()]
+        [string]$Since,
+        #Run every check, though the last pass was of the same files
+        [Parameter()]
+        [switch]$Force,
         #Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
         [switch]$FailOnError,
         #Return every result together as one JSON array, with the Detail in full, for a script or an AI assistant to read
@@ -346,6 +380,9 @@ $failedTestLines = {
         $root = Get-MFProjectRoot @getRootSplat
         #The project's own root, kept when the checks run in a snapshot, to name the files that hold every finding
         $projectRoot = $root
+        if($Since -and $TestScope -eq 'All'){ throw '-Since needs -TestScope Affected or Changed, as every test runs without one' }
+        #The build, the coverage report and anything else the checks write, so nothing is left in the project
+        $workFolder = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath 'ModuleForge' -AdditionalChildPath "run-$PID-$([IO.Path]::GetRandomFileName().Replace('.', ''))"
         #With -AsJson, the results are returned together at the end
         $jsonResults = [Collections.Generic.List[psobject]]::new()
         write-verbose "Project root: $root"
@@ -413,12 +450,19 @@ $failedTestLines = {
             if($lastTag){ @{ Base = $lastTag; From = "since $lastTag" } }else{ @{ Base = $null; From = 'since the first commit' } }
         }
 
+        #The last run that passed, and the files as they are now. The record is the project's, whether this checks it or a copy.
+        #What the tests are compared with is worked out once, as the checks that use it run in turn
+        $tree = if($steps.Count){ Get-MFWorkingTree -ModulePath $root }
+        $record = if($tree){ Get-MFPreFlightRecord -ModulePath $projectRoot -ModuleForgeVersion "$moduleForgeVersion" }
+        $testSince = if($Since -and $steps.Count){ Get-MFPreFlightSince -Since $Since -Record $record -Tree $tree -ModulePath $root }
+        $getTestSince = if($testSince){ { $testSince } }else{ $getSince }
+
         #The run's shared state, for the checks in their own functions. The script blocks run there read $progress and
         #$snapshotInfo from this function, as they're called from it
         $context = @{
             Root = $root; ProjectRoot = $projectRoot; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes
-            ModuleForgeVersion = $moduleForgeVersion; KnownPrefixes = $knownPrefixes; Built = $null
-            NewResult = $newResult; Quote = $quote; GetSince = $getSince; Progress = $progress
+            ModuleForgeVersion = $moduleForgeVersion; ModuleForgeImport = $moduleForgeImport; KnownPrefixes = $knownPrefixes; Built = $null
+            NewResult = $newResult; Quote = $quote; GetSince = $getSince; GetTestSince = $getTestSince; Progress = $progress; WorkFolder = $workFolder
             OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines
         }
 
@@ -433,17 +477,14 @@ $failedTestLines = {
         {
             $stopwatch = [Diagnostics.Stopwatch]::StartNew()
             $git = Get-MFGitReadiness -ModulePath $root
-            if($git.State -ne 'Ready')
-            {
-                $needsRepository = $git.State -ne 'NoCommits'
-                $skipped = @($steps.Where({ $_ -in $gitSteps }))
-                $named = if($skipped.Count -gt 1){ "$($skipped[0..($skipped.Count - 2)] -join ', ') and $($skipped[-1]) are" }else{ "$($skipped) is" }
-                $consequence = if(!$needsRepository){ "so there's nothing yet to compare your work with" }
-                    elseif($skipped.Count){ "so $named skipped. The other checks don't need git" }
-                    else{ "which the checks being run don't need" }
-                & $emit (& $newResult 'Git' 'Warning' "$($git.Reason), $consequence. $($git.Fix)" -Suggestion $git.Fix) $stopwatch.Elapsed
-            }
+            $needsRepository = $git.State -notin 'Ready','NoCommits'
+            if($git.State -ne 'Ready'){ & $emit (Get-MFPreFlightGitResult -Git $git -Skipped @($steps.Where({ $_ -in $gitSteps })) -NewResult $newResult) $stopwatch.Elapsed }
         }
+
+        #What the last pass checked and hasn't changed since, which needn't run again
+        $testBase = if($context.TestScope -ne 'All'){ try{ Push-Location -LiteralPath $root; "$((& $getTestSince).Base)" }catch{ write-verbose "Nothing to compare the files with: $($_.Exception.Message)" }finally{ Pop-Location } }
+        $reuse = if($Force){ @{} }else{ Get-MFPreFlightReuse -Record $record -Tree $tree -Step @($steps) -TestScope $context.TestScope -Base "$testBase" }
+        $ran = [Collections.Generic.List[psobject]]::new()
 
         foreach($step in $steps)
         {
@@ -460,40 +501,34 @@ $failedTestLines = {
                 & $emit (& $newResult $step 'Skipped' 'Needs a git repository. See the Git check') $stopwatch.Elapsed
                 continue
             }
+            if($reuse[$step])
+            {
+                $last = $reuse[$step]
+                & $emit (& $newResult $step $last.Status $last.Summary $last.Detail $last.Suggestion) $stopwatch.Elapsed
+                continue
+            }
             $stepResult = switch($step)
             {
                 'Templates' { Get-MFPreFlightTemplateResult -Context $context }
                 'Commits' { Get-MFPreFlightCommitResult -Context $context }
-                'NextRelease' {
-                    try{
-                        $next = Get-MFNextRelease -ModulePath $root -ErrorAction Stop
-                        & $newResult $step 'Passed' $next.Summary $next
-                    }catch{
-                        & $newResult $step 'Skipped' "Couldn't work it out, as git couldn't read the history: $($_.Exception.Message)"
-                    }
-                }
+                'NextRelease' { Get-MFPreFlightNextReleaseResult -Context $context }
                 'ModuleForge' { Get-MFPreFlightModuleForgeResult -Context $context }
                 'Tests' { Get-MFPreFlightTestResult -Context $context }
                 'Lint' { Get-MFPreFlightLintResult -Context $context }
                 'ProjectRules' { Get-MFPreFlightProjectRuleResult -Context $context }
                 'Exceptions' { Get-MFPreFlightExceptionResult -Context $context }
                 'Audit' { Get-MFPreFlightAuditResult -Context $context }
-                'Build' {
-                    $run = Invoke-MFChildPowerShell -WorkingDirectory $root -OnOutput $onOutput -Script @"
-Import-Module $(& $quote $moduleForgeImport) -Force
-`$result = @{ Version = "`$(Invoke-MFBuildPreRelease -ModulePath $(& $quote $root) -ConfigFile $(& $quote $ConfigFile))" }
-"@
-                    #A project with no code yet, such as one New-MFProject has just made, isn't a failed build
-                    if("$($run.Error)" -match '^Nothing to build yet'){ & $newResult $step 'Skipped' "$($run.Error)"; continue }
-                    if($run.Error){ & $newResult $step 'Failed' "$($run.Error)"; continue }
-                    #For the BuildTest check, which tests what this built
-                    $context.Built = $run.Version
-                    & $newResult $step 'Passed' $run.Version
-                }
+                'Build' { Get-MFPreFlightBuildResult -Context $context }
                 'BuildTest' { Get-MFPreFlightBuildTestResult -Context $context }
                 'ReleaseNotes' { Get-MFPreFlightReleaseNoteResult -Context $context }
             }
             & $emit $stepResult $stopwatch.Elapsed
+            $ran.Add($stepResult)
+        }
+        #Only a run in which nothing failed, and in which the files stayed as they were
+        if($tree -and !$failed.Count -and $ran.Count -and ($snapshotInfo -or (Get-MFWorkingTree -ModulePath $root).Tree -eq $tree.Tree))
+        {
+            Save-MFPreFlightRecord -ModulePath $projectRoot -Tree $tree -Result $ran.ToArray() -TestScope $context.TestScope -Base "$testBase" -SinceLastPass:([bool]$testSince.To) -ModuleForgeVersion "$moduleForgeVersion" -Last $record
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
         if($AsJson){ ConvertTo-MFJson -InputObject $jsonResults.ToArray() }
@@ -505,5 +540,7 @@ Import-Module $(& $quote $moduleForgeImport) -Force
     clean{
         #Runs however the checks end, Ctrl+C and -FailOnError included, so a snapshot is only left behind by a killed process
         if($snapshotInfo){ Remove-MFPreFlightSnapshot -Snapshot $snapshotInfo -Confirm:$false }
+        #In the temp folder, so what can't be removed yet, such as a file still open, does no harm there
+        if($workFolder){ Remove-Item -LiteralPath $workFolder -Recurse -Force -ErrorAction Ignore }
     }
 }

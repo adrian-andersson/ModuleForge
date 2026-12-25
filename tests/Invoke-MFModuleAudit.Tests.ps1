@@ -283,6 +283,158 @@ function Get-Thing
         }
     }
 
+    Context 'Similar' {
+        BeforeAll{
+            #A function whose body is a block of code with these names and values, and lines of its own before and after
+            $copy = {
+                param([string]$Name, [string]$Variable = 'item', [string]$Limit = '10', [string]$Suppress, [string]$Own = 'Get-Date')
+                @"
+function $Name
+{
+    $Suppress
+    param([string]`$Path)
+    $Own
+    #A comment, which doesn't count
+    foreach(`$$Variable in Get-ChildItem -Path `$Path -Recurse -File)
+    {
+        if(`$$Variable.Length -gt $Limit -and `$$Variable.Extension -eq '.txt')
+        {
+            `$text = Get-Content -LiteralPath `$$Variable.FullName -Raw
+            Write-Output ([PSCustomObject]@{ Name = `$$Variable.Name; Text = `$text.Trim(); Lines = (`$text -split 'x').Count })
+        }
+    }
+}
+"@
+            }
+            $suppress = { param([string]$Other, [string]$Why = 'they are read by different people') "[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditSimilar', '$Other', Justification = '$Why')]" }
+            $audit = { param([string]$Name, [hashtable]$Files) & $checkOf (& $scriptPath -ProjectPath (& $newProject $Name $Files) -Check Similar) 'Similar' }
+        }
+        It 'Should list a block two functions share once their names and values are ignored, with where the values differ, as a hint' {
+            $check = & $audit 'similarPair' @{
+                'source/functions/Get-One.ps1' = & $copy 'Get-One'
+                'source/private/Get-Two.ps1'   = & $copy 'Get-Two' -Variable 'file' -Limit '25' -Own 'Get-Random -Maximum 3'
+                'source/private/Get-Other.ps1' = 'function Get-Other { param() Get-Process | Where-Object { $_.CPU -gt 5 } | Sort-Object -Property CPU -Descending | Select-Object -First 3 }'
+            }
+            $check.Status | Should -Be 'Hints'
+            $check.Findings.Count | Should -Be 1
+            $check.Findings[0].Name -split ', ' | Sort-Object | Should -Be @('Get-One', 'Get-Two')
+            $check.Findings[0].Reason | Should -BeLike '*9 lines in*'
+            $check.Findings[0].Reason | Should -Match 'source/functions/Get-One\.ps1:\d+'
+            $check.Findings[0].Reason | Should -Match 'Their values differ: (10 at line 9 and 25|25 at line 9 and 10) at line 9'
+            $check.Findings[0].Reason | Should -Not -BeLike '*Changed on this branch*'
+            $LASTEXITCODE | Should -BeIn @($null, 0) -Because 'git fails outside a repository, which isn''t the audit failing'
+        }
+        It 'Should say what to do about it, consolidating before justifying' {
+            $check = & $audit 'similarNote' @{ 'source/private/Get-One.ps1' = & $copy 'Get-One'; 'source/private/Get-Two.ps1' = & $copy 'Get-Two' }
+            $check.Note | Should -Match '1\. Move .*private function.* 2\. .*extra parameter.* 3\. .*MFAuditSimilar'
+            $check.Findings[0].Reason | Should -Not -BeLike '*values differ*'
+        }
+        It 'Should give one finding for a block that several functions share' {
+            $check = & $audit 'similarMany' @{
+                'source/private/Get-One.ps1'   = & $copy 'Get-One'
+                'source/private/Get-Two.ps1'   = & $copy 'Get-Two'
+                'source/private/Get-Three.ps1' = & $copy 'Get-Three'
+            }
+            $check.Findings.Count | Should -Be 1
+            $check.Findings[0].Name -split ', ' | Sort-Object | Should -Be @('Get-One', 'Get-Three', 'Get-Two')
+        }
+        It 'Should leave out a table of values, short code, and functions that share nothing' {
+            $table = { param([string]$Name) "function $Name {
+    @{
+$((1..30 | ForEach-Object { "        '$Name$_' = '$_'" }) -join "
+")
+    }
+}" }
+            $check = & $audit 'similarNone' @{
+                'source/private/Get-A.ps1' = & $table 'Get-A'
+                'source/private/Get-B.ps1' = & $table 'Get-B'
+                'source/private/Get-C.ps1' = 'function Get-C { param($Path) (Get-Content -Path $Path).Trim() }'
+                'source/private/Get-D.ps1' = 'function Get-D { param($Path) (Get-Content -Path $Path).Trim() }'
+            }
+            $check.Status | Should -Be 'Clean'
+            $check.Note | Should -BeNullOrEmpty
+            $check.Justified.Count | Should -Be 0
+        }
+        It 'Should move a block to Justified, with the reason, when <Case> names the other' -ForEach @(
+            @{ Case = 'the first function'; One = 'Get-Two'; Two = '' }
+            @{ Case = 'the second function'; One = ''; Two = 'Get-One' }
+        ) {
+            $check = & $audit "similarJustified$One$Two" @{
+                'source/private/Get-One.ps1' = & $copy 'Get-One' -Suppress $(if($One){ & $suppress $One })
+                'source/private/Get-Two.ps1' = & $copy 'Get-Two' -Suppress $(if($Two){ & $suppress $Two })
+            }
+            $check.Status | Should -Be 'Clean'
+            $check.Findings.Count | Should -Be 0
+            $check.Justified.Count | Should -Be 1
+            $check.Justified[0].Reason | Should -BeLike '*they are read by different people. 11 lines in *'
+        }
+        It 'Should keep listing a block some of its functions don''t justify, with the reasons it does have' {
+            $files = @{
+                'source/private/Get-One.ps1'   = & $copy 'Get-One' -Suppress (& $suppress 'Get-Two')
+                'source/private/Get-Two.ps1'   = & $copy 'Get-Two'
+                'source/private/Get-Three.ps1' = & $copy 'Get-Three'
+            }
+            $check = & $audit 'similarPart' $files
+            $check.Findings.Count | Should -Be 1
+            $check.Findings[0].Reason | Should -BeLike '*Justified in part: Get-One is like Get-Two: they are read by different people'
+            #A function can have several, one for each function it's like
+            $files['source/private/Get-One.ps1'] = & $copy 'Get-One' -Suppress "$(& $suppress 'Get-Two')
+$(& $suppress 'Get-Three' 'another reason')"
+            $check = & $audit 'similarWhole' $files
+            $check.Status | Should -Be 'Clean'
+            $check.Justified[0].Reason | Should -BeLike '*different people*another reason*'
+        }
+        It 'Should list a suppression that <Case>' -ForEach @(
+            @{ Case = 'gives no justification'; Id = 'why'; Other = 'Get-Two'; Why = ''; Expected = '*names Get-Two, but gives no Justification' }
+            @{ Case = 'names a function that isn''t there'; Id = 'gone'; Other = 'Get-Gone'; Why = 'on purpose'; Expected = '*names Get-Gone, which isn''t in the module*Remove it' }
+            @{ Case = 'names a function that is no longer alike'; Id = 'unlike'; Other = 'Get-Unlike'; Why = 'on purpose'; Expected = '*names Get-Unlike, which it no longer shares code with. Remove it' }
+            @{ Case = 'names no function'; Id = 'none'; Other = ''; Why = 'on purpose'; Expected = '*names no function*' }
+        ) {
+            $check = & $audit "similarStale$Id" @{
+                'source/private/Get-One.ps1'    = & $copy 'Get-One' -Suppress (& $suppress $Other $Why)
+                'source/private/Get-Two.ps1'    = & $copy 'Get-Two'
+                'source/private/Get-Unlike.ps1' = "function Get-Unlike {
+    param()
+$((1..12 | ForEach-Object { "    Get-Process -Id $_ | Stop-Process -WhatIf; [Math]::Max($_, 2) + 4" }) -join "
+")
+}"
+            }
+            $check.Status | Should -Be 'Hints'
+            #The pair itself is still listed, as nothing justifies it
+            $check.Findings.Count | Should -Be 2
+            $check.Findings[1].Name | Should -Be 'Get-One'
+            $check.Findings[1].Path | Should -Be 'source/private/Get-One.ps1:3'
+            $check.Findings[1].Reason | Should -BeLike $Expected
+        }
+        It 'Should list what the branch changed first, and say so' {
+            $longer = { param([string]$Name) "function $Name {
+    param()
+$((1..12 | ForEach-Object { "    Get-Process -Id $_ | Stop-Process -WhatIf; [Math]::Max($_, 2) + 4" }) -join "
+")
+}" }
+            $root = & $newProject 'similarBranch' @{
+                'source/private/Get-One.ps1'   = & $copy 'Get-One'
+                'source/private/Get-LongA.ps1' = & $longer 'Get-LongA'
+                'source/private/Get-LongB.ps1' = & $longer 'Get-LongB'
+            }
+            try{
+                $git = { git -C $root -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false @args 2>&1 | Out-Null }
+                & $git init --initial-branch=main
+                & $git add .
+                & $git commit -m 'feat: start'
+                & $git switch -c feat/two
+                Set-Content -LiteralPath (Join-Path $root 'source/private/Get-Two.ps1') -Value (& $copy 'Get-Two')
+                $check = & $checkOf (& $scriptPath -ProjectPath $root -Check Similar) 'Similar'
+                $check.Findings.Count | Should -Be 2
+                $check.Findings[0].Name | Should -BeLike '*Get-Two*'
+                $check.Findings[0].Reason | Should -BeLike 'Changed on this branch. *'
+                $check.Findings[1].Reason | Should -Not -BeLike 'Changed on this branch*'
+            }finally{
+                Remove-Item -LiteralPath (Join-Path $root '.git') -Recurse -Force
+            }
+        }
+    }
+
     It 'Should report every check as Clean for a project with nothing to find' {
         $root = & $newProject 'clean' @{
             'source/functions/Get-Thing.ps1'       = 'function Get-Thing { Get-Helper }'
@@ -292,8 +444,8 @@ function Get-Thing
         }
         $result = & $scriptPath -ProjectPath $root
         $result.ProjectPath | Should -Be (Resolve-Path -LiteralPath $root).ProviderPath
-        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize')
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean', 'Clean')
+        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')
+        $result.Checks.Status | Should -Be (@('Clean') * 6)
     }
 
     It 'Should find the project from its own folder, as scripts/ in a project' {
@@ -307,6 +459,6 @@ function Get-Thing
 
     It 'Should report nothing for a project with no source folder' {
         $result = & $scriptPath -ProjectPath (& $newProject 'empty' @{})
-        $result.Checks.Status | Should -Be @('Clean', 'Clean', 'Clean', 'Clean', 'Clean')
+        $result.Checks.Status | Should -Be (@('Clean') * 6)
     }
 }
