@@ -99,12 +99,15 @@ Start from the [function sample](#a-function), or `New-MFFunction`. What it show
 
 A fix made to one copy of some code misses the others. So look before adding, and check after:
 
-- **`Find-MFSimilarFunction -Name Get-Thing`** compares a function with the rest of the module's, and lists the ones most like it, by the commands and words they share. Run it on each new function, before committing it, and read what it finds.
+- **`Find-MFSimilarFunction -Text 'turn a title into a safe file name'`** finds functions by what they do, from the words in their names and help. Run it before writing one, with two or three wordings, as it matches words, not meaning. Its results give each function's parameters, and how many others call it.
+- **`Find-MFSimilarFunction -Name Get-Thing`** compares a function with the rest of the module's, and lists the ones most like it, by the commands and words they share, and by how much of the smaller one's code is in the other. Run it on each new function, before committing it, and read what it finds.
+- **`Find-MFSimilarFunction -All`** lists every pair of functions that share half or more of the smaller one's code. Run it when tidying a module, rather than on each change.
+- **`Find-MFRepeatedCode -Name Get-Thing`** lists the blocks of code in one function that are repeated, in it or anywhere else in the module, with where each is and which variables it needs. Run it when a function is getting long, or when tidying one.
 - **`Invoke-MFPreFlight`'s Audit** lists code repeated across functions, even with its variable names changed, as a hint. `Get-MFProject -Audit` gives the same.
 
-For what either finds, consider these, in this order:
+For what they find, consider these, in this order:
 
-1. **Move the shared code into a private function**, which each calls with its own parameters.
+1. **Move the shared code into a private function**, which each calls with its own parameters. A block that's only repeated inside one function may be tidier as a loop.
 2. **Give one function an extra parameter**, when the two do nearly the same job, and use it for both.
 3. **Keep both, and say why**, above the `param` block of one of them, naming the other. A function can have several, one for each it's like. The Audit then lists the repeat as justified, with the reason, and says so if the two stop being alike:
 
@@ -514,6 +517,7 @@ Describe 'Get-Thing' {
 - Run `Get-MFProject` at the start of a session for where the project stands, and `Invoke-MFPreFlight` before saying work is done. Both take `-AsJson`, to read the result as data. Report what preflight says, including Findings and Warnings.
 - While you work, `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` is a quicker check: only the tests for the files you've changed, and for the files that use them. `-TestScope Changed` is quicker still, without the files that use them. Neither measures coverage, so run the full `Invoke-MFPreFlight` before saying work is done. The full run can take several minutes, so if your shell times out, run it in the background.
 - After fixing what a full run found, `Invoke-MFPreFlight -Since LastPass -TestScope Affected` runs only the tests for what's changed since the last run that passed. A run with nothing changed since the last pass gives its results again, and says so. `-Force` runs everything.
+- Before writing a helper, search for one that's there, with two or three wordings: `Find-MFSimilarFunction -Text 'mask credentials', 'remove passwords from text' -AsJson`. Read the top matches. For the words in `Unmatched`, try others, and don't take finding nothing as proof there's nothing.
 - Run `Find-MFSimilarFunction -Name <function>` on each new function before committing it, and use what's there rather than repeating it: see [Repeated code](#repeated-code).
 - Add `-Snapshot` to keep working while preflight runs. It checks a copy of the project made when it starts, so its result is for that state. Without it, change nothing until the run ends.
 - Read preflight's **Exceptions** and **Audit** steps as well as the failures. Exceptions lists what the work loosened: a suppression, a skipped test, a lowered target, a removed rule set, or an edit to one of ModuleForge's own files. Don't loosen a check so that a change passes. Where one is right, say why, so the reviewer can check it. Audit lists loose ends, such as a call to a command nothing provides, and code that's repeated.

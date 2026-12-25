@@ -9,6 +9,7 @@ BeforeAll{
     $sourcePath = join-path -path $projectRoot -childPath 'source'
 
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Add-MFDefaultProperty.ps1'
         'Get-MFWorkingTree.ps1'
         'Get-MFPreFlightRecord.ps1'
         'Save-MFPreFlightRecord.ps1'

@@ -4,6 +4,10 @@ param()
 BeforeAll{
     #Load This File
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFSearchWord.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFFunctionParameter.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFFunctionPiece.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFCodeNumber.ps1')
     $file = Join-Path $TestDrive 'Get-ReportLine.ps1'
     Set-Content -LiteralPath $file -Value @"
 function Get-ReportLine
@@ -22,14 +26,18 @@ function Get-ReportLine
     Get-Helper
 }
 "@
-    $read = Get-MFFunctionTerm -Path $file -Source Private
+    $tokens = $errors = $null
+    $function = [Management.Automation.Language.Parser]::ParseFile($file, [ref]$tokens, [ref]$errors).EndBlock.Statements[0]
+    #As Get-MFSourceFunction gives it
+    $source = [PSCustomObject]@{ Name = $function.Name; Source = 'Private'; File = 'source/private/Get-ReportLine.ps1'; Line = 1; Ast = $function }
+    $read = $source | Get-MFFunctionTerm
 }
 
 Describe 'Get-MFFunctionTerm' {
     It 'Should give the function, where it is, its summary and what it calls' {
         $read.Name | Should -Be 'Get-ReportLine'
         $read.Source | Should -Be 'Private'
-        $read.Path | Should -Be $file
+        $read.File | Should -Be 'source/private/Get-ReportLine.ps1'
         $read.Summary | Should -Be 'Reads the lines of a report.'
         $read.Calls | Sort-Object | Should -Be @('Get-Content', 'Get-Helper')
     }
@@ -46,12 +54,26 @@ Describe 'Get-MFFunctionTerm' {
         $read.Terms['help:report'] | Should -Be 3 -Because 'the noun, the synopsis and the description each have it'
         $read.Terms.Keys | Should -Not -Contain 'help:the'
     }
+    It 'Should give its parameters' {
+        $read.Parameters | Should -Be '-Path <string>'
+    }
+    It 'Should weigh words in the name and synopsis over the description, for searching' {
+        $read.Words['get'] | Should -Be 3 -Because 'the verb is searched, though it isn''t compared'
+        $read.Words['lin'] | Should -Be 6 -Because 'the name and synopsis both have it'
+        $read.Words['day'] | Should -Be 1 -Because 'only the description has it'
+        $read.Words.Keys | Should -Not -Contain 'cach' -Because 'the words of its strings aren''t searched'
+    }
+    It 'Should read the structure of the code only with -PieceId, numbering it across files' {
+        $read.Pieces.Count | Should -Be 0
+        $ids = @{}
+        $first = $source | Get-MFFunctionTerm -PieceId $ids
+        $first.Pieces.Count | Should -BeGreaterThan 0
+        $count = $ids.Count
+        $again = $source | Get-MFFunctionTerm -PieceId $ids
+        $again.Pieces.SetEquals($first.Pieces) | Should -BeTrue
+        $ids.Count | Should -Be $count
+    }
     It 'Should leave out variable names' {
         $read.Terms.Keys | Where-Object { $_ -match 'unlikely' } | Should -BeNullOrEmpty
-    }
-    It 'Should read every function in a file, and none from a class' {
-        $many = Join-Path $TestDrive 'Many.ps1'
-        Set-Content -LiteralPath $many -Value 'function Get-A { Get-Date }; function Get-B { Get-Process }; class C { [string] Get() { return "x" } }'
-        (Get-MFFunctionTerm -Path $many -Source Public).Name | Should -Be @('Get-A', 'Get-B')
     }
 }

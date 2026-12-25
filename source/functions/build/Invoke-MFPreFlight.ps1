@@ -321,10 +321,7 @@ $failedTestLines = {
         $newResult = {
             param([string]$Step, [string]$Status, [string]$Summary, $Detail, $Suggestion)
             $item = [PSCustomObject]@{ Step = $Step; Status = $Status; Duration = $null; Summary = $Summary; Detail = $Detail; Suggestion = $Suggestion }
-            $item.PSObject.Members.Add([Management.Automation.PSMemberSet]::new('PSStandardMembers', [Management.Automation.PSMemberInfo[]]@(
-                [Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', [string[]]@('Step','Status','Duration','Summary'))
-            )))
-            $item
+            Add-MFDefaultProperty -InputObject $item -Property 'Step', 'Status', 'Duration', 'Summary'
         }
         $quote = { param([string]$Text) "'$($Text -replace "'", "''")'" }
 
