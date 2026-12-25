@@ -8,7 +8,7 @@ nav_order: 2.7
 
 The same code in two functions gets fixed in one of them. It's an easy thing to add without noticing, and easier still for an AI assistant, which writes a new helper more readily than it looks for the one that's there.
 
-ModuleForge 1.7 has four ways to find it, for four different moments:
+ModuleForge 1.7 has five ways to find it, for five different moments:
 
 | | Finds | When to use it |
 | --- | --- | --- |
@@ -16,6 +16,7 @@ ModuleForge 1.7 has four ways to find it, for four different moments:
 | **`Find-MFSimilarFunction -Name`** | A function that **does the same job**, even when it's written differently | On each new function, before you commit it |
 | **The audit's Similar check** | Code that was **copied**, even with its variable names changed | It runs by itself, in `Invoke-MFPreFlight` |
 | **`Find-MFSimilarFunction -All`** | Every **pair of functions** that share code, even with edits spread through it | When you're tidying a module |
+| **`Find-MFRepeatedCode -Name`** | Each **block in one function** that's repeated, there or anywhere else | When you're tidying a function |
 
 None of them ever fails a check. They point at code for a person to read.
 
@@ -119,6 +120,39 @@ Functions with little code aren't compared, and neither are `param` and `begin` 
 
 ---
 
+## Tidying one function
+
+```powershell
+Find-MFRepeatedCode -Name New-ABCTask
+```
+
+```text
+Line Times Also                         Code
+---- ----- ----                         ----
+  77     3 {New-ABCNote, New-ABCReport} $config = Get-ABCConfig
+ 114     2 {New-ABCNote}                if($Link){
+```
+
+It lists each block of the function that's somewhere else too: one statement, or several in a row, that do the same thing whatever their variables and values. The block that would save the most code is first. `Also` is the other functions it's in. When it's empty, every copy is in this one.
+
+`Format-List -Property *` shows what you need to move it out:
+
+- **`Needs`** is the variables the block reads from the code around it: the new function's parameters.
+- **`Gives`** is the variables it sets that the rest of the function reads: what the new function returns.
+- **`Places`** is every copy, with its file and lines.
+
+```powershell
+Find-MFRepeatedCode -Name New-ABCTask -First 1 | Select-Object -ExpandProperty Places
+```
+
+Read each place before moving anything. Blocks match when only their values differ, and those values become parameters too. A block with a `return` needs its caller to do that part, and one that needs `PSBoundParameters` can't have its caller's.
+
+A block that's only repeated inside one function may be tidier as a loop than as another function. And blocks overlap, so run it again after moving one.
+
+Small blocks aren't listed, and neither are those that name little, such as the rows of a table.
+
+---
+
 ## What to do about it
 
 In this order:
@@ -146,3 +180,4 @@ A new justification shows under [Exceptions](./preflight.md#exceptions-what-this
 - [Checking Your Work with Preflight](./preflight.md)
 - [Working with AI](../working-with-ai.md)
 - [`Find-MFSimilarFunction`](../functions/Find-MFSimilarFunction.md)
+- [`Find-MFRepeatedCode`](../functions/Find-MFRepeatedCode.md)

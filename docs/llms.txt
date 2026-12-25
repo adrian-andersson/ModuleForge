@@ -15,7 +15,7 @@ Key commands: New-MFProject starts a project; New-MFFunction adds a function and
 
 - [Build and Release Guide](https://adrian-andersson.github.io/ModuleForge/build-and-release.html): the Release choices, the Pester gate, how Promote to Stable rebuilds what you tested, dry runs, and what a release does
 - [Checking Your Work with Preflight](https://adrian-andersson.github.io/ModuleForge/tutorials/preflight.html): Invoke-MFPreFlight's checks, -Snapshot, -TestScope, and its Exceptions and Audit steps
-- [Finding Repeated and Similar Code](https://adrian-andersson.github.io/ModuleForge/tutorials/repeated-code.html): Find-MFSimilarFunction, the audit's Similar check, and what to do about what they find
+- [Finding Repeated and Similar Code](https://adrian-andersson.github.io/ModuleForge/tutorials/repeated-code.html): Find-MFSimilarFunction, Find-MFRepeatedCode, the audit's Similar check, and what to do about what they find
 - [Deciding What a Pull Request Must Pass](https://adrian-andersson.github.io/ModuleForge/tutorials/pull-request-checks.html): the settings for test runners, coverage targets, and which findings fail a check
 - [Releasing from a Pull Request](https://adrian-andersson.github.io/ModuleForge/tutorials/release-handover.html): the optional Release Handover, where a label or a rocket releases a pull request when it merges
 - [Commit Prefixes](https://adrian-andersson.github.io/ModuleForge/commit-prefixes.html): the commit prefixes, scopes and breaking changes that write the release notes, and choosing a project's own
