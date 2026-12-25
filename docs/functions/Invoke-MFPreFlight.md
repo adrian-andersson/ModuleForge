@@ -21,8 +21,8 @@ Runs the checks a pull request and a release will, locally, before you open the 
 
 ```
 Invoke-MFPreFlight [[-ModulePath] <string>] [[-Skip] <string[]>] [[-ReleaseNotes] <string>]
- [[-TestScope] <string>] [[-ConfigFile] <string>] [-FailOnError] [-AsJson] [-Snapshot]
- [-RemoveSnapshots] [<CommonParameters>]
+ [[-TestScope] <string>] [[-Since] <string>] [[-ConfigFile] <string>] [-Force] [-FailOnError]
+ [-AsJson] [-Snapshot] [-RemoveSnapshots] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -48,7 +48,9 @@ An
                  unreachable gallery is noted in the Summary, and gives up after 10 seconds
   Templates      whether the workflows, scripts and Project Rules files are current, as Get-MFProjectTemplate
                  reports.
-A Warning when any are outdated or missing
+A Warning when any are outdated or missing, or when a workflow, changed ones
+                 included, calls a script that isn't there.
+The Detail names the script and what calls it
   Commits        the branch's commits, since it left the default branch, or since the last release on the
                  default branch.
 A Warning for a subject with no prefix, or one the project doesn't know, as
@@ -72,7 +74,12 @@ Failing tests, and coverage below a
                  default branch, without coverage: a quicker check while you work, but the full run is the one
                  that counts, as a test that only uses a changed function through another isn't found.
                  -TestScope Affected finds those too: the tests for every source file that uses a changed one,
-                 directly or through others, from Get-MFDependencyTree's reading of the source
+                 directly or through others, from Get-MFDependencyTree's reading of the source.
+It runs every
+                 test, with coverage, and checks every file against the Project Rules, when a file any test
+                 could depend on has changed: scripts/, PSScriptAnalyzer/, the settings, or what the tests
+                 share under tests/.
+The Tests summary then says which
   Lint           PSScriptAnalyzer, with the settings of the lint pipeline.
 The Detail gives the commonest
                  rules, then each finding's file and line, up to 50, and when there are more, the file that
@@ -95,6 +102,8 @@ The Project Rules pipeline still checks every file
                  work included.
 New or changed suppressions with their Justification, tests newly skipped, and
                  checks loosened, such as a coverage target lowered or a rule set removed.
+Also edits to
+                 ModuleForge's own workflows and scripts, but not what an update changed in them.
 The Detail lists
                  each.
 Findings, never Failed, as each is a decision for a person to check, not a fault
@@ -105,14 +114,24 @@ The Detail gives each check, with its first 20 findings, and when a check has
                  more, the file that holds them all.
 Findings, never Failed, as each is for a person to
                  decide on.
-Tests at least 5 times as long as the code they test are a hint in the
-                 summary, which never changes the status
+Tests at least 5 times as long as the code they test, and code repeated across
+                 functions, are hints in the summary, which never change the status.
+For repeated code,
+                 the Detail's Note says what to do, and Justified lists what the code says is on purpose
   Build          a local build with Invoke-MFBuildPreRelease, as 0.0.0-zprevNNN, never a version a release has.
+                 It's made in a temporary folder and removed at the end, so build/ is left as it was.
+Run
+                 Invoke-MFBuildPreRelease for one to keep
                  Skipped in a project with nothing under source to build yet
   BuildTest      the tests in buildTest/ against that build, as Build Test runs them against a release
   NextRelease    the Release choice to make in Build and Release, from the changes since the last stable
                  release: New Prerelease Series: major for a breaking change, minor for a new feature, or
-                 Next Prerelease, when the series is already at that level, or the changes need neither
+                 Next Prerelease, when the series is already at that level, or the changes need neither.
+                 A Warning when the remote has a newer version tag than this copy of the repository, as the
+                 choice is worked out from the tags here.
+git fetch --tags brings them.
+An unreachable
+                 remote isn't mentioned, and gives up after 10 seconds
   ReleaseNotes   the next release's notes, with the title Build and Release gives them
 
 Each check except ReleaseNotes runs in a new PowerShell process, so tests, classes and earlier imports can't
@@ -120,6 +139,17 @@ change the result, and your session is left as it was.
 -Skip leaves checks out.
 While a check runs, the
 progress bar shows what it's on and how long it's taken, such as the test files Pester has finished.
+
+A run in which no check failed is remembered, in the repository's .git folder.
+The next run doesn't repeat the Tests,
+Lint, ProjectRules, Audit, Build and BuildTest checks when no file has changed since, committed or not: it gives
+their results again, and says when they're from.
+The other checks read the history, the remote or the gallery, so
+they always run.
+-Force runs everything, such as after updating a module the tests use.
+-TestScope Affected -Since LastPass tests only what has changed since that run, and what uses it.
+-Since also takes a
+commit, branch or tag.
 
 Without -Snapshot, the checks read the project as they go, so it mustn't be edited, stashed or switched to
 another branch until they end.
@@ -141,6 +171,8 @@ without running any checks.
 
 Returns one result for each check, as it finishes: its Status (Passed, Failed, Findings, Warning or Skipped), its
 Duration, a Summary, and the Detail, such as the tests that failed, the commits to look at, or the release notes.
+Suggestion is what to run or change next, such as Update-MFProjectTemplate for outdated templates, and is empty
+where that's a judgement, as for most findings.
 -FailOnError then stops with an error when any check Failed, for a git hook or a script to act on.
 -AsJson returns every result together as one JSON array, with the Detail in full, for a script or an AI
 assistant, before -FailOnError stops.
@@ -227,6 +259,21 @@ names of the tests that failed, without a table cutting anything off.
 
 ### EXAMPLE 5
 
+Invoke-MFPreFlight -TestScope Affected -Since LastPass
+
+#### DESCRIPTION
+After a small fix to work that has already passed: the tests for what has changed since that run, and what uses it.
+
+#### OUTPUT
+Step         Status   Duration Summary
+----         ------   -------- -------
+...
+Tests        Passed   00:00:04 6 passed, 0 failed, from 1 test files for the 1 files changed since the last pass, at 2026-12-25 14:02.
+Only these, so no coverage
+...
+
+### EXAMPLE 6
+
 Invoke-MFPreFlight -Snapshot -AsJson
 
 #### DESCRIPTION
@@ -246,7 +293,7 @@ The project can be changed while the checks run",
   ...
 ]
 
-### EXAMPLE 6
+### EXAMPLE 7
 
 Invoke-MFPreFlight -RemoveSnapshots
 
@@ -258,7 +305,7 @@ Step     Status Duration Summary
 ----     ------ -------- -------
 Snapshot Passed 00:00:01 Removed 1 snapshot left by a run that ended, and left 0 whose run is still going
 
-### EXAMPLE 7
+### EXAMPLE 8
 
 (Invoke-MFPreFlight -Skip Tests,Lint -ReleaseNotes Stable | Where-Object Step -eq 'ReleaseNotes').Detail
 
@@ -306,7 +353,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 4
+  Position: 5
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -319,6 +366,27 @@ HelpMessage: ''
 ### -FailOnError
 
 Stop with an error, after reporting every check, when any check Failed, for a git hook or a script to act on
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Force
+
+Run every check, though the last pass was of the same files
 
 ```yaml
 Type: System.Management.Automation.SwitchParameter
@@ -393,6 +461,28 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -Since
+
+What -TestScope Changed and Affected compare with, instead of where the branch began: LastPass, the last run in which
+no check failed, or a commit, branch or tag
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 4
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
