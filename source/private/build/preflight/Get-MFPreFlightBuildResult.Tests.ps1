@@ -12,7 +12,9 @@ BeforeAll{
     #The command it calls, which the tests mock
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name 'Invoke-MFChildPowerShell.ps1'
     $dependencies.ForEach{ . $_ }
-    $newContext = { @{ Root = 'C:\project'; ConfigFile = 'moduleForgeConfig.xml'; WorkFolder = 'C:\work'; ModuleForgeImport = 'ModuleForge'; OnOutput = {}; NewResult = $newResult; Built = $null; Quote = { param([string]$Text) "'$Text'" } } }
+    #Folders that work on every runner: Join-Path stops at a drive, such as C:, that isn't there on Linux and macOS
+    $workFolder = Join-Path -Path $TestDrive -ChildPath 'work'
+    $newContext = { @{ Root = (Join-Path -Path $TestDrive -ChildPath 'project'); ConfigFile = 'moduleForgeConfig.xml'; WorkFolder = $workFolder; ModuleForgeImport = 'ModuleForge'; OnOutput = {}; NewResult = $newResult; Built = $null; Quote = { param([string]$Text) "'$Text'" } } }
 }
 
 Describe 'Check Clean Environment' {
@@ -27,7 +29,7 @@ Describe 'Get-MFPreFlightBuildResult' {
         $result = Get-MFPreFlightBuildResult -Context $context
         $result.Status | Should -Be 'Passed'
         $context.Built | Should -Be '0.0.0-zprev003'
-        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("-OutputFolder '$(Join-Path 'C:\work' 'build')'") }
+        Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("-OutputFolder '$(Join-Path $workFolder 'build')'") }
     }
 
     It 'Should skip a project with nothing to build yet, and fail on any other error' {
