@@ -3,21 +3,25 @@ function Get-MFFunctionTerm
 
     <#
         .SYNOPSIS
-            Read what each function in a file does, as counted terms, for Find-MFSimilarFunction to compare.
+            Read what each function in a file does, as counted terms and words, for Find-MFSimilarFunction to compare and search.
 
         .DESCRIPTION
             Reads the file without running it. A function's terms are the commands it calls, their parameters, the members
             and types it uses, the words in its strings, and the words of its noun, synopsis and description. Variable names
             are left out, as two people writing the same thing choose different ones.
 
+            Its words, for searching, are only those of its name, synopsis and description, short ones included.
+
         .EXAMPLE
             Get-MFFunctionTerm -Path ./source/private/Get-Thing.ps1 -Source Private
 
             #### DESCRIPTION
-            Reads Get-Thing, and gives its name, file, summary, the commands it calls, and its terms with their counts.
+            Reads Get-Thing, and gives its name, file, line, summary, parameters, the commands it calls, its terms with their
+            counts, and its words with their weights.
 
         .OUTPUTS
-            [PSCustomObject] - Name, Source, Path, Summary, Calls, a set of command names, and Terms, a hashtable of counts
+            [PSCustomObject] - Name, Source, Path, Line, Summary, Parameters, one line each, Calls, a set of command names,
+            Terms, a hashtable of counts, and Words, a hashtable of weights
 
         .NOTES
             Author: Adrian Andersson
@@ -35,17 +39,8 @@ function Get-MFFunctionTerm
         [string]$Source
     )
     begin{
-        #Words that say nothing about what a function does. Ones every function in the module has count for little anyway
-        $commonWords = [Collections.Generic.HashSet[string]]::new([string[]]@('the','and','for','from','with','that','this','its','one','are','was','any','each','into','not','has','been','have','there','what','when','which','under','your','out','all','but','how','were','they','them','than','then','new','isn','aren','can','given'))
-        #Each word of a text, Get-ThingName as three, in lower case, and without a plural or a verb's ending
-        $readWords = {
-            param([string]$Text)
-            foreach($match in [regex]::Matches(($Text -creplace '([a-z0-9])([A-Z])', '$1 $2'), '[A-Za-z]{3,}'))
-            {
-                $word = $match.Value.ToLowerInvariant()
-                if(!$commonWords.Contains($word)){ $word -replace '(ies)$', 'y' -replace '(?<=[a-z]{3})(ing|ed|es|s)$', '' }
-            }
-        }
+        #In a search, a word in the name or synopsis says more about what a function does than one in its description
+        $nameWeight = 3
     }
     process{
         Write-Verbose "Reading the functions in $Path"
@@ -58,6 +53,7 @@ function Get-MFFunctionTerm
             #A command run from a variable has no name to read
             $names = @($nodes.Where({ $_ -is [Management.Automation.Language.CommandAst] }).ForEach({ $_.GetCommandName() }).Where({ $_ }))
             $calls = [Collections.Generic.HashSet[string]]::new([string[]]$names, [StringComparer]::OrdinalIgnoreCase)
+            $texts = [Collections.Generic.List[string]]::new()
             $found = foreach($node in $nodes)
             {
                 switch($node.GetType().Name)
@@ -65,15 +61,28 @@ function Get-MFFunctionTerm
                     'CommandParameterAst' { "parameter:-$($node.ParameterName)" }
                     { $_ -in 'MemberExpressionAst', 'InvokeMemberExpressionAst' } { if($node.Member -is [Management.Automation.Language.StringConstantExpressionAst]){ "member:.$($node.Member.Value)" } }
                     'TypeExpressionAst' { "type:[$($node.TypeName.Name)]" }
-                    { $_ -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst' } { & $readWords $node.Value | ForEach-Object { "text:$_" } }
+                    { $_ -in 'StringConstantExpressionAst', 'ExpandableStringExpressionAst' } { $texts.Add($node.Value) }
                 }
             }
             $terms = @{}
-            foreach($term in @($names.ForEach({ "command:$_" })) + @($found)){ $key = "$term".ToLowerInvariant(); $terms[$key] = 1 + [int]$terms[$key] }
+            foreach($term in @($names.ForEach({ "command:$_" })) + @($found) + @((Get-MFSearchWord -Text $texts).ForEach({ "text:$_" }))){ $key = "$term".ToLowerInvariant(); $terms[$key] = 1 + [int]$terms[$key] }
             $help = $function.GetHelpContent()
             $summary = "$($help.Synopsis)".Trim()
-            foreach($word in & $readWords "$(($function.Name -split '-', 2)[-1]) $summary $($help.Description)"){ $terms["help:$word"] = 1 + [int]$terms["help:$word"] }
-            [PSCustomObject]@{ Name = $function.Name; Source = $Source; Path = $Path; Summary = $summary; Calls = $calls; Terms = $terms }
+            foreach($word in Get-MFSearchWord -Text ($function.Name -split '-', 2)[-1], $summary, "$($help.Description)"){ $terms["help:$word"] = 1 + [int]$terms["help:$word"] }
+            $words = @{}
+            foreach($word in Get-MFSearchWord -Text $function.Name, $summary -ForSearch){ $words[$word] = $nameWeight + [int]$words[$word] }
+            foreach($word in Get-MFSearchWord -Text "$($help.Description)" -ForSearch){ $words[$word] = 1 + [int]$words[$word] }
+            [PSCustomObject]@{
+                Name = $function.Name
+                Source = $Source
+                Path = $Path
+                Line = $function.Extent.StartLineNumber
+                Summary = $summary
+                Parameters = @(Get-MFFunctionParameter -Function $function)
+                Calls = $calls
+                Terms = $terms
+                Words = $words
+            }
         }
     }
 }

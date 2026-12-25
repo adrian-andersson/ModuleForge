@@ -14,6 +14,7 @@
     'Dependencies.Install'             = @{ Command = 'Install-MFProjectDependency' }
     'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
+    'Function.Search'                  = @{ Command = 'Find-MFSimilarFunction'; Parameter = 'Text' }
     'Function.Similar'                 = @{ Command = 'Find-MFSimilarFunction' }
     'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
     'PreFlight.FailOnError'            = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'FailOnError' }

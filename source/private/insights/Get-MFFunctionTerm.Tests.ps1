@@ -4,6 +4,8 @@ param()
 BeforeAll{
     #Load This File
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFSearchWord.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFFunctionParameter.ps1')
     $file = Join-Path $TestDrive 'Get-ReportLine.ps1'
     Set-Content -LiteralPath $file -Value @"
 function Get-ReportLine
@@ -45,6 +47,19 @@ Describe 'Get-MFFunctionTerm' {
         $read.Terms['text:report'] | Should -Be 1
         $read.Terms['help:report'] | Should -Be 3 -Because 'the noun, the synopsis and the description each have it'
         $read.Terms.Keys | Should -Not -Contain 'help:the'
+    }
+    It 'Should give the line it starts on, and its parameters' {
+        $read.Line | Should -Be 1
+        $read.Parameters | Should -Be '-Path <string>'
+        $second = Join-Path $TestDrive 'Second.ps1'
+        Set-Content -LiteralPath $second -Value '#A comment', '', 'function Get-Second { Get-Date }'
+        (Get-MFFunctionTerm -Path $second -Source Public).Line | Should -Be 3
+    }
+    It 'Should weigh words in the name and synopsis over the description, for searching' {
+        $read.Words['get'] | Should -Be 3 -Because 'the verb is searched, though it isn''t compared'
+        $read.Words['lin'] | Should -Be 6 -Because 'the name and synopsis both have it'
+        $read.Words['day'] | Should -Be 1 -Because 'only the description has it'
+        $read.Words.Keys | Should -Not -Contain 'cach' -Because 'the words of its strings aren''t searched'
     }
     It 'Should leave out variable names' {
         $read.Terms.Keys | Where-Object { $_ -match 'unlikely' } | Should -BeNullOrEmpty
