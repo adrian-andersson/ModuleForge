@@ -936,7 +936,8 @@ jobs:
           Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Sign Release didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Sign Release for this project's build service. Run it by hand"
         }
       displayName: 'Start Sign Release'
-      #Last, as it waits for this run to finish. Where the build job decided this release is signed
+      #Last, as it waits for this run to finish. Where the build job decided this release is signed. Put no job after this
+      #one: with one parallel job, Sign Release holds the only agent while it waits. Move this step to your last job instead
       condition: and(succeeded(), eq(variables['SIGN'], 'true'))
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)

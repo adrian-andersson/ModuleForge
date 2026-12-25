@@ -169,6 +169,12 @@ Describe 'Get-MFAzureSigningRun' {
         Should -Invoke -CommandName Start-Sleep -Times 2 -Exactly
     }
 
+    It 'gives up on a run that never finishes, saying it may be waiting for this one''s agent' {
+        $goodRun.status = 'inProgress'
+        { & $find @{ RunId = '42'; WaitMinutes = 0 } } | Should -Throw '*still inProgress after 0 minutes, so nothing was signed*waiting for the agent this run has*rerun this job'
+        $calls | Where-Object { $_ -like '*artifacts*' } | Should -BeNullOrEmpty
+    }
+
     It 'won''t trust a run that <Name>, and downloads nothing from it' -ForEach @(
         @{ Name = 'ran another file'; Change = { $azure.Definition.process.yamlFilename = '.azuredevops/pipelines/evil.yml' }; Expected = '*ran .azuredevops/pipelines/evil.yml*not this repository''s Build and Release*' }
         @{ Name = 'ran a file from another repository'; Change = { $azure.Definition.repository.id = 'r2' }; Expected = '*not this repository''s Build and Release*' }
@@ -202,11 +208,9 @@ Describe 'Get-MFAzureSigningRun' {
         @{ Name = 'the run made no release'; Change = { $azure.Artifacts = @('release-package') }; Expected = '*no release-identity artifact*dry run*' }
         @{ Name = 'no run is left for the tag'; Tag = 'v1.7.0'; Change = { $azure.Found = @($azure.Found[0]) }; Expected = '*No Build and Release run was found for v1.7.0*' }
         @{ Name = 'no pipeline runs Build and Release'; Tag = 'v1.7.0'; Change = { $azure.Definition.process.yamlFilename = 'other.yml' }; Expected = '*No pipeline in this project runs*' }
-        @{ Name = 'the run never finishes'; Change = { $goodRun.status = 'inProgress' }; Expected = '*it''s still inProgress*'; Wait = 0 }
     ) {
         . $Change
         $parameters = if($Tag){ @{ Tag = $Tag } }else{ @{ RunId = '42' } }
-        if($null -ne $Wait){ $parameters.WaitMinutes = $Wait }
         { & $find $parameters } | Should -Throw $Expected
     }
 

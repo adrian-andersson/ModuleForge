@@ -466,7 +466,7 @@ Describe 'Get-MFSigningRun' {
 
     It 'gives up on a run that never finishes' {
         $goodRun.status = 'in_progress'
-        { & $runScript -RunId '42' -WaitMinutes 0 -Destination $destination } | Should -Throw '*it''s still in_progress*'
+        { & $runScript -RunId '42' -WaitMinutes 0 -Destination $destination } | Should -Throw '*still in_progress after 0 minutes, so nothing was signed*re-run this job'
     }
 
     It 'stops when <Name>' -ForEach @(

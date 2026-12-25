@@ -100,12 +100,15 @@ while($run.status -ne 'completed' -and [DateTime]::UtcNow -lt $giveUpAt)
     $run = & $ask "/actions/runs/$RunId" "run $RunId"
 }
 
+#Nothing is wrong with the run yet, so this is apart from the checks below
+if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. A job after the one that starts Sign Release can keep it going. Once run $RunId finishes, re-run this job" }
+
 $problems = [Collections.Generic.List[string]]::new()
 #GitHub can put @ and a branch after a workflow's path
 if("$($run.path)" -notmatch "^\.github/workflows/$([regex]::Escape($Workflow))(@.*)?$"){ $problems.Add("it ran $($run.path), not Build and Release") }
 if($run.event -notin $AllowedEvent){ $problems.Add("it was started by $($run.event), and only $($AllowedEvent -join ' or ') can release a version to sign. AllowedEvent, which signRelease.yml's check job gives Get-MFSigningRun.ps1, says which can") }
 if("$($run.head_repository.id)" -ne "$($repository.id)"){ $problems.Add('it ran code from another repository') }
-if($run.status -ne 'completed'){ $problems.Add("it's still $($run.status)") }elseif($run.conclusion -ne 'success'){ $problems.Add("it ended as $($run.conclusion), not success. Re-run its failed jobs first") }
+if($run.conclusion -ne 'success'){ $problems.Add("it ended as $($run.conclusion), not success. Re-run its failed jobs first") }
 
 $allowed = @($AllowedBranch | Where-Object { $_ })
 if(!$allowed){ $allowed = @($repository.default_branch) }
