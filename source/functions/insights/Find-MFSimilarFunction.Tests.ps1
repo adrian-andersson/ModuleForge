@@ -10,6 +10,10 @@ BeforeAll{
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFProjectRoot.ps1'
         'Get-MFFolderItems.ps1'
+        'Get-MFSourceFunction.ps1'
+        'Select-MFSourceFunction.ps1'
+        'Get-MFCodeNumber.ps1'
+        'Add-MFDefaultProperty.ps1'
         'Get-MFFunctionTerm.ps1'
         'Get-MFSearchWord.ps1'
         'Get-MFFunctionParameter.ps1'
@@ -81,7 +85,7 @@ Describe 'Find-MFSimilarFunction' {
     It 'Should write an error for a function that isn''t there, and still compare the rest' {
         $found = @(Find-MFSimilarFunction -Name Get-Gone, Read-ExcelRow -ModulePath $project -ErrorAction SilentlyContinue -ErrorVariable problem)
         $found.Function | Should -Be 'Import-Workbook'
-        "$($problem[0])" | Should -BeLike 'There''s no function named Get-Gone in *'
+        "$($problem[0])" | Should -BeLike 'There''s no function named Get-Gone *'
         { Find-MFSimilarFunction -Name Read-Old -ModulePath $project -ErrorAction Stop } | Should -Throw '*.skip.ps1 file*left out'
     }
     It 'Should give what helps decide whether to call it: its parameters, how many call it, and its line' {

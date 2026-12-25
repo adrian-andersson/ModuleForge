@@ -4,6 +4,7 @@ param()
 BeforeAll{
     #Load This File
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . (Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFCodeNumber.ps1')
     $ids = @{}
     $read = {
         param([string]$Code)

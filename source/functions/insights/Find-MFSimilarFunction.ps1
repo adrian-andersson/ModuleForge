@@ -159,21 +159,13 @@ function Find-MFSimilarFunction
         Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         $root = Get-MFProjectRoot -ModulePath $ModulePath -ConfigFile $ConfigFile -ErrorAction Stop
-        $sourceFolder = Join-Path -Path $root -ChildPath 'source'
-        $folders = [ordered]@{ functions = 'Public'; public = 'Public'; private = 'Private' }
-        #The numbers of the pieces of code found, which every file shares. A search only reads names and help
+        #The numbers of the pieces of code found, which every function shares. A search only reads names and help
         $structure = if($Text){ @{} }else{ @{ PieceId = @{} } }
-        $functions = @(foreach($folder in $folders.Keys)
-        {
-            $path = Join-Path -Path $sourceFolder -ChildPath $folder
-            if(!(Test-Path -LiteralPath $path)){ continue }
-            Get-MFFolderItems -Path $path -PSScriptsOnly | ForEach-Object { Get-MFFunctionTerm -Path $_.Path -Source $folders[$folder] @structure }
-        })
-        write-verbose "Read $($functions.Count) functions under $sourceFolder"
+        $functions = @(Get-MFSourceFunction -Root $root | Get-MFFunctionTerm @structure)
+        write-verbose "Read $($functions.Count) functions in $root"
         $results = [Collections.Generic.List[object]]::new()
         #A function with fewer distinct pieces of code than this shares too much with others by chance
         $fewestPieces = 40
-        $relativePath = { param([string]$Path) [IO.Path]::GetRelativePath($root, $Path).Replace('\', '/') }
         #What helps decide whether to call a function, without opening its file
         $describe = {
             param($Function)
@@ -181,15 +173,9 @@ function Find-MFSimilarFunction
                 Summary = $Function.Summary
                 Parameters = $Function.Parameters
                 CalledBy = $functions.Where({ $_.Name -ne $Function.Name -and $_.Calls.Contains($Function.Name) }).Count
-                Path = & $relativePath $Function.Path
+                Path = $Function.File
                 Line = $Function.Line
             }
-        }
-        #Shows only these fields by default, so a result fits in a table
-        $showAsTable = {
-            param($Result, [string[]]$Property)
-            $Result.PSObject.Members.Add([Management.Automation.PSMemberSet]::new('PSStandardMembers', [Management.Automation.PSMemberInfo[]]@([Management.Automation.PSPropertySet]::new('DefaultDisplayPropertySet', $Property))))
-            $Result
         }
     }
     process{
@@ -200,11 +186,11 @@ function Find-MFSimilarFunction
                 [PSCustomObject][ordered]@{
                     Function = $_.Smaller.Name
                     Source = $_.Smaller.Source
-                    Path = & $relativePath $_.Smaller.Path
+                    Path = $_.Smaller.File
                     Line = $_.Smaller.Line
                     Other = $_.Larger.Name
                     OtherSource = $_.Larger.Source
-                    OtherPath = & $relativePath $_.Larger.Path
+                    OtherPath = $_.Larger.File
                     OtherLine = $_.Larger.Line
                     Alike = $_.Alike
                     Covered = $_.Covered
@@ -213,7 +199,7 @@ function Find-MFSimilarFunction
             $tooSmall = $functions.Where({ $_.Pieces.Count -lt $fewestPieces }).Count
             write-verbose "Compared $($functions.Count - $tooSmall) functions. $tooSmall are too small to compare"
             if($AsJson){ $results.Add([PSCustomObject][ordered]@{ Compared = $functions.Count - $tooSmall; TooSmall = $tooSmall; CoveredThreshold = $CoveredThreshold; Pairs = $pairs }) }
-            else{ foreach($pair in $pairs){ & $showAsTable $pair 'Function', 'Other', 'Alike', 'Covered' } }
+            else{ foreach($pair in $pairs){ Add-MFDefaultProperty -InputObject $pair -Property 'Function', 'Other', 'Alike', 'Covered' } }
         }
         foreach($item in $Text)
         {
@@ -231,16 +217,12 @@ function Find-MFSimilarFunction
             }
             if($hint){ Write-Warning "Nothing found for '$item'. $hint" }
             elseif($search.Unmatched){ write-verbose "No function's name or help has: $($search.Unmatched -join ', '). Try other words for those" }
-            foreach($match in $found){ & $showAsTable $match 'Function', 'Source', 'CalledBy', 'Summary' }
+            foreach($match in $found){ Add-MFDefaultProperty -InputObject $match -Property 'Function', 'Source', 'CalledBy', 'Summary' }
         }
         foreach($item in $Name)
         {
-            $target = $functions.Where({ $_.Name -eq $item }, 'First')[0]
-            if(!$target)
-            {
-                Write-Error -Message "There's no function named $item in $sourceFolder's functions, public or private folder. Check its name, and that the build reads its file: a .skip.ps1 file, and one .mfignore lists, are left out" -Category ObjectNotFound -TargetObject $item
-                continue
-            }
+            $target = Select-MFSourceFunction -Name $item -Function $functions
+            if(!$target){ continue }
             #How the code of each other function overlaps this one's. One that isn't there is too small to compare
             $overlaps = @{}
             foreach($pair in Measure-MFFunctionOverlap -Function $functions -With $target -MinimumPieces $fewestPieces)
@@ -269,7 +251,7 @@ function Find-MFSimilarFunction
             }
             if(!$similar){ write-verbose "None of the $($functions.Count - 1) others is $Threshold% like $($target.Name), or shares $CoveredThreshold% of its code" }
             #PowerShell shows a table for four fields and a list for more, and the verb is in the name already
-            foreach($match in $similar){ & $showAsTable $match 'Function', 'Source', 'Similarity', 'Covered' }
+            foreach($match in $similar){ Add-MFDefaultProperty -InputObject $match -Property 'Function', 'Source', 'Similarity', 'Covered' }
         }
     }
     end{

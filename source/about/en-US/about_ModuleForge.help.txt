@@ -163,6 +163,7 @@ SEE ALSO
     Get-Help New-MFProject
     Get-Help New-MFFunction
     Get-Help Find-MFSimilarFunction
+    Get-Help Find-MFRepeatedCode
     Get-Help Invoke-MFPreFlight
     Get-Help Get-MFProjectTemplate
     Get-MFGitPrefixHelp

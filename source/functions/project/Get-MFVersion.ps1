@@ -28,7 +28,7 @@ function Get-MFVersion
             Name          : ModuleForge
             Version       : 1.6.0-prev009
             Features      : {Build.PreRelease, Build.PreRelease.Import, CommitMessage.Check, CommitMessage.Range...}
-            OutputSchemas : @{Find-MFSimilarFunction=2; Get-MFProject=1; Get-MFProjectTemplate=1; Get-MFVersion=1; Invoke-MFPreFlight=1; Test-MFCommitMessage=1}
+            OutputSchemas : @{Find-MFRepeatedCode=1; Find-MFSimilarFunction=2; Get-MFProject=1; Get-MFProjectTemplate=1; Get-MFVersion=1; Invoke-MFPreFlight=1; Test-MFCommitMessage=1}
 
         .EXAMPLE
             (Get-MFVersion).Features -contains 'PreFlight.Snapshot'
