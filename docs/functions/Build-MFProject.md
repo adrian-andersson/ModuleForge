@@ -21,8 +21,8 @@ Grab all the files from source, compile them into a single PowerShell module fil
 
 ```
 Build-MFProject [-Version] <semver> [[-ModulePath] <string>] [[-ConfigFile] <string>]
- [[-ReleaseNotes] <string>] [-ExportClasses] [-ExportEnums] [-NoExternalFiles]
- [-IncludeReleaseNotesInDescription] [-NoBuildProvenance] [<CommonParameters>]
+ [[-ReleaseNotes] <string>] [[-OutputFolder] <string>] [-ExportClasses] [-ExportEnums]
+ [-NoExternalFiles] [-IncludeReleaseNotesInDescription] [-NoBuildProvenance] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -207,6 +207,28 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -OutputFolder
+
+The folder to put the module's folder in, instead of the project's build folder.
+Invoke-MFPreFlight gives a temporary one
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 4
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
