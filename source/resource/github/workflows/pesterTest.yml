@@ -288,6 +288,8 @@ jobs:
                   Enabled = $withCoverage
                   Path = $(if(test-path $privatePath){ @($functionsPaths) + $privatePath }else{ @($functionsPaths) })
                   CoveragePercentTarget = [int]$plan.coverageTarget
+                  #Nothing here reads the report Pester writes, and this format is quicker to write than its default, JaCoCo
+                  OutputFormat = 'Cobertura'
               }
               Output = @{
                   Verbosity = 'Detailed'
