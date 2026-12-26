@@ -431,8 +431,17 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
     }
 
     Context 'Test-MFPackageSignature' {
+        BeforeAll{
+            #Signed once, and copied for each test, as signing and reading signatures is most of this file's time.
+            #What signing does is checked above
+            Mock -CommandName Set-AuthenticodeSignature -MockWith $signReal
+            Mock -CommandName Get-AuthenticodeSignature -MockWith $readReal
+            $signedOnce = Join-Path $TestDrive 'signed-once.nupkg'
+            & $newPackage $signedOnce (& $moduleFiles)
+            $null = & $signScript -PackagePath $signedOnce -ModuleName SignModule -CertificatePath $pfx -CertificatePassword $password
+        }
         BeforeEach{
-            $null = & $signScript @sign
+            Copy-Item -LiteralPath $signedOnce -Destination $package -Force
         }
 
         It 'passes a package that is what was built with signatures added' {
