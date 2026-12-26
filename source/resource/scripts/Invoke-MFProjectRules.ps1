@@ -41,11 +41,19 @@
         Custom rules are PowerShell code, and they run here with the access of whoever runs this
         script. The CI templates run it in a job with no write token for that reason.
 
-        Rule sets run several at once, each in a process of its own, when there is enough to check
-        for that to save time: more than one rule set, and at least 300 scans, a scan being one
-        rule set over one file. Fewer than that, such as a few changed files with -Path, runs one
-        after another, as starting the processes would take longer than the scans. The results are
-        the same either way. -ThrottleLimit sets how many run at once, and 1 turns it off.
+        PSScriptAnalyzer loads a custom rule's module again for every rule and file, which is most of
+        the time a large project's rules take. So each rule set is loaded once here and its rules are
+        called directly, for every script block in a file, as PSScriptAnalyzer calls them. Their
+        findings are then given to PSScriptAnalyzer, which applies the suppressions. A rule's $script:
+        variables therefore last from one file to the next. These still run through PSScriptAnalyzer:
+        settings files, a rule that takes anything but a ScriptBlockAst, such as tokens, a folder that
+        isn't one module named for it, and a rule set whose rules throw or write an error.
+
+        The files are shared between several processes when there is enough to check for that to save
+        time: at least 300 scans, a scan being one rule set over one file. Fewer than that, such as a
+        few changed files with -Path, runs in this process, as starting others would take longer than
+        the scans. The results are the same either way. -ThrottleLimit sets how many run at once, and
+        1 turns it off.
 
     .EXAMPLE
         .\scripts\Invoke-MFProjectRules.ps1
@@ -55,7 +63,7 @@
     .EXAMPLE
         .\scripts\Invoke-MFProjectRules.ps1 -ThrottleLimit 1
 
-        Run the rule sets one after another, in this process, such as to debug a custom rule.
+        Run every rule set in this process, one after another.
 
     .EXAMPLE
         (.\scripts\Invoke-MFProjectRules.ps1).Report
@@ -103,8 +111,8 @@ PARAM(
     [Parameter()]
     [AllowEmptyCollection()]
     [string[]]$MustPass,
-    #How many rule sets run at once, each in a process of its own. 0, the default, is one for each processor, and only
-    #when there is enough to check for that to save time. 1 runs them one after another. 2 or more always runs that many at once
+    #How many processes check files at once. 0, the default, is up to one for each processor, and only when there is enough
+    #to check for that to save time. 1 checks everything in this process. 2 or more always uses up to that many
     [Parameter()]
     [ValidateRange(0,64)]
     [int]$ThrottleLimit = 0
@@ -171,11 +179,159 @@ function Get-MFCompatibilityProfile
         Select-Object -First 1 -ExpandProperty Name
 }
 
-#One rule set over every file it checks, in a process of its own, for a run with several rule sets at once. A script
-#block, as Start-Job runs its text there. It gives one line of JSON: each finding as plain values, which is all that
-#comes back from another process, or the error a rule stopped the scan with
+#Which custom rule sets can be called directly: the ones whose module loads, and whose rules each take a ScriptBlockAst.
+#PSScriptAnalyzer takes a function as a rule when it has a parameter whose name ends in ast or token. Gives the reason
+#for each that can't, by its number. A script block, as it runs in a runspace of its own, away from the session's modules
+$findUncallable = {
+    PARAM([string]$SetText)
+    foreach($set in (ConvertFrom-Json -InputObject $SetText))
+    {
+        $reason = try
+        {
+            $module = Import-Module -Name $set.Module -PassThru -ErrorAction Stop 3>$null
+            $rules = @(foreach($function in $module.ExportedFunctions.Values)
+            {
+                $function.Parameters.Values | Where-Object { $_.Name -match '(ast|token)$' } | Select-Object -First 1
+            })
+            if(!$rules){ 'it has no rules' }
+            elseif($rules.Where{ $_.ParameterType -ne [System.Management.Automation.Language.ScriptBlockAst] }){ 'a rule takes something other than a ScriptBlockAst' }
+        }
+        catch{ "its module doesn't load" }
+        if($reason){ @{ Id = $set.Id; Reason = $reason } }
+    }
+}
+
+#Rule sets over files, each loaded once and its rules called directly. The findings go through PSScriptAnalyzer once, by
+#a rule that only gives back what it's handed, so it applies the suppressions, and each record is the one it would have
+#made. Gives each finding with its rule set's number, and the numbers of the sets to run through PSScriptAnalyzer
+#instead, as something didn't go cleanly. A script block, as it runs in another runspace, or in another process
+$callRules = {
+    PARAM([string]$AnalyzerPath,[string]$WorkText,[string]$ReplayPath)
+    Import-Module -Name $AnalyzerPath -ErrorAction Stop
+    $isScriptBlock = { $args[0] -is [System.Management.Automation.Language.ScriptBlockAst] }
+    $again = [System.Collections.Generic.HashSet[int]]::new()
+    #The replay rule finds what it hands back by its own file's name
+    $storeName = Split-Path -Path $ReplayPath -LeafBase
+    foreach($work in (ConvertFrom-Json -InputObject $WorkText))
+    {
+        $sets = @(foreach($set in $work.Sets)
+        {
+            $module = Import-Module -Name $set.Module -PassThru -ErrorAction Stop 3>$null
+            $rules = @(foreach($function in $module.ExportedFunctions.Values)
+            {
+                $parameter = $function.Parameters.Values | Where-Object { $_.Name -match '(ast|token)$' } | Select-Object -First 1
+                if($parameter){ @{ Function = $function; Parameter = $parameter.Name } }
+            })
+            @{ Id = [int]$set.Id; Rules = $rules; Found = @{} }
+        })
+        #The files PSScriptAnalyzer has to see: any with a finding, or that don't parse, as it has its own say on those
+        $toReplay = [System.Collections.Generic.List[string]]::new()
+        foreach($file in $work.Files)
+        {
+            $parseErrors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file, [ref]$null, [ref]$parseErrors)
+            $scriptBlocks = @($ast.FindAll($isScriptBlock, $true))
+            $needed = @($parseErrors).Count -gt 0
+            foreach($set in $sets)
+            {
+                if($again.Contains($set.Id)){ continue }
+                try
+                {
+                    $found = @(& {
+                        foreach($rule in $set.Rules)
+                        {
+                            $splat = @{}
+                            foreach($scriptBlock in $scriptBlocks)
+                            {
+                                $splat[$rule.Parameter] = $scriptBlock
+                                & $rule.Function @splat
+                            }
+                        }
+                    } 2>&1 3>$null 4>$null 5>$null 6>$null).Where{ $null -ne $_ }
+                }
+                catch
+                {
+                    $null = $again.Add($set.Id)
+                    continue
+                }
+                if(!$found){ continue }
+                #An error, or a finding with no rule name to trace it to its set by
+                if($found.Where({ $_ -is [System.Management.Automation.ErrorRecord] -or !$_.RuleName }, 'First')){ $null = $again.Add($set.Id); continue }
+                $set.Found[$file] = $found
+                $needed = $true
+            }
+            if($needed){ $toReplay.Add($file) }
+        }
+
+        #Findings are traced to their set by rule name, so sets that share one are given back separately
+        $passes = [System.Collections.Generic.List[hashtable]]::new()
+        $passes.Add(@{ Owner = @{}; Sets = [System.Collections.Generic.List[object]]::new() })
+        foreach($set in $sets)
+        {
+            if($again.Contains($set.Id)){ continue }
+            $names = @($set.Found.Values | ForEach-Object { $_ } | ForEach-Object { "$($_.RuleName)" } | Sort-Object -Unique)
+            $pass = $passes.Where({ $owner = $_.Owner; !$names.Where({ $owner.ContainsKey($_) }, 'First') }, 'First')[0]
+            if(!$pass)
+            {
+                $pass = @{ Owner = @{}; Sets = [System.Collections.Generic.List[object]]::new() }
+                $passes.Add($pass)
+            }
+            foreach($name in $names){ $pass.Owner[$name] = $set.Id }
+            $pass.Sets.Add($set)
+        }
+        foreach($pass in $passes)
+        {
+            if(!$toReplay.Count -or !$pass.Sets.Count){ continue }
+            $store = @{ Found = [System.Collections.Concurrent.ConcurrentDictionary[string,object[]]]::new(); Seen = [System.Collections.Concurrent.ConcurrentDictionary[string,bool]]::new() }
+            foreach($file in $toReplay)
+            {
+                $store.Found[$file] = @(foreach($set in $pass.Sets){ if($set.Found.ContainsKey($file)){ $set.Found[$file] } })
+            }
+            [AppDomain]::CurrentDomain.SetData($storeName, $store)
+            try
+            {
+                $records = @($toReplay | Invoke-ScriptAnalyzer -CustomRulePath $ReplayPath -Settings @{} -ErrorAction Stop)
+                #A file PSScriptAnalyzer never asked about would lose its findings without a word
+                if($toReplay.Where({ !$store.Seen.ContainsKey($_) }, 'First')){ throw 'PSScriptAnalyzer left out a file' }
+                #A parser note has no owner, and every rule set leaves those out
+                foreach($record in $records){ if($pass.Owner.ContainsKey("$($record.RuleName)")){ @{ Id = $pass.Owner["$($record.RuleName)"]; Record = $record } } }
+            }
+            catch{ foreach($set in $pass.Sets){ $null = $again.Add($set.Id) } }
+            finally{ [AppDomain]::CurrentDomain.SetData($storeName, $null) }
+        }
+    }
+    @{ Again = [int[]]@($again) }
+}
+
+#The rule PSScriptAnalyzer runs for $callRules: it gives back the findings already made for the file it's asked about
+$replayRule = @"
+function Measure-MFReplay
+{
+    <#
+        .SYNOPSIS
+            Gives back the findings Invoke-MFProjectRules.ps1 has already made for a file.
+        .DESCRIPTION
+            Gives back the findings Invoke-MFProjectRules.ps1 has already made for a file.
+    #>
+    [CmdletBinding()]
+    [OutputType([Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord[]])]
+    PARAM([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst]`$ScriptBlockAst)
+    process{
+        if(`$null -ne `$ScriptBlockAst.Parent){ return }
+        `$store = [AppDomain]::CurrentDomain.GetData((Split-Path -Path `$PSCommandPath -LeafBase))
+        `$file = `$ScriptBlockAst.Extent.File
+        `$found = `$null
+        if(`$store.Found.TryGetValue(`$file, [ref]`$found)){ `$store.Seen[`$file] = `$true; `$found }
+    }
+}
+Export-ModuleMember -Function Measure-MFReplay
+"@
+
+#A scan in a process of its own: one rule set through PSScriptAnalyzer, or with -WorkText, rule sets called directly by
+#$callRules. A script block, as Start-Job runs its text there. It gives one line of JSON: each finding as plain values,
+#which is all that comes back from another process, or the error a rule stopped the scan with
 $scanInJob = {
-    PARAM([string]$AnalyzerPath,[string]$SplatText,[string[]]$SourceFile)
+    PARAM([string]$AnalyzerPath,[string]$SplatText,[string[]]$SourceFile,[string]$CallRules,[string]$WorkText,[string]$ReplayPath)
     try
     {
         #The same copy of PSScriptAnalyzer the run itself has loaded
@@ -201,25 +357,39 @@ $scanInJob = {
             }
             $Value
         }
-        $splat = & $restore ([System.Management.Automation.PSSerializer]::Deserialize($SplatText))
         $position = { PARAM($At) if($At){ @{ Line = $At.LineNumber; Column = $At.ColumnNumber; Text = "$($At.Line)"; Offset = $At.Offset } } }
+        $toPlain = {
+            PARAM($Record)
+            @{
+                Message = "$($Record.Message)"
+                RuleName = "$($Record.RuleName)"
+                Severity = "$($Record.Severity)"
+                ScriptPath = "$($Record.ScriptPath)"
+                RuleSuppressionID = $Record.RuleSuppressionID
+                Start = & $position $Record.Extent.StartScriptPosition
+                End = & $position $Record.Extent.EndScriptPosition
+                Text = $Record.Extent.Text
+                Corrections = @($Record.SuggestedCorrections | Where-Object { $_ } | ForEach-Object {
+                    @{ StartLine = $_.StartLineNumber; EndLine = $_.EndLineNumber; StartColumn = $_.StartColumnNumber; EndColumn = $_.EndColumnNumber; Text = "$($_.Text)"; File = "$($_.File)"; Description = "$($_.Description)" }
+                })
+            }
+        }
+        if($WorkText)
+        {
+            $again = @()
+            $found = foreach($item in (& ([scriptblock]::Create($CallRules)) -AnalyzerPath $AnalyzerPath -WorkText $WorkText -ReplayPath $ReplayPath))
+            {
+                if($item.ContainsKey('Again')){ $again = $item.Again; continue }
+                $plain = & $toPlain $item.Record
+                $plain.Id = $item.Id
+                $plain
+            }
+            return ConvertTo-Json -InputObject @{ Findings = @($found); Again = @($again) } -Depth 6 -Compress
+        }
+        $splat = & $restore ([System.Management.Automation.PSSerializer]::Deserialize($SplatText))
         $found = foreach($file in $SourceFile)
         {
-            Invoke-ScriptAnalyzer -Path $file @splat -ErrorAction Stop | Sort-Object -Property Line, Column, RuleName, Message | ForEach-Object {
-                @{
-                    Message = "$($_.Message)"
-                    RuleName = "$($_.RuleName)"
-                    Severity = "$($_.Severity)"
-                    ScriptPath = "$($_.ScriptPath)"
-                    RuleSuppressionID = $_.RuleSuppressionID
-                    Start = & $position $_.Extent.StartScriptPosition
-                    End = & $position $_.Extent.EndScriptPosition
-                    Text = $_.Extent.Text
-                    Corrections = @($_.SuggestedCorrections | Where-Object { $_ } | ForEach-Object {
-                        @{ StartLine = $_.StartLineNumber; EndLine = $_.EndLineNumber; StartColumn = $_.StartColumnNumber; EndColumn = $_.EndColumnNumber; Text = "$($_.Text)"; File = "$($_.File)"; Description = "$($_.Description)" }
-                    })
-                }
-            }
+            Invoke-ScriptAnalyzer -Path $file @splat -ErrorAction Stop | Sort-Object -Property Line, Column, RuleName, Message | ForEach-Object { & $toPlain $_ }
         }
         ConvertTo-Json -InputObject @{ Findings = @($found) } -Depth 6 -Compress
     }
@@ -304,6 +474,30 @@ function Invoke-MFRuleSetScan
         return
     }
     Set-MFRuleSetResult -RuleSet $RuleSet -Finding $found.ToArray() -ParserNoise $ParserNoise
+}
+
+function Get-MFRuleModule
+{
+    #The one module a custom rule set is, or nothing for a folder with several, or with a manifest, which can load anything.
+    #Its name must be its folder's, as PSScriptAnalyzer finds no rules in it otherwise, and says so
+    PARAM([string]$Path)
+    if(Test-Path -LiteralPath $Path -PathType Leaf){ return $Path }
+    $files = @(Get-ChildItem -LiteralPath $Path -File -Recurse | Where-Object { $_.Extension -in '.psm1','.psd1' })
+    if($files.Count -eq 1 -and $files[0].Extension -eq '.psm1' -and $files[0].BaseName -ceq $files[0].Directory.Name){ $files[0].FullName }
+}
+
+function Invoke-MFInRunspace
+{
+    #Runs a script block's text in another runspace of this process, so the rules' modules stay out of the session
+    PARAM([System.Management.Automation.Runspaces.Runspace]$Runspace,[scriptblock]$ScriptBlock,[hashtable]$Parameter)
+    $shell = [powershell]::Create()
+    try
+    {
+        $shell.Runspace = $Runspace
+        $null = $shell.AddScript("$ScriptBlock").AddParameters($Parameter)
+        $shell.Invoke()
+    }
+    finally{ $shell.Dispose() }
 }
 
 function Set-MFRuleSetResult
@@ -707,109 +901,246 @@ if($ruleSets.Where{ $_.Splat })
     }
 }
 
-#Several at once only when it saves time: a process takes a second or two to start and load PSScriptAnalyzer, which a
-#few scans don't repay. -ThrottleLimit 2 or more asks for it whatever the size
-$toScan = @($ruleSets.Where{ $_.Splat })
-$scans = 0
-foreach($ruleSet in $toScan){ $scans += @($filesFor[$ruleSet.Target]).Count }
-$atOnce = if($ThrottleLimit -eq 1 -or $toScan.Count -lt 2){ 1 }
-    elseif($ThrottleLimit -ge 2){ $ThrottleLimit }
-    elseif($scans -ge 300){ [Math]::Max([Environment]::ProcessorCount, 2) }
-    else{ 1 }
-$atOnce = [Math]::Min($atOnce, [Math]::Max($toScan.Count, 1))
-Write-Verbose "$($toScan.Count) rule sets to run, $scans scans, $atOnce at once"
-
 $showRuleSet = {
     PARAM([hashtable]$RuleSet)
     Write-Information "$($RuleSet.Name): $($RuleSet.Status) $(if($RuleSet.Detail){"- $($RuleSet.Detail)"}else{"($(@($RuleSet.Findings).Count))"})"
     $RuleSet.Findings.ForEach{ Write-Information "  $($_.ScriptName):$($_.Line) [$($_.RuleName)] $($_.Message)" }
 }
 
-if($atOnce -lt 2)
+#By its manifest, which adds each finding's Line and Column. The module's own Path is its code alone, without them
+$analyzerPath = Join-Path -Path (Get-Module PSScriptAnalyzer | Sort-Object -Property Version -Descending | Select-Object -First 1).ModuleBase -ChildPath 'PSScriptAnalyzer.psd1'
+$replayPath = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath "MFReplay-$([guid]::NewGuid().ToString('N')).psm1"
+$ruleRunspace = $null
+$running = @{}
+try
 {
+    #The custom rule sets whose rules are called directly, by their number in $ruleSets, each with its module
+    $direct = [ordered]@{}
+    for($id = 0; $id -lt $ruleSets.Count; $id++)
+    {
+        if(!$ruleSets[$id].Splat -or !$ruleSets[$id].Splat.CustomRulePath){ continue }
+        $module = Get-MFRuleModule -Path $ruleSets[$id].Splat.CustomRulePath
+        if($module){ $direct["$id"] = $module }
+        else{ Write-Verbose "$($ruleSets[$id].Name): runs through PSScriptAnalyzer, as it isn't one module named for its folder" }
+    }
+    if($direct.Count)
+    {
+        try
+        {
+            Set-Content -LiteralPath $replayPath -Value $replayRule -Encoding utf8 -ErrorAction Stop
+            $ruleRunspace = [runspacefactory]::CreateRunspace()
+            $ruleRunspace.Open()
+            $setText = ConvertTo-Json -InputObject @($direct.Keys | ForEach-Object { @{ Id = [int]$_; Module = $direct[$_] } }) -Compress
+            foreach($item in (Invoke-MFInRunspace -Runspace $ruleRunspace -ScriptBlock $findUncallable -Parameter @{ SetText = $setText }))
+            {
+                Write-Verbose "$($ruleSets[$item.Id].Name): runs through PSScriptAnalyzer, as $($item.Reason)"
+                $direct.Remove("$($item.Id)")
+            }
+        }
+        catch
+        {
+            Write-Verbose "Unable to call the rules directly, so they run through PSScriptAnalyzer: $($_.Exception.Message)"
+            $direct.Clear()
+        }
+    }
+
+    #Several processes only when it saves time: one takes a second or two to start and load PSScriptAnalyzer, which a few
+    #scans don't repay. -ThrottleLimit 2 or more asks for it whatever the size
+    $scans = 0
+    $directScans = 0
+    for($id = 0; $id -lt $ruleSets.Count; $id++)
+    {
+        if(!$ruleSets[$id].Splat){ continue }
+        $count = @($filesFor[$ruleSets[$id].Target]).Count
+        $scans += $count
+        if($direct.Contains("$id")){ $directScans += $count }
+    }
+    $atOnce = if($ThrottleLimit -ge 1){ $ThrottleLimit }
+        elseif($scans -ge 300){ [Math]::Max([Environment]::ProcessorCount, 2) }
+        else{ 1 }
+
+    #The files for the direct rule sets, shared out by size, so each process has about as much to do
+    $directTargets = @($direct.Keys | ForEach-Object { $ruleSets[[int]$_].Target } | Sort-Object -Unique)
+    $directFiles = @($directTargets | ForEach-Object { $filesFor[$_] }).Count
+    #Unasked, no more processes than there are scans to repay starting them
+    $shares = [Math]::Min($atOnce, $directFiles)
+    if($ThrottleLimit -eq 0){ $shares = [Math]::Min($shares, [int][Math]::Ceiling($directScans / 150)) }
+    $shares = [Math]::Max($shares, 1)
+    $shareFiles = @(for($share = 0; $share -lt $shares; $share++){ @{ Source = [System.Collections.Generic.List[string]]::new(); Tests = [System.Collections.Generic.List[string]]::new() } })
+    foreach($target in $directTargets)
+    {
+        $position = 0
+        foreach($file in ($filesFor[$target] | Sort-Object -Property { [System.IO.FileInfo]::new($_).Length } -Descending))
+        {
+            #Forwards, then backwards, so the first share isn't given the largest every time
+            $turn = $position % $shares
+            if([Math]::Floor($position / $shares) % 2){ $turn = $shares - 1 - $turn }
+            $shareFiles[$turn][$target].Add($file)
+            $position++
+        }
+    }
+    $waiting = [System.Collections.Generic.Queue[hashtable]]::new()
+    if($directFiles)
+    {
+        foreach($files in $shareFiles)
+        {
+            $work = @(foreach($target in $directTargets)
+            {
+                if($files[$target].Count)
+                {
+                    @{ Files = @($files[$target]); Sets = @($direct.Keys.Where{ $ruleSets[[int]$_].Target -eq $target }.ForEach{ @{ Id = [int]$_; Module = $direct[$_] } }) }
+                }
+            })
+            $waiting.Enqueue(@{ WorkText = (ConvertTo-Json -InputObject $work -Depth 5 -Compress) })
+        }
+    }
     foreach($ruleSet in $ruleSets)
     {
-        if($ruleSet.Splat)
-        {
-            Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $filesFor[$ruleSet.Target] -ParserNoise $parserNoise
-        }
-        & $showRuleSet $ruleSet
+        if($ruleSet.Splat -and !$direct.Contains("$($ruleSets.IndexOf($ruleSet))")){ $waiting.Enqueue(@{ RuleSet = $ruleSet }) }
     }
-}
-else
-{
-    #By its manifest, which adds each finding's Line and Column. The module's own Path is its code alone, without them
-    $analyzerPath = Join-Path -Path (Get-Module PSScriptAnalyzer | Sort-Object -Property Version -Descending | Select-Object -First 1).ModuleBase -ChildPath 'PSScriptAnalyzer.psd1'
-    $waiting = [System.Collections.Generic.Queue[hashtable]]::new()
-    foreach($ruleSet in $toScan){ $waiting.Enqueue($ruleSet) }
-    $running = @{}
+    if($waiting.Count -lt 2){ $atOnce = 1 }
+    $atOnce = [Math]::Min($atOnce, [Math]::Max($waiting.Count, 1))
+    Write-Verbose "$(@($ruleSets.Where{ $_.Splat }).Count) rule sets to run, $($direct.Count) of them called directly, $scans scans, $atOnce at once"
+
+    #What the direct rule sets have found so far, and the ones to run through PSScriptAnalyzer after all
+    $directFound = @{}
+    foreach($id in $direct.Keys){ $directFound[[int]$id] = [System.Collections.Generic.List[object]]::new() }
+    $again = [System.Collections.Generic.HashSet[int]]::new()
+    $sharesLeft = $waiting.Where{ $_.WorkText }.Count
     $finished = @{}
     $shown = 0
-    try
-    {
-        while($waiting.Count -or $running.Count)
+    #Runs one item in this process: a share of the files in the rules' own runspace, or a rule set through PSScriptAnalyzer
+    $runHere = {
+        PARAM([hashtable]$Item)
+        if($Item.RuleSet)
         {
-            while($waiting.Count -and $running.Count -lt $atOnce)
+            Invoke-MFRuleSetScan -RuleSet $Item.RuleSet -SourceFile $filesFor[$Item.RuleSet.Target] -ParserNoise $parserNoise
+            return
+        }
+        try
+        {
+            foreach($result in (Invoke-MFInRunspace -Runspace $ruleRunspace -ScriptBlock $callRules -Parameter @{ AnalyzerPath = $analyzerPath; WorkText = $Item.WorkText; ReplayPath = $replayPath }))
             {
-                $ruleSet = $waiting.Dequeue()
+                if($result.ContainsKey('Again')){ foreach($id in $result.Again){ $null = $again.Add($id) } }
+                else{ $directFound[$result.Id].Add($result.Record) }
+            }
+        }
+        catch
+        {
+            Write-Verbose "Unable to call the rules directly, so they run through PSScriptAnalyzer: $($_.Exception.Message)"
+            foreach($id in $directFound.Keys){ $null = $again.Add($id) }
+        }
+    }
+    while($waiting.Count -or $running.Count)
+    {
+        $done = [System.Collections.Generic.List[hashtable]]::new()
+        while($waiting.Count -and $running.Count -lt $atOnce)
+        {
+            $item = $waiting.Dequeue()
+            $job = $null
+            if($atOnce -gt 1)
+            {
                 $job = try
                 {
                     #From the temp folder, as Start-Job can't start in a folder whose name has brackets. Every path it's given is full
                     Start-Job -ScriptBlock $scanInJob -WorkingDirectory ([System.IO.Path]::GetTempPath()) -ErrorAction Stop -ArgumentList @(
                         $analyzerPath
-                        [System.Management.Automation.PSSerializer]::Serialize($ruleSet.Splat, 10)
-                        ,[string[]]@($filesFor[$ruleSet.Target])
+                        $(if($item.RuleSet){ [System.Management.Automation.PSSerializer]::Serialize($item.RuleSet.Splat, 10) }else{ '' })
+                        ,[string[]]@(if($item.RuleSet){ $filesFor[$item.RuleSet.Target] })
+                        "$callRules"
+                        "$($item.WorkText)"
+                        $replayPath
                     )
                 }
                 catch
                 {
-                    Write-Verbose "$($ruleSet.Name): unable to start a process for it, so it runs here: $($_.Exception.Message)"
+                    Write-Verbose "$(if($item.RuleSet){ $item.RuleSet.Name }else{ 'A share of the files' }): unable to start a process for it, so it runs here: $($_.Exception.Message)"
                     $null
                 }
-                if($job){ $running[$job.Id] = @{ Job = $job; RuleSet = $ruleSet } }
-                else
-                {
-                    Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $filesFor[$ruleSet.Target] -ParserNoise $parserNoise
-                    $finished[$ruleSets.IndexOf($ruleSet)] = $true
-                }
             }
-            if($running.Count)
+            if($job){ $running[$job.Id] = @{ Job = $job; Item = $item } }
+            else
             {
-                $done = Wait-Job -Job @($running.Values.Job) -Any
-                $entry = $running[$done.Id]
-                $running.Remove($done.Id)
-                $ruleSet = $entry.RuleSet
-                $text = @(Receive-Job -Job $done -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] }) | Select-Object -Last 1
-                Remove-Job -Job $done -Force
-                $scan = try{ ConvertFrom-Json -InputObject "$text" -ErrorAction Stop }catch{ $null }
-                if($scan.Error){ Set-MFRuleSetResult -RuleSet $ruleSet -ErrorText $scan.Error }
-                elseif($scan)
-                {
-                    Set-MFRuleSetResult -RuleSet $ruleSet -Finding @($scan.Findings | Where-Object { $_ } | ForEach-Object { ConvertTo-MFDiagnosticRecord -Finding $_ }) -ParserNoise $parserNoise
-                }
-                else
-                {
-                    #The process gave nothing to read, so the scan runs here, where an error can be seen
-                    Write-Verbose "$($ruleSet.Name): its process gave no result, so it runs here"
-                    Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $filesFor[$ruleSet.Target] -ParserNoise $parserNoise
-                }
-                $finished[$ruleSets.IndexOf($ruleSet)] = $true
-            }
-            #Each rule set's lines as soon as every one before it is done, so they read in the same order every run
-            while($shown -lt $ruleSets.Count -and (!$ruleSets[$shown].Splat -or $finished[$shown]))
-            {
-                & $showRuleSet $ruleSets[$shown]
-                $shown++
+                & $runHere $item
+                $done.Add($item)
+                #Shown before the next one starts, when they run one after another
+                if($atOnce -lt 2){ break }
             }
         }
+        if(!$done.Count -and $running.Count)
+        {
+            $finishedJob = Wait-Job -Job @($running.Values.Job) -Any
+            $item = $running[$finishedJob.Id].Item
+            $text = @(Receive-Job -Job $finishedJob -ErrorAction SilentlyContinue | Where-Object { $_ -is [string] }) | Select-Object -Last 1
+            Remove-Job -Job $finishedJob -Force
+            $running.Remove($finishedJob.Id)
+            $scan = try{ ConvertFrom-Json -InputObject "$text" -ErrorAction Stop }catch{ $null }
+            if($scan -and $item.RuleSet)
+            {
+                if($scan.Error){ Set-MFRuleSetResult -RuleSet $item.RuleSet -ErrorText $scan.Error }
+                else{ Set-MFRuleSetResult -RuleSet $item.RuleSet -Finding @($scan.Findings | Where-Object { $_ } | ForEach-Object { ConvertTo-MFDiagnosticRecord -Finding $_ }) -ParserNoise $parserNoise }
+            }
+            elseif($scan -and !$scan.Error)
+            {
+                foreach($id in $scan.Again){ $null = $again.Add([int]$id) }
+                foreach($finding in $scan.Findings){ if($finding){ $directFound[[int]$finding.Id].Add((ConvertTo-MFDiagnosticRecord -Finding $finding)) } }
+            }
+            else
+            {
+                #The process gave nothing to read, so the scan runs here, where an error can be seen
+                Write-Verbose "$(if($item.RuleSet){ $item.RuleSet.Name }else{ 'A share of the files' }): its process gave no result, so it runs here"
+                & $runHere $item
+            }
+            $done.Add($item)
+        }
+        foreach($item in $done)
+        {
+            if($item.RuleSet){ $finished[$ruleSets.IndexOf($item.RuleSet)] = $true; continue }
+            $sharesLeft--
+            if($sharesLeft){ continue }
+            #Every share is in: each rule set's findings, by file and then by place, as if it had run alone
+            $order = @{}
+            foreach($file in $checkedFiles){ $order["$file"] = $order.Count }
+            foreach($id in @($direct.Keys))
+            {
+                $ruleSet = $ruleSets[[int]$id]
+                if($again.Contains([int]$id))
+                {
+                    Write-Verbose "$($ruleSet.Name): runs through PSScriptAnalyzer, as calling its rules directly gave an error"
+                    Invoke-MFRuleSetScan -RuleSet $ruleSet -SourceFile $filesFor[$ruleSet.Target] -ParserNoise $parserNoise
+                }
+                else
+                {
+                    $sorted = @($directFound[[int]$id] | Sort-Object -Stable -Property @{ Expression = { $order["$($_.ScriptPath)"] } }, Line, Column, RuleName, Message)
+                    Set-MFRuleSetResult -RuleSet $ruleSet -Finding $sorted -ParserNoise $parserNoise
+                }
+                $finished[[int]$id] = $true
+            }
+        }
+        #Each rule set's lines as soon as every one before it is done, so they read in the same order every run
+        while($shown -lt $ruleSets.Count -and (!$ruleSets[$shown].Splat -or $finished[$shown]))
+        {
+            & $showRuleSet $ruleSets[$shown]
+            $shown++
+        }
     }
-    finally
+    #What's left: a rule set with no files to check, which is clean. Any other never ran, which isn't
+    for(; $shown -lt $ruleSets.Count; $shown++)
     {
-        #Only if the run was stopped part way
-        foreach($entry in @($running.Values)){ Remove-Job -Job $entry.Job -Force -ErrorAction SilentlyContinue }
+        if($ruleSets[$shown].Splat -and !$finished[$shown])
+        {
+            Set-MFRuleSetResult -RuleSet $ruleSets[$shown] -ErrorText $(if(@($filesFor[$ruleSets[$shown].Target]).Count){ 'it never ran' })
+        }
+        & $showRuleSet $ruleSets[$shown]
     }
 }
-
+finally
+{
+    #Only if the run was stopped part way
+    foreach($entry in @($running.Values)){ Remove-Job -Job $entry.Job -Force -ErrorAction SilentlyContinue }
+    if($ruleRunspace){ $ruleRunspace.Dispose() }
+    Remove-Item -LiteralPath $replayPath -Force -ErrorAction Ignore
+}
 #MustPass: whether -MustPass names the set, so its findings fail the check
 $results = @($ruleSets | Sort-Object -Property { $_.Name } | ForEach-Object { $_.MustPass = $_.Name -in $MustPass; [PSCustomObject]$_ })
 $report = New-MFReport -RuleSet $results -Top $Top -AnalyzerVersion $analyzerVersion -AnalyzerSource $analyzerSource -MustPass $MustPass

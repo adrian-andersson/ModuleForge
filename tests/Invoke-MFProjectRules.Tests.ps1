@@ -359,9 +359,10 @@ Describe 'Invoke-MFProjectRules several rule sets at once' {
         $together.Printed | Should -Be $oneByOne.Printed
         $together.Printed.Count | Should -BeGreaterThan 6
     }
-    It 'Should start a process for each rule set, and none with -ThrottleLimit 1' {
+    It 'Should start a process for each share of the files, and each rule set it can''t call, and none with -ThrottleLimit 1' {
         Mock Start-Job { & $realStartJob @PesterBoundParameters }
         $null = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 2 -InformationAction SilentlyContinue
+        #Two shares, the two settings files, and the module that doesn't load
         Should -Invoke Start-Job -Times 5 -Exactly
         $null = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 1 -InformationAction SilentlyContinue
         Should -Invoke Start-Job -Times 5 -Exactly
@@ -382,6 +383,106 @@ Describe 'Invoke-MFProjectRules several rule sets at once' {
         Mock Start-Job { & $realStartJob -ScriptBlock { 'not a result' } }
         $result = & $scriptPath -ProjectPath $atOnceProject -ThrottleLimit 2 -InformationAction SilentlyContinue
         @(Get-FindingText $result) | Should -Be @(Get-FindingText $oneByOne.Result)
+    }
+}
+
+Describe 'Invoke-MFProjectRules calling rules directly, with -ThrottleLimit <Limit>' -ForEach @( @{ Limit = 1 }, @{ Limit = 2 } ) {
+    BeforeAll{
+        #The same rule name as $customRule, finding something else
+        $sameName = $customRule.Replace("'Get-Foo'", "'gci'").Replace('Get-Foo is banned', 'gci is banned')
+        $tokenRule = @'
+function Measure-NoFooToken {
+    [CmdletBinding()]
+    PARAM([Parameter(Mandatory)][System.Management.Automation.Language.Token[]]$TestToken)
+    process {
+        foreach($token in $TestToken){
+            if($token.Text -eq 'Get-Foo'){
+                [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{ Message = 'Get-Foo token'; Extent = $token.Extent; RuleName = 'Measure-NoFooToken'; Severity = 'Warning' }
+            }
+        }
+    }
+}
+Export-ModuleMember -Function Measure-*
+'@
+        $everyBlock = @'
+function Measure-EveryBlock {
+    [CmdletBinding()]
+    PARAM([Parameter(Mandatory)][System.Management.Automation.Language.ScriptBlockAst]$ScriptBlockAst)
+    process { [Microsoft.Windows.PowerShell.ScriptAnalyzer.Generic.DiagnosticRecord]@{ Message = 'A script block'; Extent = $ScriptBlockAst.Extent; RuleName = 'Measure-EveryBlock'; Severity = 'Information' } }
+}
+Export-ModuleMember -Function Measure-*
+'@
+        $writesError = $customRule.Replace('process {', "process { Write-Error 'rule wrote an error'")
+        $directProject = New-TestProject @{
+            'PSScriptAnalyzer/rules/Direct/Direct.psm1' = $customRule
+            'PSScriptAnalyzer/rules/EveryBlock/EveryBlock.psm1' = $everyBlock
+            'PSScriptAnalyzer/rules/SameName/SameName.psm1' = $sameName
+            'PSScriptAnalyzer/rules/Tokens/Tokens.psm1' = $tokenRule
+            'PSScriptAnalyzer/rules/Two/One/One.psm1' = $customRule
+            'PSScriptAnalyzer/rules/Two/Other/Other.psm1' = $everyBlock
+            'PSScriptAnalyzer/rules/Misnamed/Other.psm1' = $customRule
+            'PSScriptAnalyzer/rules/WritesError/WritesError.psm1' = $writesError
+            'source/functions/Get-Allowed.ps1' = "function Get-Allowed { [Diagnostics.CodeAnalysis.SuppressMessageAttribute('Measure-NoFoo', '', Justification = 'Allowed here')] param() Get-Foo; & { 1 } }"
+        }
+        #A temp folder of its own, so another run at the same time can't leave anything in it. TMP on Windows, TMPDIR elsewhere
+        $ownTemp = Join-Path $TestDrive "temp$Limit"
+        $null = New-Item -ItemType Directory -Path $ownTemp
+        $savedTemp = @{ TMP = $env:TMP; TMPDIR = $env:TMPDIR }
+        try
+        {
+            $env:TMP = $ownTemp
+            $env:TMPDIR = $ownTemp
+            $output = & $scriptPath -ProjectPath $directProject -ThrottleLimit $Limit -InformationAction SilentlyContinue -Verbose 4>&1
+        }
+        finally
+        {
+            $env:TMP = $savedTemp.TMP
+            $env:TMPDIR = $savedTemp.TMPDIR
+        }
+        $directSets = @{}
+        ($output | Where-Object { $_ -isnot [System.Management.Automation.VerboseRecord] }).RuleSets | ForEach-Object { $directSets[$_.Name] = $_ }
+        #The script's own lines, not PSScriptAnalyzer's as it loads
+        $said = @($output | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and "$_" -match 'rule sets to run|: runs through' } | ForEach-Object { "$_" })
+    }
+    It 'Should call the rules of every rule set it can, as falling back to PSScriptAnalyzer is right but slow' {
+        $said -join "`n" | Should -Match '7 rule sets to run, 4 of them called directly'
+        $said.Where{ $_ -like '*gave an error' } | Should -Be 'WritesError: runs through PSScriptAnalyzer, as calling its rules directly gave an error'
+    }
+    It 'Should still leave out a finding the code suppresses' {
+        $directSets.Direct.Findings.ScriptName | Should -Be 'Get-Thing.ps1'
+    }
+    It 'Should keep the findings of rule sets that share a rule name apart' {
+        $directSets.Direct.Findings.Message | Should -Be 'Get-Foo is banned'
+        $directSets.SameName.Findings.Message | Should -Be 'gci is banned'
+    }
+    It 'Should give a rule every script block in a file, as PSScriptAnalyzer does' {
+        $files = Get-ChildItem -LiteralPath (Join-Path $directProject 'source/functions') -File | Where-Object Name -notlike '*.Tests.ps1'
+        $rule = Join-Path $directProject 'PSScriptAnalyzer/rules/EveryBlock/EveryBlock.psm1'
+        $expected = @($files | ForEach-Object { Invoke-ScriptAnalyzer -Path $_.FullName -CustomRulePath $rule -Settings @{} } | ForEach-Object { "$($_.ScriptName):$($_.Line):$($_.Column)" })
+        #Two files, a function in each, and a script block inside one
+        $expected.Count | Should -Be 5
+        @($directSets.EveryBlock.Findings | ForEach-Object { "$($_.ScriptName):$($_.Line):$($_.Column)" } | Sort-Object) | Should -Be @($expected | Sort-Object)
+    }
+    It 'Should run a rule that takes tokens through PSScriptAnalyzer' {
+        $said | Should -Contain 'Tokens: runs through PSScriptAnalyzer, as a rule takes something other than a ScriptBlockAst'
+        @($directSets.Tokens.Findings.ScriptName | Sort-Object) | Should -Be @('Get-Allowed.ps1', 'Get-Thing.ps1')
+    }
+    It 'Should run a folder with more than one module through PSScriptAnalyzer' {
+        $said | Should -Contain 'Two: runs through PSScriptAnalyzer, as it isn''t one module named for its folder'
+        @($directSets.Two.Findings.RuleName | Sort-Object -Unique) | Should -Be @('Measure-EveryBlock', 'Measure-NoFoo')
+    }
+    It 'Should report a module not named for its folder as failed, as PSScriptAnalyzer finds no rules in it' {
+        $directSets.Misnamed.Status | Should -Be 'Failed'
+        $directSets.Misnamed.Detail | Should -Match 'Cannot find ScriptAnalyzer rules'
+    }
+    It 'Should report a rule that writes an error as failed, with the error, and still run the rest' {
+        $directSets.WritesError.Status | Should -Be 'Failed'
+        $directSets.WritesError.Detail | Should -Match 'rule wrote an error'
+        $directSets.Direct.Status | Should -Be 'Findings'
+    }
+    It 'Should leave no rule module in the session, and no file of its own behind' {
+        Get-Module -Name 'Direct', 'EveryBlock', 'SameName', 'MFReplay*' | Should -BeNullOrEmpty
+        Get-ChildItem -LiteralPath $ownTemp -Filter 'MFReplay-*' | Should -BeNullOrEmpty
     }
 }
 
