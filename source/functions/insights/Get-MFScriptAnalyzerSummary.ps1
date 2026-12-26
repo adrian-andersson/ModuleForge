@@ -36,6 +36,8 @@ function Get-MFScriptAnalyzerSummary
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Weights', Justification='Used inside .ForEach({ }), which the rule doesn''t look in')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'SuppressOutput', Justification='Used inside .ForEach({ }), which the rule doesn''t look in')]
     [OutputType([PSCustomObject])]
     PARAM(
         #Source Path for function files

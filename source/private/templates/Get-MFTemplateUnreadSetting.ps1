@@ -31,6 +31,7 @@ function Get-MFTemplateUnreadSetting
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Setting', Justification='Used inside .Where({ }), which the rule doesn''t look in')]
     [OutputType([string])]
     PARAM(
         #The project's file

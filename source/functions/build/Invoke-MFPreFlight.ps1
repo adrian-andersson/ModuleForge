@@ -237,6 +237,7 @@ function Invoke-MFPreFlight
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Skip', Justification='Used inside .Where({ }), which the rule doesn''t look in')]
     [OutputType([PSCustomObject])]
     PARAM(
         #Root path of the module. Searches upward from the current working directory if not supplied

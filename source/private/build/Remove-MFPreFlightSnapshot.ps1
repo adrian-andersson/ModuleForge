@@ -32,6 +32,7 @@ function Remove-MFPreFlightSnapshot
     #>
 
     [CmdletBinding(SupportsShouldProcess, DefaultParameterSetName = 'One')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Stale', Justification='Chooses the parameter set, which is what the function reads')]
     [OutputType([PSCustomObject])]
     PARAM(
         #The snapshot to remove, as New-MFPreFlightSnapshot returned it
