@@ -36,6 +36,8 @@ function Get-MFScriptAnalyzerSummary
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'Weights', Justification='Used inside .ForEach({ }), which the rule doesn''t look in')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'SuppressOutput', Justification='Used inside .ForEach({ }), which the rule doesn''t look in')]
     [OutputType([PSCustomObject])]
     PARAM(
         #Source Path for function files
@@ -63,8 +65,6 @@ function Get-MFScriptAnalyzerSummary
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         $psScriptAnalyzerSplat = @{
             #Explicit settings, so a PSScriptAnalyzerSettings.psd1 beside a source file can't change the rules or load custom rule code

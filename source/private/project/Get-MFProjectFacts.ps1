@@ -47,8 +47,6 @@ function Get-MFProjectFacts
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
         $config = Read-MFProjectConfig -Path (Join-Path -Path $ModulePath -ChildPath $ConfigFile) -ErrorAction Stop

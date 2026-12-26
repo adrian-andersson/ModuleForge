@@ -94,8 +94,6 @@ function Write-MFModuleDocs
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #Use the copy already loaded if there is one, as a workflow imports the version it pinned. Otherwise the newest installed
         $platyPs = (get-module -Name Microsoft.PowerShell.PlatyPS|Sort-Object -Property version -Descending|select-object -first 1)

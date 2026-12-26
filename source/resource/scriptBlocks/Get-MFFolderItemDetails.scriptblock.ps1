@@ -1,6 +1,6 @@
 param($Path,$folderItems)
 
-#Start-Job can't start in a folder whose name has brackets, so the job starts elsewhere and moves here itself
+#The runspace starts in another folder. -LiteralPath, as this one's name can have brackets
 Set-Location -LiteralPath $Path
 
 function Get-MFScriptDetails {
@@ -261,6 +261,7 @@ foreach($item in $itemDetails)
         }
     }
 
-    $item|add-member -MemberType NoteProperty -Name 'Dependencies' -Value $dependenciesList
+    #An array, as PowerShell mishandles a List[object] in some expressions, such as @($list)
+    $item|add-member -MemberType NoteProperty -Name 'Dependencies' -Value $dependenciesList.ToArray()
     $item
 }

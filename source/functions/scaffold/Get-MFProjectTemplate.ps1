@@ -91,6 +91,8 @@ function Get-MFProjectTemplate
     #>
 
     [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ModulePath', Justification='Used inside & { }, which the rule doesn''t look in')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', 'ConfigFile', Justification='Used inside & { }, which the rule doesn''t look in')]
     [OutputType([PSCustomObject])]
     PARAM(
         #Root path of the module. Uses the current working directory by default
@@ -107,8 +109,6 @@ function Get-MFProjectTemplate
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         if($mockPsScriptRoot)
         {

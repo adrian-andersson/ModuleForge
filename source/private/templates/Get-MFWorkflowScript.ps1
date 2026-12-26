@@ -50,8 +50,6 @@ function Get-MFWorkflowScript
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #The code in a file, as lines with no comment lines and one kind of slash
         $readCode = {

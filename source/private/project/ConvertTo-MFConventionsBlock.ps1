@@ -40,8 +40,6 @@ function ConvertTo-MFConventionsBlock
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
         $code = { param([string[]]$Items) ($Items | ForEach-Object { "``$_``" }) -join ', ' }

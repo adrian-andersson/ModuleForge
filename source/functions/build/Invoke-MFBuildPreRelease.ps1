@@ -76,8 +76,6 @@ function Invoke-MFBuildPreRelease
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #The local builds' prerelease label, before its v and counter. z sorts it after other labels on the same version
         $localLabel = 'zpre'

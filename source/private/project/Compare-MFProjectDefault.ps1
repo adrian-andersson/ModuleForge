@@ -49,8 +49,6 @@ function Compare-MFProjectDefault
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #Read from New-MFProject itself, so a default changed there is changed here
         $defaults = @{}
