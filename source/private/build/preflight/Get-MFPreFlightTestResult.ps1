@@ -127,9 +127,12 @@ function Get-MFPreFlightTestResult
         $coverageArgument = ''
         if(!$scopeArguments)
         {
-            if((Get-Command -Name $script -CommandType ExternalScript).Parameters.ContainsKey('CoveragePath'))
+            $scriptParameters = (Get-Command -Name $script -CommandType ExternalScript).Parameters
+            if($scriptParameters.ContainsKey('CoveragePath'))
             {
                 $coverageArgument = " -CoveragePath $(& $quote (Join-Path -Path $Context.WorkFolder -ChildPath 'coverage.xml'))"
+                #Nothing reads this report, so it's in the format that's quickest to write
+                if($scriptParameters.ContainsKey('CoverageFormat')){ $coverageArgument += ' -CoverageFormat Cobertura' }
             }else{
                 $removeCoverage = !(Test-Path -LiteralPath $coverageFile)
             }

@@ -210,18 +210,13 @@ function Get-MFGitChangeLog
     process{
         write-verbose 'Check git commandline and directory is going to work the way we expect it to. Throw if it does not'
         try{
-            $gitVer = git --version
-            $gitFolder = git rev-parse --is-inside-work-tree
+            #Both in one call, as starting git takes longer than its answer. It stops here too when git isn't installed
+            $gitFolder, $projectRoot = @(git rev-parse --is-inside-work-tree --show-toplevel)
             $gitFolder = $gitFolder.trim()
-            
         }catch{
-            throw 'Error getting Git Version or working directory.'
+            throw 'Error running git, or reading its working directory.'
         }
 
-        if(!$gitVer)
-        {
-            throw 'Git Version undetermined'
-        }
         if(!$gitFolder -or $gitFolder -notlike '*true*')
         {
             throw 'Git not recognised as inside work tree'
@@ -231,7 +226,6 @@ function Get-MFGitChangeLog
         $projectTypes = $null
         if(!$PSBoundParameters.ContainsKey('ChangeLogTypes') -or !$PSBoundParameters.ContainsKey('Attribution') -or !$PSBoundParameters.ContainsKey('ProjectUri'))
         {
-            $projectRoot = git rev-parse --show-toplevel
             $configPath = if($projectRoot){ Join-Path -Path $projectRoot -ChildPath 'moduleForgeConfig.xml' }
             if($configPath -and (Test-Path -LiteralPath $configPath))
             {

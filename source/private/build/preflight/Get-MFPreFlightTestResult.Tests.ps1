@@ -59,8 +59,14 @@ Describe 'Get-MFPreFlightTestResult' {
         It 'Should go in the run''s own folder' {
             Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath)'
             $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
-            Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("-CoveragePath '$(Join-Path $TestDrive 'work' 'coverage.xml')'") }
+            Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("-CoveragePath '$(Join-Path $TestDrive 'work' 'coverage.xml')'") -and $Script -notlike '*CoverageFormat*' }
             Test-Path -LiteralPath $report | Should -BeFalse
+        }
+
+        It 'Should be in the quickest format to write, where the script has a choice' {
+            Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath, [string]$CoverageFormat)'
+            $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
+            Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script.Contains("coverage.xml' -CoverageFormat Cobertura") }
         }
 
         It 'Should be removed after an older script has written it in the project, unless one was there before' {

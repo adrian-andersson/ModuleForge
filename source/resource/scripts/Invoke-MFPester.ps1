@@ -90,6 +90,11 @@ PARAM(
     #temporary file, so a check leaves nothing in the project
     [Parameter()]
     [string]$CoveragePath,
+    #The format of that report. JaCoCo by default, which most tools read. Cobertura is much quicker to write in a large
+    #project, with the same figures, so Invoke-MFPreFlight asks for it, as nothing reads its report
+    [Parameter()]
+    [ValidateSet('JaCoCo','Cobertura')]
+    [string]$CoverageFormat = 'JaCoCo',
     #Return a JSON summary, rather than Pester's result: the counts, coverage, and each failed or skipped test with its
     #file and error. Pester's own output is off, unless -Verbosity is given, so the JSON is all there is to read
     [Parameter()]
@@ -190,7 +195,7 @@ else
         $_.Name -notin $ExcludeFromCoverage
     }.FullName
     Write-Verbose "Coverage files: $($coveragePaths.Count)"
-    $pesterHashtable.CodeCoverage = @{Enabled = $true; Path = $coveragePaths; CoveragePercentTarget = $coverageTarget}
+    $pesterHashtable.CodeCoverage = @{Enabled = $true; Path = $coveragePaths; CoveragePercentTarget = $coverageTarget; OutputFormat = $CoverageFormat}
     if($CoveragePath){ $pesterHashtable.CodeCoverage.OutputPath = $CoveragePath }
 }
 

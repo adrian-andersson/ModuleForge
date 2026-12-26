@@ -39,22 +39,16 @@ function Get-MFIgnoredOutput
     process{
         Push-Location -LiteralPath $ModulePath
         try{
-            $null = git rev-parse --is-inside-work-tree 2>&1
-            if($LASTEXITCODE -ne 0){ throw "$ModulePath isn't in a git repository" }
-            #check-ignore exits 0 for ignored, 1 for not, and anything else for an error. A path inside build/ rather than
-            #build/ itself, as a pattern such as /build/ matches only a folder, and the folder may not be there yet
-            $isIgnored = {
-                param([string]$Path)
-                $null = git check-ignore -q -- $Path 2>&1
-                switch($LASTEXITCODE)
-                {
-                    0 { $true }
-                    1 { $false }
-                    default { throw "git check-ignore failed for $Path, exit code $LASTEXITCODE" }
-                }
+            #Lists the ones it ignores, and exits 1 when that's neither, or anything higher for an error. A path inside build/
+            #rather than build/ itself, as a pattern such as /build/ matches only a folder, and the folder may not be there yet
+            $answer = @(git check-ignore -- 'build/module.psd1' 'coverage.xml' 2>&1)
+            if($LASTEXITCODE -gt 1)
+            {
+                if("$answer" -match 'not a git repository'){ throw "$ModulePath isn't in a git repository" }
+                throw "git check-ignore failed in ${ModulePath}: $answer"
             }
-            $build = & $isIgnored 'build/module.psd1'
-            $coverage = & $isIgnored 'coverage.xml'
+            $build = $answer -contains 'build/module.psd1'
+            $coverage = $answer -contains 'coverage.xml'
             write-verbose "build/ ignored: $build. coverage.xml ignored: $coverage"
             [PSCustomObject][ordered]@{ Build = $build; Coverage = $coverage }
         }finally{

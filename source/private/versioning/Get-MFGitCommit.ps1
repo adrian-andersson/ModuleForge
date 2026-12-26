@@ -61,12 +61,40 @@ function Get-MFGitCommit
         try{
             [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 
-            write-verbose "Reading the merges in $rangeArgument, to find the pull request each commit came in through"
+            write-verbose "Reading the commits and merges in $rangeArgument"
+            $log = (@(git log $rangeArgument --format=%H%x1f%P%x1f%h%x1f%an%x1f%s%x1f%b%x1e) -join "`n")
+            $records = @($log -split $recordSeparator | ForEach-Object { $_.Trim("`r","`n") } | Where-Object { $_ })
+
+            write-verbose 'Reading the merges, to find the pull request each commit came in through'
             $pullRequestByCommit = @{}
-            $merges = @(git log $rangeArgument --merges --format=%H%x1f%P%x1f%s) | Where-Object { $_ }
-            foreach($merge in $merges)
+            $parentsOf = @{}
+            foreach($record in $records){ $hash, $parents, $null = $record -split $fieldSeparator, 3; $parentsOf[$hash] = @($parents -split ' ' | Where-Object { $_ }) }
+            #Every commit in the range reachable from one, and not in -Except. Worked out here, as asking git takes a process
+            #for each merge. A commit outside the range has none inside it behind it, so the walk stops there
+            $getReachable = {
+                param([string]$From, [System.Collections.Generic.HashSet[string]]$Except)
+                $found = [System.Collections.Generic.HashSet[string]]::new()
+                $waiting = [System.Collections.Generic.Stack[string]]::new()
+                $waiting.Push($From)
+                while($waiting.Count)
+                {
+                    $commit = $waiting.Pop()
+                    if(!$parentsOf.ContainsKey($commit) -or $Except.Contains($commit) -or !$found.Add($commit)){ continue }
+                    foreach($parent in $parentsOf[$commit]){ $waiting.Push($parent) }
+                }
+                , $found
+            }
+            #What the branch already had before the merge being read, and the commit that was read up to. Oldest first, so it
+            #only grows from one merge to the next, and a long history isn't walked again for each. The newest merge to bring
+            #a commit in is the one that counts, and is read last
+            $already = [System.Collections.Generic.HashSet[string]]::new()
+            $readTo = ''
+            for($at = $records.Count - 1; $at -ge 0; $at--)
             {
-                $hash, $parents, $subject = $merge -split $fieldSeparator, 3
+                $merge = $records[$at]
+                $hash, $parents, $null, $null, $subject, $null = $merge -split $fieldSeparator, 6
+                #A merge is a commit with more than one parent
+                if($parents -notmatch ' '){ continue }
                 Write-Verbose "Reading merge commit $hash"
                 $pullRequest = $null
                 if($subject -match '^Merge pull request #(?<number>\d+) '){
@@ -77,23 +105,21 @@ function Get-MFGitCommit
                 $parentList = @($parents -split ' ' | Where-Object { $_ })
                 if(!$pullRequest -or $parentList.Count -lt 2){ continue }
                 #The commits the pull request brought in: reachable from the branch it merged, but not from where it merged into
-                foreach($brought in @(git rev-list "$($parentList[0])..$($parentList[1])"))
-                {
-                    if(!$pullRequestByCommit.ContainsKey($brought)){ $pullRequestByCommit[$brought] = $pullRequest }
-                }
+                $onto = $parentList[0]
+                $new = & $getReachable $onto $already
+                $followsOn = $onto -eq $readTo -or @($new).Where({ $parentsOf[$_] -contains $readTo }, 'First').Count
+                if($followsOn){ $already.UnionWith($new) }else{ $already = & $getReachable $onto ([System.Collections.Generic.HashSet[string]]::new()) }
+                $readTo = $onto
+                foreach($brought in (& $getReachable $parentList[1] $already)){ $pullRequestByCommit[$brought] = $pullRequest }
             }
-
-            write-verbose "Reading the commits in $rangeArgument"
-            $log = (@(git log $rangeArgument --no-merges --format=%H%x1f%h%x1f%an%x1f%s%x1f%b%x1e) -join "`n")
         }finally{
             [Console]::OutputEncoding = $previousEncoding
         }
 
-        foreach($record in ($log -split $recordSeparator))
+        foreach($record in $records)
         {
-            $record = $record.Trim("`r","`n")
-            if(!$record){ continue }
-            $hash, $shortHash, $author, $subject, $body = $record -split $fieldSeparator, 5
+            $hash, $parents, $shortHash, $author, $subject, $body = $record -split $fieldSeparator, 6
+            if($parents -match ' '){ continue }
             $pullRequest = $pullRequestByCommit[$hash]
             if($subject -match '^Merged PR (?<number>\d+):\s*(?<rest>.*)$'){
                 #An Azure DevOps squash

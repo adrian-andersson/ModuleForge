@@ -434,8 +434,11 @@ $failedTestLines = {
         $getSince = {
             #A snapshot is detached, so it has no branch of its own: the project's, from when the snapshot was made
             $current = if($snapshotInfo){ "$($snapshotInfo.Branch)" }else{ "$(git branch --show-current 2>$null)".Trim() }
-            $default = "$(git symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim()
-            if(!$default){ $default = @('main','master').Where({ git rev-parse --verify --quiet "refs/heads/$_" 2>$null }, 'First')[0] }
+            #The remote's default branch where git knows it, or main or master here, in one call
+            $refs = @{}
+            foreach($line in @(git for-each-ref '--format=%(refname) %(symref:short)' refs/remotes/origin/HEAD refs/heads/main refs/heads/master 2>$null)){ $name, $target = "$line" -split ' ', 2; $refs[$name] = $target }
+            $default = "$($refs['refs/remotes/origin/HEAD'])".Trim()
+            if(!$default){ $default = @('main','master').Where({ $refs.ContainsKey("refs/heads/$_") }, 'First')[0] }
             $defaultName = $default -replace '^origin/', ''
             if($default -and $current -and $current -ne $defaultName)
             {
