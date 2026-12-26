@@ -53,9 +53,9 @@ function Add-MFFilesAndFolders
             }else{
                 write-information "Directory: $fullpath not found. Will create" -tags 'FileCreation'
                 try{
-                    $result = new-item -itemtype directory -Path $fullPath -ErrorAction Stop
+                    $null = new-item -itemtype directory -Path $fullPath -ErrorAction Stop
                 }catch{
-                    throw "Unable to make new directory: $result. Please check permissions and conflicts"
+                    throw "Unable to make new directory: $fullPath. Please check permissions and conflicts"
                 }
             }
 

@@ -80,6 +80,22 @@ Describe 'Add-MFFilesAndFolders' {
     }
 }
 
+Describe 'Add-MFFilesAndFolders when a folder can''t be made' {
+    It 'Names the <Name> folder in the error' -ForEach @(
+        @{ Name = 'source'; Folder = @('source') }
+        @{ Name = 'functions'; Folder = @('source', 'functions') }
+    ) {
+        $root = Join-Path $TestDrive ([guid]::NewGuid().Guid)
+        $parent = $root
+        foreach($part in ($Folder | Select-Object -SkipLast 1)){ $parent = Join-Path $parent $part }
+        $expected = Join-Path $parent $Folder[-1]
+        #Everything above the folder is there already, so only making this one fails
+        $null = New-Item -ItemType Directory -Path $parent -Force
+        Mock New-Item { throw 'Access denied' }
+        { Add-MFFilesAndFolders -moduleRoot $root } | Should -Throw "Unable to make new directory: $expected. *"
+    }
+}
+
 Describe 'Add-MFFilesAndFolders is idempotent' {
     It 'Does not throw when run again against an existing structure' {
         #Exercises the "directory is OK" / "file is OK" branches where everything already exists
