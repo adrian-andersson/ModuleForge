@@ -51,8 +51,6 @@ function Add-MFRepositoryXmlData
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #A unique folder by default, so a persistent runner, or two builds at once, never share one or hit the prompt below
         $removeExtractionPath = !$ExtractionPath

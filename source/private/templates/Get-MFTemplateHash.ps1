@@ -33,8 +33,6 @@ function Get-MFTemplateHash
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
         #Full path, as .NET resolves a relative one from the process's folder, not PowerShell's location

@@ -48,8 +48,6 @@ function Get-MFDependencyStatus
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
         #A folder this user isn't allowed to read counts as not there. On Linux, Test-Path fails on one rather than

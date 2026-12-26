@@ -50,8 +50,6 @@ function Remove-MFPreFlightSnapshot
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #Links first, each deleted as a link, never followed, then the worktree, through git
         $removeWorktree = {

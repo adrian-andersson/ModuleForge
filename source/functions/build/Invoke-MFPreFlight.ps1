@@ -280,8 +280,6 @@ function Invoke-MFPreFlight
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #This ModuleForge, so the build in a new process uses the same one
         $moduleForge = $MyInvocation.MyCommand.Module

@@ -33,8 +33,6 @@ function Get-MFGitVersionTag
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
     process{
         #Read git's errors from its output, not $LASTEXITCODE, which a git stood in for by a function in tests never sets

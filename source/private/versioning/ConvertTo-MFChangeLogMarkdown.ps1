@@ -61,8 +61,6 @@ function ConvertTo-MFChangeLogMarkdown
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         $breakingKey = '!breaking'
         #Sections in reading order: what breaks, then what's new, then the rest. Custom types follow, by name

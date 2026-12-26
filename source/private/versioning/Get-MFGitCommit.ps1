@@ -41,8 +41,6 @@ function Get-MFGitCommit
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #Fields and records are split with unit and record separators, which don't appear in commit messages.
         #Git writes them from its %x1f and %x1e escapes, so the command line itself stays plain text

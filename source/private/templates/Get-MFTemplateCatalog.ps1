@@ -48,8 +48,6 @@ function Get-MFTemplateCatalog
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #Names for Add-MFProjectWorkflow, by the template's file name
         $workflowNames = @{

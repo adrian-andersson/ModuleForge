@@ -55,8 +55,6 @@ function Get-MFGitPrefixHelp
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #The prefixes Get-MFGitChangeLog uses, from the same defaults, with the project's changeLogTypes when run in a project
         $projectTypes = $null

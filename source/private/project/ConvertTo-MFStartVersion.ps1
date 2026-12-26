@@ -51,7 +51,6 @@ function ConvertTo-MFStartVersion
 
     begin{
         Write-Verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{

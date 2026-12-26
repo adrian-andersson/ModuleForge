@@ -47,8 +47,6 @@ function Get-MFTemplateUnreadSetting
     begin{
         #Return the script name when running verbose, makes it tidier
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        #Return the sent variables when running debug
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         #The settings the workflows and pipelines read from moduleForgeConfig.xml. A test checks each is named in a template,
         #and that every check setting is here
