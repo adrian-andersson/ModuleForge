@@ -150,6 +150,63 @@ Describe 'Get-MFFolderItemDetails - a file that cannot be read fails the build' 
     }
 }
 
+Describe 'Get-MFFolderItemDetails - reads in a runspace of its own' {
+    BeforeAll {
+        $root = Join-Path $TestDrive "own [1]$([System.IO.Path]::GetRandomFileName())" 'source'
+        'functions','validationClasses','enums' | ForEach-Object { [void][IO.Directory]::CreateDirectory((Join-Path $root $_)) }
+        "class ValidateRunspaceBadger : System.Management.Automation.ValidateArgumentsAttribute {`n    [void] Validate([object]`$a,[System.Management.Automation.EngineIntrinsics]`$e){ }`n}" | Set-Content -LiteralPath (Join-Path $root 'validationClasses' 'ValidateRunspaceBadger.ps1')
+        "function Get-Badger {`n    param([ValidateRunspaceBadger()][string]`$Name)`n    Get-Quiet`n}" | Set-Content -LiteralPath (Join-Path $root 'functions' 'Get-Badger.ps1')
+        'function Get-Quiet { }' | Set-Content -LiteralPath (Join-Path $root 'functions' 'Get-Quiet.ps1')
+        $before = (Get-Location).Path
+        $details = Get-MFFolderItemDetails -Path $root
+        $after = (Get-Location).Path
+        $badger = $details.Where({ $_.Name -eq 'Get-Badger.ps1' })[0]
+        $quiet = $details.Where({ $_.Name -eq 'Get-Quiet.ps1' })[0]
+    }
+
+    It 'Should recognise a validator from the project, without loading it into this session' {
+        $badger.FunctionDetails.Validators.Name | Should -Be 'ValidateRunspaceBadger'
+        $badger.Dependencies.Reference | Should -Be @('Get-Quiet','ValidateRunspaceBadger')
+        'ValidateRunspaceBadger' -as [type] | Should -BeNullOrEmpty
+    }
+    It 'Should leave the current location alone' {
+        $after | Should -Be $before
+    }
+    It 'Should give nothing for what a function has none of, and an array of dependencies' {
+        $quiet.FunctionDetails.Validators | Should -BeNullOrEmpty
+        , $quiet.Dependencies | Should -BeOfType [array]
+        $quiet.Dependencies.Count | Should -Be 0
+    }
+    It 'Should pass on the warning when a type file will not load, and still read it' {
+        'enum LoudBadger { One }','throw ''not today''' | Set-Content -LiteralPath (Join-Path $root 'enums' 'LoudBadger.ps1')
+        $result = Get-MFFolderItemDetails -Path $root -WarningVariable warned -WarningAction SilentlyContinue
+        "$warned" | Should -BeLike '*LoudBadger.ps1*not today*'
+        $result.ClassDetails.className | Should -Contain 'LoudBadger'
+    }
+    It 'Should throw, with the message, when a type file writes an error without stopping' {
+        $loud = Join-Path $TestDrive "loud$([System.IO.Path]::GetRandomFileName())"
+        [void][IO.Directory]::CreateDirectory((Join-Path $loud 'classes'))
+        'class LoudOtter { }','Write-Error ''cannot find the otter''' | Set-Content (Join-Path $loud 'classes' 'LoudOtter.ps1')
+        { Get-MFFolderItemDetails -Path $loud } | Should -Throw '*cannot find the otter*'
+    }
+    It 'Should finish when as many run at once as thread jobs can' {
+        #A thread job inside each of these would wait for one of them to end, and none would
+        $functionFile = Join-Path $sourcePath 'functions' 'build' 'Get-MFFolderItemDetails.ps1'
+        $jobs = 1..5 | ForEach-Object {
+            Start-ThreadJob -ArgumentList $sourcePath, @($dependencies), $functionFile, $root -ScriptBlock {
+                param($mockPsScriptRoot, $files, $functionFile, $root)
+                $WarningPreference = 'SilentlyContinue'
+                $files.ForEach{ . $_ }
+                . $functionFile
+                @(Get-MFFolderItemDetails -Path $root).Count
+            }
+        }
+        $finished = @($jobs | Wait-Job -Timeout 20)
+        $finished.Count | Should -Be 5
+        $jobs | Receive-Job | Should -BeGreaterThan 2
+        $jobs | Remove-Job -Force
+    }
+}
 Describe 'Get-MFFolderItemDetails scriptblock - class analysis' {
     BeforeAll {
         $sbPath = Join-Path $sourcePath 'resource' 'scriptBlocks' 'Get-MFFolderItemDetails.scriptblock.ps1'

@@ -8,10 +8,10 @@ function Get-MFFolderItemDetails
         .DESCRIPTION
             The `Get-MFFolderItemDetails` function takes a path to source folder
 
-            It creates a job that generates a details about all found PS1 files,
+            It generates details about all found PS1 files,
             including: The content of PS1 files, the names of any functions, the names of any classes, and any inter-related dependencies
 
-            This function uses a job to import all the ps1 items so that all types can be reflected correctly without having to load the module,
+            It loads the project's types in a runspace of its own, so they can be reflected correctly without having to load the module,
             So it works without having to build the manifest etc
 
             This function is primary used to build dependency trees and during build to get file contents
@@ -98,23 +98,28 @@ function Get-MFFolderItemDetails
             }
         }
 
-        write-verbose "Starting Job; arguments `nPath:$($Path|out-string)`nFiles:`n$($folderItems.name|out-string))"
-        #Start-Job can't start in a folder whose name has brackets: -WorkingDirectory reads wildcards, and an escaped
-        #path reaches the job still escaped. So it starts in the temp folder, and the scriptblock moves to $Path itself
-        $job = Start-Job -ScriptBlock $sblock -ArgumentList @($Path, $folderItems) -WorkingDirectory ([IO.Path]::GetTempPath())
-        $job|Wait-Job|out-null
-        write-verbose 'Retrieving output and returning result'
-        $jobErrors = $null
-        #The job's errors are collected in jobErrors and thrown together below, rather than written one by one as they arrive
-        $output = Receive-Job -Job $job -ErrorVariable jobErrors -ErrorAction SilentlyContinue
-        $jobState = $job.State
-        remove-job -job $job
+        write-verbose "Reading files; arguments `nPath:$($Path|out-string)`nFiles:`n$($folderItems.name|out-string))"
+        #A runspace keeps the project's types and location out of this session, without the third of a second a job's process
+        #takes to start. Not a thread job: only five run at once, so five builds started as thread jobs would wait forever
+        $shell = [powershell]::Create()
+        $output = $null
+        $readErrors = [System.Collections.Generic.List[string]]::new()
+        try{
+            $output = @($shell.AddScript($sblock.ToString()).AddArgument($Path).AddArgument($folderItems).Invoke())
+        }catch{
+            #Invoke() wraps the error that stopped the script in one of its own
+            $readErrors.Add(($_.Exception.InnerException ?? $_.Exception).Message)
+        }finally{
+            #Not .ForEach{}, which does nothing on these streams, without an error
+            foreach($readError in $shell.Streams.Error){ $readErrors.Add($readError.Exception.Message) }
+            foreach($readWarning in $shell.Streams.Warning){ Write-Warning $readWarning.Message }
+            $shell.Dispose()
+        }
 
         #A file that can't be read or parsed would otherwise be left out of the build without failing it
-        if($jobState -ne 'Completed' -or $jobErrors.Count -ge 1)
+        if($readErrors.Count -ge 1)
         {
-            $errorText = @($jobErrors).ForEach{ "  $($_.Exception.Message)" } -join "`n"
-            throw "Unable to read every source file (job state: $jobState). The build would be missing their content:`n$errorText"
+            throw "Unable to read every source file. The build would be missing their content:`n  $($readErrors -join "`n  ")"
         }
 
         [array]$expectedPaths = @($folderItems).ForEach{ $_.Path }
