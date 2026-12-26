@@ -93,6 +93,80 @@ Describe 'Get-MFGitCommit' {
     }
 }
 
+Describe 'Get-MFGitCommit with branches that cross' {
+    BeforeAll{
+        $crossed = Join-Path ([IO.Path]::GetTempPath()) "mfCrossed-$([guid]::NewGuid().Guid.Substring(0,8))"
+        $null = New-Item -ItemType Directory -Path $crossed
+        $savedDates = $env:GIT_AUTHOR_DATE, $env:GIT_COMMITTER_DATE
+        $clock = @{ Minute = 0 }
+        #Each a minute after the last, as commits in the same second have no order
+        $step = { $clock.Minute++; $env:GIT_AUTHOR_DATE = $env:GIT_COMMITTER_DATE = "2026-01-01T10:$('{0:00}' -f $clock.Minute):00+00:00"; git @args 2>&1 | Out-Null; if($LASTEXITCODE){ throw "git $args failed" } }
+        Push-Location $crossed
+        try{
+            & $step -c init.defaultBranch=main init --quiet
+            & $step config user.email 'test@example.com'
+            & $step config user.name 'Test'
+            & $step config commit.gpgsign false
+            & $step commit --allow-empty -m 'chore: start'
+            & $step tag v1.0.0
+            #A branch that takes in main, then a pull request of its own, before it's merged
+            & $step switch -c outer
+            & $step commit --allow-empty -m 'feat: outer one'
+            & $step switch main
+            & $step commit --allow-empty -m 'docs: straight on main'
+            & $step switch outer
+            & $step merge --no-ff main -m 'Merge branch main into outer'
+            & $step switch -c inner
+            & $step commit --allow-empty -m 'feat: inner'
+            & $step switch outer
+            & $step merge --no-ff inner -m 'Merge pull request #2 from someone/inner'
+            & $step commit --allow-empty -m 'feat: outer two'
+            #One from the start, merged first
+            & $step switch -c early v1.0.0
+            & $step commit --allow-empty -m 'fix: early'
+            & $step switch main
+            & $step merge --no-ff early -m 'Merge pull request #3 from someone/early'
+            & $step merge --no-ff outer -m 'Merge pull request #4 from someone/outer'
+            & $step commit --allow-empty -m 'chore: after'
+            #One merged into another branch, not main, which main then takes in without a pull request
+            & $step switch -c side v1.0.0
+            & $step commit --allow-empty -m 'chore: side'
+            & $step switch -c late
+            & $step commit --allow-empty -m 'fix: late'
+            & $step switch side
+            & $step merge --no-ff late -m 'Merge pull request #5 from someone/late'
+            & $step switch main
+            & $step merge --no-ff side -m 'Merge branch side'
+            $given = @{}
+            foreach($range in 'v1.0.0..HEAD', ''){ $given[$range] = @{}; foreach($commit in Get-MFGitCommit -Range $range){ $given[$range][$commit.Subject] = $commit.PullRequest } }
+        }finally{
+            Pop-Location
+            $env:GIT_AUTHOR_DATE, $env:GIT_COMMITTER_DATE = $savedDates
+        }
+    }
+
+    AfterAll{
+        Remove-Item -LiteralPath $crossed -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'Should give <Subject> the pull request <Number>' -ForEach @(
+        @{ Subject = 'feat: outer one'; Number = 4 }
+        @{ Subject = 'feat: outer two'; Number = 4 }
+        #In both, and the last to bring it in counts
+        @{ Subject = 'feat: inner'; Number = 4 }
+        @{ Subject = 'fix: early'; Number = 3 }
+        @{ Subject = 'fix: late'; Number = 5 }
+        #Taken into a pull request's branch from main, so it didn't come from the pull request
+        @{ Subject = 'docs: straight on main'; Number = $null }
+        @{ Subject = 'chore: side'; Number = $null }
+        @{ Subject = 'chore: after'; Number = $null }
+    ) {
+        $given['v1.0.0..HEAD'].ContainsKey($Subject) | Should -BeTrue
+        $given['v1.0.0..HEAD'][$Subject] | Should -Be $Number
+        $given[''][$Subject] | Should -Be $Number -Because 'the whole history gives the same'
+    }
+}
+
 Describe 'Get-MFGitCommit in a repository with no commits yet' {
     BeforeAll{
         $emptyRepo = Join-Path ([IO.Path]::GetTempPath()) "mfNoCommits-$([guid]::NewGuid().Guid.Substring(0,8))"

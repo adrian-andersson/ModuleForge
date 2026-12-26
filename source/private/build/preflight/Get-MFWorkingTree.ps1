@@ -38,10 +38,11 @@ function Get-MFWorkingTree
         $before = $env:GIT_INDEX_FILE
         Push-Location -LiteralPath $ModulePath
         try{
-            $prefix = "$(git rev-parse --show-prefix 2>$null)".Trim().TrimEnd('/')
+            #Both in one call, as starting git takes longer than its answer. The first is an empty line at the repository's root
+            $prefix, $own = @(git rev-parse --show-prefix --git-path index 2>$null) | ForEach-Object { "$_".Trim() }
             if($LASTEXITCODE){ write-verbose "$ModulePath isn't in a git repository"; return }
+            $prefix = "$prefix".TrimEnd('/')
             #From the project's own index, so git only reads the files that have changed. A repository with nothing staged yet has none
-            $own = "$(git rev-parse --git-path index 2>$null)".Trim()
             if($own -and (Test-Path -LiteralPath $own)){ Copy-Item -LiteralPath $own -Destination $index -ErrorAction Stop }
             $env:GIT_INDEX_FILE = $index
             $null = git add -A 2>&1

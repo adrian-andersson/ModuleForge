@@ -39,13 +39,14 @@ function Get-MFPreFlightRecord
     process{
         Push-Location -LiteralPath $ModulePath
         try{
-            $prefix = try{ "$(git rev-parse --show-prefix 2>$null)".Trim().TrimEnd('/') }catch{ write-verbose "git isn't installed: $($_.Exception.Message)"; return }
+            #Both in one call, as starting git takes longer than its answer. The first is an empty line at the repository's root
+            $prefix, $folder = try{ @(git rev-parse --show-prefix --git-path moduleforge 2>$null) | ForEach-Object { "$_".Trim() } }catch{ write-verbose "git isn't installed: $($_.Exception.Message)"; return }
             if($LASTEXITCODE){ return }
+            if(!$folder){ return }
             #One for each project in the repository
+            $prefix = "$prefix".TrimEnd('/')
             $name = if($prefix){ "preflight-$($prefix.Replace('/', '-')).json" }else{ 'preflight.json' }
-            $path = "$(git rev-parse --git-path "moduleforge/$name" 2>$null)".Trim()
-            if(!$path){ return }
-            $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($path)
+            $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath("$folder/$name")
         }finally{
             Pop-Location
         }
