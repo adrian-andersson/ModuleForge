@@ -229,6 +229,7 @@ Describe 'Update-MFProject' {
         @{ Setting = 'allowPSGalleryPublishForPrivateRepo' }
         @{ Setting = 'allowAZDTagRelease' }
         @{ Setting = 'stageBuilds' }
+        @{ Setting = 'pesterParallel' }
     ) {
         $config = Import-Clixml -Path $moduleConfig
         $config.PSObject.Properties.Remove($Setting)

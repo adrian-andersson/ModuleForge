@@ -105,6 +105,8 @@ function Get-MFProjectFacts
             AllowAZDTagRelease        = [bool]($config.allowAZDTagRelease -eq $true)
             #Whether a build replaces the last one only once it has worked
             StageBuilds               = [bool]($config.stageBuilds -eq $true)
+            #Whether test runs without coverage share the test files between several processes
+            PesterParallel            = [bool]($config.pesterParallel -eq $true)
             ModuleForgePin            = $(if($pin.version){ "$($pin.version)" })
             ModuleForgePinPrerelease  = "$($pin.prerelease)" -eq 'true'
             #The runner that measures coverage and posts the Pester comment, and the others, from Get-MFCheckSetting

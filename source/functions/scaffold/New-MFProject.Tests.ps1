@@ -386,6 +386,7 @@ Describe 'New-MFProject trims a trailing path separator' {
     }
     It 'Should leave the release tag out of an Azure DevOps release handover by default, so every release names who asked' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
+        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).pesterParallel | Should -BeFalse
     }
     It 'Should have stable releases signed by default, for a project that adds Sign Release' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).autoSignReleases | Should -BeExactly 'Stable'
