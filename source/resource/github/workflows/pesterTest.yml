@@ -298,7 +298,7 @@ jobs:
           $pesterConfig = New-PesterConfiguration -hashtable $pesterConfigHash
 
           #With the project's pesterParallel setting on, a run without coverage shares the test files between several processes,
-          #one for each processor. The script reads the setting too, finds the same tests, and gives a result with the same names
+          #one for each processor, up to 12. The script reads the setting too, finds the same tests, and gives a result with the same names
           $projectConfig = try{ Import-Clixml -LiteralPath './moduleForgeConfig.xml' -ErrorAction Stop }catch{ $null }
           $inParallel = !$withCoverage -and $projectConfig.pesterParallel -eq $true
           try{

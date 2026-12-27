@@ -171,7 +171,7 @@ function Update-MFProject
         #Whether a build replaces the last one only once it has worked. See New-MFProject
         [Parameter()]
         [bool]$StageBuilds,
-        #Whether test runs without coverage share the test files between several processes, one for each processor. See New-MFProject
+        #Whether test runs without coverage share the test files between several processes, one for each processor, up to 12. See New-MFProject
         [Parameter()]
         [bool]$PesterParallel,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject

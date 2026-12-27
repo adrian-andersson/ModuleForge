@@ -169,9 +169,10 @@ function New-MFProject
         [Parameter()]
         [bool]$StageBuilds = $false,
         #Whether test runs that don't measure coverage share the test files between several PowerShell processes, one for each
-        #processor, here and on the additional runners. Off by default: it helps a project whose tests take minutes, and a
+        #processor, up to 12, here and on the additional runners. Off by default: it helps a project whose tests take minutes, and a
         #small one can be slower, as each process takes about a second to start. Test files must then be able to run beside
-        #each other, and one that can't has the comment #pester:no-parallel
+        #each other, and one that can't has the comment #pester:no-parallel, or #pester:no-parallel group=<name>
+        #for files that only clash with each other
         [Parameter()]
         [bool]$PesterParallel = $false,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the

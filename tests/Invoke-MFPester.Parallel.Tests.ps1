@@ -130,6 +130,28 @@ Describe 'Invoke-MFPester.ps1 sharing the test files between processes' {
         }
     }
 
+    It 'Should run a group''s files in turn, beside the others' {
+        #Each member fails if another is part way through. The other file waits until one is, so it only passes when run beside them
+        $member = {
+            param([string]$Mine)
+            @(
+                '#pester:no-parallel group=Shared'
+                "Describe '$Mine' { It 'has the group to itself' {"
+                "    `$busy = Join-Path (Split-Path `$PSScriptRoot -Parent) 'busy'"
+                "    `$busy | Should -Not -Exist"
+                "    '$Mine' | Set-Content `$busy; Start-Sleep -Milliseconds 1500"
+                "    Get-Content `$busy | Should -Be '$Mine'; Remove-Item `$busy"
+                "} }"
+            )
+        }
+        $beside = "Describe 'Beside' { It 'runs while the group does' { `$busy = Join-Path (Split-Path `$PSScriptRoot -Parent) 'busy'; foreach(`$try in 1..200){ if(Test-Path `$busy){ break }; Start-Sleep -Milliseconds 50 }; `$busy | Should -Exist } }"
+        $grouped = & $newTestProject 'grouped' @{ One = & $member 'One'; Two = & $member 'Two'; Three = & $member 'Three'; Beside = $beside }
+        $result = & $runInProject $grouped "`$r = ./scripts/Invoke-MFPester.ps1 -SkipCodeCoverage -Parallel -ThrottleLimit 4 -Verbosity None; @{ Passed = `$r.PassedCount; Failed = @(`$r.Failed | ForEach-Object { `$_.ErrorRecord[0].Exception.Message }); Processes = `$r.Processes } | ConvertTo-Json"
+        $result.Failed | Should -BeNullOrEmpty
+        $result.Passed | Should -Be 4
+        $result.Processes | Should -Be 2 -Because 'a group is one thing to share, so a third process would have nothing to do'
+    }
+
     It 'Should stay in one process <Case>' -ForEach @(
         @{ Case = 'by default'; Setting = $false; Arguments = '-SkipCodeCoverage' }
         @{ Case = 'when coverage is measured, though the setting is on'; Setting = $true; Arguments = "-CoveragePath 'c.xml'" }

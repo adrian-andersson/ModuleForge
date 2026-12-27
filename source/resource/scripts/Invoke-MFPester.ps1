@@ -38,12 +38,15 @@
 
         Several processes at once:
           - With the project's pesterParallel setting on, or -Parallel, a run without coverage shares its test
-            files between several PowerShell processes, one for each processor. Each takes the next file that's
+            files between several PowerShell processes, one for each processor, up to 12. Each takes the next file that's
             free until there are none left. A run that measures coverage stays in one process.
           - Processes, not Pester's own Run.Parallel, whose threads share environment variables and PSScriptAnalyzer,
             so tests that use either break each other. Each process has its own, and its own temporary folder.
           - They share the project's folder. A test file that can't run beside others, such as one that writes to a
             fixed path, says so with Pester's own comment, #pester:no-parallel, and runs alone after the rest.
+          - Files that only clash with each other, such as those that register a PSResourceGet repository, as every
+            process shares the one list, can say #pester:no-parallel group=PSResourceGet, with any name. One process
+            runs a group's files in turn, beside the rest, so nothing waits for them.
           - The result has what a normal run's has for the counts, and the failed and skipped tests. A file with no
             result, as its process ended early, is a failed test file, so nothing goes missing.
 
@@ -82,7 +85,7 @@
     .EXAMPLE
         .\scripts\Invoke-MFPester.ps1 -SkipCodeCoverage -Parallel
 
-        Run all tests without coverage, shared between one process for each processor.
+        Run all tests without coverage, shared between one process for each processor, up to 12.
 
     .NOTES
         Author: Adrian Andersson
@@ -119,10 +122,11 @@ PARAM(
     #The project's pesterParallel setting by default, which is off. Only for a run without coverage
     [Parameter()]
     [switch]$Parallel,
-    #The most processes to use at once. One for each processor by default, and never more than there are test files
+    #The most processes to use at once. One for each processor by default, up to 12, as more were no quicker on a 12 core,
+    #24 thread machine. Never more than there are files, or groups of files, to share
     [Parameter()]
     [ValidateRange(1,64)]
-    [int]$ThrottleLimit = [Environment]::ProcessorCount,
+    [int]$ThrottleLimit = [Math]::Min([Environment]::ProcessorCount, 12),
     #Used by the script itself: the folder of a parallel run this process is one of the workers for
     [Parameter(DontShow)]
     [string]$WorkerFolder
@@ -143,48 +147,53 @@ if($WorkerFolder)
         for($block = $Test.Block; $block; $block = $block.Parent){ $blocks.Add([ordered]@{ Name = "$($block.ExpandedName)"; IsRoot = [bool]$block.IsRoot; Errors = @(& $errorData $block.ErrorRecord) }) }
         [ordered]@{ Name = "$($Test.ExpandedName)"; Path = "$($Test.ExpandedPath)"; File = "$($Test.ScriptBlock.File)"; Line = [int]$Test.ScriptBlock.StartPosition.StartLine; Errors = @(& $errorData $Test.ErrorRecord); Blocks = @($blocks) }
     }
-    foreach($index in @($work.Order))
+    foreach($unit in @($work.Order))
     {
+        #One file, or a group of files to run in turn, as they can't run beside each other
+        $indexes = $unit -split ' '
         #Making a file that mustn't exist yet works for one process only, on every platform, so no two take the same tests
-        try{ [IO.File]::Open((Join-Path $WorkerFolder "$index.taken"), [IO.FileMode]::CreateNew).Dispose() }catch [IO.IOException]{ continue }
-        $pesterConfig = New-PesterConfiguration -Hashtable @{
-            Run = @{ PassThru = $true; Path = $work.Files[$index] }
-            Output = @{ Verbosity = $work.Verbosity; RenderMode = $work.RenderMode }
-        }
-        #What the tests print is kept, to show in one piece once the file is finished, so files don't mix in the log
-        $run = $null
-        $lines = [System.Collections.Generic.List[string]]::new()
-        $line = [Text.StringBuilder]::new()
-        try{
-            Invoke-Pester -Configuration $pesterConfig *>&1 | ForEach-Object {
-                if($_ -is [Pester.Run]){ $run = $_; return }
-                $data = if($_ -is [Management.Automation.InformationRecord]){ $_.MessageData }
-                $null = $line.Append($(if($data -is [Management.Automation.HostInformationMessage]){ $data.Message }elseif($_ -is [Management.Automation.WarningRecord]){ "WARNING: $_" }else{ "$_" }))
-                if(!$data.NoNewLine){ $lines.Add($line.ToString()); $null = $line.Clear() }
+        try{ [IO.File]::Open((Join-Path $WorkerFolder "$($indexes[0]).taken"), [IO.FileMode]::CreateNew).Dispose() }catch [IO.IOException]{ continue }
+        foreach($index in [int[]]$indexes)
+        {
+            $pesterConfig = New-PesterConfiguration -Hashtable @{
+                Run = @{ PassThru = $true; Path = $work.Files[$index] }
+                Output = @{ Verbosity = $work.Verbosity; RenderMode = $work.RenderMode }
             }
-            $crash = $null
-        }catch{
-            $crash = $_
+            #What the tests print is kept, to show in one piece once the file is finished, so files don't mix in the log
+            $run = $null
+            $lines = [System.Collections.Generic.List[string]]::new()
+            $line = [Text.StringBuilder]::new()
+            try{
+                Invoke-Pester -Configuration $pesterConfig *>&1 | ForEach-Object {
+                    if($_ -is [Pester.Run]){ $run = $_; return }
+                    $data = if($_ -is [Management.Automation.InformationRecord]){ $_.MessageData }
+                    $null = $line.Append($(if($data -is [Management.Automation.HostInformationMessage]){ $data.Message }elseif($_ -is [Management.Automation.WarningRecord]){ "WARNING: $_" }else{ "$_" }))
+                    if(!$data.NoNewLine){ $lines.Add($line.ToString()); $null = $line.Clear() }
+                }
+                $crash = $null
+            }catch{
+                $crash = $_
+            }
+            if($line.Length){ $lines.Add($line.ToString()) }
+            #Pester's own start and end lines, which would be there once for every file
+            $output = @(($lines -join "`n") -split '\r?\n' | Where-Object { ($_ -replace '\x1b\[[0-9;]*m', '') -notmatch '^\s*(Pester v\d|Starting discovery in |Discovery found |Running tests( from \d+ files?)?\.|Tests completed in |Tests Passed: |$)' })
+            $containers = @($run.Containers | Where-Object Result -eq 'Failed' | Where-Object { $_.ErrorRecord })
+            $data = [ordered]@{
+                Result = $(if($run){ "$($run.Result)" }else{ 'Failed' })
+                Version = "$($run.Version)"
+                Passed = [int]$run.PassedCount; Failed = [int]$run.FailedCount; Skipped = [int]$run.SkippedCount; Inconclusive = [int]$run.InconclusiveCount
+                NotRun = [int]$run.NotRunCount; Total = [int]$run.TotalCount; FailedBlocks = [int]$run.FailedBlocksCount
+                Ticks = $run.Duration.Ticks
+                FailedTests = @($run.Failed | ForEach-Object { & $testData $_ })
+                SkippedTests = @($run.Skipped | ForEach-Object { & $testData $_ })
+                ContainerErrors = @(if($crash){ & $errorData $crash }elseif(!$run){ [ordered]@{ Message = 'Pester returned no result'; Stack = '' } }else{ $containers | ForEach-Object { & $errorData $_.ErrorRecord } })
+                Output = $output
+            }
+            #Written under another name first, so it's never read half written
+            $resultFile = Join-Path $WorkerFolder "$index.json"
+            ConvertTo-Json -InputObject $data -Depth 8 -Compress | Set-Content -LiteralPath "$resultFile.part" -Encoding utf8
+            Move-Item -LiteralPath "$resultFile.part" -Destination $resultFile
         }
-        if($line.Length){ $lines.Add($line.ToString()) }
-        #Pester's own start and end lines, which would be there once for every file
-        $output = @(($lines -join "`n") -split '\r?\n' | Where-Object { ($_ -replace '\x1b\[[0-9;]*m', '') -notmatch '^\s*(Pester v\d|Starting discovery in |Discovery found |Running tests( from \d+ files?)?\.|Tests completed in |Tests Passed: |$)' })
-        $containers = @($run.Containers | Where-Object Result -eq 'Failed' | Where-Object { $_.ErrorRecord })
-        $data = [ordered]@{
-            Result = $(if($run){ "$($run.Result)" }else{ 'Failed' })
-            Version = "$($run.Version)"
-            Passed = [int]$run.PassedCount; Failed = [int]$run.FailedCount; Skipped = [int]$run.SkippedCount; Inconclusive = [int]$run.InconclusiveCount
-            NotRun = [int]$run.NotRunCount; Total = [int]$run.TotalCount; FailedBlocks = [int]$run.FailedBlocksCount
-            Ticks = $run.Duration.Ticks
-            FailedTests = @($run.Failed | ForEach-Object { & $testData $_ })
-            SkippedTests = @($run.Skipped | ForEach-Object { & $testData $_ })
-            ContainerErrors = @(if($crash){ & $errorData $crash }elseif(!$run){ [ordered]@{ Message = 'Pester returned no result'; Stack = '' } }else{ $containers | ForEach-Object { & $errorData $_.ErrorRecord } })
-            Output = $output
-        }
-        #Written under another name first, so it's never read half written
-        $resultFile = Join-Path $WorkerFolder "$index.json"
-        ConvertTo-Json -InputObject $data -Depth 8 -Compress | Set-Content -LiteralPath "$resultFile.part" -Encoding utf8
-        Move-Item -LiteralPath "$resultFile.part" -Destination $resultFile
     }
     return
 }
@@ -305,10 +314,19 @@ $invokeParallel = {
         $loaded = Get-Module -Name $moduleName | Select-Object -First 1
         if($moduleName -ne 'Pester' -and $loaded){ $manifest = Join-Path $loaded.ModuleBase "$moduleName.psd1"; if(Test-Path -LiteralPath $manifest){ $manifest } }
     }))
-    #The largest files first, as they tend to take the longest, and one started last would be waited for alone
-    $byLength = @(0..($Files.Count - 1) | Sort-Object -Property @{ Expression = { (Get-Item -LiteralPath $Files[$_]).Length }; Descending = $true }, @{ Expression = { $_ } })
-    $alone = @($byLength | Where-Object { Select-String -LiteralPath $Files[$_] -Pattern '^\s*#\s*pester:no-parallel\b' -Quiet })
-    $together = @($byLength | Where-Object { $_ -notin $alone })
+    #What each process takes at a time: one file, or every file of a group, as the numbers of the files
+    $units = foreach($set in 0..($Files.Count - 1) | ForEach-Object {
+            $comment = Select-String -LiteralPath $Files[$_] -Pattern '^\s*#\s*pester:no-parallel\b(?:\s+group=(\S+))?' | Select-Object -First 1
+            $group = if($comment){ $comment.Matches[0].Groups[1].Value }
+            [PSCustomObject]@{ Index = $_; Length = (Get-Item -LiteralPath $Files[$_]).Length; Alone = [bool]$comment -and !$group; Unit = $(if($group){ "group $group" }else{ $_ }) }
+        } | Group-Object -Property Unit)
+    {
+        [PSCustomObject]@{ Indexes = $set.Group.Index -join ' '; Length = ($set.Group | Measure-Object -Property Length -Sum).Sum; Alone = $set.Group[0].Alone }
+    }
+    #The largest first, as they tend to take the longest, and one started last would be waited for alone
+    $units = @($units | Sort-Object -Property Length -Descending -Stable)
+    $alone = @($units | Where-Object Alone | ForEach-Object Indexes)
+    $together = @($units | Where-Object { !$_.Alone } | ForEach-Object Indexes)
     $show = { param([string[]]$Lines) if($Verbosity -ne 'None'){ foreach($text in $Lines){ Write-Host $text } } }
     $totals = @{ Passed = 0; Failed = 0; Skipped = 0; Inconclusive = 0; NotRun = 0; Total = 0; FailedBlocks = 0 }
     #A file's output, as soon as its result is there
