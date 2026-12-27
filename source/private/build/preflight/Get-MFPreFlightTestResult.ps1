@@ -13,6 +13,7 @@ function Get-MFPreFlightTestResult
                 - ConfigFile, the config file name
                 - NewResult, the script block that makes a result
                 - TestScope, All, Changed or Affected
+                - SkipCodeCoverage, whether to run every test without measuring coverage
                 - WidenedBy, the shared files whose changes made an Affected run All
                 - GetTestSince, the script block that finds what to compare the files with
                 - Quote, the script block that quotes text for a script
@@ -125,8 +126,13 @@ function Get-MFPreFlightTestResult
         $coverageFile = Join-Path -Path $root -ChildPath 'coverage.xml'
         $removeCoverage = $false
         $coverageArgument = ''
-        if(!$scopeArguments)
+        if($scopeArguments)
         {
+            write-verbose 'Only some of the tests, so no coverage'
+        }elseif($Context.SkipCodeCoverage){
+            $coverageArgument = ' -SkipCodeCoverage'
+            $scopeNote += '. Coverage wasn''t measured, so run it without -SkipCodeCoverage before a pull request'
+        }else{
             $scriptParameters = (Get-Command -Name $script -CommandType ExternalScript).Parameters
             if($scriptParameters.ContainsKey('CoveragePath'))
             {

@@ -38,6 +38,13 @@ Describe 'Save-MFPreFlightRecord' {
         git -C $repo status --porcelain | Should -BeNullOrEmpty
     }
 
+    It 'Should mark only the tests of a run that left coverage out' {
+        Save-MFPreFlightRecord -ModulePath $repo -Tree $tree -Result @((& $newResult 'Tests'), (& $newResult 'Lint')) -TestScope All -SkipCodeCoverage -ModuleForgeVersion '1.7.0'
+        (& $read).Results.NoCoverage | Should -Be @($true, $false)
+        Save-MFPreFlightRecord -ModulePath $repo -Tree $tree -Result @(& $newResult 'Tests') -TestScope All -ModuleForgeVersion '1.7.0'
+        (& $read).Results[0].NoCoverage | Should -BeFalse
+    }
+
     It 'Should not keep a run with no tests in place of one that had them' {
         Save-MFPreFlightRecord -ModulePath $repo -Tree $tree -Result @(& $newResult 'Tests') -TestScope All -ModuleForgeVersion '1.7.0'
         Save-MFPreFlightRecord -ModulePath $repo -Tree ([PSCustomObject]@{ Tree = 'bbb'; Project = 'bbb' }) -Result @(& $newResult 'Lint') -TestScope All -ModuleForgeVersion '1.7.0' -Last (& $read)

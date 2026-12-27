@@ -48,6 +48,19 @@ Describe 'Get-MFPreFlightReuse' {
         $reuse.ContainsKey('Lint') | Should -BeTrue -Because 'lint always checks every file'
     }
 
+    It 'Should <Verb> the tests of a full run <Was> coverage for one <Now> it' -ForEach @(
+        @{ Verb = 'not use'; Was = 'without'; NoCoverage = $true; Now = 'measuring'; Skip = $false; Scope = 'All'; Used = $false }
+        @{ Verb = 'use'; Was = 'without'; NoCoverage = $true; Now = 'leaving out'; Skip = $true; Scope = 'All'; Used = $true }
+        @{ Verb = 'use'; Was = 'with'; NoCoverage = $false; Now = 'leaving out'; Skip = $true; Scope = 'All'; Used = $true }
+        @{ Verb = 'use'; Was = 'without'; NoCoverage = $true; Now = 'of the affected tests, which never measures'; Skip = $false; Scope = 'Affected'; Used = $true }
+    ) {
+        $record = & $newRecord
+        foreach($item in $record.Results){ $item | Add-Member -NotePropertyName NoCoverage -NotePropertyValue ($NoCoverage -and $item.Step -eq 'Tests') }
+        $reuse = Get-MFPreFlightReuse -Record $record -Tree $tree -Step $all -TestScope $Scope -SkipCodeCoverage:$Skip
+        $reuse.ContainsKey('Tests') | Should -Be $Used
+        $reuse.ContainsKey('Lint') | Should -BeTrue -Because 'coverage only matters to the tests'
+    }
+
     It 'Should build again when the build test has to run' {
         $record = & $newRecord
         $record.Results = $record.Results.Where({ $_.Step -ne 'BuildTest' })
