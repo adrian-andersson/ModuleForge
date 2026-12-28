@@ -26,12 +26,12 @@ function New-MFReleaseIdentity
 
             With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
 
-            Sign Release writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed. Signature then
+            Simple Signing writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed. Signature then
             holds the signing certificate's thumbprint, and what it's a copy of: the release's tag, the run that made it, and
-            the SHA256 of its package. RunId is Sign Release's own run, and Commit is the one that was built.
+            the SHA256 of its package. RunId is Simple Signing's own run, and Commit is the one that was built.
 
             Each value is checked before anything is written, so a malformed value fails the release job rather than
-            a later workflow. Sign Release runs the same code as a script, scripts/signing/New-MFReleaseIdentity.ps1, so
+            a later workflow. Simple Signing runs the same code as a script, scripts/signing/New-MFReleaseIdentity.ps1, so
             nothing has to be installed beside the signing key.
 
         .EXAMPLE
@@ -114,7 +114,7 @@ function New-MFReleaseIdentity
 
         #In a test, the resource folder is the source's own
         $moduleRoot = if($mockPsScriptRoot){ $mockPsScriptRoot }else{ $PSScriptRoot }
-        #Sign Release's signing job runs this script from the project, as nothing but reviewed files may run beside the key.
+        #Simple Signing's signing job runs this script from the project, as nothing but reviewed files may run beside the key.
         #So the script is the one copy of the code, and this runs ModuleForge's own
         $script = Join-Path -Path $moduleRoot -ChildPath 'resource' -AdditionalChildPath 'scripts','signing','New-MFReleaseIdentity.ps1'
     }

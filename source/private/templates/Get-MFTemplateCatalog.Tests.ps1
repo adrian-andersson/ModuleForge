@@ -53,8 +53,8 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should name each optional workflow for Add-MFProjectWorkflow' {
         $optional = $catalog.Where({ $_.Optional })
-        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover','SignRelease')
-        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover','SignRelease')
+        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover','SimpleSigning')
+        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover','SimpleSigning')
     }
 
     It 'Should give Add-MFProjectWorkflow''s -Name every choice the catalog has, and no others' {
@@ -97,8 +97,8 @@ Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
             Copy-Item -LiteralPath $workflow.Source -Destination $file
             $callsOf[$workflow.ProjectPath] = @((Get-MFWorkflowScript -ModulePath $project -Catalog $catalog).Path)
         }
-        $signing = $callsOf['.github/workflows/signRelease.yml'] + $callsOf['.azuredevops/pipelines/signRelease.yml'] | Select-Object -Unique
-        $others = $callsOf.Keys.Where({ $_ -notlike '*/signRelease.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
+        $signing = $callsOf['.github/workflows/simpleSigning.yml'] + $callsOf['.azuredevops/pipelines/simpleSigning.yml'] | Select-Object -Unique
+        $others = $callsOf.Keys.Where({ $_ -notlike '*/simpleSigning.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
         $marked = $catalog.Where({ $_.OnlyIfCalled })
     }
 
@@ -111,7 +111,7 @@ Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
         foreach($path in $marked.ProjectPath){ $signing + $others | Should -Contain $path }
     }
 
-    It 'Should keep in signing/ only what no workflow but Sign Release calls' {
+    It 'Should keep in signing/ only what no workflow but Simple Signing calls' {
         $signing | Should -Not -BeNullOrEmpty
         $others | Where-Object { $_ -like 'scripts/signing/*' } | Should -BeNullOrEmpty
     }

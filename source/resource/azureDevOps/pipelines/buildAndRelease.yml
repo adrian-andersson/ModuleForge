@@ -59,7 +59,7 @@ parameters:
 # never runs the module's code.
 #   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
 #            It writes what it was built with into the package's manifest, and checks the package holds what was
-#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output. Sign Release, where the
+#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output. Simple Signing, where the
 #            project has it, signs from that artifact.
 #   test     on a fresh agent. It checks the package against that hash, saves the dependencies again, checks they
 #            are the ones the package's manifest records, and runs buildTest/ against the package. The tests run the
@@ -211,7 +211,7 @@ jobs:
       #The build step checks again, as it works out the version
       $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
       #A rerun of a run that already tagged this commit finishes that version, which the build step does.
-      #A signed copy's tag, which ends +signed, is Sign Release's
+      #A signed copy's tag, which ends +signed, is Simple Signing's
       if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' }).Count)
       {
         write-host 'Rerun of a run that tagged this commit. The build step finishes that version'
@@ -593,11 +593,11 @@ jobs:
       #Set with Update-MFProject -AutoSignReleases: Stable, which is also what no setting means, All or None
       $setting = "$((Import-Clixml ./moduleForgeConfig.xml).autoSignReleases)"
       $wanted = switch($setting){ 'All' { $true } 'None' { $false } default { $env:NEXT_VERSION -notlike '*-*' } }
-      $start = $wanted -and $env:DRY_RUN -ne 'True' -and (Test-Path -LiteralPath '.azuredevops/pipelines/signRelease.yml')
-      write-host "$(if($start){ 'Sign Release is started' }else{ 'Sign Release isn''t started' }) for v$($env:NEXT_VERSION)"
+      $start = $wanted -and $env:DRY_RUN -ne 'True' -and (Test-Path -LiteralPath '.azuredevops/pipelines/simpleSigning.yml')
+      write-host "$(if($start){ 'Simple Signing is started' }else{ 'Simple Signing isn''t started' }) for v$($env:NEXT_VERSION)"
       Write-Output "##vso[task.setvariable variable=start;isOutput=true]$("$start".ToLower())"
     name: signing
-    #Whether the release job starts Sign Release: only where the project has it, and as autoSignReleases in moduleForgeConfig.xml says
+    #Whether the release job starts Simple Signing: only where the project has it, and as autoSignReleases in moduleForgeConfig.xml says
     displayName: 'Decide on signing'
     env:
       DRY_RUN: ${{ parameters.dry_run }}
@@ -917,15 +917,15 @@ jobs:
       displayName: 'Publish the release identity'
 
     - pwsh: |
-        #A warning, not a failed run, when it doesn't start: the release is made, and Sign Release only signs what a
+        #A warning, not a failed run, when it doesn't start: the release is made, and Simple Signing only signs what a
         #successful run made
         try{
           $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
           $project = "$($env:COLLECTION_URI.TrimEnd('/'))/$($env:PROJECT_ID)"
-          #Sign Release is whichever pipeline in this project runs its file from this repository
+          #Simple Signing is whichever pipeline in this project runs its file from this repository
           $definitions = @((Invoke-RestMethod -Uri "$project/_apis/build/definitions?repositoryId=$($env:REPOSITORY_ID)&repositoryType=TfsGit&includeAllProperties=true&api-version=7.1" -Headers $headers -ErrorAction Stop).value)
-          $definition = $definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq '.azuredevops/pipelines/signRelease.yml' } | Select-Object -First 1
-          if(!$definition){ throw 'no pipeline in this project runs .azuredevops/pipelines/signRelease.yml. Create one' }
+          $definition = $definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq '.azuredevops/pipelines/simpleSigning.yml' } | Select-Object -First 1
+          if(!$definition){ throw 'no pipeline in this project runs .azuredevops/pipelines/simpleSigning.yml. Create one' }
           $body = @{
             resources = @{ repositories = @{ self = @{ refName = $env:SOURCE_BRANCH } } }
             templateParameters = @{ run_id = $env:BUILD_ID; feed_name = $env:FEED_NAME }
@@ -933,11 +933,11 @@ jobs:
           $run = Invoke-RestMethod -Method Post -Uri "$project/_apis/pipelines/$($definition.id)/runs?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json; charset=utf-8' -ErrorAction Stop
           write-host "Started $($definition.name), which releases a signed copy of v$($env:NEXT_VERSION): $($run._links.web.href)"
         }catch{
-          Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Sign Release didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Sign Release for this project's build service. Run it by hand"
+          Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Simple Signing didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Simple Signing for this project's build service. Run it by hand"
         }
-      displayName: 'Start Sign Release'
+      displayName: 'Start Simple Signing'
       #Last, as it waits for this run to finish. Where the build job decided this release is signed. Put no job after this
-      #one: with one parallel job, Sign Release holds the only agent while it waits. Move this step to your last job instead
+      #one: with one parallel job, Simple Signing holds the only agent while it waits. Move this step to your last job instead
       condition: and(succeeded(), eq(variables['SIGN'], 'true'))
       env:
         SYSTEM_ACCESSTOKEN: $(System.AccessToken)

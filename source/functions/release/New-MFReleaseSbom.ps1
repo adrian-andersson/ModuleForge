@@ -30,7 +30,7 @@ function New-MFReleaseSbom
             moduleforge:contentSHA256, not one of CycloneDX's own hashes, which a tool would compare with a download.
 
             Nothing in the package runs or is loaded: the manifest and any assembly are read as data. Build and
-            Release runs this. Sign Release runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so nothing
+            Release runs this. Simple Signing runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so nothing
             has to be installed beside the signing key.
 
         .EXAMPLE
@@ -74,7 +74,7 @@ function New-MFReleaseSbom
 
         #In a test, the resource folder is the source's own
         $moduleRoot = if($mockPsScriptRoot){ $mockPsScriptRoot }else{ $PSScriptRoot }
-        #Sign Release's signing job runs this script from the project, as nothing but reviewed files may run beside the key.
+        #Simple Signing's signing job runs this script from the project, as nothing but reviewed files may run beside the key.
         #So the script is the one copy of the code, and this runs ModuleForge's own
         $script = Join-Path -Path $moduleRoot -ChildPath 'resource' -AdditionalChildPath 'scripts','signing','New-MFReleaseSbom.ps1'
     }

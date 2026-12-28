@@ -17,7 +17,7 @@ BeforeAll{
         foreach($name in [regex]::Matches($body, '(?m)^  ([a-z][a-z-]*):$').ForEach{ $_.Groups[1].Value }){ $found[$name] = [regex]::Match($body, "(?ms)^  $($name):`$.*?(?=^  [a-z][a-z-]*:`$|\z)").Value }
         $found
     }
-    $signText = (Get-Content -Path (Join-Path $workflows 'signRelease.yml.example') -Raw) -replace '\r\n', "`n"
+    $signText = (Get-Content -Path (Join-Path $workflows 'simpleSigning.yml.example') -Raw) -replace '\r\n', "`n"
     $buildText = (Get-Content -Path (Join-Path $workflows 'buildandrelease.yml') -Raw) -replace '\r\n', "`n"
     $jobs = & $jobsOf $signText
     $buildJobs = & $jobsOf $buildText
@@ -35,7 +35,7 @@ BeforeAll{
         [scriptblock]::Create((($lines[$first..($next - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"))
     }
 
-    $folder = Join-Path ([IO.Path]::GetTempPath()) "mfSignRelease-$([guid]::NewGuid().Guid.Substring(0,8))"
+    $folder = Join-Path ([IO.Path]::GetTempPath()) "mfSimpleSigning-$([guid]::NewGuid().Guid.Substring(0,8))"
     $null = New-Item -ItemType Directory -Path (Join-Path $folder '.github/workflows')
     $outputPath = Join-Path $folder 'output.txt'
     #Runs a step from a folder of its own, with these environment variables, and puts back what was there. In CI these
@@ -80,7 +80,7 @@ AfterAll{
     Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Describe 'Sign Release' {
+Describe 'Simple Signing' {
     It 'checks, signs, tests, then releases, and only by hand or by Build and Release' {
         @($jobs.Keys) | Should -Be 'check', 'sign', 'test', 'release'
         $jobs.sign | Should -Match '(?m)^    needs: check$'
@@ -117,11 +117,11 @@ Describe 'Sign Release' {
     }
 
     It 'never puts an expression inside a script, where its value would be code' {
-        & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'signRelease.yml.example') | Where-Object { $_.Text.Contains('${{') } | Should -BeNullOrEmpty
+        & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'simpleSigning.yml.example') | Where-Object { $_.Text.Contains('${{') } | Should -BeNullOrEmpty
     }
 
     It 'has scripts PowerShell can read' {
-        $scripts = & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'signRelease.yml.example')
+        $scripts = & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'simpleSigning.yml.example')
         $scripts.Count | Should -BeGreaterThan 8
         foreach($script in $scripts)
         {
@@ -132,7 +132,7 @@ Describe 'Sign Release' {
     }
 
     It 'gives each script the parameters it has' {
-        foreach($script in & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'signRelease.yml.example'))
+        foreach($script in & (Join-Path $projectRoot 'tests/fixtures/Get-PipelineScript.ps1') -Path (Join-Path $workflows 'simpleSigning.yml.example'))
         {
             $ast = [scriptblock]::Create($script.Text).Ast
             $calls = $ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] -and "$($args[0].GetCommandName())" -like '*scripts/*.ps1' }, $true)
@@ -267,14 +267,14 @@ Describe 'Sign Release' {
 }
 
 Describe 'Build and Release and signing' {
-    It 'has no signing in it: only whether to start Sign Release, and starting it, last' {
+    It 'has no signing in it: only whether to start Simple Signing, and starting it, last' {
         $buildText | Should -Not -Match 'secrets\.SIGNING|windows-latest|Invoke-MFPackageSigning'
-        @([regex]::Matches($buildJobs.release, '(?m)^      - name: (.*)$'))[-1].Groups[1].Value | Should -BeLike 'Start Sign Release*'
+        @([regex]::Matches($buildJobs.release, '(?m)^      - name: (.*)$'))[-1].Groups[1].Value | Should -BeLike 'Start Simple Signing*'
         $buildJobs.release | Should -Match ([regex]::Escape('if: needs.build.outputs.sign == ''true'''))
         $buildJobs.build | Should -Match ([regex]::Escape('sign: ${{ steps.signing.outputs.start }}'))
     }
 
-    It 'keeps the package it hands over, as Sign Release signs from it' {
+    It 'keeps the package it hands over, as Simple Signing signs from it' {
         $buildJobs.build | Should -Not -Match 'retention-days'
     }
 
@@ -291,14 +291,14 @@ Describe 'Build and Release and signing' {
         $config = [PSCustomObject]@{ moduleName = 'SignModule' }
         if($Setting){ $config | Add-Member -NotePropertyName autoSignReleases -NotePropertyValue $Setting }
         $config | Export-Clixml -Path (Join-Path $folder 'moduleForgeConfig.xml')
-        $workflow = Join-Path $folder '.github/workflows/signRelease.yml'
-        if($NoWorkflow){ Remove-Item -LiteralPath $workflow -ErrorAction SilentlyContinue }else{ Set-Content -LiteralPath $workflow -Value 'name: Sign Release' }
+        $workflow = Join-Path $folder '.github/workflows/simpleSigning.yml'
+        if($NoWorkflow){ Remove-Item -LiteralPath $workflow -ErrorAction SilentlyContinue }else{ Set-Content -LiteralPath $workflow -Value 'name: Simple Signing' }
         (& $runStep (& $getStep $buildJobs.build 'Decide on signing') @{ NEXT_VERSION = $Version; DRY_RUN = "$DryRun" }).Outputs.start | Should -BeExactly $Expected
     }
 
-    It 'only warns when Sign Release doesn''t start, as a failed run couldn''t be signed later' {
-        $step = (& $getStep $buildJobs.release 'Start Sign Release').ToString()
-        $step | Should -Match ([regex]::Escape('gh workflow run signRelease.yml --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"'))
+    It 'only warns when Simple Signing doesn''t start, as a failed run couldn''t be signed later' {
+        $step = (& $getStep $buildJobs.release 'Start Simple Signing').ToString()
+        $step | Should -Match ([regex]::Escape('gh workflow run simpleSigning.yml --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"'))
         $step | Should -Match 'write-warning'
         $step | Should -Not -Match 'throw'
         $step.TrimEnd() | Should -Match 'exit 0$'

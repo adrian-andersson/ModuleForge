@@ -3,7 +3,7 @@
         Copies a module's package at another version, changing the version and nothing else that matters.
 
     .DESCRIPTION
-        Sign Release runs this before signing. A feed holds one package for each version, so a signed copy of a release
+        Simple Signing runs this before signing. A feed holds one package for each version, so a signed copy of a release
         that's already in the feed needs a version of its own.
 
         It changes the package in three places:

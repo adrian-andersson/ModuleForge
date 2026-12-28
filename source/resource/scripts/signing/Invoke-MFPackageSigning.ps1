@@ -3,7 +3,7 @@
         Signs the scripts in a module's package, and packs it again.
 
     .DESCRIPTION
-        Sign Release's sign job runs this on its copy of a release's package, before it's tested and published. It takes
+        Simple Signing's sign job runs this on its copy of a release's package, before it's tested and published. It takes
         the scripts out of the package, signs each with Authenticode and a timestamp, checks each signature, and
         puts them back. Every other file in the package is left as it is, and the package on disk only changes once
         every signature has passed.

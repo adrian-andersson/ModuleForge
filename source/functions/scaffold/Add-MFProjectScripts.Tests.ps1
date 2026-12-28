@@ -144,7 +144,7 @@ Describe 'Add-MFProjectScripts and the scripts only a workflow runs' {
     }
 
     It 'Should copy the ones its platform needs into a project that does' {
-        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/signRelease.yml.example') (Join-Path $project '.github/workflows/signRelease.yml')
+        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/simpleSigning.yml.example') (Join-Path $project '.github/workflows/simpleSigning.yml')
         Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
         Join-Path $project 'scripts/signing/Get-MFSigningRun.ps1' | Should -Exist
         Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1' | Should -Exist

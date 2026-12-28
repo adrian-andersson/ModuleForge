@@ -106,13 +106,13 @@ Describe 'ConvertTo-MFConventionsBlock' {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ChangelogAttribution = $true })).Contains('names who wrote it') | Should -Be $true
     }
 
-    It 'Should say what is signed only when the project has Sign Release: <Setting>' -ForEach @(
-        @{ Setting = 'Stable'; Expected = '| Signing | Sign Release signs each stable release once it''s out,' }
-        @{ Setting = 'All'; Expected = '| Signing | Sign Release signs each release, prereleases too, once it''s out,' }
-        @{ Setting = 'None'; Expected = '| Signing | Sign Release signs a release when someone runs it,' }
+    It 'Should say what is signed only when the project has Simple Signing: <Setting>' -ForEach @(
+        @{ Setting = 'Stable'; Expected = '| Signing | Simple Signing signs each stable release once it''s out,' }
+        @{ Setting = 'All'; Expected = '| Signing | Simple Signing signs each release, prereleases too, once it''s out,' }
+        @{ Setting = 'None'; Expected = '| Signing | Simple Signing signs a release when someone runs it,' }
     ) {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting })).Contains('| Signing |') | Should -BeFalse
-        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting; OptionalWorkflows = @('BuildTest','SignRelease') })).Contains($Expected) | Should -BeTrue
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting; OptionalWorkflows = @('BuildTest','SimpleSigning') })).Contains($Expected) | Should -BeTrue
     }
 
     It 'Should name the branches that can release only when they''re limited, so other projects keep the block they have' {

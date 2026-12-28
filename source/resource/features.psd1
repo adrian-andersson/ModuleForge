@@ -69,5 +69,5 @@
     'TestScope.Changed'                = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Changed' }
     'Version.Schema'                   = @{ Command = 'Get-MFVersion'; Parameter = 'Schema' }
     'Workflow.ReleaseHandover'         = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'ReleaseHandover' }
-    'Workflow.SignRelease'             = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'SignRelease' }
+    'Workflow.SimpleSigning'           = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'SimpleSigning' }
 }

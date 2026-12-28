@@ -86,12 +86,12 @@ Describe 'Add-MFProjectWorkflow' {
         "$warned" | Should -BeLike '*Queue builds and Edit queue build configuration*'
     }
 
-    It 'Should add Sign Release on Azure DevOps, and say what to set up in Azure DevOps' {
+    It 'Should add Simple Signing on Azure DevOps, and say what to set up in Azure DevOps' {
         $files = $gitHubProject.Clone()
         $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
         $project = New-MFTemplateProject -Root $TestDrive -Name 'azdSigning' -Files $files
-        $null = Add-MFProjectWorkflow -Name SignRelease -Platform AzureDevOps -ModulePath $project -WarningVariable warned
-        Test-Path (Join-Path $project '.azuredevops/pipelines/signRelease.yml') | Should -BeTrue
+        $null = Add-MFProjectWorkflow -Name SimpleSigning -Platform AzureDevOps -ModulePath $project -WarningVariable warned
+        Test-Path (Join-Path $project '.azuredevops/pipelines/simpleSigning.yml') | Should -BeTrue
         "$warned" | Should -BeLike '*two secret variables*Queue builds and Edit queue build configuration*'
     }
 
@@ -264,9 +264,9 @@ Describe 'Add-MFProjectWorkflow adds the scripts a workflow calls' {
         $project = New-MFTemplateProject -Root $TestDrive -Name ([guid]::NewGuid().ToString('n')) -Files $gitHubProject
     }
 
-    It 'Should add Sign Release with every script it calls on GitHub, and none of Azure DevOps''s' {
-        $result = @(Add-MFProjectWorkflow -Name SignRelease -ModulePath $project)
-        $result[0].Path | Should -Be '.github/workflows/signRelease.yml'
+    It 'Should add Simple Signing with every script it calls on GitHub, and none of Azure DevOps''s' {
+        $result = @(Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project)
+        $result[0].Path | Should -Be '.github/workflows/simpleSigning.yml'
         $result.Action | Select-Object -Unique | Should -Be 'Added'
         $result.Path | Should -Contain 'scripts/signing/Get-MFSigningRun.ps1'
         #Called only by another script
@@ -278,22 +278,22 @@ Describe 'Add-MFProjectWorkflow adds the scripts a workflow calls' {
     }
 
     It 'Should put back a script that''s been deleted, and leave one that''s changed' {
-        $null = Add-MFProjectWorkflow -Name SignRelease -ModulePath $project
+        $null = Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project
         Remove-Item (Join-Path $project 'scripts/signing/Invoke-MFPackageSigning.ps1')
         Set-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') -Value '#ours'
-        $result = @(Add-MFProjectWorkflow -Name SignRelease -ModulePath $project)
+        $result = @(Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project)
         $result.Path | Should -Be 'scripts/signing/Invoke-MFPackageSigning.ps1'
         Get-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') | Should -Be '#ours'
     }
 
     It 'Should add nothing with -WhatIf' {
-        Add-MFProjectWorkflow -Name SignRelease -ModulePath $project -WhatIf | Should -BeNullOrEmpty
+        Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project -WhatIf | Should -BeNullOrEmpty
         Join-Path $project 'scripts' | Should -Not -Exist
     }
 
-    It 'Should not list the signing scripts as missing until Sign Release is on, then list one that is' {
-        (Get-MFProjectTemplate -ModulePath $project).Path -match 'Signing' | Should -BeNullOrEmpty
-        $null = Add-MFProjectWorkflow -Name SignRelease -ModulePath $project
+    It 'Should not list the signing scripts as missing until Simple Signing is on, then list one that is' {
+        (Get-MFProjectTemplate -ModulePath $project).Path -like 'scripts/signing/*' | Should -BeNullOrEmpty
+        $null = Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project
         Remove-Item (Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1')
         (Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'scripts/signing/Get-MFSigningFile.ps1' }).Status | Should -Be 'Missing'
     }

@@ -213,7 +213,7 @@ $main.properties = @(
 )
 if($SignedFrom)
 {
-    #Sign Release puts it in the manifest too, where there's a record to put it in
+    #Simple Signing puts it in the manifest too, where there's a record to put it in
     if($record.SignedFrom -and "$($record.SignedFrom)" -cne $SignedFrom){ throw "$($package.Name) says it's a signed copy of $($record.SignedFrom), not $SignedFrom" }
     $parentVersion = $SignedFrom.Substring(1)
     $main.pedigree = [ordered]@{

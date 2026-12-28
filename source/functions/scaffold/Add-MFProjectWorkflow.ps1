@@ -14,8 +14,8 @@ function Add-MFProjectWorkflow
                                             for it on the pull request. See the workflow's header. A new project's
                                             scaffold already has it, so this is for a project made before that, or one
                                             that deleted it
-              SignRelease                   signs a copy of a release with the organisation's code signing certificate. It
-                                            needs the certificate as secrets first. See the workflow's header. Most
+              SimpleSigning                 signs a copy of a release with the organisation's code signing certificate, from
+                                            a .pfx file. It needs that as secrets first. See the workflow's header. Most
                                             projects don't need it
               DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
               PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
@@ -25,7 +25,7 @@ function Add-MFProjectWorkflow
             being swapped, such as the short pull request template for the detailed one. -Force replaces it anyway.
 
             Any of ModuleForge's scripts the workflow calls that the project hasn't got are added with it, such as the
-            signing scripts for SignRelease, which no other workflow needs. To put back one that's been deleted, run it again.
+            signing scripts for SimpleSigning, which no other workflow needs. To put back one that's been deleted, run it again.
 
             On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
             Turning on DocsUpdate also pins Microsoft.PowerShell.PlatyPS, which only it needs, in BuildDependencies.psd1,
@@ -65,7 +65,7 @@ function Add-MFProjectWorkflow
     PARAM(
         #The workflows to turn on
         [Parameter(Mandatory)]
-        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','ReleaseHandover','SignRelease','DetailedPullRequestTemplate','PullRequestTemplate')]
+        [ValidateSet('BuildTest','DocsUpdate','PSGalleryRelease','ProjectRules','ReleaseHandover','SimpleSigning','DetailedPullRequestTemplate','PullRequestTemplate')]
         [string[]]$Name,
         #The platforms to add them for. By default, each platform the project already has ModuleForge's workflows for
         [Parameter()]
@@ -186,7 +186,7 @@ function Add-MFProjectWorkflow
                     {
                         Write-Warning "Then add that pipeline to the default branch's policies as a build validation, set to Optional, so it posts the release comment on each pull request"
                         Write-Warning "And on Build and Release's security, set Queue builds and Edit queue build configuration to Allow for the project's build service, '<Project> Build Service (<organization>)', so it can start a release"
-                    }elseif($workflow -eq 'SignRelease'){
+                    }elseif($workflow -eq 'SimpleSigning'){
                         Write-Warning "Then give it the signing certificate as two secret variables, as its header says"
                         Write-Warning "And on that pipeline's security, set Queue builds and Edit queue build configuration to Allow for the project's build service, '<Project> Build Service (<organization>)', so Build and Release can start it"
                     }

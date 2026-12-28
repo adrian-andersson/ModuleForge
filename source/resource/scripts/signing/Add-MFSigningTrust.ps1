@@ -5,7 +5,7 @@
     .DESCRIPTION
         A signature only reads as Valid on a machine that trusts the certificate's root, and a module only imports
         under the AllSigned execution policy where its publisher is trusted too. A hosted runner knows nothing of a
-        company's own certificate authority, or of a self-signed certificate, so Sign Release's sign and test jobs run
+        company's own certificate authority, or of a self-signed certificate, so Simple Signing's sign and test jobs run
         this first. It puts each self-signed certificate in the machine's trusted roots, each other authority in
         its intermediate authorities, and the signing certificate in its trusted publishers.
 
