@@ -20,8 +20,8 @@ Adds CONVENTIONS.md, the project's rules and facts for people and AI assistants,
 ### All parameter sets
 
 ```
-Add-MFConventions [[-ModulePath] <string>] [[-ConfigFile] <string>] [-Force] [-WhatIf] [-Confirm]
- [<CommonParameters>]
+Add-MFConventions [[-ModulePath] <string>] [[-ConfigFile] <string>] [-Force] [-WriteNew] [-WhatIf]
+ [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -49,6 +49,10 @@ Its block is brought up to date, or added at the end
 when it hasn't got one.
 -Force replaces the whole file with ModuleForge's.
 
+ModuleForge's own text changes between versions, and an upgrade never changes yours.
+-WriteNew writes it beside
+yours, as CONVENTIONS.md.new, when the two differ, to bring across what you want and then delete.
+
 ## EXAMPLES
 
 ### EXAMPLE 1
@@ -63,6 +67,19 @@ Path           Action
 ----           ------
 CONVENTIONS.md Added
 AGENTS.md      Added
+
+### EXAMPLE 2
+
+Add-MFConventions -WriteNew
+
+#### DESCRIPTION
+After an upgrade, writes ModuleForge's current text beside the project's own, to compare.
+
+#### OUTPUT
+Path               Action
+----               ------
+CONVENTIONS.md     Updated
+CONVENTIONS.md.new WroteNewBeside
 
 ## PARAMETERS
 
@@ -163,6 +180,27 @@ DefaultValue: ''
 SupportsWildcards: false
 Aliases:
 - wi
+ParameterSets:
+- Name: (All)
+  Position: Named
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -WriteNew
+
+Write ModuleForge's current text beside a CONVENTIONS.md that differs from it, as CONVENTIONS.md.new, to compare
+
+```yaml
+Type: System.Management.Automation.SwitchParameter
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
 ParameterSets:
 - Name: (All)
   Position: Named

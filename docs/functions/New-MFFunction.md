@@ -58,6 +58,12 @@ moduleForgeConfig.xml.
 The build reads both.
 Set it with Update-MFProject -PreferredPublicFolder.
 
+A project with a functionPrefix in moduleForgeConfig.xml has it written into each new function's name, public or
+private, so with ABC, Get-Thing is made as Get-ABCThing, in Get-ABCThing.ps1.
+A name that has it already is left
+as it is.
+Set it with Update-MFProject -FunctionPrefix.
+
 It won't create a file whose name is already used anywhere under source, as the build and the tests both find
 files by name.
 A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.

@@ -20,8 +20,8 @@ Builds the project locally, as a version no release can have, and can import it 
 ### All parameter sets
 
 ```
-Invoke-MFBuildPreRelease [[-ModulePath] <string>] [[-Version] <string>] [[-ConfigFile] <string>]
- [-Import] [<CommonParameters>]
+Invoke-MFBuildPreRelease [[-ModulePath] <string>] [[-Version] <string>] [[-OutputFolder] <string>]
+ [[-ConfigFile] <string>] [-Import] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -93,7 +93,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 2
+  Position: 3
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -141,6 +141,28 @@ ParameterSets:
   IsRequired: false
   ValueFromPipeline: true
   ValueFromPipelineByPropertyName: true
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -OutputFolder
+
+The folder to put the module's folder in, instead of the project's build folder.
+Invoke-MFPreFlight gives a temporary one
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 2
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
   ValueFromRemainingArguments: false
 DontShow: false
 AcceptedValues: []
