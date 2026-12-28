@@ -177,7 +177,7 @@ HelpMessage: ''
 
 ### -AutoSignReleases
 
-Which releases are signed once they're out, where the project has Sign Release.
+Which releases are signed once they're out, where the project has Simple Signing.
 See New-MFProject
 
 ```yaml

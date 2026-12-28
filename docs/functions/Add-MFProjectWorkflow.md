@@ -43,9 +43,9 @@ See the workflow's header.
 A new project's
                                 scaffold already has it, so this is for a project made before that, or one
                                 that deleted it
-  SignRelease                   signs a copy of a release with the organisation's code signing certificate.
-It
-                                needs the certificate as secrets first.
+  SimpleSigning                 signs a copy of a release with the organisation's code signing certificate, from
+                                a .pfx file.
+It needs that as secrets first.
 See the workflow's header.
 Most
                                 projects don't need it
@@ -59,7 +59,7 @@ being swapped, such as the short pull request template for the detailed one.
 -Force replaces it anyway.
 
 Any of ModuleForge's scripts the workflow calls that the project hasn't got are added with it, such as the
-signing scripts for SignRelease, which no other workflow needs.
+signing scripts for SimpleSigning, which no other workflow needs.
 To put back one that's been deleted, run it again.
 
 On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
