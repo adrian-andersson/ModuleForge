@@ -40,6 +40,8 @@ flowchart LR
 | **Test** | Checks the package against the hash. Saves the dependencies again, on this machine, and checks they're the ones the manifest records. Installs the package as a user would, and runs `buildTest/` against it | Your module, its dependencies and your build tests | Read-only: `contents` and `packages` |
 | **Release** | Checks the package against the same hash. Creates the tag, the release and the package on your feed. Uploads the [release identity](#the-release-identity) | Nothing from the repository. It checks nothing out and installs nothing | Write: `contents`, `packages`, and `actions` to start the PSGallery workflow |
 
+Signing isn't part of it. A project that signs its releases has [another workflow](../tutorials/signing-releases.md), which takes the package this one made and releases a signed copy. All Build and Release does is start it, as its last step.
+
 Three things follow from that table:
 
 - **The package is hashed before the module ever runs.** The build job finishes the package and hashes it. Only then does the test job import it, on another machine.
@@ -84,9 +86,10 @@ The build job also writes `release.json`, a small file that says exactly which r
 - the tag and version, and the commit that was built
 - the package's file name and SHA-256
 - the SHA-256 of the `.psd1` and `.psm1` inside the package, and of the change log
+- from ModuleForge 1.7, the SHA-256 of every file in the module, one hash over all of them, the SBOM's name and hash, and for a signed copy, its certificate's thumbprint and the release it's a copy of
 - the repository, run and attempt that made it
 
-The release job checks it against what the build job reported, and once the release exists, uploads it as the run's `release-identity` artifact.
+The release job checks it against what the build job reported, and once the release exists, uploads it as the run's `release-identity` artifact. From 1.7 it's attached to the release as well, so an installed copy can be [checked against it](./VerifyingARelease.md) for as long as the release is there.
 
 The workflows that run after a release read it from the run that started them: Build Test, Docs Update and the PSGallery release. Before 1.6 they picked the newest release from the list, which can be another release when two runs finish close together. Now each one works on the release its own run made, and can check the package it installs against the hashes in the file.
 
@@ -119,7 +122,7 @@ Keep these, and the pattern holds:
 - **Treat what the earlier jobs pass on as data.** The release job reads their outputs from environment variables, and never pastes them into script text.
 - **Keep the hash check first** in the test and release jobs, before anything uses the package.
 
-To add your own step, such as signing, put it in a job of its own between test and release, hand the result on the same way, and have the release job check the new hash.
+To add your own step that changes the package, put it in a job of its own between build and test, and hand the result on with a new hash. Then what was changed is also what was tested.
 
 ---
 

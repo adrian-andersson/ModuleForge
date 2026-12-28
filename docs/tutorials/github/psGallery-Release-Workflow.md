@@ -53,6 +53,19 @@ The workflow reads your PSGallery API key from a repository secret named `PSGALL
 
 Only the step that publishes is given the key.
 
+### Have someone approve each publish
+
+A version on PSGallery can't be taken back. To have a person say yes to each one, keep the key in a GitHub **environment**, rather than in the repository's secrets. From ModuleForge 1.7, the workflow has the line ready to uncomment:
+
+1. Go to **Settings** → **Environments** → **New environment**, and name it `psgallery`.
+2. Turn on **Required reviewers**, and add who may approve. Under **Deployment branches and tags**, allow only the branches you release from.
+3. Add `PSGALLERY` as a secret of the environment, then delete the repository secret of the same name. A workflow on any branch can read a repository secret.
+4. In `psgalleryRelease.yml`, uncomment `environment: psgallery`, and commit it.
+
+Each run then waits for a reviewer before it's given the key, whether you started it or [Promote to Stable did](#publishing-each-stable-release-by-itself). GitHub offers required reviewers on public repositories, and on private ones with a paid plan.
+
+The workflow is then one you've changed, so `Update-MFProjectTemplate` keeps yours when a new version comes: see [Updating Your Workflows and Templates](../updating-scaffold.md).
+
 ---
 
 ## Step 3 - Run the workflow
@@ -124,8 +137,8 @@ The setting is in `moduleForgeConfig.xml`, so it's reviewed in a pull request li
 3. **Registers your GitHub Packages feed** as a PSResource repository using the built-in `GITHUB_TOKEN`
 4. **Finds the specific version** in GitHub Packages by matching the release tag, and installs it on the runner
 5. **Resolves module case** - calls `Resolve-MFModuleCase` to handle NuGet's case-insensitive install behaviour, ensuring the module folder name matches the manifest exactly for PSGallery compatibility
-6. **Checks the installed files against the release notes** - `scripts/Test-MFReleaseChecksum.ps1` hashes the installed manifest and root module, and compares them with the SHA256 Checksums in that release's notes. A difference stops the run
-7. **Checks them against the release identity** - `release.json`, from the Build and Release run that made the release, with `scripts/Test-MFReleaseIdentity.ps1`. A difference stops the run. If that run's artifact has expired, it warns, and the release notes' checksums are the check
+6. **Checks the installed files against the release notes** - `Test-MFReleaseChecksum` hashes the installed manifest and root module, and compares them with the SHA256 Checksums in that release's notes. A difference stops the run
+7. **Checks them against the release identity** - `release.json`, from the Build and Release run that made the release, with `scripts/release-checks/Test-MFReleaseIdentity.ps1`. A difference stops the run. If that run's artifact has expired, it warns, and the release notes' checksums are the check
 8. **Checks for duplicates** - queries PSGallery to confirm the version does not already exist; throws if it does, preventing accidental republishing
 9. **Publishes to PSGallery** using `Publish-PSResource` with your `PSGALLERY` API key, from the exact folder it checked
 
@@ -140,6 +153,8 @@ Steps 6 and 7 are why a publish can be trusted: what reaches PSGallery is, file 
 **"No release tagged …"** - The `tag` you gave doesn't match a release. Tags are matched with their case, and start with `v`.
 
 **"scripts/… is missing, so the module cannot be checked against its release"** - The workflow is newer than your project's `scripts/` folder. Run `Update-MFProjectTemplate`.
+
+**"ModuleForge … has no Test-MFReleaseChecksum"** - The workflow is newer than the ModuleForge it installs. [Move the ModuleForge pin](../updating-scaffold.md#6-move-the-moduleforge-pin) to 1.7.0 or newer.
 
 **The checksums don't match** - The installed files aren't the ones the release recorded. Don't publish around it. Run the workflow once more, in case the install was at fault, then follow [Verifying a Release](../../Concepts/VerifyingARelease.md#for-an-incident).
 

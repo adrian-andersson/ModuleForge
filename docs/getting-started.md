@@ -100,13 +100,15 @@ MyModule/
 │   ├── validationClasses/  ← custom validation attributes for parameters
 │   ├── resource/           ← non-code files bundled with the module
 │   └── about/en-US/        ← about topics, about_*.help.txt, which Get-Help finds
-├── scripts/                ← scripts the pipelines run, which you can run locally too
+├── scripts/                ← scripts you and the pipelines run. Each folder in it is only for the pipelines
 ├── buildTest/              ← tests of the built package, which Build and Release runs before it releases
 ├── BuildDependencies.psd1  ← the module versions your pipelines install
 ├── BuildRepositories.psd1  ← where builds may take modules from
 ├── moduleForgeConfig.xml   ← build and publish configuration
 └── .github/workflows/      ← CI/CD workflows (GitHub), or .azuredevops/pipelines/ (Azure DevOps)
 ```
+
+Commit all of it, `scripts/` included, as the pipelines run from what's in the repository. [The Files ModuleForge Puts in Your Repository](./Concepts/FilesInYourRepository.md) says what each one is for.
 
 Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name BuildTest`:
 
@@ -115,6 +117,7 @@ Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name B
 | `BuildTest` | [Tests the published module](./tutorials/build-test.md), installed from your feed, after each release |
 | `ProjectRules` | The [Project Rules](./Concepts/ProjectRules.md) check on pull requests. `Add-MFProjectRules` turns it on for you |
 | `ReleaseHandover` | [Releasing from a pull request](./tutorials/release-handover.md): decide on the pull request, and Build and Release runs when it merges. A new project's scaffold already has it, and it releases nothing until someone asks |
+| `SignRelease` | [Signing a copy of each stable release](./tutorials/signing-releases.md) with your organization's certificate. Most projects don't need it |
 | `PSGalleryRelease` | [Publishing to PSGallery](./tutorials/github/psGallery-Release-Workflow.md). GitHub only |
 | `DocsUpdate` | [A documentation site](./tutorials/github/github-tutorial-04-documentation-site.md), generated from your help. GitHub only |
 

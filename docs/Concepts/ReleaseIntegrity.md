@@ -19,9 +19,12 @@ The build job hashes the `.psd1` and `.psm1` as they are **inside the finished p
 ### 🔐 SHA256 Checksums
 ModuleName.psd1: a3f1...
 ModuleName.psm1: 7c82...
+Every file, as one hash: 51de...
 ```
 
-The same hashes, with the SHA-256 of the package itself, are in `release.json`, the [release identity](./HowAReleaseIsBuilt.md#the-release-identity) each run leaves as an artifact.
+From ModuleForge 1.7, the last line covers everything in the module, `resource/` and `bin/` included, so any change to any file changes it.
+
+The same hashes, with the hash of each file and of the package itself, are in `release.json`, the [release identity](./HowAReleaseIsBuilt.md#the-release-identity). It's attached to the release from 1.7, and is an artifact of the run before that.
 
 They're taken from the package, and not from the build folder, because the last thing the build job does to the manifest is write in [what the module was built with](./DependencyRecord.md). The published hash of the manifest covers that record.
 
@@ -71,6 +74,25 @@ Build and Release also shows a **build summary** on the run's summary page: the 
 
 ---
 
+## The SBOM
+
+From ModuleForge 1.7, each release also has `bom.json`, a software bill of materials in the [CycloneDX](https://cyclonedx.org/) format. It lists what's in the release for tools that read one, such as a vulnerability scanner or a company inventory:
+
+| Listed | As |
+| --- | --- |
+| Your module | The subject, with the package's SHA-256 |
+| What it needs when it runs, and what those need | `required` |
+| What only built and tested it, such as Pester and ModuleForge | `excluded`, CycloneDX's word for something that isn't there at runtime. Your scanner may want to leave these out |
+| Each file under `bin/` | A file inside your module, with its hash. For a .NET assembly, its name, version and who signed it |
+
+It holds nothing new: it's the manifest's [record of what the module was built with](./DependencyRecord.md), in a format other tools know. Modules from PSGallery have an address a scanner can look up. A module from any other feed has only the feed's name, so your feed's address isn't published.
+
+Nothing records where a file under `bin/` came from, so each is marked as of unknown origin.
+
+A [signed copy](../tutorials/signing-releases.md) has an SBOM of its own, which names the release it's a copy of as its ancestor, with that version and its package's SHA-256. It's under `pedigree`, CycloneDX's word for what something was made from.
+
+---
+
 ## Which ModuleForge Built It, and From What
 
 Every built module records where it came from, in the comment header at the top of the `.psm1` and in a `ModuleForge` section of the manifest's `PrivateData`:
@@ -109,7 +131,7 @@ Update-MFProject -SourceProvenance Minimal
 
 To leave out provenance entirely, header and manifest section alike, build with `Build-MFProject -NoBuildProvenance`.
 
-> **Traceable, not unforgeable.** Anyone can write values into a manifest. Provenance tells you where an honest build came from, and lets you check it. Proving a package hasn't been tampered with takes a signature.
+> **Traceable, not unforgeable.** Anyone can write values into a manifest. Provenance tells you where an honest build came from, and lets you check it. Proving a package hasn't been tampered with takes a [signature](../tutorials/signing-releases.md).
 
 Modules built with ModuleForge 1.4.1 or earlier record the version as `PrivateData.ModuleForgeBuildVersion` instead, with the hashes beside it.
 
@@ -118,6 +140,7 @@ Modules built with ModuleForge 1.4.1 or earlier record the version as `PrivateDa
 ## Related
 
 - [Verifying a Release](./VerifyingARelease.md)
+- [Signing Your Releases](../tutorials/signing-releases.md)
 - [What a Module Was Built With](./DependencyRecord.md)
 - [How a Release Is Built](./HowAReleaseIsBuilt.md)
 - [CI Security Model](./CISecurityModel.md)

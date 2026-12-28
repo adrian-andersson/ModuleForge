@@ -38,7 +38,7 @@ It runs your project's own `scripts/`, the ones the pipelines run, so its answer
 | Check | Is | Can fail? |
 | --- | --- | --- |
 | **ModuleForge** | Whether CI would build with the ModuleForge you're running, from the pin in `BuildDependencies.psd1` | Warning |
-| **Templates** | Whether your workflows, scripts and Project Rules files are current | Warning |
+| **Templates** | Whether your workflows, scripts and Project Rules files are current. From 1.7, also whether each script a workflow calls is there, and how many settings check less than a new project's | Warning |
 | **Commits** | The branch's commit subjects: any the release notes would leave out by mistake | Warning |
 | **Tests** | Every test, with coverage, as the Pester pipeline runs them | **Failed** on a failing test, or coverage below a target your settings say must pass |
 | **Lint** | PSScriptAnalyzer, with the lint pipeline's settings | Findings, or **Failed** if `lintMustPass` is on |
@@ -47,7 +47,7 @@ It runs your project's own `scripts/`, the ones the pipelines run, so its answer
 | **Audit** | Loose ends in the module: files the build leaves out, files with no test, private functions nothing calls, commands nothing provides | Findings only |
 | **Build** | A local build, as `0.0.0-zprevNNN`, never a version a release has | **Failed** |
 | **BuildTest** | Your `buildTest/` tests against that build | **Failed** |
-| **NextRelease** | The Release choice the commits call for, or that no release is needed | No |
+| **NextRelease** | The Release choice the commits call for, or that no release is needed. From 1.7, a warning when the remote has a newer version tag than your copy, as the answer is then out of date: run `git fetch --tags` | Warning |
 | **ReleaseNotes** | The next release's notes, as they'll read | No |
 
 The statuses mean:
@@ -96,6 +96,8 @@ Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
 | `Changed` | Only the tests for the files changed since the branch left the default branch. No coverage |
 | `Affected` | Those, and the tests for every source file that uses a changed one, directly or through others. No coverage |
 
+`-SkipCodeCoverage`, from ModuleForge 1.7, runs every test without coverage, which is quicker. If your tests take minutes, see [Faster Checks for Larger Projects](./faster-checks.md).
+
 `Affected` is the one to reach for. Change `Get-Thing`, and it also runs the tests of `Get-Report`, which calls it. That's most of a full run's confidence in a fraction of the time.
 
 It follows the links between files under `source/`. Run the full check instead when you've changed something it can't follow: a file under `scripts/`, the lint settings, shared test helpers, or code that calls a function by a name it builds at runtime.
@@ -105,6 +107,28 @@ A rhythm that works:
 1. While writing a function, run its own test file with `Invoke-Pester`.
 2. When a batch of related edits is done, run `Invoke-MFPreFlight -TestScope Affected`.
 3. Before the pull request, run `Invoke-MFPreFlight -Snapshot`, and open the pull request when it's clean.
+
+---
+
+## Running it again: `-Since LastPass`
+
+From ModuleForge 1.7, preflight remembers the last run in which nothing failed, in your copy's `.git` folder, where it's never committed.
+
+**Nothing has changed since?** The checks that read only your files, Tests, Lint, ProjectRules, Audit, Build and BuildTest, give the last run's result again, and say so. A second run takes seconds:
+
+```text
+Tests        Passed   37 passed, 0 failed (from the run at 2027-01-12 10:41, as nothing has changed since. -Force runs it again)
+```
+
+**Something has?** Test what's changed since that pass, and what uses it, rather than everything the branch has changed:
+
+```powershell
+Invoke-MFPreFlight -TestScope Affected -Since LastPass
+```
+
+That suits the last fix before a pull request: the full run found one thing, you've fixed it, and only its tests need running. `-Since` also takes a commit, a branch or a tag. `-Force` runs every check again whatever has changed. A new version of ModuleForge or PowerShell, or a change to any file, starts afresh by itself.
+
+**It leaves nothing behind.** From 1.7, preflight's build and coverage file go in your temp folder and are removed when it ends, so your own `build/` is untouched.
 
 ---
 
@@ -118,6 +142,7 @@ The **Exceptions** check lists what the branch changed about the checks themselv
 - **tests newly skipped**, or a test file removed while the file it tested is still there
 - **settings loosened**: a coverage target lowered, a must-pass setting turned off, a rule set dropped from `projectRulesMustPass`, a test runner dropped
 - **rules changed**: a Project Rules set removed or edited, a lint rule newly excluded
+- **ModuleForge's own files changed**: an edit to one of the workflows, pipelines or scripts it provides, from 1.7. An update to a newer version isn't listed
 
 It's always Findings, never Failed, as each one is a decision for a person, not a fault. On a pull request, the Project Rules comment carries the same list, so a reviewer sees the exceptions first, without hunting through the diff. This matters most when an AI assistant wrote the change: it's the quickest way to see whether a check passed because the code was fixed, or because the check was moved.
 
@@ -134,7 +159,7 @@ The **Audit** check finds things no test or lint rule looks for:
 | **Private functions nothing calls** | A helper left behind by a refactor |
 | **Commands nothing provides** | A call to a function that isn't in the module, a dependency or PowerShell. Often a helper that came from somewhere else along with pasted code |
 
-It also notes tests at least five times as long as the code they test, as a hint that never changes the status.
+It also gives two hints, which never change the status: tests at least five times as long as the code they test, and, from 1.7, [code repeated across functions](./repeated-code.md).
 
 **A file tested in another file's test.** "No test" means no test file with the file's name. Some functions are only ever tested with their pair: you can't test removing a thing without adding it first, so `Add-Thing` is tested in `Remove-Thing.Tests.ps1`. From ModuleForge 1.6.0, say so on the function, above its `param` block, naming the test file in the Justification:
 

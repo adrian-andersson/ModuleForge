@@ -39,7 +39,7 @@ The typical flow looks like this:
 1. Commit changes and open a PR
 2. Pester tests run automatically - hard fail if any test fails
 3. Code coverage is reported in the PR, and fails the check if your settings say so
-4. Merge, then run Build and Release. On GitHub, it checks Pester passed on what it's releasing before it builds
+4. Merge, then run Build and Release. It checks Pester passed on what it's releasing before it builds, on GitHub, and from 1.7 on Azure DevOps too
 5. It builds the module with a new prerelease version, and runs your build tests against the package
 6. It publishes to your package feed, to test it
 7. Promote to a stable release when ready
@@ -50,6 +50,7 @@ The typical flow looks like this:
 | --- | --- |
 | Run one test file | `Invoke-Pester ./source/public/Get-Thing.Tests.ps1` |
 | Run every test, with coverage, as the pipeline does | `./scripts/Invoke-MFPester.ps1` |
+| Run every test at once in several processes, without coverage | `./scripts/Invoke-MFPester.ps1 -SkipCodeCoverage -Parallel`. See [Faster Checks for Larger Projects](../tutorials/faster-checks.md) |
 | Run the tests for what you've changed, and for everything that uses it, while you work | `Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest` |
 | Check everything the pipelines will, before a pull request | `Invoke-MFPreFlight -Snapshot` |
 

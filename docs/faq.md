@@ -189,14 +189,15 @@ On Azure DevOps, you normally create the pipelines after the files are on `main`
 
 ### The Build and Release workflow is blocked - no passing Pester run
 
-On GitHub, Build and Release first checks that Pester passed on the code it's about to release. It looks up Pester runs by commit: the commit being released, and, when that's a pull request's merge commit, the pull request's last commit, which is what the pull request's Pester run tested. The newest finished run on either must have passed. A Pester run on another branch or pull request doesn't count, for or against.
+Build and Release first checks that Pester passed on the code it's about to release. From 1.7, it checks Lint and Project Rules the same way, when your settings say their findings fail the check, so read `Pester` below as whichever the message names. It looks up runs by commit: the commit being released, and, when that's a pull request's merge commit, the pull request's last commit, which is what the pull request's Pester run tested. The newest finished run on either must have passed. A Pester run on another branch or pull request doesn't count, for or against.
 
 - **`❌ The latest Pester run on <commit> didn't pass`** - fix the failing tests, merge the fix, and run again. If it was the pull request that added ModuleForge, there's nothing to fix: see [the entry above](#the-pull-request-that-adds-moduleforge-fails-its-checks).
 - **`❌ No finished Pester run for <commit>`** - Pester hasn't finished on it yet, so wait for it. If the commit was pushed straight to `main`, or Pester never ran on it, run the Pester workflow by hand on `main` from the Actions tab, then run Build and Release.
+- **`❌ Project Rules has to pass, but there's no .github/workflows/projectRules.yml`** - a setting asks for a check the project doesn't have. Add it, or change the setting. On Azure DevOps the message says no pipeline runs the file: create the pipeline.
 
 Merging several pull requests before one Build and Release is fine: the newest merge's pull request is the one checked. Its Pester run didn't include the other pull requests' changes unless its branch was up to date with `main`, so turn on GitHub's **Require branches to be up to date before merging** if you want that guaranteed.
 
-Azure DevOps has no such step in Build and Release. Use a branch policy that requires the Pester pipeline to pass before a pull request merges.
+Azure DevOps has the same check from 1.7. It keeps a pull request's runs for a limited time, so a release long after the merge can find none: run the pipeline it names on the branch, then start the release again. Before 1.7 it has no such step, so use a branch policy that requires the Pester pipeline to pass before a pull request merges.
 
 > Before ModuleForge 1.5, the check looked at the newest Pester run and the two newest commits on `main`, so merging more than one pull request, or a Pester run on another branch, could stop it. [Update your workflows](./tutorials/updating-scaffold.md) for the new check.
 
@@ -262,6 +263,12 @@ If your addition would benefit other ModuleForge users, consider [contributing i
 
 ---
 
+### Can I add `scripts/` to `.gitignore`?
+
+No. CI runs those scripts from a fresh copy of your repository, so they have to be committed. [The Files ModuleForge Puts in Your Repository](./Concepts/FilesInYourRepository.md) says what each is for, and why it's a copy in your project.
+
+---
+
 ### How do I upgrade my workflows and scripts to a newer ModuleForge version?
 
 The CI/CD workflow/pipeline files, the PR template, the helper scripts in `scripts/` (such as `Invoke-MFPester.ps1`), Build Test and Project Rules are **copied into your project**. Updating the ModuleForge module itself doesn't refresh them. Since ModuleForge 1.5, two commands do:
@@ -303,6 +310,18 @@ Invoke-MFBuildPreRelease -Import
 `-Version` builds a version of your choosing. PowerShell can't reload classes or enums in a session that has already imported the module, so start a new session to try changes to them. Before ModuleForge 1.5, it built your project's next prerelease, such as `1.2.0-prev004`, and needed a build to count on from.
 
 To check everything the pipelines will, not just the build, run `Invoke-MFPreFlight`. See [Getting Started](./getting-started.md#writing-your-first-function).
+
+---
+
+### A build that fails leaves build/ empty, or half made
+
+A build replaces the module in `build/` as it goes, so one that fails partway leaves nothing usable there. If something of yours reads the last good build, such as a session you test in, turn on `stageBuilds`, from ModuleForge 1.7:
+
+```powershell
+Update-MFProject -StageBuilds $true
+```
+
+A build is then made in `build/.staging`, and takes the last one's place only once it's finished. It's off unless you turn it on.
 
 ---
 

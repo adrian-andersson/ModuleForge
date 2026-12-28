@@ -15,6 +15,7 @@ ModuleForge is built to work well with AI coding assistants, such as Claude Code
 | What this ModuleForge can do | `Get-MFVersion`, which lists its features by name |
 | Where the project stands | `Get-MFProject`, in about a second, or `Get-MFProject -AsJson` |
 | The right way to add things | `New-MFFunction`, and the commands in the Project facts |
+| To know what's already there | `Find-MFSimilarFunction`, which finds functions by what they do, and those most like a new one |
 | Commit messages the release notes will list | `Test-MFCommitMessage`, before each commit, and `-Range` for a whole branch |
 | Proof the change works | `Invoke-MFPreFlight`, which runs what the pipelines will, on a snapshot, so work can go on meanwhile |
 | A reviewer who can see what was loosened | The Exceptions check: every new suppression, skipped test and lowered target |
@@ -95,7 +96,8 @@ From 1.6 it answers more of what an assistant would otherwise go looking for:
 | `AgentFiles` | Whether `AGENTS.md` and `CONVENTIONS.md` are there and current |
 | `IgnoredOutputs` | Whether git ignores `build/` and `coverage.xml` |
 | `Repositories`, `Dependencies` | The [repository policy](./Concepts/RepositoryPolicy.md), and each pinned module with whether this machine has it |
-| `Audit`, with `-Audit` | Files the build leaves out, files with no test, private functions nothing calls, and commands nothing provides |
+| `DefaultDifferences`, from 1.7 | The settings that check less than a new project's do, whether anyone chose them, and the command that changes each |
+| `Audit`, with `-Audit` | Files the build leaves out, files with no test, private functions nothing calls, commands nothing provides, and code repeated across functions |
 
 An assistant working in a terminal reads JSON more reliably than a table, which cuts long values off. `Get-MFProject -AsJson` gives every field, including the version tags since the last stable release:
 
@@ -113,6 +115,26 @@ For how ModuleForge itself works, `Get-Help about_ModuleForge` sets out the work
 - **`Invoke-MFBuildPreRelease -Import`** builds the module as `0.0.0-zprevNNN` and imports it, to try a change in the session. PowerShell can't reload classes or enums once imported, so a change to one needs a new session.
 - **`./scripts/Invoke-MFPester.ps1`** runs the tests with coverage, as the pull request pipeline does. With `-AsJson`, it writes only a summary: the counts, and each failed test with its file and the first line of its error.
 - **`Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest`** is the quick check while working. It runs the tests for the files changed on the branch, including ones not yet committed, and for every file that uses them, found from the dependency tree, so a change to a private function also runs the tests of the functions that call it. Lint and Project Rules check everything, in a fraction of the time. `-TestScope Changed` runs only the tests for the changed files, which is quicker still. The Tests result's Detail names any changed file that no test mentions, which is often a test still to write. Neither measures coverage, so they don't replace the full preflight below.
+
+### Before a new function: Find-MFSimilarFunction -Text
+
+An assistant can ask whether the module has a function for the job before writing one, in a few wordings at once:
+
+```powershell
+Find-MFSimilarFunction -Text 'mask credentials', 'remove passwords from text' -AsJson
+```
+
+Each result has the function's parameters, how many others call it, and its file and line, so the assistant can judge it without opening every file.
+
+### After each new function: Find-MFSimilarFunction -Name
+
+An assistant that can't see the whole module writes a helper it already has. From 1.7, one command checks:
+
+```powershell
+Find-MFSimilarFunction -Name Read-ExcelRow -AsJson
+```
+
+It lists the functions most like the new one, with what they share, so the assistant can read them and use what's there. Preflight's Audit finds code that was copied outright. See [Finding Repeated and Similar Code](./tutorials/repeated-code.md).
 
 ### Before each commit: Test-MFCommitMessage
 
@@ -162,7 +184,7 @@ It runs what a pull request and a release will, each check in a new process, so 
 | Lint | PSScriptAnalyzer, with the pipeline's settings. The Detail gives each finding's file, line and rule |
 | ProjectRules | The project's own rules, with the file and line of each rule set's findings |
 | Exceptions | The exceptions this work makes to the checks: new suppressions, newly skipped tests, loosened settings |
-| Audit | Files the build leaves out, files with no test, private functions nothing calls, and commands nothing provides |
+| Audit | Files the build leaves out, files with no test, private functions nothing calls, commands nothing provides, and code repeated across functions |
 | Build | A local build |
 | BuildTest | Build Test, against that build |
 | NextRelease | The Release choice the changes need, or that no release is needed |
@@ -172,7 +194,7 @@ Each result has a Status of Passed, Failed, Findings, Warning or Skipped, a Dura
 
 ### Why `-Snapshot` suits an assistant
 
-A full run takes minutes, and an assistant that waits idle for it, or worse, keeps editing underneath it, wastes the run. With `-Snapshot`, preflight checks a copy made when it starts: a git worktree at the current commit, with the uncommitted work copied in. The assistant can carry on, and the first result says exactly what was checked. If more changes turn out to be needed, stop the run and start another, rather than wait for a result that's already out of date.
+A full run takes minutes, and an assistant that waits idle for it, or worse, keeps editing underneath it, wastes the run. With `-Snapshot`, preflight checks a copy made when it starts: a git worktree at the current commit, with the uncommitted work copied in. The assistant can carry on, and the first result says exactly what was checked. If more changes turn out to be needed, stop the run and start another, rather than wait for a result that's already out of date. From 1.7, `-TestScope Affected -Since LastPass` then tests only what's changed since the last run that passed.
 
 ### Exceptions: did the check pass, or did it move?
 
