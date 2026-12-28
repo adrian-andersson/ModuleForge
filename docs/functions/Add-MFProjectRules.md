@@ -63,8 +63,10 @@ One rule per check, so each can be suppressed.
   - SecretsScan     Custom rules that flag secrets in the code: tokens and API keys, such as GitHub, AWS,
                     Azure, NuGet and PowerShell Gallery keys, private keys, and secrets in connection
                     strings, as Errors, and literal values given to something named like a password,
-                    secret or token, as Warnings.
-Findings describe a secret without showing it.
+                    secret or token, or a password in a web address, as Warnings.
+Findings describe a
+                    secret without showing any of it.
+In a new project they fail the check.
 It
                     reads only the module's PowerShell code, so use a second secret scanner for the
                     whole repository

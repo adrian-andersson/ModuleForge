@@ -32,10 +32,10 @@ This cmdlet has the following aliases,
 
 The `Get-MFFolderItemDetails` function takes a path to source folder
 
-It creates a job that generates a details about all found PS1 files,
+It generates details about all found PS1 files,
 including: The content of PS1 files, the names of any functions, the names of any classes, and any inter-related dependencies
 
-This function uses a job to import all the ps1 items so that all types can be reflected correctly without having to load the module,
+It loads the project's types in a runspace of its own, so they can be reflected correctly without having to load the module,
 So it works without having to build the manifest etc
 
 This function is primary used to build dependency trees and during build to get file contents
