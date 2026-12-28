@@ -270,7 +270,6 @@ function Get-AlienVisitorWelcome
     )
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{
@@ -363,7 +362,6 @@ function Start-Blastoff
     )
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{
@@ -441,7 +439,6 @@ function New-AlienVisitor
     )
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{
@@ -526,7 +523,6 @@ function Get-GalacticAmbassador
     )
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{
@@ -596,7 +592,6 @@ function Get-GalacticReception
     )
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
     }
 
     process{
@@ -659,7 +654,6 @@ function Get-WelcomeMessage
     PARAM()
     begin{
         write-verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters|Out-String)"
 
         if($mockPsScriptRoot)
         {

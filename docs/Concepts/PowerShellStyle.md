@@ -161,7 +161,6 @@ function Verb-Noun
 
     begin {
         Write-Verbose "===========Executing $($MyInvocation.InvocationName)==========="
-        Write-Debug "BoundParams: $($MyInvocation.BoundParameters | Out-String)"
 
         # Constants, configuration, and reusable select arrays live here
         $selectArr = @(
@@ -181,7 +180,8 @@ Recommended habits within that shape:
 - Use **approved verbs** (`Get-Verb` lists them). PSScriptAnalyzer will flag unapproved ones.
 - Always include `[CmdletBinding()]`; add `SupportsShouldProcess` when the function makes changes.
 - Give every parameter a `[Parameter()]` attribute, validation where it makes sense, and a comment directly above it. Use `[Parameter(DontShow)]` for internal or technical parameters.
-- Open `begin` with the verbose entry line and debug bound-params dump shown above; this is the convention ModuleForge uses throughout its own source, and it makes `-Verbose` / `-Debug` runs genuinely useful.
+- Open `begin` with the verbose entry line shown above. ModuleForge uses it throughout its own source, so a `-Verbose` run shows which functions ran.
+- Functions that ModuleForge 1.6 or older made also have a `Write-Debug "BoundParams: ..."` line there. Remove it, as naming `BoundParameters` stops PSScriptAnalyzer looking for unused parameters in the whole function. It may then report some that are used, as it only looks inside the script blocks of `Where-Object` and `ForEach-Object`, not `.Where({ })` or `.ForEach({ })`.
 - Keep primary logic in `process`.
 - `end` and `clean` are optional. Prefer `clean` over `end` where both would apply, but note that **`clean` requires PowerShell 7.3+**, so call it out in `.NOTES` if you use it.
 - **Avoid nested functions** inside `begin` / `process` / `end` / `clean`. If you need a helper, make it a standalone private function under `source/private/` (it follows these same conventions and is not exported).
