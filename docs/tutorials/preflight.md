@@ -96,6 +96,8 @@ Invoke-MFPreFlight -TestScope Affected -Skip Build,BuildTest
 | `Changed` | Only the tests for the files changed since the branch left the default branch. No coverage |
 | `Affected` | Those, and the tests for every source file that uses a changed one, directly or through others. No coverage |
 
+`-SkipCodeCoverage`, from ModuleForge 1.7, runs every test without coverage, which is quicker. If your tests take minutes, see [Faster Checks for Larger Projects](./faster-checks.md).
+
 `Affected` is the one to reach for. Change `Get-Thing`, and it also runs the tests of `Get-Report`, which calls it. That's most of a full run's confidence in a fraction of the time.
 
 It follows the links between files under `source/`. Run the full check instead when you've changed something it can't follow: a file under `scripts/`, the lint settings, shared test helpers, or code that calls a function by a name it builds at runtime.
