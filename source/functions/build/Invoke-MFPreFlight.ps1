@@ -41,6 +41,9 @@ function Invoke-MFPreFlight
                              test, with coverage, and checks every file against the Project Rules, when a file any test
                              could depend on has changed: scripts/, PSScriptAnalyzer/, the settings, or what the tests
                              share under tests/. The Tests summary then says which
+                             -SkipCodeCoverage runs every test without measuring coverage, which is quicker, most of all
+                             with the project's pesterParallel setting on, which shares the test files between several
+                             processes when there's no coverage to measure
               Lint           PSScriptAnalyzer, with the settings of the lint pipeline. The Detail gives the commonest
                              rules, then each finding's file and line, up to 50, and when there are more, the file that
                              holds them all. Findings are advisory, as there, unless the project's lintMustPass setting
@@ -86,7 +89,8 @@ function Invoke-MFPreFlight
             A run in which no check failed is remembered, in the repository's .git folder. The next run doesn't repeat the Tests,
             Lint, ProjectRules, Audit, Build and BuildTest checks when no file has changed since, committed or not: it gives
             their results again, and says when they're from. The other checks read the history, the remote or the gallery, so
-            they always run. -Force runs everything, such as after updating a module the tests use.
+            they always run. -Force runs everything, such as after updating a module the tests use. A run with -SkipCodeCoverage
+            isn't used for one that measures coverage, which runs the tests again.
             -TestScope Affected -Since LastPass tests only what has changed since that run, and what uses it. -Since also takes a
             commit, branch or tag.
 
@@ -190,6 +194,20 @@ function Invoke-MFPreFlight
             ...
 
         .EXAMPLE
+            Invoke-MFPreFlight -SkipCodeCoverage
+
+            #### DESCRIPTION
+            Every check and every test, without measuring coverage, for a quicker answer while working. Leave
+            -SkipCodeCoverage out before a pull request.
+
+            #### OUTPUT
+            Step         Status   Duration Summary
+            ----         ------   -------- -------
+            ...
+            Tests        Passed   00:01:49 3962 passed, 0 failed. Coverage wasn't measured, so run it without -SkipCodeCoverage before a pull request
+            ...
+
+        .EXAMPLE
             Invoke-MFPreFlight -Snapshot -AsJson
 
             #### DESCRIPTION
@@ -262,6 +280,10 @@ function Invoke-MFPreFlight
         #no check failed, or a commit, branch or tag
         [Parameter()]
         [string]$Since,
+        #Run every test without measuring coverage, which is quicker, for a check while you work. -TestScope Changed and Affected
+        #never measure it
+        [Parameter()]
+        [switch]$SkipCodeCoverage,
         #Run every check, though the last pass was of the same files
         [Parameter()]
         [switch]$Force,
@@ -459,7 +481,7 @@ $failedTestLines = {
         #The run's shared state, for the checks in their own functions. The script blocks run there read $progress and
         #$snapshotInfo from this function, as they're called from it
         $context = @{
-            Root = $root; ProjectRoot = $projectRoot; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes
+            Root = $root; ProjectRoot = $projectRoot; ConfigFile = $ConfigFile; TestScope = $TestScope; ReleaseNotes = $ReleaseNotes; SkipCodeCoverage = [bool]$SkipCodeCoverage
             ModuleForgeVersion = $moduleForgeVersion; ModuleForgeImport = $moduleForgeImport; KnownPrefixes = $knownPrefixes; Built = $null
             NewResult = $newResult; Quote = $quote; GetSince = $getSince; GetTestSince = $getTestSince; Progress = $progress; WorkFolder = $workFolder
             OnOutput = $onOutput; OnTestOutput = $onTestOutput; FailedTestLines = $failedTestLines
@@ -482,7 +504,7 @@ $failedTestLines = {
 
         #What the last pass checked and hasn't changed since, which needn't run again
         $testBase = if($context.TestScope -ne 'All'){ try{ Push-Location -LiteralPath $root; "$((& $getTestSince).Base)" }catch{ write-verbose "Nothing to compare the files with: $($_.Exception.Message)" }finally{ Pop-Location } }
-        $reuse = if($Force){ @{} }else{ Get-MFPreFlightReuse -Record $record -Tree $tree -Step @($steps) -TestScope $context.TestScope -Base "$testBase" }
+        $reuse = if($Force){ @{} }else{ Get-MFPreFlightReuse -Record $record -Tree $tree -Step @($steps) -TestScope $context.TestScope -Base "$testBase" -SkipCodeCoverage:$SkipCodeCoverage }
         $ran = [Collections.Generic.List[psobject]]::new()
 
         foreach($step in $steps)
@@ -527,7 +549,7 @@ $failedTestLines = {
         #Only a run in which nothing failed, and in which the files stayed as they were
         if($tree -and !$failed.Count -and $ran.Count -and ($snapshotInfo -or (Get-MFWorkingTree -ModulePath $root).Tree -eq $tree.Tree))
         {
-            Save-MFPreFlightRecord -ModulePath $projectRoot -Tree $tree -Result $ran.ToArray() -TestScope $context.TestScope -Base "$testBase" -SinceLastPass:([bool]$testSince.To) -ModuleForgeVersion "$moduleForgeVersion" -Last $record
+            Save-MFPreFlightRecord -ModulePath $projectRoot -Tree $tree -Result $ran.ToArray() -TestScope $context.TestScope -Base "$testBase" -SinceLastPass:([bool]$testSince.To) -SkipCodeCoverage:$SkipCodeCoverage -ModuleForgeVersion "$moduleForgeVersion" -Last $record
         }
         Write-Progress -Activity 'Invoke-MFPreFlight' -Completed
         if($AsJson){ ConvertTo-MFJson -InputObject $jsonResults.ToArray() }

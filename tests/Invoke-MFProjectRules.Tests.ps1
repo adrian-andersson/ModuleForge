@@ -605,6 +605,8 @@ Describe 'Invoke-MFProjectRules installing PSScriptAnalyzer' {
         Mock Install-Module {}
         Mock Find-Module { [PSCustomObject]@{ Version = '999.0.0' } }
         Mock Get-InstalledPSResource { [PSCustomObject]@{ Name = 'PSScriptAnalyzer'; Version = $installedVersion; Prerelease = $null } }
+        #This machine's own list, which another test may be changing at the time
+        Mock Get-PSResourceRepository { [PSCustomObject]@{ Name = 'PSGallery'; Uri = [uri]'https://www.powershellgallery.com/api/v2' } }
     }
     It 'Should install through the shared installer, at the pinned version' {
         $result = Invoke-TestProject $installProject @{ InstallPSScriptAnalyzer = $true }

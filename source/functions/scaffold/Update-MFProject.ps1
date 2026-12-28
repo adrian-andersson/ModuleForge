@@ -171,6 +171,9 @@ function Update-MFProject
         #Whether a build replaces the last one only once it has worked. See New-MFProject
         [Parameter()]
         [bool]$StageBuilds,
+        #Whether test runs without coverage share the test files between several processes, one for each processor, up to 12. See New-MFProject
+        [Parameter()]
+        [bool]$PesterParallel,
         #Where New-MFFunction puts a new function's test: SideBySide or TestsFolder. See New-MFProject
         [Parameter()]
         [ValidateSet('SideBySide','TestsFolder')]
@@ -397,7 +400,7 @@ function Update-MFProject
         }
 
         #Checked by whether it was passed, as $false is a value to set, not a missing one
-        $switches = [ordered]@{ allowAZDTagRelease = $AllowAZDTagRelease; stageBuilds = $StageBuilds }
+        $switches = [ordered]@{ allowAZDTagRelease = $AllowAZDTagRelease; stageBuilds = $StageBuilds; pesterParallel = $PesterParallel }
         foreach($setting in @($switches.Keys).Where({ $PSBoundParameters.ContainsKey($_) }))
         {
             write-verbose "Updating Module $setting from: $($config.$setting) -> $($switches[$setting])"

@@ -168,6 +168,13 @@ function New-MFProject
         #that fails leaves the last good one in build/. Off by default, so a failed build leaves nothing to use by mistake
         [Parameter()]
         [bool]$StageBuilds = $false,
+        #Whether test runs that don't measure coverage share the test files between several PowerShell processes, one for each
+        #processor, up to 12, here and on the additional runners. Off by default: it helps a project whose tests take minutes, and a
+        #small one can be slower, as each process takes about a second to start. Test files must then be able to run beside
+        #each other, and one that can't has the comment #pester:no-parallel, or #pester:no-parallel group=<name>
+        #for files that only clash with each other
+        [Parameter()]
+        [bool]$PesterParallel = $false,
         #Where New-MFFunction puts a new function's test: SideBySide, beside the source file, or TestsFolder, in the
         #project's tests folder
         [Parameter()]
@@ -345,6 +352,7 @@ function New-MFProject
             autoSignReleases = $AutoSignReleases
             allowAZDTagRelease = $AllowAZDTagRelease
             stageBuilds = $StageBuilds
+            pesterParallel = $PesterParallel
             preferredTestFileLocation = $PreferredTestFileLocation
             preferredPublicFolder = $PreferredPublicFolder
             functionPrefix = $FunctionPrefix

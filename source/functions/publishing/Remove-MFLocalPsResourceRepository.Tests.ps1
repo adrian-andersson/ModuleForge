@@ -1,3 +1,5 @@
+#pester:no-parallel group=PSResourceGet
+#This file uses PSResourceGet's list of repositories, one file that every process shares and nothing locks
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
 param()
 

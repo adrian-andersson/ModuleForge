@@ -1,8 +1,8 @@
 <Objs Version="1.1.0.1" xmlns="http://schemas.microsoft.com/powershell/2004/04">
   <Obj RefId="0">
     <TN RefId="0">
-      <T>Deserialized.System.Management.Automation.PSCustomObject</T>
-      <T>Deserialized.System.Object</T>
+      <T>System.Management.Automation.PSCustomObject</T>
+      <T>System.Object</T>
     </TN>
     <MS>
       <S N="moduleName">ModuleForge</S>
@@ -62,11 +62,7 @@
       </Obj>
       <S N="pesterCoverageRunner">Linux</S>
       <Obj N="pesterAdditionalRunners" RefId="5">
-        <TN RefId="3">
-          <T>System.String[]</T>
-          <T>System.Array</T>
-          <T>System.Object</T>
-        </TN>
+        <TNRef RefId="1" />
         <LST>
           <S>Windows</S>
           <S>macOS</S>
@@ -80,7 +76,7 @@
       <B N="fileCoverageMustPass">false</B>
       <B N="noFilesWithZeroCoverage">false</B>
       <Obj N="projectRulesMustPass" RefId="6">
-        <TNRef RefId="3" />
+        <TNRef RefId="1" />
         <LST>
           <S>ArrayAddition</S>
           <S>CrossPlatform</S>
@@ -89,6 +85,7 @@
           <S>SecretsScan</S>
         </LST>
       </Obj>
+      <B N="pesterParallel">true</B>
     </MS>
   </Obj>
 </Objs>

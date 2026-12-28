@@ -42,7 +42,10 @@ function Get-MFPreFlightReuse
         #What Affected and Changed are compared with
         [Parameter()]
         [AllowEmptyString()]
-        [string]$Base
+        [string]$Base,
+        #Whether this run leaves coverage out. One that measures it can't use the tests of a run that didn't
+        [Parameter()]
+        [switch]$SkipCodeCoverage
     )
     process{
         $reuse = @{}
@@ -55,6 +58,7 @@ function Get-MFPreFlightReuse
         {
             Write-Verbose "The last pass has a result for $($result.Step)"
             $covers = $result.TestScope -eq 'All' -or ($rank["$($result.TestScope)"] -ge $rank[$TestScope] -and (!$result.Base -or $result.Base -eq $Base))
+            if($result.Step -eq 'Tests' -and $TestScope -eq 'All' -and $result.NoCoverage -and !$SkipCodeCoverage){ continue }
             if($result.Step -notin $Step -or ($result.Step -in 'Tests','ProjectRules' -and !$covers)){ continue }
             $again = $result | Select-Object -Property Step, Status, Summary, Detail, Suggestion
             $again.Summary = "$($result.Summary) (from the run at $($Record.When), as nothing has changed since. -Force runs it again)"

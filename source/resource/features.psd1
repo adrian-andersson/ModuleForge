@@ -29,6 +29,7 @@
     'Project.Audit'                    = @{ Command = 'Get-MFProject'; Parameter = 'Audit' }
     'PreFlight.Audit'                  = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Audit' }
     'PreFlight.Exceptions'             = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'Skip'; Value = 'Exceptions' }
+    'PreFlight.SkipCodeCoverage'       = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'SkipCodeCoverage' }
     'Project.CommandPrefix'            = @{ Command = 'Get-MFProject'; Output = 'CommandPrefix' }
     'Project.DefaultDifferences'       = @{ Command = 'Get-MFProject'; Output = 'DefaultDifferences' }
     'Project.Dependencies'             = @{ Command = 'Get-MFProject'; Output = 'Dependencies' }
@@ -58,6 +59,7 @@
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
     'Settings.AutoSignReleases'        = @{ Command = 'Update-MFProject'; Parameter = 'AutoSignReleases' }
+    'Settings.PesterParallel'          = @{ Command = 'Update-MFProject'; Parameter = 'PesterParallel' }
     'Settings.StageBuilds'             = @{ Command = 'Update-MFProject'; Parameter = 'StageBuilds' }
     'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
     'Settings.CoverageTargets'         = @{ Command = 'Update-MFProject'; Parameter = 'FileCoverageTarget' }

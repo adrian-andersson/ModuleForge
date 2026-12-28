@@ -47,6 +47,9 @@ function Save-MFPreFlightRecord
         #Whether that was the last pass, from -Since LastPass
         [Parameter()]
         [switch]$SinceLastPass,
+        #Whether every test ran without measuring coverage, so a run that measures it doesn't use this one's result
+        [Parameter()]
+        [switch]$SkipCodeCoverage,
         #The ModuleForge running this
         [Parameter()]
         [AllowEmptyString()]
@@ -58,11 +61,12 @@ function Save-MFPreFlightRecord
     )
     process{
         #The rest read the history, the remote or the gallery, which can change while the files don't
-        $kept = @($Result.Where({ $_.Step -in 'Tests','Lint','ProjectRules','Audit','Build','BuildTest' -and $_.Status -ne 'Skipped' }) | Select-Object -Property Step, Status, Summary, Detail, Suggestion, TestScope, Base)
+        $kept = @($Result.Where({ $_.Step -in 'Tests','Lint','ProjectRules','Audit','Build','BuildTest' -and $_.Status -ne 'Skipped' }) | Select-Object -Property Step, Status, Summary, Detail, Suggestion, TestScope, Base, NoCoverage)
         foreach($item in $kept)
         {
             Write-Verbose "Keeping the result of $($item.Step)"
             $item.TestScope = $TestScope
+            $item.NoCoverage = $item.Step -eq 'Tests' -and $SkipCodeCoverage
             $item.Base = if($TestScope -ne 'All'){ $Base }
             #Everything a full run covers had passed before the changes, so there's nothing it's only compared with
             $before = if($SinceLastPass -and $Last){ $Last.Results.Where({ $_.Step -eq $item.Step }, 'First')[0] }

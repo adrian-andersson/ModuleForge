@@ -63,6 +63,16 @@ Describe 'Get-MFPreFlightTestResult' {
             Test-Path -LiteralPath $report | Should -BeFalse
         }
 
+        It 'Should not be written with -SkipCodeCoverage, which runs every test and says coverage wasn''t measured' {
+            Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath, [switch]$SkipCodeCoverage)'
+            $context = & $newContext $project
+            $context.SkipCodeCoverage = $true
+            $result = Get-MFPreFlightTestResult -Context $context
+            Should -Invoke Invoke-MFChildPowerShell -Times 1 -Exactly -ParameterFilter { $Script -like '*-SkipCodeCoverage*' -and $Script -notlike '*-CoveragePath*' -and $Script -notlike '*-TestPath*' }
+            $result.Status | Should -Be 'Passed'
+            $result.Summary | Should -BeLike '*Coverage wasn''t measured, so run it without -SkipCodeCoverage before a pull request'
+        }
+
         It 'Should be in the quickest format to write, where the script has a choice' {
             Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath, [string]$CoverageFormat)'
             $null = Get-MFPreFlightTestResult -Context (& $newContext $project)

@@ -1,3 +1,5 @@
+#pester:no-parallel group=PSResourceGet
+#This file uses PSResourceGet's list of repositories, one file that every process shares and nothing locks
 # NOTE: This lives in the dedicated /tests folder as the script under test is a resource template,
 # and neither source/resource nor its tests are discovered alongside functions.
 # Install-MFBuildDependencies.Tests.ps1 mocks every install. This file saves for real, from the awkward fixture's local repository.
