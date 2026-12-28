@@ -83,10 +83,10 @@ function ConvertTo-MFConventionsBlock
         #Only when on, so a project that hasn't set it keeps the block it has
         if($Facts.AllowAZDTagRelease){ $lines.Add('| Release Handover | On Azure DevOps, the `release` tag releases a pull request when it merges, put down to whoever completed it, as well as a ' + [char]::ConvertFromUtf32(0x1F680) + ' reply |') }
         #Only with the workflow, so a project that doesn't sign keeps the block it has
-        if('SignRelease' -in $Facts.OptionalWorkflows)
+        if('SimpleSigning' -in $Facts.OptionalWorkflows)
         {
             $when = switch($Facts.AutoSignReleases){ 'All' { 'each release, prereleases too, once it''s out' } 'None' { 'a release when someone runs it' } default { 'each stable release once it''s out' } }
-            $lines.Add("| Signing | Sign Release signs $when, as a copy with the next version, tagged ``+signed``. Only the newest release can be signed |")
+            $lines.Add("| Signing | Simple Signing signs $when, as a copy with the next version, tagged ``+signed``. Only the newest release can be signed |")
         }
         if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }

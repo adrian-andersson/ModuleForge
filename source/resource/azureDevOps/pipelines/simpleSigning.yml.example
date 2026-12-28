@@ -1,10 +1,11 @@
 # =============================================================================
-# OPTIONAL PIPELINE: turn on with Add-MFProjectWorkflow -Name SignRelease
-# Sign Release: a signed copy of a release, for machines that only run signed code
+# OPTIONAL PIPELINE: turn on with Add-MFProjectWorkflow -Name SimpleSigning
+# Simple Signing: a signed copy of a release, for machines that only run signed code
 # =============================================================================
 #
 # Most projects don't need this. It's for one whose users run PowerShell under the AllSigned execution policy, or whose
 # organisation signs what it installs. Build and Release works the same with it or without it, and never needs Windows.
+# Simple, as the certificate and its key are one .pfx file, kept as a secret.
 #
 # WHAT IT DOES: takes the package a Build and Release run made, checks it's exactly what was released, signs the
 # scripts in a copy of it, tests that, and publishes the copy beside the original.
@@ -25,7 +26,7 @@
 #      organisation's own certificate authority works wherever that authority is trusted. A public one often can't be
 #      exported to a file at all, and signs from a vault: change the marked block in the sign job to what signs with it,
 #      and leave out the two secrets below
-#   2. Run Add-MFProjectWorkflow -Name SignRelease -Platform AzureDevOps, which adds this file as signRelease.yml, and
+#   2. Run Add-MFProjectWorkflow -Name SimpleSigning -Platform AzureDevOps, which adds this file as simpleSigning.yml, and
 #      create a pipeline for it
 #   3. Make these two variables, both secret:
 #        SIGNING_CERTIFICATE             the .pfx file as base64: [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
@@ -34,7 +35,7 @@
 #      control check that allows only the branches you release from. Then uncomment the group in the sign job. This
 #      pipeline's own variables work too, but then anyone who can push a branch and run this pipeline can read the
 #      certificate, with a changed copy of this file
-#   4. To have Build and Release start this, on this pipeline's own security (Pipelines, Sign Release, Manage security)
+#   4. To have Build and Release start this, on this pipeline's own security (Pipelines, Simple Signing, Manage security)
 #      set Queue builds and Edit queue build configuration to Allow for the project's build service, "<Project> Build
 #      Service (<organization>)". Azure DevOps leaves both unset for it, and not set means it can't
 #   5. Try it with dry_run ticked: it does everything but release

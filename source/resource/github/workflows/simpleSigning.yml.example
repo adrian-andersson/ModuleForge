@@ -1,10 +1,11 @@
 # =============================================================================
-# OPTIONAL WORKFLOW: turn on with Add-MFProjectWorkflow -Name SignRelease
-# Sign Release: a signed copy of a release, for machines that only run signed code
+# OPTIONAL WORKFLOW: turn on with Add-MFProjectWorkflow -Name SimpleSigning
+# Simple Signing: a signed copy of a release, for machines that only run signed code
 # =============================================================================
 #
 # Most projects don't need this. It's for one whose users run PowerShell under the AllSigned execution policy, or whose
 # organisation signs what it installs. Build and Release works the same with it or without it, and never needs Windows.
+# Simple, as the certificate and its key are one .pfx file, kept as a secret.
 #
 # WHAT IT DOES: takes the package a Build and Release run made, checks it's exactly what was released, signs the
 # scripts in a copy of it, tests that, and releases the copy beside the original.
@@ -31,7 +32,7 @@
 #      Put them in an environment named signing, which only allows the branches you release from, and uncomment
 #      "environment: signing" in the sign job. Repository secrets work too, but then anyone who can push a branch
 #      can read the certificate, as a workflow on any branch can. Private repositories need a paid plan for environments
-#   3. Run Add-MFProjectWorkflow -Name SignRelease, which adds this file as signRelease.yml
+#   3. Run Add-MFProjectWorkflow -Name SimpleSigning, which adds this file as simpleSigning.yml
 #   4. Try it with dry_run ticked: it does everything but release
 #
 # WHEN IT RUNS: Build and Release starts it for each stable release. Update-MFProject -AutoSignReleases All has it sign
@@ -43,8 +44,8 @@
 # WHAT IT SIGNS: the manifest, the module, and the scripts the manifest loads. Nothing under resource/ or bin/.
 # =============================================================================
 
-name: Sign Release
-run-name: "Sign Release: ${{ inputs.tag || (inputs.run_id && format('the release from run {0}', inputs.run_id)) || 'the newest release' }}${{ inputs.dry_run && ' - DRY RUN' || '' }}"
+name: Simple Signing
+run-name: "Simple Signing: ${{ inputs.tag || (inputs.run_id && format('the release from run {0}', inputs.run_id)) || 'the newest release' }}${{ inputs.dry_run && ' - DRY RUN' || '' }}"
 
 on:
   workflow_dispatch:
@@ -67,7 +68,7 @@ on:
 
 #One at a time. Not in Build and Release's group, as GitHub cancels a run that's waiting when another joins it
 concurrency:
-  group: sign-release
+  group: simple-signing
   cancel-in-progress: false
 
 # Four jobs, so the signing key, the module's code, and the token that can release never share a machine.
@@ -120,7 +121,7 @@ jobs:
           #Without limitReleasesToBranches, the default branch alone, as a signature says someone reviewed this
           $allowed = @($config.limitReleasesToBranches | Where-Object { $_ })
           if(!$allowed){ $allowed = @($env:DEFAULT_BRANCH) }
-          if($env:REF_TYPE -ne 'branch' -or !@($allowed | Where-Object { $env:BRANCH -clike $_ }).Count){ throw "❌ Sign Release can't run from the $($env:REF_TYPE) $($env:BRANCH). Run it from $($allowed -join ', ')" }
+          if($env:REF_TYPE -ne 'branch' -or !@($allowed | Where-Object { $env:BRANCH -clike $_ }).Count){ throw "❌ Simple Signing can't run from the $($env:REF_TYPE) $($env:BRANCH). Run it from $($allowed -join ', ')" }
 
           $runSplat = @{ AllowedBranch = $allowed; Destination = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'source' }
           if($env:RUN_ID){ $runSplat.RunId = $env:RUN_ID }
@@ -571,7 +572,7 @@ jobs:
             ''
             "- Signed by ``$($env:SUBJECT)``, whose certificate has the SHA-256 thumbprint ``$($env:THUMBPRINT)``. ``signing-certificates.p7b`` holds the public certificates"
             "- Built from $($env:COMMIT), by [Build and Release run $($env:SOURCE_RUN_ID)]($repository/actions/runs/$($env:SOURCE_RUN_ID))"
-            "- Signed by [Sign Release run $($env:GITHUB_RUN_ID)]($repository/actions/runs/$($env:GITHUB_RUN_ID))"
+            "- Signed by [Simple Signing run $($env:GITHUB_RUN_ID)]($repository/actions/runs/$($env:GITHUB_RUN_ID))"
             if($env:CLM_CHECK){ "- CLMCheck: $($env:CLM_CHECK)" }
             ''
             '### 🔐 SHA256 Checksums'

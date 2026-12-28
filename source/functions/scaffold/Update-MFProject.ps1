@@ -161,7 +161,7 @@ function Update-MFProject
         #Whether that can happen from a private repository too. See New-MFProject
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo,
-        #Which releases are signed once they're out, where the project has Sign Release. See New-MFProject
+        #Which releases are signed once they're out, where the project has Simple Signing. See New-MFProject
         [Parameter()]
         [ValidateSet('Stable','All','None')]
         [string]$AutoSignReleases,

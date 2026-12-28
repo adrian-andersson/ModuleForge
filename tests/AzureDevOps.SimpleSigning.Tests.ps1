@@ -1,6 +1,6 @@
 # NOTE: This lives in the dedicated /tests folder as what it checks is the Azure DevOps pipeline templates and their
 # script (source/resource), which aren't discovered alongside functions. The steps are read out of the pipelines, so these
-# tests run exactly what ships. SignRelease.Workflow.Tests.ps1 does the same for GitHub, and SigningSource.Tests.ps1 and
+# tests run exactly what ships. SimpleSigning.Workflow.Tests.ps1 does the same for GitHub, and SigningSource.Tests.ps1 and
 # PackageSigning.Tests.ps1 test the scripts both platforms call.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -11,7 +11,7 @@ BeforeAll{
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $pipelines = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines'
-    $signPath = Join-Path $pipelines 'signRelease.yml.example'
+    $signPath = Join-Path $pipelines 'simpleSigning.yml.example'
     $signText = (Get-Content -Path $signPath -Raw) -replace '\r\n', "`n"
     $buildText = (Get-Content -Path (Join-Path $pipelines 'buildAndRelease.yml') -Raw) -replace '\r\n', "`n"
     $jobsOf = {
@@ -197,8 +197,8 @@ Describe 'Get-MFAzureSigningRun' {
         $goodRun.sourceVersion = $forged
         $azure.Released = 'v1.7.1-prev001'
         (& $find @{ RunId = '42'; AllowedBranch = 'main', 'feat/*' }).Branch | Should -Be 'feat/forged'
-        { & $find @{ RunId = '42'; AllowedBranch = 'feat/*' } } | Should -Throw '*Sign Release can''t run from refs/heads/main. Run it from feat/`**'
-        { & $find -Environment @{ BUILD_SOURCEBRANCH = 'refs/heads/feat/forged' } } | Should -Throw '*Sign Release can''t run from refs/heads/feat/forged. Run it from main*'
+        { & $find @{ RunId = '42'; AllowedBranch = 'feat/*' } } | Should -Throw '*Simple Signing can''t run from refs/heads/main. Run it from feat/`**'
+        { & $find -Environment @{ BUILD_SOURCEBRANCH = 'refs/heads/feat/forged' } } | Should -Throw '*Simple Signing can''t run from refs/heads/feat/forged. Run it from main*'
     }
 
     It 'stops when <Name>' -ForEach @(
@@ -222,7 +222,7 @@ Describe 'Get-MFAzureSigningRun' {
     }
 }
 
-Describe 'Azure DevOps Sign Release' {
+Describe 'Azure DevOps Simple Signing' {
     It 'checks, signs, tests, then releases, and only by hand or by Build and Release' {
         @($jobs.Keys) | Should -Be 'check', 'sign', 'test', 'release'
         $jobs.sign | Should -Match '\n  dependsOn: check\n'
@@ -383,9 +383,9 @@ Describe 'Azure DevOps version tags' {
 }
 
 Describe 'Azure DevOps Build and Release and signing' {
-    It 'has no signing in it: only whether to start Sign Release, and starting it, last' {
+    It 'has no signing in it: only whether to start Simple Signing, and starting it, last' {
         $buildText | Should -Not -Match 'SIGNING_CERTIFICATE|windows-latest|Invoke-MFPackageSigning'
-        @([regex]::Matches($buildJobs.release, '(?m)^ +displayName: ''(.*)''$'))[-1].Groups[1].Value | Should -Be 'Start Sign Release'
+        @([regex]::Matches($buildJobs.release, '(?m)^ +displayName: ''(.*)''$'))[-1].Groups[1].Value | Should -Be 'Start Simple Signing'
         $buildJobs.release | Should -Match ([regex]::Escape('SIGN: $[ dependencies.build.outputs[''signing.start''] ]'))
         $buildJobs.release | Should -Match ([regex]::Escape('condition: and(succeeded(), eq(variables[''SIGN''], ''true''))'))
     }
@@ -402,7 +402,7 @@ Describe 'Azure DevOps Build and Release and signing' {
         $config = [PSCustomObject]@{ moduleName = 'SignModule' }
         if($Setting){ $config | Add-Member -NotePropertyName autoSignReleases -NotePropertyValue $Setting }
         $config | Export-Clixml -Path (Join-Path $repo 'moduleForgeConfig.xml')
-        $pipeline = Join-Path $repo '.azuredevops/pipelines/signRelease.yml'
+        $pipeline = Join-Path $repo '.azuredevops/pipelines/simpleSigning.yml'
         $null = New-Item -ItemType Directory -Path (Split-Path $pipeline -Parent) -Force
         if($NoPipeline){ Remove-Item -LiteralPath $pipeline -ErrorAction SilentlyContinue }else{ Set-Content -LiteralPath $pipeline -Value 'trigger: none' }
         (& $runStep (& $getStep $buildJobs.build 'Decide on signing') @{ NEXT_VERSION = $Version; DRY_RUN = "$DryRun" }).Outputs.start | Should -BeExactly $Expected
@@ -413,19 +413,19 @@ Describe 'Azure DevOps Build and Release and signing' {
         @([regex]::Matches($buildText, 'git tag --points-at HEAD')) | Should -HaveCount 2
     }
 
-    Context 'Start Sign Release' {
+    Context 'Start Simple Signing' {
         BeforeAll{
             Mock -CommandName Invoke-RestMethod -MockWith {
                 if($Method -eq 'Post'){ if($started.Refuse){ throw 'TF215106: access denied' }; $started.Uri = "$Uri"; $started.Body = $Body | ConvertFrom-Json; return [PSCustomObject]@{ _links = @{ web = @{ href = 'https://example.invalid/run' } } } }
-                [PSCustomObject]@{ value = @($started.Files | ForEach-Object { [PSCustomObject]@{ id = 9; name = 'Sign Release'; process = [PSCustomObject]@{ yamlFilename = $_ } } }) }
+                [PSCustomObject]@{ value = @($started.Files | ForEach-Object { [PSCustomObject]@{ id = 9; name = 'Simple Signing'; process = [PSCustomObject]@{ yamlFilename = $_ } } }) }
             }
-            $startStep = & $getStep $buildJobs.release 'Start Sign Release'
+            $startStep = & $getStep $buildJobs.release 'Start Simple Signing'
             $startEnvironment = @{ NEXT_VERSION = '1.7.0'; SOURCE_BRANCH = 'refs/heads/main'; BUILD_ID = '42'; FEED_NAME = 'psPackages' }
         }
 
         It 'starts it from the same branch, with this run and the feed, by parameters it has' {
-            $started = @{ Files = '/.azuredevops/pipelines/signRelease.yml' }
-            (& $runStep $startStep $startEnvironment).Log | Should -Match 'Started Sign Release'
+            $started = @{ Files = '/.azuredevops/pipelines/simpleSigning.yml' }
+            (& $runStep $startStep $startEnvironment).Log | Should -Match 'Started Simple Signing'
             $started.Uri | Should -BeLike 'https://dev.azure.com/contoso/p1/_apis/pipelines/9/runs`?*'
             $started.Body.resources.repositories.self.refName | Should -Be 'refs/heads/main'
             $started.Body.templateParameters.run_id | Should -Be '42'
@@ -435,9 +435,9 @@ Describe 'Azure DevOps Build and Release and signing' {
 
         It 'only warns when <Name>, as a failed run couldn''t be signed later' -ForEach @(
             @{ Name = 'there''s no pipeline for it'; Started = @{ Files = @('other.yml') }; Expected = 'no pipeline in this project runs' }
-            @{ Name = 'the build service can''t queue it'; Started = @{ Files = @('.azuredevops/pipelines/signRelease.yml'); Refuse = $true }; Expected = 'access denied.*Queue builds and Edit queue build configuration' }
+            @{ Name = 'the build service can''t queue it'; Started = @{ Files = @('.azuredevops/pipelines/simpleSigning.yml'); Refuse = $true }; Expected = 'access denied.*Queue builds and Edit queue build configuration' }
         ) {
-            (& $runStep $startStep $startEnvironment).Log | Should -Match "##vso\[task\.logissue type=warning\]v1\.7\.0 is released, but Sign Release didn't start.*$Expected"
+            (& $runStep $startStep $startEnvironment).Log | Should -Match "##vso\[task\.logissue type=warning\]v1\.7\.0 is released, but Simple Signing didn't start.*$Expected"
         }
     }
 

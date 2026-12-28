@@ -28,7 +28,7 @@ function Get-MFWorkflowScript
             #### OUTPUT
             Path                                 UsedBy                              Exists Template
             ----                                 ------                              ------ --------
-            scripts/signing/Get-MFSigningRun.ps1 .github/workflows/signRelease.yml   False  @{...}
+            scripts/signing/Get-MFSigningRun.ps1 .github/workflows/simpleSigning.yml   False  @{...}
 
         .NOTES
             Author: Adrian Andersson

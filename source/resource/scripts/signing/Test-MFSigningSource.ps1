@@ -1,6 +1,6 @@
 <#
     .SYNOPSIS
-        Checks a release's package is exactly what was released, before Sign Release signs a copy of it.
+        Checks a release's package is exactly what was released, before Simple Signing signs a copy of it.
 
     .DESCRIPTION
         A signature says the organisation vouches for these files, so this checks everything it can first, and names

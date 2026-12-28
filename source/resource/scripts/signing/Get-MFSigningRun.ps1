@@ -3,7 +3,7 @@
         Finds the Build and Release run that made a release, checks where it came from, and downloads what it made, on GitHub.
 
     .DESCRIPTION
-        Sign Release runs this first. Everything a run leaves agrees with itself, so a run of a changed Build and Release,
+        Simple Signing runs this first. Everything a run leaves agrees with itself, so a run of a changed Build and Release,
         from a branch nobody reviewed, would pass any check of its own files. So before anything is downloaded, this asks
         GitHub about the run, and stops unless:
           - it was Build and Release, in this repository, started in a way -AllowedEvent has, and it succeeded
@@ -12,7 +12,7 @@
             it ran on, so this also shows the workflow was one that had been merged
           - the release's tag is on that same commit
 
-        Build and Release can start Sign Release as its last step, so a run that's still finishing is waited for.
+        Build and Release can start Simple Signing as its last step, so a run that's still finishing is waited for.
 
         Then it downloads the package and release.json from the run's artifacts, not from the release page, as an artifact
         belongs to the run that made it, and a file on a release page can be replaced. What the release page says is
@@ -101,12 +101,12 @@ while($run.status -ne 'completed' -and [DateTime]::UtcNow -lt $giveUpAt)
 }
 
 #Nothing is wrong with the run yet, so this is apart from the checks below
-if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. A job after the one that starts Sign Release can keep it going. Once run $RunId finishes, re-run this job" }
+if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. A job after the one that starts Simple Signing can keep it going. Once run $RunId finishes, re-run this job" }
 
 $problems = [Collections.Generic.List[string]]::new()
 #GitHub can put @ and a branch after a workflow's path
 if("$($run.path)" -notmatch "^\.github/workflows/$([regex]::Escape($Workflow))(@.*)?$"){ $problems.Add("it ran $($run.path), not Build and Release") }
-if($run.event -notin $AllowedEvent){ $problems.Add("it was started by $($run.event), and only $($AllowedEvent -join ' or ') can release a version to sign. AllowedEvent, which signRelease.yml's check job gives Get-MFSigningRun.ps1, says which can") }
+if($run.event -notin $AllowedEvent){ $problems.Add("it was started by $($run.event), and only $($AllowedEvent -join ' or ') can release a version to sign. AllowedEvent, which simpleSigning.yml's check job gives Get-MFSigningRun.ps1, says which can") }
 if("$($run.head_repository.id)" -ne "$($repository.id)"){ $problems.Add('it ran code from another repository') }
 if($run.conclusion -ne 'success'){ $problems.Add("it ended as $($run.conclusion), not success. Re-run its failed jobs first") }
 

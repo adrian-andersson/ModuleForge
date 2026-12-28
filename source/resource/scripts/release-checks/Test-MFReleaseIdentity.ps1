@@ -21,7 +21,7 @@
         from ModuleForge 1.7, each one is checked, resource/ included, so a file that was changed, added or removed
         after the release is found by name. A project that doesn't record its source,
         as sourceProvenance allows, has no commit in the manifest or header to compare, and Checked says so.
-        If anything differs, something changed the release after it was made. A signed copy, from Sign Release, still
+        If anything differs, something changed the release after it was made. A signed copy, from Simple Signing, still
         records the run that built it, so for one that's compared with the run its Signature says it's a copy from.
 
         Manifests are read as data, so nothing in them runs. Needs only PowerShell: it does not import or depend

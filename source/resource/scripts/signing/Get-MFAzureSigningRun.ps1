@@ -3,7 +3,7 @@
         Finds the Build and Release run that made a release, checks where it came from, and downloads what it made, on Azure DevOps.
 
     .DESCRIPTION
-        Get-MFSigningRun.ps1 for Azure DevOps. Sign Release runs this first. Everything a run leaves agrees with itself, so
+        Get-MFSigningRun.ps1 for Azure DevOps. Simple Signing runs this first. Everything a run leaves agrees with itself, so
         a run of a changed Build and Release, from a branch nobody reviewed, would pass any check of its own files. So
         before anything is downloaded, this asks Azure DevOps and git about the run, and stops unless:
           - its pipeline ran .azuredevops/pipelines/buildAndRelease.yml from this repository, as the pipeline was set up
@@ -13,7 +13,7 @@
             it ran on, so this also shows the file was one that had been merged
           - the release's tag is on that same commit
 
-        Build and Release can start Sign Release as its last step, so a run that's still finishing is waited for. That
+        Build and Release can start Simple Signing as its last step, so a run that's still finishing is waited for. That
         has to be the run's last job too: with one parallel job, one after it can't start until this gives up.
 
         Then it downloads the package and release.json from the run's artifacts.
@@ -46,7 +46,7 @@ PARAM(
     #The branches a release can come from, as limitReleasesToBranches has them, with * and ? as wildcards. The default branch when empty
     [Parameter()]
     [string[]]$AllowedBranch,
-    #The branch Sign Release runs from, as Build.SourceBranch gives it, such as refs/heads/main, which has to be one of those too
+    #The branch Simple Signing runs from, as Build.SourceBranch gives it, such as refs/heads/main, which has to be one of those too
     [Parameter()]
     [string]$RunningFrom = $env:BUILD_SOURCEBRANCH,
     #The Build and Release pipeline's file
@@ -88,7 +88,7 @@ if(!$allowed)
 }
 #The branch's name, when it's one that can release. A pull request or a tag never is. -clike, as branch names are case-sensitive
 $allowedName = { param([string]$Ref) if($Ref.StartsWith('refs/heads/')){ $name = $Ref.Substring(11); if(@($allowed | Where-Object { $name -clike $_ }).Count){ $name } } }
-if(!(& $allowedName $RunningFrom)){ throw "Sign Release can't run from $RunningFrom. Run it from $($allowed -join ', ')" }
+if(!(& $allowedName $RunningFrom)){ throw "Simple Signing can't run from $RunningFrom. Run it from $($allowed -join ', ')" }
 
 $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
 $tags = @(git tag --list | Where-Object { $_ -cmatch $semverTag })
@@ -124,7 +124,7 @@ while($run.status -ne 'completed' -and [DateTime]::UtcNow -lt $giveUpAt)
 }
 
 #Nothing is wrong with the run yet, so this is apart from the checks below
-if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. With one parallel job, run $RunId may be waiting for the agent this run has: that happens when it has a job after the one that starts Sign Release. Once run $RunId finishes, rerun this job" }
+if($run.status -ne 'completed'){ throw "Run $RunId is still $($run.status) after $WaitMinutes minutes, so nothing was signed. The release itself isn't affected. With one parallel job, run $RunId may be waiting for the agent this run has: that happens when it has a job after the one that starts Simple Signing. Once run $RunId finishes, rerun this job" }
 
 $problems = [Collections.Generic.List[string]]::new()
 #At the revision the run used, as a pipeline can be pointed at another file, then back again

@@ -388,7 +388,7 @@ Describe 'New-MFProject trims a trailing path separator' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).pesterParallel | Should -BeFalse
     }
-    It 'Should have stable releases signed by default, for a project that adds Sign Release' {
+    It 'Should have stable releases signed by default, for a project that adds Simple Signing' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).autoSignReleases | Should -BeExactly 'Stable'
     }
     It 'Should start with the coverage runner on Linux, no other runners, and every check able to fail' {

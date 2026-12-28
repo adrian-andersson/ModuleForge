@@ -98,7 +98,7 @@ $checkDefaults = [ordered]@{
 
 #The files ModuleForge gives a project to run its checks and releases, so a change to one of the project's own workflows or
 #scripts isn't listed. A test checks this against ModuleForge's templates
-$workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'scriptAnalyzerLintReport', 'signRelease'
+$workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'scriptAnalyzerLintReport', 'simpleSigning'
 $scriptNames = @(
     'Add-MFSigningTrust', 'Copy-MFPackageVersion', 'Get-MFAzureSigningRun', 'Get-MFBuildRepository', 'Get-MFCommitSummary', 'Get-MFDependencyRecord'
     'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFSigningFile', 'Get-MFSigningRun', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
