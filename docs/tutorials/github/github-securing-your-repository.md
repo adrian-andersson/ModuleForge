@@ -29,6 +29,8 @@ The [getting started tutorial](./github-tutorial-01-getting-started.md#protect-t
 
 Add these to it once more than one person works on the module:
 
+> **Working alone? Leave the first three off.** GitHub doesn't let you approve your own pull request, so with any of them on, a merge can wait for a review nobody can give, and you have to bypass the ruleset. That bypass covers the Pester check too, so a failed test is easy to merge past. Keep **Required approvals** at 0: changes still go through a pull request, and its checks still have to pass. Turn the three on when a second person can review.
+
 | Rule | Why |
 | --- | --- |
 | **Required approvals**, at least 1, under *Require a pull request before merging* | Nobody merges their own change unread |
