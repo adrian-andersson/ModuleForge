@@ -171,6 +171,9 @@ Describe 'Build and Release version tags in the <Name>' -ForEach $workflows {
 
 Describe 'Build and Release GitHub release names in the <Name>' -ForEach ($workflows | Where-Object { $_.Name -ne 'Azure DevOps template' }) {
     It 'Should name a prerelease as one, so the releases list tells them apart' {
-        (Get-Content -Path $Path -Raw) | Should -Match ([regex]::Escape('$releaseName = if($ver -like ''*-*''){ "Prerelease $ver" }else{ "Release $ver" }'))
+        #The template makes the release in finaliseRelease.yml, and ModuleForge's own workflow in itself
+        $finalisePath = Join-Path (Split-Path -Path $Path -Parent) 'finaliseRelease.yml'
+        $releasePath = if(Test-Path -LiteralPath $finalisePath){ $finalisePath }else{ $Path }
+        (Get-Content -LiteralPath $releasePath -Raw) | Should -Match ([regex]::Escape('$releaseName = if($ver -like ''*-*''){ "Prerelease $ver" }else{ "Release $ver" }'))
     }
 }

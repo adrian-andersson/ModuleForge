@@ -135,8 +135,9 @@ Describe 'Add-MFAzureDevOpsScaffold Pester pipeline' {
 Describe 'Add-MFAzureDevOpsScaffold Azure Artifacts feeds' {
     It 'Should publish to the feed the pipeline found, so project and organization feeds both work' {
         $text = Get-Content -Path $buildandreleaseFile -Raw
-        $text | Should -Match "publishVstsFeed: '\$\(publishFeed\)'"
         $text | Should -Match 'variable=publishFeed'
+        #The release itself is in a file of its own, which the scaffold adds with it
+        Get-Content -Path (join-path $pipelinesFolder 'finaliseRelease.yml') -Raw | Should -Match "publishVstsFeed: '\$\(publishFeed\)'"
     }
 }
 
@@ -187,7 +188,9 @@ Describe 'Build and Release form matches GitHub' {
         $ghText | Should -BeLike "*$([WildcardPattern]::Escape($parseLine))*"
     }
     It 'Should not tag or publish on a dry run' {
-        $azdText | Should -Match '(?s)\$\{\{ if eq\(parameters\.dry_run, false\) \}\}:.*Apply Version Tag.*DotNetCoreCLI'
+        $azdText | Should -Match '- \$\{\{ if eq\(parameters\.dry_run, false\) \}\}:\r?\n  - template: releaseModule\.yml'
+        [regex]::Matches($azdText, 'template: ') | Should -HaveCount 1
+        $azdText | Should -Not -Match 'Apply Version Tag|DotNetCoreCLI'
     }
 }
 

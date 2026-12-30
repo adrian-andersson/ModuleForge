@@ -27,7 +27,8 @@ BeforeAll{
 }
 
 Describe 'Azure DevOps <Name>' -ForEach $pipelines {
-    It 'has scripts to check' {
+    It 'has scripts to check, unless it only includes other files' {
+        if((Get-Content -LiteralPath $Path -Raw) -notmatch '(?m)^\s*steps:'){ (Get-Content -LiteralPath $Path -Raw) | Should -Match '(?m)^\s*- template: '; return }
         @(& $getPipelineScript -Path $Path).Count | Should -BeGreaterThan 0
     }
 

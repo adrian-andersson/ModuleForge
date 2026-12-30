@@ -10,7 +10,7 @@ BeforeDiscovery{
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
     $pipelines = @(
-        @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml'; ScriptPath = './scripts/'; Root = $projectRoot }
+        @{ Name = 'GitHub template'; Path = Join-Path $projectRoot 'source/resource/github/workflows/buildandrelease.yml'; ScriptPath = './scripts/'; Root = $projectRoot; Split = $true }
         #ModuleForge has no scripts/ folder in CI, so its own workflow runs the scripts it ships
         @{ Name = 'ModuleForge''s own workflow'; Path = Join-Path $projectRoot '.github/workflows/buildandrelease.yml'; ScriptPath = './source/resource/scripts/'; Root = $projectRoot }
     )
@@ -23,9 +23,21 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
         $jobNames = @([regex]::Matches($jobsText, '(?m)^  ([a-z][a-z-]*):$').ForEach{ $_.Groups[1].Value })
         $jobs = @{}
         foreach($job in $jobNames){ $jobs[$job] = [regex]::Match($jobsText, "(?ms)^  $($job):`$.*?(?=^  [a-z][a-z-]*:`$|\z)").Value }
-        #What comes before a job's steps: what it needs, where it runs and what it may do
+        #What comes before a job's steps: what it needs, where it runs and what it may do. All of it, when it calls another workflow
+        $headerOf = { param([string]$Job) $end = $Job.IndexOf("`n    steps:"); if($end -lt 0){ $Job }else{ $Job.Substring(0, $end) } }
         $header = @{}
-        foreach($job in $jobNames){ $header[$job] = $jobs[$job].Substring(0, $jobs[$job].IndexOf("`n    steps:")) }
+        foreach($job in $jobNames){ $header[$job] = & $headerOf $jobs[$job] }
+        #The template's release job calls releaseModule.yml, which ends in finaliseRelease.yml, whose two jobs hold the
+        #steps. ModuleForge's own workflow, which isn't a template, has them in its release job
+        $publishHeader = $header.release
+        if($Split)
+        {
+            $finalise = (Get-Content -Path (Join-Path (Split-Path -Path $Path -Parent) 'finaliseRelease.yml') -Raw) -replace '\r\n', "`n"
+            $finaliseJobs = [ordered]@{}
+            foreach($job in 'release', 'follow'){ $finaliseJobs[$job] = [regex]::Match($finalise, "(?ms)^  $($job):`$.*?(?=^  [a-z][a-z-]*:`$|\z)").Value }
+            $publishHeader = & $headerOf $finaliseJobs.release
+            $jobs.release = $finaliseJobs.release + $finaliseJobs.follow
+        }
 
         #A step's script, from the job it is in, ready to run
         $getStep = {
@@ -234,9 +246,13 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             Get-Content -Path (Join-Path $handedOver 'changelog.md') -Raw | Should -Be '# Changes'
         }
 
-        It 'Should say the test job tests it, and that the release job is skipped in a dry run' {
-            (& $runStep $handover $handoverEnvironment).Summary | Should -Match 'The test job checks it against this hash and tests it, and the release job checks it again'
-            (& $runStep $handover $dryRunEnvironment).Summary | Should -Match 'The test job tests it\. This is a dry run, so the release job is skipped'
+        #The template says this in its BuildPlan instead, which ReleaseSplit.Tests.ps1 checks
+        if(!$Split)
+        {
+            It 'Should say the test job tests it, and that the release job is skipped in a dry run' {
+                (& $runStep $handover $handoverEnvironment).Summary | Should -Match 'The test job checks it against this hash and tests it, and the release job checks it again'
+                (& $runStep $handover $dryRunEnvironment).Summary | Should -Match 'The test job tests it\. This is a dry run, so the release job is skipped'
+            }
         }
 
         It 'Should write release.json beside the package, for the release job to check and hand on' {
@@ -369,6 +385,8 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $step | Should -Match "(?m)^        if: inputs\.handover != ''$"
             $jobs.release.IndexOf('- name: Start Build Test and Docs Update') | Should -BeGreaterThan $jobs.release.IndexOf('- name: Upload the release identity')
             $header.release | Should -Match 'actions: write'
+            #The job that can write to the repository starts nothing, where they're apart
+            if($Split){ $publishHeader | Should -Not -Match 'actions: write'; (& $headerOf $finaliseJobs.follow) | Should -Not -Match 'contents: write|packages: write' }
         }
 
         Context 'Starting Build Test and Docs Update' {
@@ -415,6 +433,8 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                 $refuse = '*workflow run*'
                 $result = & $runStep $startFollowing $followEnv
                 $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but buildTest\.yml didn''t start\. Run it by hand'
+                #GitHub ends a step with the last program's exit code
+                if($Split){ $global:LASTEXITCODE | Should -Be 0 }
             }
         }
     }

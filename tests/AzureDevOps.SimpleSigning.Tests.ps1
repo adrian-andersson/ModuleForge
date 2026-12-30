@@ -14,6 +14,7 @@ BeforeAll{
     $signPath = Join-Path $pipelines 'simpleSigning.yml.example'
     $signText = (Get-Content -Path $signPath -Raw) -replace '\r\n', "`n"
     $buildText = (Get-Content -Path (Join-Path $pipelines 'buildAndRelease.yml') -Raw) -replace '\r\n', "`n"
+    $finaliseText = (Get-Content -Path (Join-Path $pipelines 'finaliseRelease.yml') -Raw) -replace '\r\n', "`n"
     $jobsOf = {
         param([string]$Text)
         $found = [ordered]@{}
@@ -22,6 +23,7 @@ BeforeAll{
     }
     $jobs = & $jobsOf $signText
     $buildJobs = & $jobsOf $buildText
+    $buildJobs.release = (& $jobsOf $finaliseText).release
 
     #A step's script, ready to run, by its display name
     $getStep = {
@@ -384,7 +386,7 @@ Describe 'Azure DevOps version tags' {
 
 Describe 'Azure DevOps Build and Release and signing' {
     It 'has no signing in it: only whether to start Simple Signing, and starting it, last' {
-        $buildText | Should -Not -Match 'SIGNING_CERTIFICATE|windows-latest|Invoke-MFPackageSigning'
+        "$buildText$finaliseText" | Should -Not -Match 'SIGNING_CERTIFICATE|windows-latest|Invoke-MFPackageSigning'
         @([regex]::Matches($buildJobs.release, '(?m)^ +displayName: ''(.*)''$'))[-1].Groups[1].Value | Should -Be 'Start Simple Signing'
         $buildJobs.release | Should -Match ([regex]::Escape('SIGN: $[ dependencies.build.outputs[''signing.start''] ]'))
         $buildJobs.release | Should -Match ([regex]::Escape('condition: and(succeeded(), eq(variables[''SIGN''], ''true''))'))

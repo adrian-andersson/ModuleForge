@@ -25,7 +25,10 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         $indent = $lines[$first].Length - $lines[$first].TrimStart().Length
         $code = ($lines[$first..($next - 1)] | ForEach-Object { if($_.Length -ge $indent){ $_.Substring($indent) }else{ $_.Trim() } }) -join "`n"
         $decide = [scriptblock]::Create($code)
-        $releaseJob = $text.Substring($text.IndexOf("`n  release:`n"))
+        #The template's release steps are in finaliseRelease.yml. ModuleForge's own workflow, which isn't a template, has its own
+        $finalisePath = Join-Path (Split-Path -Path $Path -Parent) 'finaliseRelease.yml'
+        $releaseText = if(Test-Path -LiteralPath $finalisePath){ (Get-Content -LiteralPath $finalisePath -Raw) -replace '\r\n', "`n" }else{ $text }
+        $releaseJob = $releaseText.Substring($releaseText.IndexOf("`n  release:`n"))
 
         $project = Join-Path ([IO.Path]::GetTempPath()) "mfPSGallery-$([guid]::NewGuid().Guid.Substring(0,8))"
         $null = New-Item -ItemType Directory -Path (Join-Path $project '.github/workflows')
@@ -98,7 +101,7 @@ Describe 'Build and Release PSGallery publish in the <Name>' -ForEach $pipelines
         $releaseJob | Should -Match 'actions: write'
         $start = $releaseJob.IndexOf('- name: Start the PSGallery publish')
         $start | Should -BeGreaterThan $releaseJob.IndexOf('- name: Publish to GitHub Packages')
-        $releaseJob | Should -Match ([regex]::Escape("if: needs.build.outputs.psgallery == 'true'"))
+        $releaseJob | Should -Match "if: (needs\.build\.outputs|fromJSON\(inputs\.release\))\.psgallery == 'true'"
         $releaseJob | Should -Match ([regex]::Escape('gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"'))
     }
 

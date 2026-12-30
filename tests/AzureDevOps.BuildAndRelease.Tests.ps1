@@ -1,5 +1,5 @@
-# NOTE: This lives in the dedicated /tests folder as what it checks is the Azure DevOps Build and Release template
-# (source/resource), which is not discovered alongside functions. The steps are read out of the pipeline, so these
+# NOTE: This lives in the dedicated /tests folder as what it checks is the Azure DevOps Build and Release template, and
+# finaliseRelease.yml, which holds its release job (source/resource), which is not discovered alongside functions. The steps are read out of the pipeline, so these
 # tests check exactly what ships. BuildAndRelease.Jobs.Tests.ps1 does the same for GitHub.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
@@ -9,15 +9,18 @@ BeforeAll{
     #Walk up from this test to the project root, so it runs the same from any working directory
     $projectRoot = $PSScriptRoot
     while(!(test-path (join-path -path $projectRoot -childPath 'moduleForgeConfig.xml'))){ $projectRoot = split-path -path $projectRoot -parent; if(!$projectRoot){ throw 'Unable to find moduleForgeConfig.xml above this test' } }
-    $text = (Get-Content -Path (Join-Path $projectRoot 'source/resource/azureDevOps/pipelines/buildAndRelease.yml') -Raw) -replace '\r\n', "`n"
-    #Each job's text, from its own line to the next job's. release is indented, as it sits under the dry run condition
+    $pipelines = Join-Path $projectRoot 'source/resource/azureDevOps/pipelines'
+    $text = (Get-Content -Path (Join-Path $pipelines 'buildAndRelease.yml') -Raw) -replace '\r\n', "`n"
+    $finaliseText = (Get-Content -Path (Join-Path $pipelines 'finaliseRelease.yml') -Raw) -replace '\r\n', "`n"
+    #Each job's text, from its own line to the next job's. Build and Release includes the release job as a template, and
+    #ReleaseSplit.Tests.ps1 checks how
     $buildAt = $text.IndexOf("`n- job: build`n")
     $testAt = $text.IndexOf("`n- job: test`n")
-    $releaseAt = $text.IndexOf("`n  - job: release`n")
+    $releaseAt = $text.IndexOf("`n- `${{ if eq(parameters.dry_run, false) }}:`n")
     $jobs = @{
         build = $text.Substring($buildAt, $testAt - $buildAt)
         test = $text.Substring($testAt, $releaseAt - $testAt)
-        release = $text.Substring($releaseAt)
+        release = $finaliseText.Substring($finaliseText.IndexOf("`n- job: release`n"))
     }
 
     #Where a step starts in its job, by its display name, and its script, from the pwsh: | above that name
@@ -54,14 +57,14 @@ Describe 'Azure DevOps Build and Release: three jobs' {
     }
 
     It 'leaves out only the release job in a dry run, so a dry run still tests the package' {
-        $text | Should -Match ([regex]::Escape("- `${{ if eq(parameters.dry_run, false) }}:`n  - job: release`n"))
+        $text | Should -Match ([regex]::Escape("- `${{ if eq(parameters.dry_run, false) }}:`n  - template: releaseModule.yml"))
         $jobs.test | Should -Not -Match ([regex]::Escape('- ${{ if eq(parameters.dry_run, false) }}:') + '\n  - job')
         $jobs.test.Substring(0, 200) | Should -Not -Match 'condition:'
     }
 
     It 'runs test after build, and release after both have passed' {
         $jobs.test | Should -Match '\n  dependsOn: build\n'
-        $jobs.release | Should -Match '\n    dependsOn:\n    - build\n    - test\n    condition: succeeded\(\)\n'
+        $jobs.release | Should -Match '\n  dependsOn:\n  - build\n  - test\n  condition: succeeded\(\)\n'
     }
 
     It 'gives the <Job> job the version, commit, package name and hash the build job handed over' -ForEach @(
@@ -84,7 +87,7 @@ Describe 'Azure DevOps Build and Release: three jobs' {
 
     It 'checks out the repository in the test job without keeping the token, and nothing in the release job' {
         $jobs.test | Should -Match '\n  - checkout: self\n    displayName: ''Checkout repository''\n    persistCredentials: false'
-        $jobs.release | Should -Match '\n    - checkout: none'
+        $jobs.release | Should -Match '\n  - checkout: none'
     }
 
     It 'installs nothing and runs none of the repository''s scripts in the release job' {
@@ -240,6 +243,7 @@ Describe 'Azure DevOps Build and Release: every script parses as PowerShell' {
         @{ Job = 'build'; Step = 'Publish to Local' }
         @{ Job = 'build'; Step = 'Record what it was built with' }
         @{ Job = 'build'; Step = 'Hand over the package' }
+        @{ Job = 'build'; Step = 'BuildPlan' }
         @{ Job = 'test'; Step = 'Check the package' }
         @{ Job = 'test'; Step = 'Install the build tools' }
         @{ Job = 'test'; Step = 'Save dependencies' }
@@ -247,6 +251,7 @@ Describe 'Azure DevOps Build and Release: every script parses as PowerShell' {
         @{ Job = 'release'; Step = 'Check the package' }
         @{ Job = 'release'; Step = 'Apply Version Tag' }
         @{ Job = 'release'; Step = 'Check the release identity' }
+        @{ Job = 'release'; Step = 'Release summary' }
     ) {
         $code = & $getStep $Job $Step
         $code | Should -Not -BeNullOrEmpty

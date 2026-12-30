@@ -1,0 +1,16 @@
+# How this project releases. This one is NoSign: the package goes out exactly as it was built and tested.
+#
+# Build and Release includes this once its tests have passed, inside the same run. It isn't a pipeline, so don't create one
+# for it. It decides what happens to the package between the build and the release, and ends in finaliseRelease.yml, as every
+# way of releasing does. Here nothing does, so that's all there is.
+#
+# There's nothing to set up or run. To release, run Build and Release.
+
+parameters:
+  - name: feed_name #The Azure DevOps feed Build and Release publishes to
+    type: string
+
+jobs:
+- template: finaliseRelease.yml
+  parameters:
+    feed_name: ${{ parameters.feed_name }}

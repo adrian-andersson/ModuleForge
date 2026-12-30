@@ -1,0 +1,336 @@
+name: Finalise Release
+
+# The last part of every release: tags it, releases it, publishes it, says so, and starts what follows. It's the same
+# however the package was made, so the token that can release is used in this file alone.
+#
+# It has no way to be started by hand, and nothing to fill in. Build and Release calls releaseModule.yml once its tests have
+# passed, and that calls this, all inside the one run. So a release only ever comes from a build, and the package here is
+# the one that run built and tested.
+#
+# There's nothing to set up or run. To release, run Build and Release.
+
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: 'What the build job handed over, as JSON: the version, the commit, the package and the hashes to check'
+        required: true
+        type: string
+      handover:
+        description: 'The pull request and who asked, when a Release Handover started this. Empty otherwise'
+        required: false
+        default: ''
+        type: string
+
+# Two jobs, so the one that can write to the repository starts nothing, and the one that starts things can't write to it.
+#   release  checks the package against the hashes the build job gave, then tags, releases and publishes it. It checks out
+#            nothing and installs nothing, so none of the repository's code runs there.
+#   follow   writes the Release summary, then starts what follows. The release is made by then, so anything that doesn't
+#            start is a warning, never a failed release.
+
+jobs:
+  release:
+    name: Tag, release and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write #Creating the tag and the GitHub release
+      packages: write #Publishing to GitHub Packages
+    env:
+      NEXT_VERSION: ${{ fromJSON(inputs.release).next_version }}
+      COMMIT: ${{ fromJSON(inputs.release).commit }}
+      GH_REPO: ${{ github.repository }} #There's no checkout, so gh is told which repository this is
+    steps:
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/handover
+
+      - name: Check the package #Against the hashes the build job gave, so what's released is what was tested
+        shell: pwsh
+        env:
+          PACKAGE_NAME: ${{ fromJSON(inputs.release).package_name }}
+          PACKAGE_SHA256: ${{ fromJSON(inputs.release).package_sha256 }}
+          CHANGELOG_SHA256: ${{ fromJSON(inputs.release).changelog_sha256 }}
+          IDENTITY_SHA256: ${{ fromJSON(inputs.release).identity_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $handoverPath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover'
+          $files = @(Get-ChildItem -Path $handoverPath -File -Recurse)
+          write-verbose "Handed over: $($files.Name -join ', ')"
+          $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
+          if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
+          $packageHash = (Get-FileHash -Path $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
+          if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was released" }
+          $changeLogPath = Join-Path -Path $handoverPath -ChildPath 'changelog.md'
+          $changeLogHash = (Get-FileHash -Path $changeLogPath -Algorithm SHA256).Hash.ToLower()
+          if($changeLogHash -ne $env:CHANGELOG_SHA256){ throw "❌ The change log has SHA-256 $changeLogHash, but the build job handed over $($env:CHANGELOG_SHA256). Nothing was released" }
+          $identityPath = Join-Path -Path $handoverPath -ChildPath 'release.json'
+          $identityHash = if(Test-Path -LiteralPath $identityPath){ (Get-FileHash -LiteralPath $identityPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+          if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but the build job handed over $($env:IDENTITY_SHA256). Nothing was released" }
+          #release.json is the one that was handed over, so the hash it gives the SBOM is too
+          $sbom = (Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json).Sbom
+          if($sbom)
+          {
+            $sbomPath = Join-Path -Path $handoverPath -ChildPath 'bom.json'
+            $sbomHash = if(Test-Path -LiteralPath $sbomPath){ (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+            if($sbom.Name -cne 'bom.json' -or $sbomHash -ne $sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($sbom.SHA256) for $($sbom.Name). Nothing was released" }
+          }
+          write-host "✅ $($env:PACKAGE_NAME), release.json, the SBOM and the change log match what was handed over and tested"
+          "NUPKG_PATH=$($nupkgs[0].FullName)" >> $env:GITHUB_ENV
+          "CHANGELOG_PATH=$changeLogPath" >> $env:GITHUB_ENV
+
+      - name: Create new tag #On the commit the build job built, through the API, as nothing is checked out here
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $ver = "v$($env:NEXT_VERSION)"
+          if(!$env:NEXT_VERSION -or $ver.length -lt 6 -or $env:COMMIT -notmatch '^[0-9a-f]{40}$'){ throw "❌ No version or commit from the build job: '$($env:NEXT_VERSION)', '$($env:COMMIT)'" }
+          #On a rerun the tag is already there, on this same commit, so it's left as it is
+          $existing = gh api "repos/$($env:GH_REPO)/git/ref/tags/$ver" --jq '.object.sha' 2>$null
+          if($LASTEXITCODE -eq 0 -and $existing)
+          {
+            if($existing -ne $env:COMMIT){ throw "❌ Tag $ver already exists, on $existing, not on $($env:COMMIT), the commit built" }
+            write-warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
+            return
+          }
+          #Another workflow can release while this one builds: a signed copy takes the version after the release it's of
+          $tags = @(gh api --paginate "repos/$($env:GH_REPO)/tags?per_page=100" --jq '.[].name')
+          if($LASTEXITCODE -ne 0){ throw '❌ GitHub didn''t give this repository''s tags. Nothing was released' }
+          #Only whole versions count, as in the build job: PowerShell would read a v2 tag as 2.0.0
+          $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
+          $taken = @($tags | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '' -replace '\+.*$', '') -ge [semver]$env:NEXT_VERSION })
+          if($taken){ throw "❌ $($taken -join ', ') was released while this ran, so $ver isn't the next version any more. Nothing was released. Run Build and Release again" }
+          write-verbose "Tagging $($env:COMMIT) as $ver"
+          gh api "repos/$($env:GH_REPO)/git/refs" -f "ref=refs/tags/$ver" -f "sha=$($env:COMMIT)" --silent
+          if($LASTEXITCODE -ne 0){ throw "Unable to create tag $ver" }
+
+      - name: Create GitHub Release #Push the nupkg and tag as a release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODULE_NAME: ${{ fromJSON(inputs.release).module_name }}
+          PSD1_SHA256: ${{ fromJSON(inputs.release).psd1_sha256 }}
+          PSM1_SHA256: ${{ fromJSON(inputs.release).psm1_sha256 }}
+          CONTENT_SHA256: ${{ fromJSON(inputs.release).content_sha256 }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $ver = "v$($env:NEXT_VERSION)"
+          #A rerun keeps the release an earlier attempt made, rather than replace its package
+          $null = gh release view $ver 2>&1
+          if($LASTEXITCODE -eq 0)
+          {
+            write-warning "Release $ver already exists, so it is left as it is"
+            exit 0
+          }
+          $releaseName = if($ver -like '*-*'){ "Prerelease $ver" }else{ "Release $ver" }
+          #The change log the build job worked out, handed over with the package
+          $markdownText = [IO.File]::ReadAllText($env:CHANGELOG_PATH)
+          if(!$markdownText){
+            $markdownText = "# Release $ver`n_no changelog provided_`n"
+          }
+          write-verbose 'Adding Module and Manifest SHAs to Release Notes for verification'
+          $moduleName = $env:MODULE_NAME
+          $markDownText = "$($markDownText)`n### 🔐 SHA256 Checksums`n$("$moduleName").psd1: $($env:PSD1_SHA256) `n$("$moduleName").psm1: $($env:PSM1_SHA256)"
+          #One hash over every file in the module, for all that the two above don't cover. release.json lists each file's
+          if($env:CONTENT_SHA256){ $markDownText = "$markDownText `nEvery file, as one hash: $($env:CONTENT_SHA256)" }
+          # Flag prerelease tags (SemVer prerelease label, e.g. v1.3.0-prev009) so GitHub does not
+          # badge them as "Latest"; stable releases are marked latest explicitly.
+          #--verify-tag, as the tag step made it: a release never makes a tag of its own on another commit
+          if($ver -like '*-*')
+          {
+            gh release create $ver --verify-tag --title $releaseName --notes $markDownText --prerelease
+          }else{
+            gh release create $ver --verify-tag --title $releaseName --notes $markDownText --latest
+          }
+          if($LASTEXITCODE -ne 0){ throw "Unable to create release $ver" }
+          gh release upload $ver $env:NUPKG_PATH
+          if($LASTEXITCODE -ne 0){ throw "Unable to upload $($env:NUPKG_PATH) to release $ver" }
+          #release.json, so an installed copy can be checked for as long as the release is there, and the SBOM
+          foreach($name in 'release.json', 'bom.json')
+          {
+            gh release upload $ver (Join-Path -Path $env:RUNNER_TEMP -ChildPath "handover/$name")
+            if($LASTEXITCODE -ne 0){ throw "Unable to upload $name to release $ver" }
+          }
+
+      - name: Publish to GitHub Packages #Publish module to GH Packages
+        shell: pwsh
+        env:
+          REPO_URI: ${{ github.repository_owner }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $VerbosePreference = 'Continue'
+          $repoUri = "https://nuget.pkg.github.com/$($env:REPO_URI)/index.json"
+          write-verbose "Found NUPKG: $($env:NUPKG_PATH)"
+          #A rerun keeps the package an earlier attempt published
+          dotnet nuget push $env:NUPKG_PATH -k $env:GITHUB_TOKEN -s $repoUri --skip-duplicate
+          if($LASTEXITCODE -ne 0){ throw "Unable to publish $($env:NUPKG_PATH) to GitHub Packages" }
+
+      - name: Check the release identity #release.json from the build job, against what it reported, before the workflows after this one rely on it
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ fromJSON(inputs.release).module_name }}
+          PACKAGE_NAME: ${{ fromJSON(inputs.release).package_name }}
+          PACKAGE_SHA256: ${{ fromJSON(inputs.release).package_sha256 }}
+          CHANGELOG_SHA256: ${{ fromJSON(inputs.release).changelog_sha256 }}
+          PSD1_SHA256: ${{ fromJSON(inputs.release).psd1_sha256 }}
+          PSM1_SHA256: ${{ fromJSON(inputs.release).psm1_sha256 }}
+        run: |
+          $path = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'handover/release.json'
+          if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but the build job handed over no release.json, so the workflows after this one can't tell which release this run made" }
+          $identity = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+          $expected = [ordered]@{
+            Tag = "v$($env:NEXT_VERSION)"
+            ModuleName = $env:MODULE_NAME
+            Commit = $env:COMMIT
+            'Package.Name' = $env:PACKAGE_NAME
+            'Package.SHA256' = $env:PACKAGE_SHA256
+            Psd1SHA256 = $env:PSD1_SHA256
+            Psm1SHA256 = $env:PSM1_SHA256
+            ChangeLogSHA256 = $env:CHANGELOG_SHA256
+          }
+          $problems = foreach($key in $expected.Keys)
+          {
+            $actual = if($key -like 'Package.*'){ $identity.Package[$key.Split('.')[1]] }else{ $identity[$key] }
+            if("$actual" -cne $expected[$key]){ "$key is '$actual', but the build job reported '$($expected[$key])'" }
+          }
+          if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what the build job reported:`n$($problems -join "`n")" }
+          write-host "✅ release.json is v$($env:NEXT_VERSION), as the build job reported. The workflows after this one read it from this run's release-identity artifact"
+
+      - name: Upload the release identity #For Build Test, Docs Update and the PSGallery release, kept as long as the repository keeps artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-identity
+          path: ${{ runner.temp }}/handover/release.json
+          if-no-files-found: error
+          overwrite: true #A rerun of this job replaces what an earlier attempt uploaded, which is the same release
+
+  follow:
+    name: Summary and what follows
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write #Starting the workflows below
+    env:
+      NEXT_VERSION: ${{ fromJSON(inputs.release).next_version }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+
+      - name: Release summary #What was released and where, on the run's summary page. What each step below starts goes under it
+        shell: pwsh
+        env:
+          MODULE_NAME: ${{ fromJSON(inputs.release).module_name }}
+          COMMIT: ${{ fromJSON(inputs.release).commit }}
+          PACKAGE_NAME: ${{ fromJSON(inputs.release).package_name }}
+          PACKAGE_SHA256: ${{ fromJSON(inputs.release).package_sha256 }}
+          OWNER: ${{ github.repository_owner }}
+          SERVER_URL: ${{ github.server_url }}
+        run: |
+          $ver = "v$($env:NEXT_VERSION)"
+          @(
+            '## 🚀 Release summary'
+            ''
+            '| | |'
+            '| - | - |'
+            "| Released | $($env:MODULE_NAME) [$ver]($($env:SERVER_URL)/$($env:GH_REPO)/releases/tag/$ver) |"
+            "| Commit | ``$($env:COMMIT)`` |"
+            "| Package | $($env:PACKAGE_NAME) |"
+            "| SHA-256 | ``$($env:PACKAGE_SHA256)`` |"
+            "| Published to | The GitHub release, and $($env:OWNER)'s GitHub Packages feed |"
+            '| Signed | No |'
+            ''
+          ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Start the PSGallery publish #When the build job decided this release goes to PSGallery. Only a Promote to Stable does
+        if: fromJSON(inputs.release).psgallery == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PSGALLERY_WORKFLOW: ${{ fromJSON(inputs.release).psgallery_workflow }}
+          REF: ${{ github.ref_name }}
+        run: |
+          $ver = "v$($env:NEXT_VERSION)"
+          #With the tag, so it publishes this release, whatever is newest by the time it runs. A rerun of this job starts
+          #it again, and PSGallery refuses a version it already has, so nothing is published twice
+          #With this run's id too, so it checks the module against this run's release.json
+          gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver" -f "run_id=$($env:GITHUB_RUN_ID)"
+          if($LASTEXITCODE -ne 0)
+          {
+            #A copy from before run_id refuses it, so start it the way it knows
+            write-warning "$($env:PSGALLERY_WORKFLOW) didn't take run_id, so it's started with the tag alone. Run Update-MFProjectTemplate to bring it up to date"
+            gh workflow run $env:PSGALLERY_WORKFLOW --ref $env:REF -f "tag=$ver"
+          }
+          if($LASTEXITCODE -ne 0)
+          {
+            #The release is made, so this is a warning, not a failed run
+            write-warning "$ver is released, but $($env:PSGALLERY_WORKFLOW) didn't start. Run it by hand, with tag $ver"
+            "⚠️ $ver is released, but $($env:PSGALLERY_WORKFLOW) didn't start. Run it by hand, with tag $ver.`n" >> $env:GITHUB_STEP_SUMMARY
+            $global:LASTEXITCODE = 0 #GitHub ends the step with this, so gh's failure would fail the run
+            return
+          }
+          "Started $($env:PSGALLERY_WORKFLOW) to publish $ver to PSGallery. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Start Build Test and Docs Update #After a Release Handover only: GitHub starts no workflow when a run its own token started finishes
+        if: inputs.handover != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          $ver = "v$($env:NEXT_VERSION)"
+          #Run by hand, Build and Release finishing starts both, through their workflow_run trigger. The Release Handover
+          #starts it with GITHUB_TOKEN, and what that token starts sets nothing else off, so both are started here instead
+          #Only the ones this project has turned on, under the names Add-MFProjectWorkflow gives them
+          $active = @(gh api --paginate "repos/$($env:GH_REPO)/actions/workflows" --jq '.workflows[] | select(.state == "active") | .path')
+          if($LASTEXITCODE -ne 0)
+          {
+            write-warning "Unable to list this repository's workflows, so Build Test and Docs Update aren't started for $ver. Run them by hand if the project has them"
+            "⚠️ $ver is released, but Build Test and Docs Update couldn't be started. Run them by hand if the project has them.`n" >> $env:GITHUB_STEP_SUMMARY
+            $global:LASTEXITCODE = 0 #GitHub ends the step with this, so gh's failure would fail the run
+            return
+          }
+          #What each is given when its copy is from before run_id: Docs Update's own default is the last stable release
+          $follows = [ordered]@{ 'buildTest.yml' = @(); 'docsUpdate.yml' = @('-f', 'release_selector=latest-release') }
+          foreach($workflow in $follows.Keys)
+          {
+            if(".github/workflows/$workflow" -notin $active){ write-host "$workflow isn't on in this project, so it isn't started"; continue }
+            #With this run's id, so it works on the release this run made, whatever is newest by the time it runs
+            gh workflow run $workflow --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"
+            if($LASTEXITCODE -ne 0)
+            {
+              #A copy from before run_id refuses it, so start it the way it knows, on the newest release
+              write-warning "$workflow didn't take run_id, so it's started without it. Run Update-MFProjectTemplate to bring it up to date"
+              $older = $follows[$workflow]
+              gh workflow run $workflow --ref $env:REF @older
+            }
+            if($LASTEXITCODE -ne 0)
+            {
+              #The release is made, so this is a warning, not a failed run
+              write-warning "$ver is released, but $workflow didn't start. Run it by hand"
+              "⚠️ $ver is released, but $workflow didn't start. Run it by hand.`n" >> $env:GITHUB_STEP_SUMMARY
+              continue
+            }
+            "Started $workflow for $ver, as a Release Handover run doesn't start it by finishing. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+          }
+          $global:LASTEXITCODE = 0 #As above, when the last one didn't start
+
+      - name: Start Simple Signing #Last, as it waits for this run to finish. Where the build job decided this release is signed
+        if: fromJSON(inputs.release).sign == 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REF: ${{ github.ref_name }}
+        run: |
+          gh workflow run simpleSigning.yml --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"
+          if($LASTEXITCODE -eq 0)
+          {
+            "Started simpleSigning.yml, which releases a signed copy of v$($env:NEXT_VERSION). Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
+          #A warning, not a failed run: the release is made, and Simple Signing only signs what a successful run made
+          write-warning "v$($env:NEXT_VERSION) is released, but simpleSigning.yml didn't start. Run it by hand"
+          "⚠️ v$($env:NEXT_VERSION) is released, but simpleSigning.yml didn't start. Run it by hand.`n" >> $env:GITHUB_STEP_SUMMARY
+          exit 0
