@@ -103,7 +103,7 @@ $checkDefaults = [ordered]@{
 $workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'finaliseRelease', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'releaseModule', 'scriptAnalyzerLintReport'
 $scriptNames = @(
     'Add-MFSigningTrust', 'Get-MFBuildRepository', 'Get-MFCommitSummary', 'Get-MFDependencyRecord'
-    'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFSigningFile', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
+    'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFRunnerModule', 'Get-MFSigningFile', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
     'Initialize-MFPackageSigning', 'Install-MFBuildDependencies', 'Invoke-MFBuildTest', 'Invoke-MFModuleAudit', 'Invoke-MFPackageSigning', 'Invoke-MFPester', 'Invoke-MFProjectRules'
     'New-MFReleaseIdentity', 'New-MFReleaseSbom', 'Test-MFDependencyRecord', 'Test-MFPackageSignature', 'Test-MFReleaseIdentity', 'Test-MFSignedLanguageMode'
 )

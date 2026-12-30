@@ -194,15 +194,19 @@ jobs:
       }
       Write-Output "##vso[task.setvariable variable=BUILDTEST_MF_VERSION]$mfBuiltVersion"
 
+      #Under the Strict policy in BuildRepositories.psd1, nothing may arrive while the module and its dependencies run
+      $modulesBefore = if((./scripts/Get-MFBuildRepository.ps1).Policy -eq 'Strict'){ ./scripts/Get-MFRunnerModule.ps1 }
       Import-Module Pester -RequiredVersion $env:PESTER_VERSION
       $config = New-PesterConfiguration
       $config.Run.Path = './buildTest'
       $config.Run.PassThru = $true
       $config.Output.Verbosity = 'Detailed'
       $result = Invoke-Pester -Configuration $config
+      $arrived = if($modulesBefore){ (./scripts/Get-MFRunnerModule.ps1 -Since $modulesBefore).Problem }
+      $outcome = if($arrived){ 'Failed' }else{ "$($result.Result)" }
 
       #For the summary step. Set before the result is checked, so a failed run still reports its counts
-      Write-Output "##vso[task.setvariable variable=BUILDTEST_RESULT]$($result.Result)"
+      Write-Output "##vso[task.setvariable variable=BUILDTEST_RESULT]$outcome"
       Write-Output "##vso[task.setvariable variable=BUILDTEST_PASSED]$($result.PassedCount)"
       Write-Output "##vso[task.setvariable variable=BUILDTEST_FAILED]$($result.FailedCount)"
       Write-Output "##vso[task.setvariable variable=BUILDTEST_TOTAL]$($result.TotalCount)"
@@ -210,6 +214,7 @@ jobs:
       if($result.FailedCount -gt 0 -or $result.Result -ne 'Passed'){
         throw "buildTest: $($result.FailedCount) test(s) failed against the published module"
       }
+      if($arrived){ throw "❌ buildTest: $arrived" }
       Write-Host ''
       Write-Host '================ buildTest summary ================'
       Write-Host "Passed: $($result.PassedCount) test(s)"

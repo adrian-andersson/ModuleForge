@@ -18,6 +18,10 @@
         Before any test runs, every module in the manifest's RequiredModules must be listed in
         BuildDependencies.psd1, as that is what CI installs: one that isn't fails the run, naming it.
 
+        Under the Strict policy in BuildRepositories.psd1, the modules on this machine are listed before the tests and
+        again after, by Get-MFRunnerModule.ps1, beside this script. One that appeared fails the run, naming it, whichever
+        installer brought it, as where it came from was never checked.
+
         Does not import or depend on ModuleForge. Safe to run in a clean CI environment, once the modules the
         tests need are installed, such as with Install-MFBuildDependencies.ps1 -ForBuildTest.
 
@@ -33,7 +37,7 @@
 
     .OUTPUTS
         [PSCustomObject] - Result (Passed, Failed or Skipped), the counts, each failed test, any RequiredModules
-        not in BuildDependencies.psd1, and where the module tested was
+        not in BuildDependencies.psd1, any module that appeared while the tests ran, and where the module tested was
 
     .NOTES
         Author: Adrian Andersson
@@ -95,6 +99,7 @@ $result = [ordered]@{
     FailedContainers = 0
     FailedTests = @()
     MissingDependencies = @()
+    AppearedModules = @()
     ModuleBase = $null
     Note = $null
 }
@@ -147,6 +152,19 @@ if($required)
     }
 }
 
+#Under the Strict policy, nothing may arrive while the module and its dependencies run
+$policyScript = Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFBuildRepository.ps1'
+$runnerModuleScript = Join-Path -Path $PSScriptRoot -ChildPath 'Get-MFRunnerModule.ps1'
+$modulesBefore = $null
+if((Test-Path -LiteralPath $policyScript -PathType Leaf) -and (& $policyScript -ProjectPath $ProjectPath).Policy -eq 'Strict')
+{
+    if(!(Test-Path -LiteralPath $runnerModuleScript -PathType Leaf))
+    {
+        throw 'The repository policy is Strict, which needs scripts/Get-MFRunnerModule.ps1, to check that no module arrives while the build test runs. Update-MFProjectTemplate adds it'
+    }
+    $modulesBefore = & $runnerModuleScript
+}
+
 $pesterSplat = @{ Name = 'Pester' }
 if($PesterVersion){ $pesterSplat.RequiredVersion = $PesterVersion }else{ $pesterSplat.MinimumVersion = '6.3.0' }
 Import-Module @pesterSplat
@@ -173,4 +191,15 @@ $result.FailedTests = @(
         "$($container.Item): $(("$($container.ErrorRecord[0].Exception.Message)" -split '\r?\n')[0])"
     }
 )
+if($modulesBefore)
+{
+    $modulesAfter = & $runnerModuleScript -Since $modulesBefore
+    $result.AppearedModules = @($modulesAfter.Appeared)
+    if($modulesAfter.Problem)
+    {
+        $result.Result = 'Failed'
+        $result.Note = $modulesAfter.Problem
+        Write-Warning $result.Note
+    }
+}
 [PSCustomObject]$result

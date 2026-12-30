@@ -35,6 +35,15 @@ BeforeAll{
         listed = @{ Path = & $newProject 'listed' -Tests @{ 'BuildMod.Tests.ps1' = $passing } -RequiredModules "@('Pester')" -Dependencies "@{ 'pester' = @{ version = '[6.3.0, 7.0.0)'; repository = 'PSGallery' } }" }
         repository = @{ Path = & $newProject 'repository' -Tests @{ 'BuildMod.Tests.ps1' = $passing }; Arguments = '-Repository LocalTestRepository -Version 1.0.0' }
     }
+    #Two under the Strict policy, and one that isn't, each with a folder of modules on PSModulePath. A test puts a module there, as an install does
+    $installs = "Describe 'BuildMod' { It 'Should give a thing' { `$new = New-Item -ItemType Directory -Force -Path (Join-Path `$env:MFTestModules 'Sneaky/2.1.0'); Set-Content -Path (Join-Path `$new 'Sneaky.psd1') -Value '@{}'; 1 | Should -Be 1 } }"
+    foreach($name in 'arrives', 'quiet', 'default')
+    {
+        $path = & $newProject $name -Tests @{ 'BuildMod.Tests.ps1' = if($name -eq 'quiet'){ $passing }else{ $installs } }
+        $null = New-Item -ItemType Directory -Path (Join-Path $path 'modules/Already/1.0.0') -Force
+        if($name -ne 'default'){ Set-Content -Path (Join-Path $path 'BuildRepositories.psd1') -Value "@{ Policy = 'Strict' }" }
+        $projects[$name] = @{ Path = $path; Prelude = "`$env:MFTestModules = '$(Join-Path $path 'modules')'; `$env:PSModulePath += [IO.Path]::PathSeparator + `$env:MFTestModules" }
+    }
     $repositoryPath = $projects.repository.Path
     #Saves as a feed that lowercases the package id would, and records what it was asked for
     $projects.repository.Prelude = "function Save-PSResource { param(`$Name, `$Version, [switch]`$Prerelease, `$Repository, `$Path, [switch]`$TrustRepository, [switch]`$SkipDependencyCheck) Copy-Item -Path '$(Join-Path $repositoryPath 'build/BuildMod')' -Destination (Join-Path `$Path `$Name.ToLower()) -Recurse; Set-Content -Path '$(Join-Path $repositoryPath 'asked.txt')' -Value `"`$Repository `$Version `$SkipDependencyCheck`" }"
@@ -94,5 +103,28 @@ Describe 'Invoke-MFBuildTest' {
         $result.ModuleBase | Should -Not -BeLike "*$([IO.Path]::GetFileName($repositoryPath))*build*"
         Split-Path (Split-Path $result.ModuleBase -Parent) -Leaf | Should -BeExactly 'BuildMod'
         Get-Content (Join-Path $repositoryPath 'asked.txt') | Should -Be 'LocalTestRepository 1.0.0 True'
+    }
+
+    It 'Should fail under the Strict policy when a module arrived while the tests ran, naming it, though every test passed' {
+        $result = $results.arrives
+        $result.Failed | Should -Be 0
+        $result.Result | Should -Be 'Failed'
+        $result.AppearedModules | Should -HaveCount 1
+        $result.AppearedModules[0].Name | Should -Be 'Sneaky'
+        $result.AppearedModules[0].Version | Should -Be '2.1.0'
+        $result.Note | Should -BeLike 'Under the Strict policy, no module may arrive*one did: Sneaky 2.1.0 in *'
+    }
+
+    It 'Should pass under the Strict policy when none did' {
+        $result = $results.quiet
+        $result.Result | Should -Be 'Passed'
+        $result.AppearedModules | Should -HaveCount 0
+        $result.Note | Should -BeNullOrEmpty
+    }
+
+    It 'Should not look under the Default policy' {
+        $result = $results.default
+        $result.Result | Should -Be 'Passed'
+        $result.AppearedModules | Should -HaveCount 0
     }
 }
