@@ -152,7 +152,7 @@ function Get-MFPreFlightTestResult
 $failedTestLines
 `$result = @{
     Passed = `$r.PassedCount; Failed = `$r.FailedCount; Result = "`$(`$r.Result)"; FailedContainers = `$r.FailedContainersCount
-    Coverage = `$(if(`$r.CodeCoverage){ [math]::Round(`$r.CodeCoverage.CoveragePercent) })
+    Coverage = `$(if(`$r.CodeCoverage){ if(`$r.CodeCoverage.CoveragePercent -lt 100){ [math]::Min(99, [math]::Round(`$r.CodeCoverage.CoveragePercent)) }else{ 100 } })
     FailedTests = @(& `$failedTestLines `$r)
     FileCoverage = `$(if(`$r.FileCoverage){
         `$f = `$r.FileCoverage

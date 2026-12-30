@@ -348,17 +348,18 @@ jobs:
             }
             if($withCoverage)
             {
-              $outputs.coverage = [math]::Round($pesterCapture.CodeCoverage.CoveragePercent, 0)
               #BEGIN coverage by file
+              #Never rounded up to 100, as that would say everything was run
+              $roundPercent = { param([double]$Percent, [int]$Digits) if($Percent -lt 100){ [math]::Min(100 - [math]::Pow(10, -$Digits), [math]::Round($Percent, $Digits)) }else{ 100 } }
               #From the commands Pester ran and missed, so there's no second run. A file with commands, none run, is at 0%. A file
               #with none, such as one holding only a class, an enum or data, has nothing to measure, and is left out of every figure
               $fileCounts = @{}
               foreach($command in @($pesterCapture.CodeCoverage.CommandsExecuted)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Hit++ }
               foreach($command in @($pesterCapture.CodeCoverage.CommandsMissed)){ $file = & $relative $command.File; if(!$fileCounts[$file]){ $fileCounts[$file] = @{ Hit = 0; Missed = 0 } }; $fileCounts[$file].Missed++ }
-              $measured = @($fileCounts.GetEnumerator() | ForEach-Object { [PSCustomObject][ordered]@{ file = $_.Key; commands = $_.Value.Hit + $_.Value.Missed; executed = $_.Value.Hit; percent = [math]::Round(100 * $_.Value.Hit / ($_.Value.Hit + $_.Value.Missed), 1) } } | Sort-Object -Property percent, file)
+              $measured = @($fileCounts.GetEnumerator() | ForEach-Object { [PSCustomObject][ordered]@{ file = $_.Key; commands = $_.Value.Hit + $_.Value.Missed; executed = $_.Value.Hit; percent = & $roundPercent (100 * $_.Value.Hit / ($_.Value.Hit + $_.Value.Missed)) 1 } } | Sort-Object -Property percent, file)
               $sourceFiles = @(Get-ChildItem -LiteralPath $pesterConfigHash.CodeCoverage.Path -Filter '*.ps1' -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '\.Tests\.ps1$' } | ForEach-Object { & $relative $_.FullName })
               $fileCoverage = [ordered]@{
-                average = $(if($measured){ [math]::Round(($measured | Measure-Object -Property percent -Average).Average, 1) }else{ 100 })
+                average = $(if($measured){ & $roundPercent ($measured | Measure-Object -Property percent -Average).Average 1 }else{ 100 })
                 belowTarget = @($measured | Where-Object percent -lt $fileTarget).Count
                 atZero = @($measured | Where-Object percent -eq 0 | Select-Object -First 50 | ForEach-Object file)
                 atZeroCount = @($measured | Where-Object percent -eq 0).Count
@@ -368,6 +369,7 @@ jobs:
                 nothingToMeasureCount = @($sourceFiles | Where-Object { !$fileCounts.ContainsKey($_) }).Count
               }
               #END coverage by file
+              $outputs.coverage = & $roundPercent $pesterCapture.CodeCoverage.CoveragePercent 0
               $outputs.fileCoverage = $fileCoverage
               #BEGIN test size
               #Tests many times longer than the code they test, from the project's audit, as a hint. Nothing when the project's
@@ -531,7 +533,7 @@ jobs:
                 $ccp = [int](& $number $Plan.coverageTarget)
                 $midpoint = $ccp + ((100 - $ccp) / 2)
                 #Below a target with its must-pass setting off doesn't fail the check, so it's yellow, not red
-                $badge = $(if($cc -lt $ccp){ if("$($Plan.coverageMustPass)" -eq 'true'){"🔴 Below the target"}else{"🟡 Below the target, which doesn't fail the check"} }elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 98){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
+                $badge = $(if($cc -lt $ccp){ if("$($Plan.coverageMustPass)" -eq 'true'){"🔴 Below the target"}else{"🟡 Below the target, which doesn't fail the check"} }elseIf($cc -lt $midpoint){"🟡 Just above the target"}elseIf($cc -lt 100){"🟢 Good coverage"}else{"🟢 Perfect coverage 🏅"})
                 ''
                 '#### 📊 Code Coverage'
                 "**Coverage:** $($cc)% $badge"
