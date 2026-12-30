@@ -217,11 +217,14 @@ jobs:
 
       - pwsh: |
           #What testDependencies in moduleForgeConfig.xml asks for: None, PesterAndScriptAnalyzer (the default) or All. Never ModuleForge
-          $installed = ./scripts/Install-MFBuildDependencies.ps1 -ForTests
+          #What All adds to the build tools is saved into the run's own folder, and where each module came from is checked before any of it runs
+          $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
+          $installed = ./scripts/Install-MFBuildDependencies.ps1 -ForTests -SavePath $savePath
           $installed | Format-Table -Property Name,Version,Description
           #Each step is a new session, so the test step imports exactly these versions, and the comment says where they came from
           Write-Output "##vso[task.setvariable variable=MF_TEST_MODULES]$(($installed | ForEach-Object { "$($_.Name)=$($_.ModuleVersion)" }) -join ';')"
           Write-Output "##vso[task.setvariable variable=MF_TEST_MODULE_SOURCES]$(($installed | ForEach-Object { "$($_.Name)|$($_.Version)|$($_.Description)" }) -join ';')"
+          if(Test-Path -LiteralPath $savePath){ Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath" }
         displayName: 'Install dependencies'
         env:
           #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
@@ -239,6 +242,8 @@ jobs:
           $fileTarget = [int]$plan.fileCoverageTarget
           $testsMustPass, $mustPassSetting = if($withCoverage){ "$($plan.coverageTestsMustPass)", 'pesterCoverageTestsMustPass' }else{ "$($plan.additionalMustPass)", 'pesterAdditionalMustPass' }
           $toolSources = "$env:MF_TEST_MODULE_SOURCES"
+          #What the module depends on, as saved for this run, ahead of anything else on the machine
+          if($env:MF_DEPENDENCY_PATH){ $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)" }
           #Exactly the versions the install step resolved, so a newer copy elsewhere on the agent can't take their place
           foreach($entry in ($env:MF_TEST_MODULES -split ';' | Where-Object { $_ }))
           {

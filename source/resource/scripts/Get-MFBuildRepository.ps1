@@ -21,11 +21,12 @@
         A project without the file has the Default policy and no feeds of its own.
 
         The policies:
-          - Default     everything may come from PSGallery, MAR or a feed
-          - SemiStrict  the build tools may come from PSGallery, so a hosted runner builds with no setup.
-                        Everything else comes from MAR or a feed the file declares
-          - Strict      nothing comes from PSGallery. The build tools come from a feed the file declares, or
-                        are already on the runner
+          - Default  everything may come from PSGallery, MAR or a feed
+          - Strict   the build tools may come from PSGallery, so a hosted runner builds with no setup. Everything
+                     else comes from MAR or a feed the file declares, and the build test fails if a module
+                     arrives while it runs
+
+        SemiStrict is an old name for Strict, and means the same.
 
         The build tools are ModuleForge, Pester, PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS,
         Microsoft.PowerShell.SecretManagement and Microsoft.PowerShell.PSResourceGet.
@@ -50,8 +51,8 @@
           - a feed whose Uri isn't plain HTTPS, or is PSGallery's or MAR's under another name
           - a feed whose Token isn't one of the five names. The value isn't repeated, as it may be a real token
           - a dependency from a feed that has expired
-          - under SemiStrict or Strict, a dependency that names no repository, one that isn't declared, or
-            PSGallery for anything but a build tool, and under Strict for a build tool too
+          - under Strict, a dependency that names no repository, one that isn't declared, or PSGallery for anything
+            but a build tool
 
         Under Default, a dependency that names no repository is a warning, as PSResourceGet then looks in
         every registered repository, and one that names a repository the file doesn't declare is left to
@@ -100,7 +101,7 @@ $marUri = 'https://mcr.microsoft.com'
 $psGalleryHosts = 'www.powershellgallery.com', 'powershellgallery.com'
 $marHosts = @('mcr.microsoft.com')
 $buildTools = 'ModuleForge', 'Pester', 'PSScriptAnalyzer', 'Microsoft.PowerShell.PlatyPS', 'Microsoft.PowerShell.SecretManagement', 'Microsoft.PowerShell.PSResourceGet'
-$policies = 'Default', 'SemiStrict', 'Strict'
+$policies = 'Default', 'Strict'
 $feedKeys = 'Name', 'Uri', 'Type', 'Priority', 'Token', 'Expires'
 $defaultPriority = 30
 #Fixed names, as a workflow has to name every secret it passes on
@@ -170,7 +171,11 @@ if($repositories)
     }
     if($data.ContainsKey('Policy'))
     {
-        if($data.Policy -is [string] -and $data.Policy -in $policies)
+        if($data.Policy -is [string] -and $data.Policy -eq 'SemiStrict')
+        {
+            #Its name in ModuleForge 1.6
+            $policy = 'Strict'
+        }elseif($data.Policy -is [string] -and $data.Policy -in $policies)
         {
             #As the list spells it, whatever case the file used
             $policy = $policies | Where-Object { $_ -eq $data.Policy }
@@ -307,7 +312,7 @@ $feeds = @(
     [PSCustomObject][ordered]@{ Name = 'MAR'; Uri = $marUri; Type = 'ContainerRegistry'; Priority = 40; Kind = 'MAR'; UsedFor = 'Everything'; Token = $null; Expires = $null }
     [PSCustomObject][ordered]@{
         Name = 'PSGallery'; Uri = $psGalleryUri; Type = 'NuGet'; Priority = 50; Kind = 'PSGallery'
-        UsedFor = switch($policy){ 'Default' { 'Everything' } 'SemiStrict' { 'BuildTools' } 'Strict' { 'Nothing' } }
+        UsedFor = if($policy -eq 'Default'){ 'Everything' }else{ 'BuildTools' }
         Token = $null; Expires = $null
     }
 ) | Sort-Object -Property Priority, Name
@@ -335,21 +340,19 @@ $entries = @(
                     {
                         $warnings.Add("$name in $DependencyFile names no repository, so PSResourceGet looks in every registered repository, in priority order. Add repository = 'PSGallery', or the one it should come from")
                     }else{
-                        $problems.Add("$name in $DependencyFile names no repository. Under the $policy policy every entry names one: MAR, or a feed $RepositoryFile declares$(if($isTool -and $policy -eq 'SemiStrict'){ ', or PSGallery, as it is a build tool' })")
+                        $problems.Add("$name in $DependencyFile names no repository. Under the $policy policy every entry names one: MAR, or a feed $RepositoryFile declares$(if($isTool){ ', or PSGallery, as it is a build tool' })")
                     }
                 }
                 'Undeclared' {
                     if($policy -ne 'Default')
                     {
-                        $problems.Add("$name in $DependencyFile comes from '$repository', which $RepositoryFile doesn't declare. Under the $policy policy a repository is MAR or a declared feed$(if($policy -eq 'SemiStrict'){ ', or PSGallery for a build tool' })")
+                        $problems.Add("$name in $DependencyFile comes from '$repository', which $RepositoryFile doesn't declare. Under the $policy policy a repository is MAR or a declared feed$(if($isTool){ ', or PSGallery, as it is a build tool' })")
                     }
                 }
                 'PSGallery' {
-                    if($policy -eq 'Strict')
+                    if($policy -ne 'Default' -and !$isTool)
                     {
-                        $problems.Add("$name in $DependencyFile comes from PSGallery. Under the Strict policy nothing does: name MAR or a declared feed$(if($isTool){ ', or leave it out when the runner already has it' })")
-                    }elseif($policy -eq 'SemiStrict' -and !$isTool){
-                        $problems.Add("$name in $DependencyFile comes from PSGallery. Under the SemiStrict policy only the build tools do: name MAR or a declared feed")
+                        $problems.Add("$name in $DependencyFile comes from PSGallery. Under the $policy policy only the build tools do: name MAR or a declared feed")
                     }
                 }
             }

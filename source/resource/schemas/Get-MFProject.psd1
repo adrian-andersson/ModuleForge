@@ -147,7 +147,7 @@
                 type = 'object'
                 description = 'The repository policy, the repositories a build may take modules from, and whether BuildRepositories.psd1 and BuildDependencies.psd1 keep to the policy''s rules'
                 properties = @{
-                    Policy = @{ enum = 'Default', 'SemiStrict', 'Strict'; description = 'Default: everything may come from PSGallery. SemiStrict: only the build tools may. Strict: nothing does' }
+                    Policy = @{ enum = 'Default', 'Strict'; description = 'Default: everything may come from PSGallery. Strict: only the build tools may. SemiStrict, its name in ModuleForge 1.6, reads as Strict' }
                     Declared = @{ type = 'boolean'; description = 'Whether the project has a BuildRepositories.psd1. Without one the policy is Default, with no feeds of its own' }
                     Feeds = @{ type = 'array'; description = 'PSGallery, MAR and each feed BuildRepositories.psd1 declares, by priority, where lower wins'; items = @{ type = 'object'; properties = @{
                         Name = @{ type = 'string'; description = 'The repository name BuildDependencies.psd1 refers to' }
@@ -155,7 +155,7 @@
                         Type = @{ enum = 'NuGet', 'ContainerRegistry' }
                         Priority = @{ type = 'integer' }
                         Kind = @{ enum = 'PSGallery', 'MAR', 'Declared' }
-                        UsedFor = @{ enum = 'Everything', 'BuildTools', 'Nothing'; description = 'What the policy lets a build take from it' }
+                        UsedFor = @{ enum = 'Everything', 'BuildTools'; description = 'What the policy lets a build take from it' }
                         Token = @{ type = 'string', 'null'; description = 'The name of the secret that holds its token, MF_FEED_TOKEN_1 to MF_FEED_TOKEN_5, never the token. Null when it needs no sign-in' }
                         Expires = @{ type = 'string', 'null'; description = 'The last day it can be used, as yyyy-MM-dd. Null when it has none' }
                     } } }

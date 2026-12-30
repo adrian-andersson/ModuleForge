@@ -33,7 +33,7 @@ function Get-MFProject
                                        asking PSGallery for the newest. Unknown when not run from the ModuleForge module
               its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                                        runs write at the project's root. Empty when the project isn't a repository
-              its repositories         in Repositories: the repository policy, Default, SemiStrict or Strict, whether
+              its repositories         in Repositories: the repository policy, Default or Strict, whether
                                        BuildRepositories.psd1 sets it, the repositories a build may take modules from,
                                        and anything in BuildRepositories.psd1 or BuildDependencies.psd1 that breaks the
                                        policy's rules, from ModuleForge's own copy of scripts/Get-MFBuildRepository.ps1

@@ -164,6 +164,17 @@ Describe 'Install-MFBuildDependencies -SavePath options and failures' {
         { & $scriptPath -ProjectPath $project -SavePath $saved -OnRunner $false } | Should -Throw "*MFFxShared 1.0.0 is there, but the project doesn't list it and nothing there needs it*"
     }
 
+    It 'Should check what -ForTests saves as well, before a test can load it' {
+        $project = New-TestProject -Dependencies "@{ 'MFFxBase' = @{ version = '1.0.0'; repository = '$main' } }"
+        [PSCustomObject]@{ moduleName = 'TestModule'; testDependencies = 'All' } | Export-Clixml -Path (join-path $project 'moduleForgeConfig.xml')
+        $saved = & $newFolder
+        $null = new-item -ItemType Directory -Path $saved
+        Save-PSResource -Name MFFxBase -Version '1.0.0' -Repository $fixture.OtherRepository -Path $saved -IncludeXml -TrustRepository
+        Mock Install-PSResource {}
+        Mock Save-PSResource {}
+        { & $scriptPath -ProjectPath $project -ForTests -SavePath $saved -OnRunner $false } | Should -Throw "*MFFxBase 1.0.0 came from $($fixture.OtherRepository), not $main*"
+    }
+
     It 'Should stop when a module is not in the repository its entry names' {
         $project = New-TestProject -Dependencies "@{ 'MFFxLoader' = @{ version = '1.0.0'; repository = '$($fixture.OtherRepository)' } }"
         { & $scriptPath -ProjectPath $project -SavePath (& $newFolder) -OnRunner $false } | Should -Throw '*MFFxLoader*'
@@ -171,7 +182,6 @@ Describe 'Install-MFBuildDependencies -SavePath options and failures' {
 
     It 'Should not take -<Other> with -SavePath' -ForEach @(
         @{ Other = 'Bootstrap' }
-        @{ Other = 'ForTests' }
         @{ Other = 'ForBuildTest' }
     ) {
         $splat = @{ $Other = $true }
@@ -189,18 +199,18 @@ Describe 'Install-MFBuildDependencies -SavePath and the repository policy' {
 
     It 'Should save each module from the repository its entry names, with its version, and never install' {
         $project = New-TestProject -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'ImportExcel' = @{ version = '[7.8.0, 8.0.0)'; repository = 'Vetted'; prerelease = 'true' } }"
-        Set-Content -LiteralPath (join-path $project 'BuildRepositories.psd1') -Value "@{ Policy = 'SemiStrict'; Feeds = @( @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry' } ) }"
+        Set-Content -LiteralPath (join-path $project 'BuildRepositories.psd1') -Value "@{ Policy = 'Strict'; Feeds = @( @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry' } ) }"
         $saved = & $newFolder
         $null = & $scriptPath -ProjectPath $project -SavePath $saved -OnRunner $false
         Should -Invoke Save-PSResource -Times 1 -Exactly
         Should -Invoke Save-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'ImportExcel' -and $Repository -eq 'Vetted' -and $Version -eq '[7.8.0, 8.0.0)' -and $Prerelease -and $IncludeXml -and $Path -eq $saved -and !$SkipDependencyCheck }
         Should -Invoke Install-PSResource -Times 0 -Exactly
-        (Get-Content -LiteralPath (join-path $saved 'mfBuildSetup.json') -Raw | ConvertFrom-Json).Policy | Should -Be 'SemiStrict'
+        (Get-Content -LiteralPath (join-path $saved 'mfBuildSetup.json') -Raw | ConvertFrom-Json).Policy | Should -Be 'Strict'
     }
 
-    It 'Should not fall back to PSGallery for a module the file does not list, under SemiStrict' {
+    It 'Should not fall back to PSGallery for a module the file does not list, under Strict' {
         $project = New-TestProject -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' } }"
-        Set-Content -LiteralPath (join-path $project 'BuildRepositories.psd1') -Value "@{ Policy = 'SemiStrict' }"
+        Set-Content -LiteralPath (join-path $project 'BuildRepositories.psd1') -Value "@{ Policy = 'Strict' }"
         { & $scriptPath -ProjectPath $project -SavePath (& $newFolder) -Name ImportExcel -OnRunner $false } | Should -Throw "*ImportExcel is not pinned*can't come from PSGallery*"
         Should -Invoke Save-PSResource -Times 0 -Exactly
     }

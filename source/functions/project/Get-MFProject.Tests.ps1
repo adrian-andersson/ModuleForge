@@ -276,10 +276,10 @@ Describe 'Get-MFProject command prefix, the ModuleForge CI uses, and ignored out
     }
     It 'Should give the policy, the feeds and what breaks the policy from the project''s files' {
         $root = & $newProject 'repositories'
-        Set-Content -LiteralPath (Join-Path $root 'BuildRepositories.psd1') -Value "@{ Policy = 'SemiStrict'; Feeds = @( @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry' } ) }"
+        Set-Content -LiteralPath (Join-Path $root 'BuildRepositories.psd1') -Value "@{ Policy = 'Strict'; Feeds = @( @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry' } ) }"
         Set-Content -LiteralPath (Join-Path $root 'BuildDependencies.psd1') -Value "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' } }"
         $repositories = (Get-MFProject -ModulePath $root).Repositories
-        $repositories.Policy | Should -Be 'SemiStrict'
+        $repositories.Policy | Should -Be 'Strict'
         $repositories.Declared | Should -BeTrue
         $repositories.Feeds.Name | Should -Be @('Vetted', 'MAR', 'PSGallery')
         ($repositories.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'BuildTools'
