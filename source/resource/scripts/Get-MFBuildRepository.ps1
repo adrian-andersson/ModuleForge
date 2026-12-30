@@ -14,6 +14,7 @@
                 Feeds  = @(
                     @{ Name = 'Community'; Uri = 'https://feeds.example.org/powershell/v3/index.json' }
                     @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry'; Priority = 20 }
+                    @{ Name = 'Team'; Uri = 'https://nuget.pkg.github.com/example/index.json'; Token = 'MF_FEED_TOKEN_1'; Expires = '2030-01-31' }
                 )
             }
 
@@ -36,13 +37,19 @@
           - Priority  a whole number from 0 to 100, where lower wins. 30 by default, ahead of MAR, 40, and
                       PSGallery, 50. Every dependency names its repository, so this only decides a lookup
                       that names none
-
-        This version reads feeds that need no sign-in. A feed with a Credential is reported as a problem.
+          - Token     for a feed that needs a sign-in, the name of the secret that holds its token: MF_FEED_TOKEN_1
+                      to MF_FEED_TOKEN_5. Only the name, never the token. Feeds can share one. Not for a
+                      ContainerRegistry, as PSResourceGet can't sign in to one with a token
+          - Expires   the last day the feed can be used, as yyyy-MM-dd, such as when its token or the agreement
+                      behind it ends. It's a warning from 30 days before, or ExpiryWarningDays in the file, and a
+                      problem afterwards while a dependency still comes from it. Compared with today's date in UTC
 
         Each of these is a problem, named in Problems:
           - a key the file or a feed doesn't have, so a misspelt one is never silently ignored
           - a feed with no name, a name used twice, or the name PSGallery or MAR
           - a feed whose Uri isn't plain HTTPS, or is PSGallery's or MAR's under another name
+          - a feed whose Token isn't one of the five names. The value isn't repeated, as it may be a real token
+          - a dependency from a feed that has expired
           - under SemiStrict or Strict, a dependency that names no repository, one that isn't declared, or
             PSGallery for anything but a build tool, and under Strict for a build tool too
 
@@ -81,7 +88,10 @@ PARAM(
     [string]$RepositoryFile = 'BuildRepositories.psd1',
     #Name of the dependency file in the project root
     [Parameter(DontShow)]
-    [string]$DependencyFile = 'BuildDependencies.psd1'
+    [string]$DependencyFile = 'BuildDependencies.psd1',
+    #The date a feed's Expires is compared with. Today in UTC, so every runner agrees
+    [Parameter(DontShow)]
+    [datetime]$Today = [datetime]::UtcNow.Date
 )
 
 #The two public feeds every policy knows. A feed counts as one of these by where it is, never by its name
@@ -91,8 +101,11 @@ $psGalleryHosts = 'www.powershellgallery.com', 'powershellgallery.com'
 $marHosts = @('mcr.microsoft.com')
 $buildTools = 'ModuleForge', 'Pester', 'PSScriptAnalyzer', 'Microsoft.PowerShell.PlatyPS', 'Microsoft.PowerShell.SecretManagement', 'Microsoft.PowerShell.PSResourceGet'
 $policies = 'Default', 'SemiStrict', 'Strict'
-$feedKeys = 'Name', 'Uri', 'Type', 'Priority', 'Credential'
+$feedKeys = 'Name', 'Uri', 'Type', 'Priority', 'Token', 'Expires'
 $defaultPriority = 30
+#Fixed names, as a workflow has to name every secret it passes on
+$tokenNames = 1..5 | ForEach-Object { "MF_FEED_TOKEN_$_" }
+$expiryWarningDays = 30
 
 if(!$ProjectPath)
 {
@@ -142,9 +155,18 @@ $declared = [System.Collections.Generic.List[object]]::new()
 if($repositories)
 {
     $data = $repositories.Data
-    foreach($key in $data.Keys | Where-Object { $_ -notin 'Policy', 'Feeds' })
+    foreach($key in $data.Keys | Where-Object { $_ -notin 'Policy', 'Feeds', 'ExpiryWarningDays' })
     {
-        $problems.Add("$RepositoryFile has a key it doesn't read, '$key'. It reads Policy and Feeds")
+        $problems.Add("$RepositoryFile has a key it doesn't read, '$key'. It reads Policy, Feeds and ExpiryWarningDays")
+    }
+    if($data.ContainsKey('ExpiryWarningDays'))
+    {
+        if($data.ExpiryWarningDays -is [int] -and $data.ExpiryWarningDays -ge 0 -and $data.ExpiryWarningDays -le 365)
+        {
+            $expiryWarningDays = $data.ExpiryWarningDays
+        }else{
+            $problems.Add("ExpiryWarningDays in $RepositoryFile is '$($data.ExpiryWarningDays)'. It should be a whole number from 0 to 365, without quotes")
+        }
     }
     if($data.ContainsKey('Policy'))
     {
@@ -171,7 +193,7 @@ if($repositories)
         }
         $label = if($feed.Name -is [string] -and $feed.Name){ "Feed '$($feed.Name)'" }else{ "Feed $position" }
         $usable = $true
-        foreach($key in $feed.Keys | Where-Object { $_ -notin $feedKeys })
+        foreach($key in $feed.Keys | Where-Object { $_ -notin $feedKeys -and $_ -ne 'Credential' })
         {
             $problems.Add("$label in $RepositoryFile has a key it doesn't read, '$key'. A feed has $($feedKeys -join ', ')")
         }
@@ -229,8 +251,37 @@ if($repositories)
 
         if($feed.ContainsKey('Credential'))
         {
-            $problems.Add("$label in $RepositoryFile has a Credential. This version reads only feeds that need no sign-in")
+            $problems.Add("$label in $RepositoryFile has a Credential. Name the secret that holds its token instead, with Token = 'MF_FEED_TOKEN_1'")
             $usable = $false
+        }
+
+        $token = $null
+        if($feed.ContainsKey('Token'))
+        {
+            if($feed.Token -isnot [string] -or $feed.Token -notin $tokenNames)
+            {
+                #Never repeated, as someone may have pasted the token itself, and this goes to the log
+                $problems.Add("$label in $RepositoryFile has a Token that isn't $($tokenNames[0]) to $($tokenNames[-1]). It's the name of the secret, not the token. If it is the token, revoke it, as it's in the repository's history once committed")
+                $usable = $false
+            }elseif($type -eq 'ContainerRegistry'){
+                $problems.Add("$label in $RepositoryFile is a ContainerRegistry with a Token, which PSResourceGet can't use. It signs in to one with Azure instead")
+                $usable = $false
+            }else{
+                $token = $feed.Token.ToUpperInvariant()
+            }
+        }
+
+        $expires = $null
+        if($feed.ContainsKey('Expires'))
+        {
+            $date = [datetime]::MinValue
+            if($feed.Expires -is [string] -and [datetime]::TryParseExact($feed.Expires, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::None, [ref]$date))
+            {
+                $expires = $feed.Expires
+            }else{
+                $problems.Add("$label in $RepositoryFile has the Expires '$($feed.Expires)'. It should be a date in quotes, year first, such as '2030-01-31'")
+                $usable = $false
+            }
         }
 
         if($usable)
@@ -243,6 +294,9 @@ if($repositories)
                 Priority = $priority
                 Kind = 'Declared'
                 UsedFor = 'Everything'
+                #The name of the secret that holds its token, never the token. Empty for a feed that needs no sign-in
+                Token = $token
+                Expires = $expires
             })
         }
     }
@@ -250,10 +304,11 @@ if($repositories)
 
 $feeds = @(
     $declared
-    [PSCustomObject][ordered]@{ Name = 'MAR'; Uri = $marUri; Type = 'ContainerRegistry'; Priority = 40; Kind = 'MAR'; UsedFor = 'Everything' }
+    [PSCustomObject][ordered]@{ Name = 'MAR'; Uri = $marUri; Type = 'ContainerRegistry'; Priority = 40; Kind = 'MAR'; UsedFor = 'Everything'; Token = $null; Expires = $null }
     [PSCustomObject][ordered]@{
         Name = 'PSGallery'; Uri = $psGalleryUri; Type = 'NuGet'; Priority = 50; Kind = 'PSGallery'
         UsedFor = switch($policy){ 'Default' { 'Everything' } 'SemiStrict' { 'BuildTools' } 'Strict' { 'Nothing' } }
+        Token = $null; Expires = $null
     }
 ) | Sort-Object -Property Priority, Name
 
@@ -311,6 +366,24 @@ $entries = @(
         }
     }
 )
+
+#A feed that ends, such as with its token or a supplier's contract, says so before it does, then stops the build while anything still needs it
+foreach($feed in $declared | Where-Object { $_.Expires })
+{
+    $daysLeft = ([datetime]::ParseExact($feed.Expires, 'yyyy-MM-dd', [cultureinfo]::InvariantCulture) - $Today.Date).Days
+    if($daysLeft -gt $expiryWarningDays){ continue }
+    $users = @($entries | Where-Object { $_.Repository -eq $feed.Name }).Name -join ', '
+    $renew = "Renew it and change Expires in $RepositoryFile$(if($users){ ", or take $users from another feed" }else{ ', or remove the feed' })"
+    if($daysLeft -ge 0)
+    {
+        $when = switch($daysLeft){ 0 { 'today' } 1 { 'tomorrow' } default { "in $daysLeft days" } }
+        $warnings.Add("Feed '$($feed.Name)' expires $when, on $($feed.Expires). $(if($users){ "$users still $(if($users.Contains(',')){ 'come' }else{ 'comes' }) from it" }else{ 'Nothing comes from it' }). $renew")
+    }elseif($users){
+        $problems.Add("Feed '$($feed.Name)' expired on $($feed.Expires), and $users still $(if($users.Contains(',')){ 'come' }else{ 'comes' }) from it. $renew")
+    }else{
+        $warnings.Add("Feed '$($feed.Name)' expired on $($feed.Expires), and nothing comes from it. $renew")
+    }
+}
 
 $result = [PSCustomObject][ordered]@{
     Policy = $policy

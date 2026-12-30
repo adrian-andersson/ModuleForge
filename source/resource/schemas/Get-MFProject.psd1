@@ -155,9 +155,11 @@
                         Priority = @{ type = 'integer' }
                         Kind = @{ enum = 'PSGallery', 'MAR', 'Declared' }
                         UsedFor = @{ enum = 'Everything', 'BuildTools', 'Nothing'; description = 'What the policy lets a build take from it' }
+                        Token = @{ type = 'string', 'null'; description = 'The name of the secret that holds its token, MF_FEED_TOKEN_1 to MF_FEED_TOKEN_5, never the token. Null when it needs no sign-in' }
+                        Expires = @{ type = 'string', 'null'; description = 'The last day it can be used, as yyyy-MM-dd. Null when it has none' }
                     } } }
                     Problems = @{ type = 'array'; items = @{ type = 'string' }; description = 'Each rule the two files break, naming the feed or the dependency. A build fails on any' }
-                    Warnings = @{ type = 'array'; items = @{ type = 'string' }; description = 'Such as a dependency that names no repository under the Default policy' }
+                    Warnings = @{ type = 'array'; items = @{ type = 'string' }; description = 'Such as a dependency that names no repository under the Default policy, or a feed that expires soon' }
                 }
             }
             Dependencies = @{

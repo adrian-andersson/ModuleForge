@@ -62,6 +62,12 @@
         stops the install. So does a repository called PSGallery or MAR that isn't the real one, under SemiStrict
         or Strict. Under Default that is a warning.
 
+        A feed with a Token in BuildRepositories.psd1 is signed in to with the token in the environment variable of
+        that name, MF_FEED_TOKEN_1 to MF_FEED_TOKEN_5, which the workflows fill from the secret of the same name. The
+        token goes only to that feed's address, and only when something being installed comes from it. On a runner, an
+        empty one stops the install before any feed is contacted, naming the feed and the secret. Anywhere else, the
+        feed is used as this machine has it registered, such as with a secret vault.
+
         If the file is missing, or does not list a module named in -Name, that module is installed from
         PSGallery with a warning, so a project without the file still builds.
 
@@ -173,7 +179,8 @@ function Invoke-MFInstallWithRetry
     #A feed such as PSGallery can have a brief outage, such as a 502 Bad Gateway, so an install is tried twice more,
     #10 then 20 seconds apart, before failing. Only for an error that looks temporary: a 5xx response, a timeout, or a
     #lost connection. Anything else, such as a pin no version matches, fails at once
-    PARAM([scriptblock]$Install, [string]$What)
+    #-Repository says which feed it comes from, so an error from a sign-in can name the secret to look at
+    PARAM([scriptblock]$Install, [string]$What, [string]$Repository)
     $delays = 10, 20
     for($attempt = 1; ; $attempt++)
     {
@@ -182,12 +189,79 @@ function Invoke-MFInstallWithRetry
         }catch{
             $message = "$($_.Exception.Message)"
             $temporary = $message -match 'status code\D*5\d\d\b|\b(Bad Gateway|Service Unavailable|Gateway Time-?out|Internal Server Error)\b|timed out|\btimeout\b|connection (was )?(reset|closed|refused|aborted)|No such host|temporarily'
-            if(!$temporary -or $attempt -gt $delays.Count){ throw }
+            if(!$temporary -or $attempt -gt $delays.Count)
+            {
+                $hint = if($Repository){ Get-MFFeedHint -Repository $Repository -Message $message }
+                if($hint){ throw "Installing $What failed. $hint The feed's own error: $message" }
+                throw
+            }
             $wait = $delays[$attempt - 1]
             Write-Warning "Installing $What failed, in a way that looks temporary: $(@($message -split '\r?\n')[0]) Trying again in $wait seconds, $attempt of $($delays.Count)"
             Start-Sleep -Seconds $wait
         }
     }
+}
+
+function Get-MFFeedHint
+{
+    #What a failed sign-in to a declared feed most likely means. A feed can answer that a package isn't there when the token
+    #just can't read it. Nothing when the error looks like something else
+    PARAM([string]$Repository, [string]$Message)
+    $feed = $declaredFeeds | Where-Object { $_.Name -eq $Repository } | Select-Object -First 1
+    if(!$feed){ return }
+    $refused = $Message -match '\b(401|403|Unauthorized|Forbidden)\b'
+    if($refused -and $feedCredentials[$feed.Name]){ "The feed $($feed.Name) refused the token in $($feed.Token). It may have expired or been revoked, or it can't read this feed." }
+    elseif($refused -and !$feed.Token){ "The feed $($feed.Name) needs a sign-in. Give it a Token in BuildRepositories.psd1, such as MF_FEED_TOKEN_1, and put a read-only token in the secret of that name." }
+    elseif($refused){ "The feed $($feed.Name) needs a sign-in, and $($feed.Token) isn't set here. Set that environment variable, or register the feed on this machine with a secret vault." }
+    elseif($feedCredentials[$feed.Name] -and $Message -match 'not (be )?found|no match|could not be'){ "If it is in the feed $($feed.Name), the token in $($feed.Token) may not be able to read it." }
+}
+
+function Repair-MFFolderCase
+{
+    #GitHub Packages lowercases the package id, so a module from it lands in a lowercase folder, and Import-Module doesn't
+    #find it by its own name on Linux. Its manifest's file name keeps the case. Resolve-MFModuleCase does the same job, but
+    #most of the workflows that run this script never install ModuleForge
+    PARAM([string]$Path, [string[]]$Name)
+    foreach($folder in Get-ChildItem -LiteralPath $Path -Directory | Where-Object { !$Name -or $_.Name -in $Name })
+    {
+        $manifest = Get-ChildItem -LiteralPath $folder.FullName -Directory | Get-ChildItem -File -Filter '*.psd1' | Where-Object { $_.BaseName -ieq $folder.Name } | Select-Object -First 1
+        if($manifest -and $manifest.BaseName -cne $folder.Name)
+        {
+            Write-Verbose "Renaming the folder $($folder.Name) to $($manifest.BaseName)"
+            #Something else, such as a virus scanner, can hold a folder for a moment, so wait and try again, as
+            #Resolve-MFModuleCase does. Only a warning if it never works, as the name matters only where case does
+            foreach($wait in 0, 1, 2, 4)
+            {
+                if($wait){ Start-Sleep -Seconds $wait }
+                try{
+                    Rename-Item -LiteralPath $folder.FullName -NewName $manifest.BaseName -ErrorAction Stop
+                    $renameError = $null
+                    break
+                }catch{
+                    $renameError = $_.Exception.Message
+                }
+            }
+            if($renameError){ Write-Warning "Could not rename the folder $($folder.FullName) to $($manifest.BaseName), so it may not import on Linux: $renameError" }
+        }
+    }
+}
+
+function Get-MFEntrySplat
+{
+    #An entry of the dependency file as Install-PSResource and Save-PSResource take it, with its feed's token when it has one
+    PARAM([string]$ModuleName, [object]$Entry)
+    #A bare version is read as one, as Install-PSResource reads it
+    if($Entry -isnot [System.Collections.IDictionary]){ $Entry = @{ version = $Entry } }
+    $splat = @{ Name = $ModuleName; TrustRepository = $true; AcceptLicense = $true; Quiet = $true; ErrorAction = 'Stop' }
+    if($Entry.version){ $splat.Version = "$($Entry.version)" }
+    if($Entry.repository)
+    {
+        $splat.Repository = "$($Entry.repository)"
+        if($feedCredentials[$splat.Repository]){ $splat.Credential = $feedCredentials[$splat.Repository] }
+    }
+    if("$($Entry.prerelease)" -eq 'true'){ $splat.Prerelease = $true }
+    if("$($Entry.skipDependencyCheck)" -eq 'true'){ $splat.SkipDependencyCheck = $true }
+    $splat
 }
 
 if(!$ProjectPath)
@@ -418,6 +492,31 @@ foreach($known in @{ Name = 'PSGallery'; Uri = $psGalleryUri }, @{ Name = 'MAR';
 }
 
 $declaredFeeds = @($plan.Feeds | Where-Object { $_.Kind -eq 'Declared' })
+
+#The tokens of the feeds this install uses, and no others. Checked before any feed is registered or contacted, as neither
+#GitHub nor Azure DevOps reports a secret that doesn't exist, and PSResourceGet says the same for an empty token as a wrong one
+$feedCredentials = @{}
+$noToken = [System.Collections.Generic.List[object]]::new()
+foreach($feed in $declaredFeeds | Where-Object { $_.Token -and $_.Name -in $usedRepositories })
+{
+    $token = "$([Environment]::GetEnvironmentVariable($feed.Token))".Trim()
+    #GitHub gives an empty value for a secret that isn't there, and Azure DevOps leaves $(NAME) as it is
+    if(!$token -or $token -match '^\$\(.*\)$')
+    {
+        $noToken.Add($feed)
+        continue
+    }
+    #A credential needs a user name, but PSResourceGet sends only the token
+    $feedCredentials[$feed.Name] = [pscredential]::new('token', [System.Net.NetworkCredential]::new('', $token).SecurePassword)
+}
+if($noToken.Count -and $OnRunner)
+{
+    $where = if($env:TF_BUILD -eq 'True'){ "Add each one as a secret variable of the pipeline, or in a variable group it uses, and pass it in the step's env" }
+        else{ "Add each one under the repository's Settings, Secrets and variables, Actions, and pass it in the step's env, as ModuleForge's workflows do" }
+    throw "$(@($noToken | ForEach-Object { "The feed $($_.Name) needs the secret $($_.Token), which is empty or missing" }) -join '. '). $where. A pull request from a fork, or from Dependabot, gets none of the repository's secrets"
+}
+foreach($feed in $noToken){ Write-Verbose "$($feed.Token) isn't set, so the feed $($feed.Name) is used as it is registered here" }
+
 foreach($feed in $declaredFeeds)
 {
     $found = $registered | Where-Object { $_.Name -eq $feed.Name } | Select-Object -First 1
@@ -491,15 +590,11 @@ if($SavePath)
     #One save for each entry, in name order, so a run is the same each time. Each names its repository, so nothing falls through to another
     foreach($moduleName in @($fromFile.Keys | Sort-Object))
     {
-        $entry = $fromFile[$moduleName]
-        if($entry -isnot [System.Collections.IDictionary]){ $entry = @{ version = $entry } }
-        $saveSplat = @{ Name = $moduleName; Path = $SavePath; IncludeXml = $true; TrustRepository = $true; AcceptLicense = $true; Quiet = $true; ErrorAction = 'Stop' }
-        if($entry.version){ $saveSplat.Version = "$($entry.version)" }
-        if($entry.repository){ $saveSplat.Repository = "$($entry.repository)" }
-        if("$($entry.prerelease)" -eq 'true'){ $saveSplat.Prerelease = $true }
-        if("$($entry.skipDependencyCheck)" -eq 'true'){ $saveSplat.SkipDependencyCheck = $true }
-        Write-Verbose "Saving $moduleName$(if($entry.repository){ " from $($entry.repository)" })"
-        Invoke-MFInstallWithRetry -What $moduleName -Install { Save-PSResource @saveSplat }
+        $saveSplat = Get-MFEntrySplat -ModuleName $moduleName -Entry $fromFile[$moduleName]
+        $saveSplat.Path = $SavePath
+        $saveSplat.IncludeXml = $true
+        Write-Verbose "Saving $moduleName$(if($saveSplat.Repository){ " from $($saveSplat.Repository)" })"
+        Invoke-MFInstallWithRetry -What $moduleName -Repository $saveSplat.Repository -Install { Save-PSResource @saveSplat }
     }
     foreach($moduleName in $fromGallery)
     {
@@ -508,6 +603,8 @@ if($SavePath)
         Write-Verbose "Saving $moduleName from PSGallery"
         Invoke-MFInstallWithRetry -What $moduleName -Install { Save-PSResource @saveSplat }
     }
+
+    Repair-MFFolderCase -Path $SavePath
 
     #Where each listed module should have come from: the repository its entry names, at that repository's address.
     #PSGallery and MAR are at their own addresses under SemiStrict and Strict, and wherever this machine has them under Default
@@ -610,14 +707,32 @@ if($SavePath)
     return
 }
 
+#What comes from a feed with a token is installed one module at a time, each with its own feed's token, so none is sent to another feed
+$signedIn = @($fromFile.Keys | Where-Object { $fromFile[$_] -is [System.Collections.IDictionary] -and $fromFile[$_].repository -and $feedCredentials["$($fromFile[$_].repository)"] } | Sort-Object)
+$together = @{}
+foreach($moduleName in $fromFile.Keys | Where-Object { $_ -notin $signedIn }){ $together[$moduleName] = $fromFile[$moduleName] }
 if($fromFile.Count)
 {
     Write-Verbose "Installing from $($DependencyFile): $($fromFile.Keys -join ', ')"
+    $installing = @($together.Keys)
     try{
-        Invoke-MFInstallWithRetry -What ($fromFile.Keys -join ', ') -Install { Install-PSResource -RequiredResource $fromFile -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop }
+        if($together.Count)
+        {
+            Invoke-MFInstallWithRetry -What ($together.Keys -join ', ') -Install { Install-PSResource -RequiredResource $together -TrustRepository -AcceptLicense -Quiet -ErrorAction Stop }
+        }
+        foreach($moduleName in $signedIn)
+        {
+            $installing = @($moduleName)
+            $entrySplat = Get-MFEntrySplat -ModuleName $moduleName -Entry $fromFile[$moduleName]
+            #The keys only an install takes, which -RequiredResource reads for itself
+            if($fromFile[$moduleName].scope){ $entrySplat.Scope = "$($fromFile[$moduleName].scope)" }
+            foreach($key in 'Reinstall', 'NoClobber'){ if("$($fromFile[$moduleName].$key)" -eq 'true'){ $entrySplat.$key = $true } }
+            $installedNow = Invoke-MFInstallWithRetry -What $moduleName -Repository $entrySplat.Repository -Install { Install-PSResource @entrySplat -PassThru }
+            foreach($location in @($installedNow | Where-Object { $_.InstalledLocation } | Group-Object -Property InstalledLocation)){ Repair-MFFolderCase -Path $location.Name -Name $location.Group.Name }
+        }
     }catch{
         #A range installs only stable versions without prerelease = 'true', so one with no stable version in it fails
-        $hint = foreach($moduleName in $fromFile.Keys)
+        $hint = foreach($moduleName in $installing)
         {
             $entry = $fromFile[$moduleName]
             if("$($entry.prerelease)" -ne 'true' -and "$($entry.version)" -match '-' -and "$($entry.version)" -match '[\[\(,]')

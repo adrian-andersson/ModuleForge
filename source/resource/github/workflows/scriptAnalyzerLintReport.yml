@@ -54,6 +54,13 @@ jobs:
 
       - name: Install dependencies
         shell: pwsh
+        env:
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           #The version pinned in BuildDependencies.psd1, or the latest from PSGallery if it is not pinned
           $installed = ./scripts/Install-MFBuildDependencies.ps1 -Name PSScriptAnalyzer

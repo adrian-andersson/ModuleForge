@@ -128,6 +128,12 @@ jobs:
         shell: pwsh
         env:
           DEPENDENCY_SOURCE: ${{ github.event.inputs.dependency_source }}
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           $source = switch($env:DEPENDENCY_SOURCE)
@@ -141,17 +147,17 @@ jobs:
           #Each step is a new session, so later steps import this exact version, in case a persistent runner has others
           $moduleForgeVersion = $installed.Version -replace '-.*$',''
           "MODULEFORGE_VERSION=$moduleForgeVersion" >> $env:GITHUB_ENV
+          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           import-module Microsoft.PowerShell.PSResourceGet
           import-module ModuleForge -RequiredVersion $moduleForgeVersion
           $moduleList = @('Microsoft.PowerShell.PSResourceGet','ModuleForge')
           get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
 
       - name: Register GitHub Packages repository
-          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
-          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
-          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
-          $saved|Format-Table
-          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
         shell: pwsh
         id: repoSetup
         if: success()

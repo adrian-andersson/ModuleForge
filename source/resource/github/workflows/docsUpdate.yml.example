@@ -140,6 +140,13 @@ jobs:
 
       - name: Install dependencies
         shell: pwsh
+        env:
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           #The versions pinned in BuildDependencies.psd1. Write-MFModuleDocs needs Microsoft.PowerShell.PlatyPS 1.0 or newer, not the older platyPS
@@ -148,6 +155,11 @@ jobs:
           #Each step is a new session, so the documentation step imports exactly these versions
           "MF_DOCS_MODULES=$(($installed|ForEach-Object { "$($_.Name)=$($_.ModuleVersion)" }) -join ';')" >> $env:GITHUB_ENV
           Import-Module Microsoft.PowerShell.PSResourceGet, ModuleForge, Microsoft.PowerShell.PlatyPS
+          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table -Property Name,Version,Description
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           Get-Module Microsoft.PowerShell.PSResourceGet, ModuleForge, Microsoft.PowerShell.PlatyPS | Select-Object Name, Version | Format-Table
 
       - name: Register GitHub Packages repository
@@ -155,11 +167,6 @@ jobs:
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
-          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
-          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
-          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
-          $saved|Format-Table -Property Name,Version,Description
-          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           $repoUrl = "https://nuget.pkg.github.com/$($env:GITHUB_REPOSITORY_OWNER)/index.json"
           write-verbose "Got repoUrl: $repoUrl"
           $repositorySplat = @{
@@ -247,6 +254,8 @@ jobs:
         run: |
           $VerbosePreference = 'Continue'
           $moduleName = $env:MODULE_NAME
+          #The docs come from the module as it imports, which needs what it depends on
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
           #Exactly the versions the install step resolved, so a newer copy elsewhere on the runner can't take their place
           foreach($entry in ($env:MF_DOCS_MODULES -split ';' | Where-Object { $_ }))
           {
@@ -254,8 +263,6 @@ jobs:
             if(!$version){ throw "$name was not installed" }
             Import-Module -Name $name -RequiredVersion $version -ErrorAction Stop
           }
-          #The docs come from the module as it imports, which needs what it depends on
-          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
           write-verbose "Generating docs for $moduleName"
           Write-MFModuleDocs -ModuleName $moduleName -ModulePath ./docs-branch -StampAllDocs
 
