@@ -59,15 +59,15 @@ parameters:
 # that tags and publishes never runs the module's code.
 #   build    works out the version, installs the build tools, saves what the module depends on, builds and packages.
 #            It writes what it was built with into the package's manifest, and checks the package holds what was
-#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output. Simple Signing, where the
-#            project has it, signs from that artifact.
+#            built. It hands the package over as a pipeline artifact, with its SHA-256 as an output.
 #   test     on a fresh agent. It checks the package against that hash, saves the dependencies again, checks they
 #            are the ones the package's manifest records, and runs buildTest/ against the package. The tests run the
 #            module and its dependencies, which are third-party code, and code that has run on a machine can change
 #            anything later steps there use. So the package was hashed before any of it ran, and nothing here releases.
-#   release  comes from releaseModule.yml, which says how this project releases, and ends in finaliseRelease.yml. On a
-#            fresh agent, once test has passed, that checks the package against the same hash, then tags and publishes
-#            it. A dry run leaves it out, and the BuildPlan and the artifact show what would have been released.
+#   release  comes from releaseModule.yml, which says how this project releases, such as whether it's signed, and ends in
+#            finaliseRelease.yml. On a fresh agent, once every test has passed, that checks the package against its hash,
+#            then tags and publishes it. A dry run skips it, and the BuildPlan and the artifacts show what would have been
+#            released.
 # Unlike GitHub, Azure DevOps gives every job of a run the same build service token, so build and test can't be made
 # read-only. What the split gives is the package: built and hashed on one agent, tested on another, released by a third.
 jobs:
@@ -82,6 +82,16 @@ jobs:
     persistCredentials: false #The build runs repository code, so keep the token off disk. Only the tag step gets it
     fetchDepth: 0
     fetchTags: true #Versioning reads the tags, so do not rely on the Sync tags pipeline setting
+
+  - pwsh: |
+      #Set with Update-MFProject -ReleaseBehaviour, which puts that file there. No setting means NoSign
+      $wanted = "$((Import-Clixml ./moduleForgeConfig.xml).releaseBehaviour)"
+      if(!$wanted){ $wanted = 'NoSign' }
+      $found = if((Get-Content -LiteralPath '.azuredevops/pipelines/releaseModule.yml' -Raw) -match '(?m)^# ReleaseBehaviour: (\w+)'){ $Matches[1] }else{ 'NoSign' }
+      if($found -ne $wanted){ throw "❌ releaseBehaviour in moduleForgeConfig.xml is $wanted, but .azuredevops/pipelines/releaseModule.yml is the one for $found. Run Update-MFProject -ReleaseBehaviour $wanted, which puts the right one there, and merge that. Nothing was built" }
+      write-host "✅ This project releases with $wanted"
+    #releaseModule.yml has to be the one releaseBehaviour in moduleForgeConfig.xml asks for, before anything is built
+    displayName: 'Check how it releases'
 
   # The run shows the build service as who started it, so the log, a tag and the summary say who asked
   - ${{ if and(ne(parameters.handover, 'none'), ne(parameters.handover, '')) }}:
@@ -211,7 +221,7 @@ jobs:
       #The build step checks again, as it works out the version
       $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
       #A rerun of a run that already tagged this commit finishes that version, which the build step does.
-      #A signed copy's tag, which ends +signed, is Simple Signing's
+      #ModuleForge 1.7's early prereleases tagged a signed copy of a release, ending +signed. That isn't this run's
       if([int]$env:RUN_ATTEMPT -gt 1 -and @(git tag --points-at HEAD | Where-Object { $_ -cmatch $semverTag -and $_ -notlike '*+*' }).Count)
       {
         write-host 'Rerun of a run that tagged this commit. The build step finishes that version'
@@ -604,18 +614,52 @@ jobs:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
 
   - pwsh: |
-      #Set with Update-MFProject -AutoSignReleases: Stable, which is also what no setting means, All or None
-      $setting = "$((Import-Clixml ./moduleForgeConfig.xml).autoSignReleases)"
-      $wanted = switch($setting){ 'All' { $true } 'None' { $false } default { $env:NEXT_VERSION -notlike '*-*' } }
-      $start = $wanted -and $env:DRY_RUN -ne 'True' -and (Test-Path -LiteralPath '.azuredevops/pipelines/simpleSigning.yml')
-      write-host "$(if($start){ 'Simple Signing is started' }else{ 'Simple Signing isn''t started' }) for v$($env:NEXT_VERSION)"
-      Write-Output "##vso[task.setvariable variable=start;isOutput=true]$("$start".ToLower())"
+      #Set with Update-MFProject -ReleaseBehaviour and -SignPrereleases. releaseModule.yml is what signs
+      $config = Import-Clixml ./moduleForgeConfig.xml
+      $ver = "v$($env:NEXT_VERSION)"
+      $sign = $false
+      $reason = 'without signing'
+      if("$($config.releaseBehaviour)" -notin '', 'NoSign')
+      {
+        $sign = $env:NEXT_VERSION -notlike '*-*' -or $config.signPrereleases -eq $true
+        if(!$sign){ $reason = 'without signing, as it''s a prerelease and signPrereleases is off' }
+      }
+      if($sign)
+      {
+        $isDryRun = $env:DRY_RUN -eq 'True'
+        $isBranch = $env:SOURCE_BRANCH.StartsWith('refs/heads/')
+        $branch = $env:SOURCE_BRANCH -replace '^refs/heads/', ''
+        #A signature says someone reviewed this, so without limitReleasesToBranches, only the default branch can sign
+        $allowed = @($config.limitReleasesToBranches | Where-Object { $_ })
+        if(!$allowed)
+        {
+          $repository = Invoke-RestMethod -Uri "$($env:COLLECTION_URI.TrimEnd('/'))/$($env:PROJECT_ID)/_apis/git/repositories/$($env:REPO_ID)?api-version=7.1" -Headers @{ Authorization = "Bearer $($env:SYSTEM_ACCESSTOKEN)" } -ErrorAction Stop
+          $allowed = @("$($repository.defaultBranch)" -replace '^refs/heads/', '' | Where-Object { $_ })
+          if(!$allowed){ throw '❌ Azure DevOps didn''t say which branch is this repository''s default, so whether this one can sign isn''t known. Set limitReleasesToBranches, with Update-MFProject -LimitReleasesToBranches. Nothing was released' }
+        }
+        $only = if(!$isBranch -or !@($allowed | Where-Object { $branch -clike $_ }).Count){ "only $($allowed -join ', ') can sign, and this is $branch" }
+        elseif($isDryRun -and $branch -cnotin 'main', 'master'){ "a dry run only signs on main or master, and this is $branch" }
+        if($only)
+        {
+          if(!$isDryRun){ throw "❌ $ver would be signed, but $only. Nothing was released. Run it from there, or set dry_run to check this one without releasing" }
+          $sign = $false
+          $reason = "without signing, as $only"
+        }
+      }
+      write-host "$ver goes out $(if($sign){ "signed, with $($config.releaseBehaviour)" }else{ $reason })"
+      Write-Output "##vso[task.setvariable variable=sign;isOutput=true]$("$sign".ToLower())"
+      Write-Output "##vso[task.setvariable variable=reason;isOutput=true]$reason"
     name: signing
-    #Whether the release job starts Simple Signing: only where the project has it, and as autoSignReleases in moduleForgeConfig.xml says
+    #releaseBehaviour in moduleForgeConfig.xml says how, and signPrereleases whether a prerelease is too
     displayName: 'Decide on signing'
     env:
       DRY_RUN: ${{ parameters.dry_run }}
       NEXT_VERSION: $(next_version)
+      SOURCE_BRANCH: $(Build.SourceBranch)
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      COLLECTION_URI: $(System.CollectionUri)
+      PROJECT_ID: $(System.TeamProjectId)
+      REPO_ID: $(Build.Repository.ID)
 
   - pwsh: |
       #The package, as a pipeline artifact, with the hash the test and release jobs check it against. It's taken here,
@@ -674,6 +718,7 @@ jobs:
         RunAttempt = $env:SYSTEM_JOBATTEMPT
       }
       $null = New-MFReleaseIdentity @identitySplat
+      Write-Output "##vso[task.setvariable variable=module_name;isOutput=true]$moduleName"
       Write-Output "##vso[task.setvariable variable=next_version;isOutput=true]$($env:NEXT_VERSION)"
       Write-Output "##vso[task.setvariable variable=commit;isOutput=true]$commit"
       Write-Output "##vso[task.setvariable variable=package_name;isOutput=true]$($package.Name)"
@@ -698,14 +743,16 @@ jobs:
       #What follows a release is what the project has turned on
       $follows = @(
         if(Test-Path -LiteralPath '.azuredevops/pipelines/buildTest.yml'){ 'Build Test' }
-        if($env:SIGN -eq 'true'){ 'Simple Signing' }
       )
       $after = if($follows){ $follows -join ', ' }else{ 'Nothing, as this project has turned on no pipeline that follows a release' }
       $why = ($env:RELEASE -split '\(')[0].Trim()
       #A name with a | in it would end the table's cell early
       if($env:HANDOVER -and $env:HANDOVER -ne 'none'){ $why = "$why, for $($env:HANDOVER.Replace('|', '\|'))" }
-      $next = if($isDryRun){ 'This is a dry run, so it''s tested and nothing is released. The package is in this run''s artifacts, as release-package' }
-      else{ 'It''s tested on another machine, then tagged and published as it is, without signing' }
+      $isSigned = $env:SIGN -eq 'true'
+      $next = if($isDryRun -and $isSigned){ 'This is a dry run, so it''s tested, signed, and tested again, and nothing is released. The packages are in this run''s artifacts, as release-package and signed-package' }
+      elseif($isDryRun){ 'This is a dry run, so it''s tested and nothing is released. The package is in this run''s artifacts, as release-package' }
+      elseif($isSigned){ 'It''s tested on another machine, signed, tested again on Windows, then tagged and published' }
+      else{ "It's tested on another machine, then tagged and published as it is, $($env:NOT_SIGNED)" }
       $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'BuildPlan.md'
       @(
         '## 📋 BuildPlan'
@@ -731,7 +778,8 @@ jobs:
       COMMIT: $(handover.commit)
       PACKAGE_NAME: $(handover.package_name)
       PACKAGE_SHA256: $(handover.package_sha256)
-      SIGN: $(signing.start)
+      SIGN: $(signing.sign)
+      NOT_SIGNED: $(signing.reason)
 
 - job: test
   displayName: 'Test'
@@ -862,8 +910,8 @@ jobs:
     env:
       NUGET_PACKAGE_PATH: $(nuget_Package_Path)
 
-# A dry run stops here, before anything is tagged or published
-- ${{ if eq(parameters.dry_run, false) }}:
-  - template: releaseModule.yml #In this same folder. The run doesn't start at all without it: Update-MFProjectTemplate adds it
-    parameters:
-      feed_name: ${{ parameters.feed_name }}
+# How this project releases. A dry run gets no further than signing and testing: nothing is tagged or published
+- template: releaseModule.yml #In this same folder. The run doesn't start at all without it: Update-MFProjectTemplate adds it
+  parameters:
+    feed_name: ${{ parameters.feed_name }}
+    dry_run: ${{ parameters.dry_run }}

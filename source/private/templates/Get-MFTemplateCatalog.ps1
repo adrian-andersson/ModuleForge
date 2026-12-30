@@ -18,6 +18,7 @@ function Get-MFTemplateCatalog
                             project has it only when one of its workflows calls it
               Source        the file in the resource folder
               Alternative   another template for the same path, with its own Name and Source: the detailed pull request template
+              Variants      for releaseModule.yml, the template for each ReleaseBehaviour: NoSign, which is Source, and SimpleSign
 
             BuildDependencies.psd1 is left out: it's copied in once, then belongs to the project, as its pins are meant to change.
 
@@ -67,7 +68,7 @@ function Get-MFTemplateCatalog
             {
                 $relative = [IO.Path]::GetRelativePath($root, $file.FullName) -replace '\\', '/'
                 $mapped = ConvertTo-MFTemplateProjectPath -ResourcePath $relative
-                if($mapped){ [PSCustomObject]@{ ProjectPath = $mapped.ProjectPath; Optional = $mapped.Optional; Source = $file.FullName; Relative = $relative } }
+                if($mapped){ [PSCustomObject]@{ ProjectPath = $mapped.ProjectPath; Optional = $mapped.Optional; Variant = $mapped.Variant; Source = $file.FullName; Relative = $relative } }
             }
         }
 
@@ -79,9 +80,16 @@ function Get-MFTemplateCatalog
             #the .example is a second choice for the same file
             $main = @($group.Group | Where-Object { !$_.Optional })[0]
             $alternative = $null
+            $variants = $null
+            $others = @($group.Group | Where-Object { $_.Variant })
+            if($main -and $others)
+            {
+                $variants = [ordered]@{ NoSign = $main.Source }
+                foreach($other in $others | Sort-Object -Property Variant){ $variants[$other.Variant] = $other.Source }
+            }
             if($main)
             {
-                $other = @($group.Group | Where-Object { $_.Optional })[0]
+                $other = @($group.Group | Where-Object { $_.Optional -and !$_.Variant })[0]
                 if($other){ $alternative = [PSCustomObject]@{ Name = 'DetailedPullRequestTemplate'; Source = $other.Source } }
             }else{
                 $main = $group.Group[0]
@@ -115,6 +123,7 @@ function Get-MFTemplateCatalog
                 OnlyIfCalled = $projectPath -match '^scripts/[^/]+/'
                 Source      = $main.Source
                 Alternative = $alternative
+                Variants    = $variants
             }
         }
     }

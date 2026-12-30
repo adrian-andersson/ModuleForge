@@ -99,7 +99,7 @@ jobs:
           }
           elseif($releaseSelector -eq 'latest-stable')
           {
-            #A signed copy, whose tag ends +signed, is only published when tag names it
+            #ModuleForge 1.7's early prereleases tagged a signed copy, ending +signed. It's only published when tag names it
             write-verbose 'Filtering to latest stable release'
             $release = $releases | Where-Object { -not $_.isPrerelease -and $_.tagName -notlike '*+*' } | Select-Object -First 1
           }
@@ -198,7 +198,7 @@ jobs:
           )
           $versionString = $env:tagName
           write-verbose "Version from tag: $versionString"
-          $version = $versionString.Substring(1) -replace '\+.*$' #A signed copy's tag ends +signed, which isn't part of its version
+          $version = $versionString.Substring(1) -replace '\+.*$' #As above, +signed isn't part of the version
           $semver = [semver]::New($version)
           write-verbose "Parsed version: $semver"
           $fetchSplat = @{

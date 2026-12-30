@@ -40,7 +40,7 @@ BeforeAll{
         [ordered]@{
             'SignModule.nuspec' = '<package />'
             'SignModule.psd1' = "@{`r`n    RootModule = 'SignModule.psm1'`r`n    ModuleVersion = '1.2.0'`r`n    GUID = '5b3f0b5e-6a0a-4d0a-9a53-0f3c5a5f2f11'`r`n    ScriptsToProcess = @('SignModule.Validators.ps1')`r`n    FormatsToProcess = 'SignModule.Format.ps1xml'`r`n    FunctionsToExport = 'Get-Thing'`r`n}`r`n"
-            #With a byte order mark, as Copy-MFPackageVersion.ps1 gives a file with characters outside ASCII
+            #With a byte order mark, as Initialize-MFPackageSigning.ps1 gives a file with characters outside ASCII
             'SignModule.psm1' = "$([char]0xFEFF)function Get-Thing {`n    'caf$([char]0xE9)'`n}`n"
             'SignModule.Validators.ps1' = "class ThingValidator {}`r`n"
             'SignModule.Format.ps1xml' = '<Configuration><ViewDefinitions></ViewDefinitions></Configuration>'

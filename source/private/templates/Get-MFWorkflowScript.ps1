@@ -16,7 +16,7 @@ function Get-MFWorkflowScript
               Template  its entry in the catalog when it's one of ModuleForge's, so it can be added
 
             Comments are left out. A path is matched by its end too, as a job can check the project out into a folder of its
-            own, such as ./signing/scripts/. A script that isn't ModuleForge's, in a folder the project doesn't have, is
+            own, such as ./checkout/scripts/. A script that isn't ModuleForge's, in a folder the project doesn't have, is
             left out, as it could come from another repository.
 
         .EXAMPLE
@@ -26,9 +26,9 @@ function Get-MFWorkflowScript
             The scripts the project's workflows call that aren't there.
 
             #### OUTPUT
-            Path                                 UsedBy                              Exists Template
-            ----                                 ------                              ------ --------
-            scripts/signing/Get-MFSigningRun.ps1 .github/workflows/simpleSigning.yml   False  @{...}
+            Path                                  UsedBy                              Exists Template
+            ----                                  ------                              ------ --------
+            scripts/signing/New-MFReleaseSbom.ps1 .github/workflows/releaseModule.yml  False @{...}
 
         .NOTES
             Author: Adrian Andersson

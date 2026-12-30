@@ -86,15 +86,6 @@ Describe 'Add-MFProjectWorkflow' {
         "$warned" | Should -BeLike '*Queue builds and Edit queue build configuration*'
     }
 
-    It 'Should add Simple Signing on Azure DevOps, and say what to set up in Azure DevOps' {
-        $files = $gitHubProject.Clone()
-        $files['.azuredevops/pipelines/pesterTest.yml'] = 'name: azd pester v2'
-        $project = New-MFTemplateProject -Root $TestDrive -Name 'azdSigning' -Files $files
-        $null = Add-MFProjectWorkflow -Name SimpleSigning -Platform AzureDevOps -ModulePath $project -WarningVariable warned
-        Test-Path (Join-Path $project '.azuredevops/pipelines/simpleSigning.yml') | Should -BeTrue
-        "$warned" | Should -BeLike '*two secret variables*Queue builds and Edit queue build configuration*'
-    }
-
     It 'Should bring CONVENTIONS.md''s Project facts up to date, as they list the workflows turned on' {
         $project = New-MFTemplateProject -Root $TestDrive -Name 'conventions' -Files $gitHubProject
         [PSCustomObject]@{ moduleName = 'WorkflowModule' } | Export-Clixml (Join-Path $project 'moduleForgeConfig.xml')
@@ -255,46 +246,48 @@ Describe 'Add-MFProjectWorkflow and BuildDependencies.psd1' {
 }
 
 Describe 'Add-MFProjectWorkflow adds the scripts a workflow calls' {
-    BeforeAll{
-        #ModuleForge's own templates, not the stand-ins, so this is what a project gets
-        $mockPsScriptRoot = $sourcePath
-    }
-
     BeforeEach{
+        #ModuleForge's own templates, not the stand-ins, with a script that only Build Test calls, as any optional workflow could have
+        $mockPsScriptRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $null = New-Item -ItemType Directory -Path (Join-Path $mockPsScriptRoot 'resource') -Force
+        foreach($name in 'github', 'azureDevOps', 'scripts', 'templateHistory.psd1'){ Copy-Item -LiteralPath (Join-Path $sourcePath "resource/$name") -Destination (Join-Path $mockPsScriptRoot 'resource') -Recurse }
+        $script = Join-Path $mockPsScriptRoot 'resource/scripts/extra/Get-Extra.ps1'
+        $null = New-Item -ItemType Directory -Path (Split-Path $script -Parent)
+        Set-Content -LiteralPath $script -Value '& (Join-Path $PSScriptRoot ''Get-More.ps1'')'
+        Set-Content -LiteralPath (Join-Path (Split-Path $script -Parent) 'Get-More.ps1') -Value '#more'
+        Add-Content -LiteralPath (Join-Path $mockPsScriptRoot 'resource/github/workflows/buildTest.yml.example') -Value '#          ./scripts/extra/Get-Extra.ps1', '          ./scripts/extra/Get-Extra.ps1'
         $project = New-MFTemplateProject -Root $TestDrive -Name ([guid]::NewGuid().ToString('n')) -Files $gitHubProject
     }
 
-    It 'Should add Simple Signing with every script it calls on GitHub, and none of Azure DevOps''s' {
-        $result = @(Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project)
-        $result[0].Path | Should -Be '.github/workflows/simpleSigning.yml'
+    It 'Should add a workflow with every script it calls, and the ones those call' {
+        $result = @(Add-MFProjectWorkflow -Name BuildTest -ModulePath $project)
+        $result[0].Path | Should -Be '.github/workflows/buildTest.yml'
         $result.Action | Select-Object -Unique | Should -Be 'Added'
-        $result.Path | Should -Contain 'scripts/signing/Get-MFSigningRun.ps1'
-        #Called only by another script
-        $result.Path | Should -Contain 'scripts/signing/Get-MFSigningFile.ps1'
-        $result.Path | Should -Not -Contain 'scripts/signing/Get-MFAzureSigningRun.ps1'
-        (Get-MFWorkflowScript -ModulePath $project -Catalog (Get-MFTemplateCatalog -ResourceFolder (Join-Path $sourcePath 'resource'))).Exists | Should -Not -Contain $false
-        #So Get-MFProjectTemplate asks for nothing it doesn't need either
-        (Get-MFProjectTemplate -ModulePath $project).Path | Should -Not -Contain 'scripts/signing/Get-MFAzureSigningRun.ps1'
+        $result.Path | Should -Contain 'scripts/extra/Get-Extra.ps1'
+        $result.Path | Should -Contain 'scripts/extra/Get-More.ps1'
+        (Get-MFWorkflowScript -ModulePath $project -Catalog (Get-MFTemplateCatalog -ResourceFolder (Join-Path $mockPsScriptRoot 'resource'))).Exists | Should -Not -Contain $false
+        #None that only signing needs
+        $result.Path -like 'scripts/signing/*' | Should -BeNullOrEmpty
     }
 
     It 'Should put back a script that''s been deleted, and leave one that''s changed' {
-        $null = Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project
-        Remove-Item (Join-Path $project 'scripts/signing/Invoke-MFPackageSigning.ps1')
-        Set-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') -Value '#ours'
-        $result = @(Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project)
-        $result.Path | Should -Be 'scripts/signing/Invoke-MFPackageSigning.ps1'
-        Get-Content (Join-Path $project 'scripts/signing/Test-MFSigningSource.ps1') | Should -Be '#ours'
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        Remove-Item (Join-Path $project 'scripts/extra/Get-More.ps1')
+        Add-Content (Join-Path $project 'scripts/extra/Get-Extra.ps1') -Value '#ours'
+        $result = @(Add-MFProjectWorkflow -Name BuildTest -ModulePath $project)
+        $result.Path | Should -Be 'scripts/extra/Get-More.ps1'
+        Get-Content (Join-Path $project 'scripts/extra/Get-Extra.ps1') | Should -Contain '#ours'
     }
 
     It 'Should add nothing with -WhatIf' {
-        Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project -WhatIf | Should -BeNullOrEmpty
+        Add-MFProjectWorkflow -Name BuildTest -ModulePath $project -WhatIf | Should -BeNullOrEmpty
         Join-Path $project 'scripts' | Should -Not -Exist
     }
 
-    It 'Should not list the signing scripts as missing until Simple Signing is on, then list one that is' {
-        (Get-MFProjectTemplate -ModulePath $project).Path -like 'scripts/signing/*' | Should -BeNullOrEmpty
-        $null = Add-MFProjectWorkflow -Name SimpleSigning -ModulePath $project
-        Remove-Item (Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1')
-        (Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'scripts/signing/Get-MFSigningFile.ps1' }).Status | Should -Be 'Missing'
+    It 'Should not list those scripts as missing until the workflow is on, then list one that is' {
+        (Get-MFProjectTemplate -ModulePath $project).Path -like 'scripts/extra/*' | Should -BeNullOrEmpty
+        $null = Add-MFProjectWorkflow -Name BuildTest -ModulePath $project
+        Remove-Item (Join-Path $project 'scripts/extra/Get-More.ps1')
+        (Get-MFProjectTemplate -ModulePath $project).Where({ $_.Path -eq 'scripts/extra/Get-More.ps1' }).Status | Should -Be 'Missing'
     }
 }

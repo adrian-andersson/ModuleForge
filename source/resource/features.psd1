@@ -58,7 +58,8 @@
     'Settings.FunctionPrefix'          = @{ Command = 'Update-MFProject'; Parameter = 'FunctionPrefix' }
     'Settings.LimitReleasesToBranches' = @{ Command = 'Update-MFProject'; Parameter = 'LimitReleasesToBranches' }
     'Settings.PublishStableToPSGallery' = @{ Command = 'Update-MFProject'; Parameter = 'PublishStableToPSGallery' }
-    'Settings.AutoSignReleases'        = @{ Command = 'Update-MFProject'; Parameter = 'AutoSignReleases' }
+    'Settings.ReleaseBehaviour'        = @{ Command = 'Update-MFProject'; Parameter = 'ReleaseBehaviour' }
+    'Settings.SignPrereleases'         = @{ Command = 'Update-MFProject'; Parameter = 'SignPrereleases' }
     'Settings.PesterParallel'          = @{ Command = 'Update-MFProject'; Parameter = 'PesterParallel' }
     'Settings.StageBuilds'             = @{ Command = 'Update-MFProject'; Parameter = 'StageBuilds' }
     'Settings.TestRunners'             = @{ Command = 'Update-MFProject'; Parameter = 'PesterAdditionalRunners' }
@@ -69,5 +70,4 @@
     'TestScope.Changed'                = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'TestScope'; Value = 'Changed' }
     'Version.Schema'                   = @{ Command = 'Get-MFVersion'; Parameter = 'Schema' }
     'Workflow.ReleaseHandover'         = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'ReleaseHandover' }
-    'Workflow.SimpleSigning'           = @{ Command = 'Add-MFProjectWorkflow'; Parameter = 'Name'; Value = 'SimpleSigning' }
 }

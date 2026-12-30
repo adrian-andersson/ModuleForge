@@ -17,7 +17,7 @@ BeforeAll{
     $standIn = Join-Path $mockPsScriptRoot "resource/scripts/signing/$functionName.ps1"
     $null = New-Item -ItemType Directory -Path (Split-Path $standIn -Parent) -Force
     Set-Content -LiteralPath $standIn -Value '$asked = @{}; for($i = 0; $i -lt $args.Count; $i += 2){ $asked["$($args[$i])".Trim("-", ":")] = $args[$i + 1] }; $asked'
-    $splat = @{ PackagePath = 'My.1.2.0.nupkg'; ModuleName = 'My'; Path = 'out/bom.json'; SignedFrom = 'v1.1.0'; UnsignedPackageSHA256 = 'ab' * 32 }
+    $splat = @{ PackagePath = 'My.1.2.0.nupkg'; ModuleName = 'My'; Path = 'out/bom.json' }
 }
 
 Describe 'Check Clean Environment' {

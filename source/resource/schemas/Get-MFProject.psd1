@@ -33,7 +33,8 @@
             PublishStableToPSGallery = @{ type = 'boolean' }
             AllowPSGalleryPublishForPrivateRepo = @{ type = 'boolean' }
             AllowAZDTagRelease = @{ type = 'boolean' }
-            AutoSignReleases = @{ type = 'string'; enum = 'Stable', 'All', 'None'; description = 'Which releases are signed once they''re out, where OptionalWorkflows has SimpleSigning. A signed copy''s tag ends +signed' }
+            ReleaseBehaviour = @{ type = 'string'; enum = 'NoSign', 'SimpleSign'; description = 'How Build and Release releases: as built, or signed with a code signing certificate first' }
+            SignPrereleases = @{ type = 'boolean'; description = 'Whether prereleases are signed too, where ReleaseBehaviour signs' }
             StageBuilds = @{ type = 'boolean'; description = 'Whether a build replaces the last one in build/ only once it has worked' }
             PesterParallel = @{ type = 'boolean'; description = 'Whether test runs without coverage share the test files between several processes, one for each processor, up to 12' }
             ModuleForgePin = @{ type = 'string', 'null'; description = 'The ModuleForge version range BuildDependencies.psd1 gives CI' }

@@ -143,11 +143,11 @@ Describe 'Add-MFProjectScripts and the scripts only a workflow runs' {
         (Get-ChildItem (Join-Path $project 'scripts/release-checks') -File).Name | Should -Be 'Test-MFDependencyRecord.ps1'
     }
 
-    It 'Should copy the ones its platform needs into a project that does' {
-        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/simpleSigning.yml.example') (Join-Path $project '.github/workflows/simpleSigning.yml')
+    It 'Should copy the signing scripts into a project whose releaseModule.yml signs' {
+        Copy-Item (Join-Path $sourcePath 'resource/github/workflows/releaseModule.simpleSign.yml.example') (Join-Path $project '.github/workflows/releaseModule.yml')
         Add-MFProjectScripts -ModulePath $project -WarningAction SilentlyContinue
-        Join-Path $project 'scripts/signing/Get-MFSigningRun.ps1' | Should -Exist
+        Join-Path $project 'scripts/signing/Invoke-MFPackageSigning.ps1' | Should -Exist
+        #Called only by another script
         Join-Path $project 'scripts/signing/Get-MFSigningFile.ps1' | Should -Exist
-        Join-Path $project 'scripts/signing/Get-MFAzureSigningRun.ps1' | Should -Not -Exist
     }
 }

@@ -26,13 +26,12 @@ function New-MFReleaseIdentity
 
             With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
 
-            Simple Signing writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed. Signature then
-            holds the signing certificate's thumbprint, and what it's a copy of: the release's tag, the run that made it, and
-            the SHA256 of its package. RunId is Simple Signing's own run, and Commit is the one that was built.
+            A signed release has the same tag and version as an unsigned one. Signature then holds who signed it, their
+            certificate's thumbprint, the file with the public certificates, and the SHA256 of the package before it was signed.
 
             Each value is checked before anything is written, so a malformed value fails the release job rather than
-            a later workflow. Simple Signing runs the same code as a script, scripts/signing/New-MFReleaseIdentity.ps1, so
-            nothing has to be installed beside the signing key.
+            a later workflow. A release that's signed runs the same code as a script,
+            scripts/signing/New-MFReleaseIdentity.ps1, so nothing has to be installed beside the signing key.
 
         .EXAMPLE
             New-MFReleaseIdentity -Path $env:RUNNER_TEMP/release-identity/release.json -ModuleName MyModule -Version 1.2.0-prev003 -Commit $env:COMMIT -PackageName MyModule.1.2.0-prev003.nupkg -PackageSHA256 $env:PACKAGE_SHA256 -Psd1SHA256 $env:PSD1_SHA256 -Psm1SHA256 $env:PSM1_SHA256 -ChangeLogSHA256 $env:CHANGELOG_SHA256 -Repository https://github.com/owner/MyModule -RunId $env:GITHUB_RUN_ID -RunAttempt $env:GITHUB_RUN_ATTEMPT
@@ -92,19 +91,16 @@ function New-MFReleaseIdentity
         #The release's SBOM, bom.json, to name with its hash
         [Parameter()]
         [string]$SbomPath,
-        #The package is a signed copy. Needs SigningThumbprint, SignedFrom, SignedFromRunId and UnsignedPackageSHA256
+        #Who signed the package: the certificate's subject. A signed release needs all four of these, and any other has none
         [Parameter()]
-        [switch]$Signed,
+        [string]$SigningSubject,
         #SHA256 thumbprint of the signing certificate
         [Parameter()]
         [string]$SigningThumbprint,
-        #The tag of the release it's a copy of
+        #The public certificates released with it, signing-certificates.p7b, to name with their hash
         [Parameter()]
-        [string]$SignedFrom,
-        #The Build and Release run that made that release
-        [Parameter()]
-        [string]$SignedFromRunId,
-        #SHA256 of that release's package
+        [string]$SigningCertificatesPath,
+        #SHA256 of the package before it was signed
         [Parameter()]
         [string]$UnsignedPackageSHA256
     )
@@ -114,7 +110,7 @@ function New-MFReleaseIdentity
 
         #In a test, the resource folder is the source's own
         $moduleRoot = if($mockPsScriptRoot){ $mockPsScriptRoot }else{ $PSScriptRoot }
-        #Simple Signing's signing job runs this script from the project, as nothing but reviewed files may run beside the key.
+        #The job that signs runs this script from the project, as nothing but reviewed files may run beside the key.
         #So the script is the one copy of the code, and this runs ModuleForge's own
         $script = Join-Path -Path $moduleRoot -ChildPath 'resource' -AdditionalChildPath 'scripts','signing','New-MFReleaseIdentity.ps1'
     }

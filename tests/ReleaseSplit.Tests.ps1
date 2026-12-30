@@ -1,6 +1,7 @@
 # NOTE: This lives in the dedicated /tests folder as what it checks is three workflow templates for each platform in
-# source/resource, and how they fit together, which are not discovered alongside functions. The steps are read out of them, so these tests run
-# exactly what ships.
+# source/resource, and how they fit together, which are not discovered alongside functions. The steps are read out of them,
+# so these tests run exactly what ships. SimpleSign.Workflow.Tests.ps1 and AzureDevOps.SimpleSign.Tests.ps1 test the
+# releaseModule.yml that signs.
 
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification='PSScriptAnalyzer cannot see Pester BeforeAll scoping')]
 param()
@@ -98,7 +99,8 @@ Describe 'How Build and Release releases' {
         $given = [regex]::Matches([regex]::Match((& $jobOf 'buildandrelease' 'build'), '(?ms)^    outputs:\n(.*?)\n\n').Groups[1].Value, '(?m)^      (\w+):').ForEach{ $_.Groups[1].Value }
         $read = [regex]::Matches((& $codeOf 'finaliseRelease'), 'fromJSON\(inputs\.release\)\.(\w+)').ForEach{ $_.Groups[1].Value } | Sort-Object -Unique
         $read.Count | Should -BeGreaterThan 10
-        $read | Where-Object { $_ -notin $given } | Should -BeNullOrEmpty
+        #Who signed it is the sign job's to say, so it's empty here, and the Release summary says No
+        $read | Where-Object { $_ -notin $given } | Should -Be 'signed_by'
     }
 
     It 'has the token that can release in finaliseRelease.yml alone, in a job that runs none of the repository''s code' {
@@ -128,6 +130,7 @@ Describe 'BuildPlan' {
             PACKAGE_SHA256 = 'c1' * 32
             PSGALLERY = 'false'
             SIGN = 'false'
+            NOT_SIGNED = 'without signing'
         }
         $follow = { param([string[]]$Name) foreach($file in 'buildTest', 'docsUpdate'){ $path = Join-Path $folder ".github/workflows/$file.yml"; if($file -in $Name){ Set-Content -Path $path -Value 'on: push' }else{ Remove-Item -Path $path -ErrorAction SilentlyContinue } } }
     }
@@ -153,9 +156,19 @@ Describe 'BuildPlan' {
         & $follow 'buildTest', 'docsUpdate'
         $all = $planned.Clone()
         $all.PSGALLERY = 'true'
-        $all.SIGN = 'true'
-        (& $runStep $plan $all).Summary | Should -Match '\| After that \| Build Test, Docs Update, PSGallery, Simple Signing \|'
+        (& $runStep $plan $all).Summary | Should -Match '\| After that \| Build Test, Docs Update, PSGallery \|'
         (& $runStep $plan $planned).Summary | Should -Match '\| After that \| Build Test, Docs Update \|'
+    }
+
+    It 'says it''s signed, or why it isn''t' {
+        $signed = $planned.Clone()
+        $signed.SIGN = 'true'
+        (& $runStep $plan $signed).Summary | Should -Match 'signed, tested again on Windows, then tagged, released and published'
+        $signed.DRY_RUN = 'true'
+        (& $runStep $plan $signed).Summary | Should -Match 'This is a dry run, so it''s tested, signed, and tested again, and nothing is released'
+        $not = $planned.Clone()
+        $not.NOT_SIGNED = 'without signing, as it''s a prerelease and signPrereleases is off'
+        (& $runStep $plan $not).Summary | Should -Match 'published as it is, without signing, as it''s a prerelease and signPrereleases is off \|'
     }
 
     It 'says nothing is released, and nothing follows, in a dry run' {
@@ -244,10 +257,10 @@ Describe 'How Azure DevOps'' Build and Release releases' {
         }
     }
 
-    It 'includes releaseModule.yml last, except in a dry run, and that includes finaliseRelease.yml' {
+    It 'includes releaseModule.yml last, and that includes finaliseRelease.yml, each told whether it''s a dry run' {
         #A run doesn't start at all when a template it names is missing, so neither is optional
-        $azure.buildAndRelease.TrimEnd() | Should -Match "\n- \`$\{\{ if eq\(parameters\.dry_run, false\) \}\}:\n  - template: releaseModule\.yml #[^\n]*\n    parameters:\n      feed_name: \`$\{\{ parameters\.feed_name \}\}$"
-        $azure.releaseModule.TrimEnd() | Should -Match "\njobs:\n- template: finaliseRelease\.yml\n  parameters:\n    feed_name: \`$\{\{ parameters\.feed_name \}\}$"
+        $azure.buildAndRelease.TrimEnd() | Should -Match "\n- template: releaseModule\.yml[^\n]*\n  parameters:\n    feed_name: \`$\{\{ parameters\.feed_name \}\}\n    dry_run: \`$\{\{ parameters\.dry_run \}\}$"
+        $azure.releaseModule.TrimEnd() | Should -Match "\njobs:\n- template: finaliseRelease\.yml\n  parameters:\n    feed_name: \`$\{\{ parameters\.feed_name \}\}\n    dry_run: \`$\{\{ parameters\.dry_run \}\}$"
         foreach($name in 'releaseModule', 'finaliseRelease'){ Join-Path $pipelines "$name.yml" | Should -Exist }
     }
 
@@ -256,7 +269,7 @@ Describe 'How Azure DevOps'' Build and Release releases' {
         $azure[$_] | Should -Not -Match '(?m)^(trigger|pr|schedules|resources|pool|steps):'
     }
 
-    It 'has only finaliseRelease.yml tag and publish, in one job, as a second would keep the only agent from Simple Signing' {
+    It 'has only finaliseRelease.yml tag and publish, in one job' {
         foreach($name in 'buildAndRelease', 'releaseModule'){ $azure[$name] | Should -Not -Match "command: 'push'|_apis/git/repositories/[^\n]*/refs\?" }
         $azure.finaliseRelease | Should -Match "command: 'push'"
         [regex]::Matches($azure.finaliseRelease, '(?m)^\s*- job: ') | Should -HaveCount 1
@@ -275,7 +288,7 @@ Describe 'How Azure DevOps'' Build and Release releases' {
     Context 'Its summaries' {
         BeforeAll{
             $plan = & $azureStep buildAndRelease 'BuildPlan'
-            $planned = @{ RELEASE = 'Next Prerelease (x.y.z-prevN -> prevN+1)'; DRY_RUN = 'False'; HANDOVER = 'none'; NEXT_VERSION = '1.2.0-prev003'; COMMIT = 'ab' * 20; PACKAGE_NAME = 'PlanModule.1.2.0-prev003.nupkg'; PACKAGE_SHA256 = 'c1' * 32; SIGN = 'false' }
+            $planned = @{ RELEASE = 'Next Prerelease (x.y.z-prevN -> prevN+1)'; DRY_RUN = 'False'; HANDOVER = 'none'; NEXT_VERSION = '1.2.0-prev003'; COMMIT = 'ab' * 20; PACKAGE_NAME = 'PlanModule.1.2.0-prev003.nupkg'; PACKAGE_SHA256 = 'c1' * 32; SIGN = 'false'; NOT_SIGNED = 'without signing' }
             $with = { param([hashtable]$Change) $copy = $planned.Clone(); foreach($key in $Change.Keys){ $copy[$key] = $Change[$key] }; $copy }
             $buildTestPath = Join-Path $folder '.azuredevops/pipelines/buildTest.yml'
         }
@@ -293,9 +306,15 @@ Describe 'How Azure DevOps'' Build and Release releases' {
 
         It 'BuildPlan names who asked, and lists what follows' {
             Set-Content -LiteralPath $buildTestPath -Value 'trigger: none'
-            $summary = & $runAzure $plan (& $with @{ HANDOVER = 'pull request 7, asked for by a|b'; SIGN = 'true' })
+            $summary = & $runAzure $plan (& $with @{ HANDOVER = 'pull request 7, asked for by a|b' })
             $summary | Should -Match '\| Why \| Next Prerelease, for pull request 7, asked for by a\\\|b \|'
-            $summary | Should -Match '\| After that \| Build Test, Simple Signing \|'
+            $summary | Should -Match '\| After that \| Build Test \|'
+        }
+
+        It 'BuildPlan says it''s signed, or why it isn''t' {
+            & $runAzure $plan (& $with @{ SIGN = 'true' }) | Should -Match 'signed, tested again on Windows, then tagged and published'
+            & $runAzure $plan (& $with @{ SIGN = 'true'; DRY_RUN = 'True' }) | Should -Match 'tested, signed, and tested again, and nothing is released'
+            & $runAzure $plan (& $with @{ NOT_SIGNED = 'without signing, as it''s a prerelease and signPrereleases is off' }) | Should -Match 'published as it is, without signing, as it''s a prerelease'
         }
 
         It 'BuildPlan says nothing is released, and nothing follows, in a dry run' {
@@ -304,12 +323,16 @@ Describe 'How Azure DevOps'' Build and Release releases' {
             $summary | Should -Not -Match 'After that'
         }
 
-        It 'Release summary says what was released and where' {
-            @{ ModuleName = 'PlanModule' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'release-package/release.json')
-            $summary = & $runAzure (& $azureStep finaliseRelease 'Release summary') @{ NEXT_VERSION = '1.2.0'; COMMIT = 'ab' * 20; PACKAGE_NAME = 'PlanModule.1.2.0.nupkg'; PACKAGE_SHA256 = 'c1' * 32; FEED_NAME = 'psPackages' }
+        It 'Release summary says what was released and where, and who signed it' {
+            $identityPath = Join-Path $folder 'release-package/release.json'
+            @{ ModuleName = 'PlanModule'; Signed = $false } | ConvertTo-Json | Set-Content -LiteralPath $identityPath
+            $released = @{ ARTIFACT = 'release-package'; NEXT_VERSION = '1.2.0'; COMMIT = 'ab' * 20; PACKAGE_NAME = 'PlanModule.1.2.0.nupkg'; PACKAGE_SHA256 = 'c1' * 32; FEED_NAME = 'psPackages' }
+            $summary = & $runAzure (& $azureStep finaliseRelease 'Release summary') $released
             $summary | Should -Match '\| Released \| PlanModule v1\.2\.0 \|'
             $summary | Should -Match '\| Published to \| The psPackages feed in Azure Artifacts \|'
             $summary | Should -Match '\| Signed \| No \|'
+            @{ ModuleName = 'PlanModule'; Signed = $true; Signature = @{ Subject = 'CN=Contoso | Ltd' } } | ConvertTo-Json | Set-Content -LiteralPath $identityPath
+            & $runAzure (& $azureStep finaliseRelease 'Release summary') $released | Should -Match '\| Signed \| By CN=Contoso \\\| Ltd \|'
         }
     }
 }

@@ -53,8 +53,8 @@ Describe 'Get-MFTemplateCatalog' {
 
     It 'Should name each optional workflow for Add-MFProjectWorkflow' {
         $optional = $catalog.Where({ $_.Optional })
-        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover','SimpleSigning')
-        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover','SimpleSigning')
+        $optional.Name | Sort-Object -Unique | Should -Be @('BuildTest','DocsUpdate','ProjectRules','PSGalleryRelease','ReleaseHandover')
+        ($optional.Where({ $_.Platform -eq 'AzureDevOps' })).Name | Sort-Object | Should -Be @('BuildTest','ProjectRules','ReleaseHandover')
     }
 
     It 'Should give Add-MFProjectWorkflow''s -Name every choice the catalog has, and no others' {
@@ -75,6 +75,25 @@ Describe 'Get-MFTemplateCatalog' {
         }
     }
 
+    It 'Should give <Path> a template for each ReleaseBehaviour that New-MFProject and Update-MFProject take' -ForEach @(
+        @{ Path = '.github/workflows/releaseModule.yml' }
+        @{ Path = '.azuredevops/pipelines/releaseModule.yml' }
+    ) {
+        $entry = $catalog.Where({ $_.ProjectPath -eq $Path })
+        $entry | Should -HaveCount 1
+        $entry[0].Optional | Should -BeFalse
+        $entry[0].Name | Should -BeNullOrEmpty -Because 'Add-MFProjectWorkflow can''t turn it on'
+        $entry[0].Source | Should -BeLike '*releaseModule.yml'
+        foreach($command in 'New-MFProject', 'Update-MFProject')
+        {
+            $ast = [ScriptBlock]::Create((Get-Content -LiteralPath (Join-Path $sourcePath "functions/scaffold/$command.ps1") -Raw)).Ast
+            $names = $ast.FindAll({ param($a) $a -is [Management.Automation.Language.ParameterAst] -and $a.Name.VariablePath.UserPath -eq 'ReleaseBehaviour' }, $true)[0].Attributes.Where({ $_.TypeName.Name -eq 'ValidateSet' })[0].PositionalArguments.Value
+            @($entry[0].Variants.Keys) | Should -BeExactly $names
+        }
+        #Each file says which it is, on the line Build and Release reads
+        foreach($name in $entry[0].Variants.Keys){ Get-Content -LiteralPath $entry[0].Variants[$name] | Should -Contain "# ReleaseBehaviour: $name" }
+    }
+
     It 'Should give each Project Rules file its rule set' {
         $rules = $catalog.Where({ $_.Kind -eq 'ProjectRule' })
         $rules.RuleSet | Sort-Object | Should -Be @('ArrayAddition','CLM','Compatibility','Complexity','Contract','CrossPlatform','DynamicCode','ErrorHygiene','HelpExamples','Modernize','NestedFunctions','PesterIntegrity','Pitfalls','Placeholders','SecretsScan','Suppressions','Verbosity')
@@ -89,16 +108,19 @@ Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
     BeforeAll{
         #Each workflow in a project of its own, with none of the scripts, so what it calls is read from the templates
         $callsOf = @{}
-        foreach($workflow in $catalog.Where({ $_.Kind -eq 'Workflow' }))
+        #releaseModule.yml's SimpleSign version is one more, as a project has it in the plain one's place
+        $workflows = @($catalog.Where({ $_.Kind -eq 'Workflow' }).ForEach({ @{ Path = $_.ProjectPath; Source = $_.Source; Name = $_.ProjectPath } }))
+        $workflows += @($catalog.Where({ $_.Variants }).ForEach({ @{ Path = $_.ProjectPath; Source = $_.Variants['SimpleSign']; Name = "$($_.ProjectPath)|SimpleSign" } }))
+        foreach($workflow in $workflows)
         {
             $project = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
-            $file = Join-Path $project $workflow.ProjectPath
+            $file = Join-Path $project $workflow.Path
             $null = New-Item -ItemType Directory -Path (Split-Path $file -Parent) -Force
             Copy-Item -LiteralPath $workflow.Source -Destination $file
-            $callsOf[$workflow.ProjectPath] = @((Get-MFWorkflowScript -ModulePath $project -Catalog $catalog).Path)
+            $callsOf[$workflow.Name] = @((Get-MFWorkflowScript -ModulePath $project -Catalog $catalog).Path)
         }
-        $signing = $callsOf['.github/workflows/simpleSigning.yml'] + $callsOf['.azuredevops/pipelines/simpleSigning.yml'] | Select-Object -Unique
-        $others = $callsOf.Keys.Where({ $_ -notlike '*/simpleSigning.yml' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
+        $signing = $callsOf.Keys.Where({ $_ -like '*|SimpleSign' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
+        $others = $callsOf.Keys.Where({ $_ -notlike '*|SimpleSign' }).ForEach({ $callsOf[$_] }) | Select-Object -Unique
         $marked = $catalog.Where({ $_.OnlyIfCalled })
     }
 
@@ -111,7 +133,7 @@ Describe 'Get-MFTemplateCatalog OnlyIfCalled' {
         foreach($path in $marked.ProjectPath){ $signing + $others | Should -Contain $path }
     }
 
-    It 'Should keep in signing/ only what no workflow but Simple Signing calls' {
+    It 'Should keep in signing/ only what SimpleSign''s releaseModule.yml calls' {
         $signing | Should -Not -BeNullOrEmpty
         $others | Where-Object { $_ -like 'scripts/signing/*' } | Should -BeNullOrEmpty
     }

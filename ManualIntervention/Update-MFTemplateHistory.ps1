@@ -43,7 +43,7 @@ try{
             {
                 if($line -notmatch '^\d+ blob (?<object>[0-9a-f]+)\t(?<path>.+)$'){ continue }
                 $mapped = ConvertTo-MFTemplateProjectPath -ResourcePath ($Matches.path -replace '^source/resource/', '')
-                if($mapped){ [PSCustomObject]@{ Object = $Matches.object; ProjectPath = $mapped.ProjectPath; Optional = $mapped.Optional } }
+                if($mapped){ [PSCustomObject]@{ Object = $Matches.object; ProjectPath = $mapped.ProjectPath; Optional = $mapped.Optional; Variant = $mapped.Variant } }
             })
         }
 
@@ -76,7 +76,8 @@ try{
                 #A .example beside a plain template for the same path is a second choice for it, such as the detailed pull
                 #request template, so it keeps its own history, and an outdated copy is updated to the same choice
                 $key = $file.ProjectPath
-                if($file.Optional -and $files.Where({ $_.ProjectPath -eq $file.ProjectPath -and !$_.Optional }, 'First')){ $key = "$key|alternative" }
+                if($file.Variant){ $key = "$key|$($file.Variant)" } #releaseModule.yml for another ReleaseBehaviour, for the same reason
+                elseif($file.Optional -and $files.Where({ $_.ProjectPath -eq $file.ProjectPath -and !$_.Optional }, 'First')){ $key = "$key|alternative" }
                 $mapped = [PSCustomObject]@{ ProjectPath = $key }
 
                 if(!$blobHashes.ContainsKey($object)){ throw "git gave no content for $object, a template in $($release.Tag)" }

@@ -53,6 +53,18 @@ function Update-MFProject
             The function will update limitReleasesToBranches in the module project configuration file.
 
         .EXAMPLE
+            Update-MFProject -ReleaseBehaviour SimpleSign
+
+            #### DESCRIPTION
+            Build and Release then signs each stable release with the organisation's code signing certificate, before it's
+            released. It also puts the releaseModule.yml for that in the project, with the scripts it needs, unless that file
+            has the project's own changes. The top of the file says how to give it the certificate. -SignPrereleases $true signs
+            prereleases too, and -ReleaseBehaviour NoSign goes back to releasing without signing.
+
+            #### OUTPUT
+            The function will update releaseBehaviour in the module project configuration file.
+
+        .EXAMPLE
             Update-MFProject -Clear RequiredModules, IconUri
 
             #### DESCRIPTION
@@ -161,10 +173,14 @@ function Update-MFProject
         #Whether that can happen from a private repository too. See New-MFProject
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo,
-        #Which releases are signed once they're out, where the project has Simple Signing. See New-MFProject
+        #How Build and Release releases: NoSign, as it was built, or SimpleSign, signed with a code signing certificate first.
+        #It puts the releaseModule.yml for it in the project too, unless that has the project's changes. See New-MFProject
         [Parameter()]
-        [ValidateSet('Stable','All','None')]
-        [string]$AutoSignReleases,
+        [ValidateSet('NoSign','SimpleSign')]
+        [string]$ReleaseBehaviour,
+        #Whether prereleases are signed too, where ReleaseBehaviour signs. See New-MFProject
+        [Parameter()]
+        [bool]$SignPrereleases,
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges. See New-MFProject
         [Parameter()]
         [bool]$AllowAZDTagRelease,
@@ -392,15 +408,17 @@ function Update-MFProject
             $config|Add-Member -NotePropertyName 'allowPSGalleryPublishForPrivateRepo' -NotePropertyValue $AllowPSGalleryPublishForPrivateRepo -Force
         }
 
-        if($AutoSignReleases)
+        if($ReleaseBehaviour)
         {
-            write-verbose "Updating Module autoSignReleases from: $($config.autoSignReleases) -> $($AutoSignReleases)"
+            #ValidateSet takes any case, but the workflows match the name exactly
+            $behaviour = if($ReleaseBehaviour -eq 'SimpleSign'){ 'SimpleSign' }else{ 'NoSign' }
+            write-verbose "Updating Module releaseBehaviour from: $($config.releaseBehaviour) -> $behaviour"
             #Configs made before this setting existed don't have the property yet
-            $config|Add-Member -NotePropertyName 'autoSignReleases' -NotePropertyValue $AutoSignReleases -Force
+            $config|Add-Member -NotePropertyName 'releaseBehaviour' -NotePropertyValue $behaviour -Force
         }
 
         #Checked by whether it was passed, as $false is a value to set, not a missing one
-        $switches = [ordered]@{ allowAZDTagRelease = $AllowAZDTagRelease; stageBuilds = $StageBuilds; pesterParallel = $PesterParallel }
+        $switches = [ordered]@{ signPrereleases = $SignPrereleases; allowAZDTagRelease = $AllowAZDTagRelease; stageBuilds = $StageBuilds; pesterParallel = $PesterParallel }
         foreach($setting in @($switches.Keys).Where({ $PSBoundParameters.ContainsKey($_) }))
         {
             write-verbose "Updating Module $setting from: $($config.$setting) -> $($switches[$setting])"
@@ -525,6 +543,8 @@ function Update-MFProject
             }catch{
                 throw 'Error exporting config'
             }
+            #How it releases is a file as well as a setting, and Build and Release stops when the two don't match
+            if($ReleaseBehaviour){ Update-MFReleaseModule -ModulePath $ModulePath -ConfigFile $ConfigFile }
             #CONVENTIONS.md shows some of these settings, so bring it up to date
             $null = Update-MFConventionsBlock -ModulePath $ModulePath -ConfigFile $ConfigFile
         }

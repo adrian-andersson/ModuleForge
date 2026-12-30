@@ -82,12 +82,8 @@ function ConvertTo-MFConventionsBlock
         if($Facts.PublishStableToPSGallery){ $lines.Add("| PSGallery | Promote to Stable publishes the stable release to PSGallery$(if(!$Facts.AllowPSGalleryPublishForPrivateRepo){ ', when the repository is public' }) |") }
         #Only when on, so a project that hasn't set it keeps the block it has
         if($Facts.AllowAZDTagRelease){ $lines.Add('| Release Handover | On Azure DevOps, the `release` tag releases a pull request when it merges, put down to whoever completed it, as well as a ' + [char]::ConvertFromUtf32(0x1F680) + ' reply |') }
-        #Only with the workflow, so a project that doesn't sign keeps the block it has
-        if('SimpleSigning' -in $Facts.OptionalWorkflows)
-        {
-            $when = switch($Facts.AutoSignReleases){ 'All' { 'each release, prereleases too, once it''s out' } 'None' { 'a release when someone runs it' } default { 'each stable release once it''s out' } }
-            $lines.Add("| Signing | Simple Signing signs $when, as a copy with the next version, tagged ``+signed``. Only the newest release can be signed |")
-        }
+        #Only when on, so a project that doesn't sign keeps the block it has
+        if($Facts.ReleaseBehaviour -eq 'SimpleSign'){ $lines.Add("| Signing | Build and Release signs $(if($Facts.SignPrereleases){ 'every release, prereleases too' }else{ 'each stable release. Prereleases aren''t signed' }) |") }
         if($releaseBranches){ $lines.Add("| Releases | Build and Release releases only from $(& $code $releaseBranches), and stops on any other branch. A dry run works from any branch |") }
         if($Facts.Platforms){ $lines.Add("| Workflows | $workflows |") }
         #Only when set, so a project that hasn't set them keeps the block it has

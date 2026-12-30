@@ -32,6 +32,7 @@ BeforeAll{
         'Get-MFTemplateCatalog.ps1'
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
+        'Update-MFReleaseModule.ps1'
     )
     $dependencies.ForEach{ . $_ }
     
@@ -230,6 +231,7 @@ Describe 'Update-MFProject' {
         @{ Setting = 'allowAZDTagRelease' }
         @{ Setting = 'stageBuilds' }
         @{ Setting = 'pesterParallel' }
+        @{ Setting = 'signPrereleases' }
     ) {
         $config = Import-Clixml -Path $moduleConfig
         $config.PSObject.Properties.Remove($Setting)
@@ -242,6 +244,25 @@ Describe 'Update-MFProject' {
         $splat[$Setting] = $false
         Update-MFProject @splat
         (Import-Clixml -Path $moduleConfig).$Setting | Should -BeFalse
+    }
+
+    It 'Should set releaseBehaviour as the workflows spell it, and put the releaseModule.yml for it in place once it''s saved' {
+        $config = Import-Clixml -Path $moduleConfig
+        $config.PSObject.Properties.Remove('releaseBehaviour')
+        $config | Export-Clixml -Path $moduleConfig
+        $seen = [Collections.Generic.List[string]]::new()
+        Mock -CommandName Update-MFReleaseModule -MockWith { $seen.Add((Import-Clixml -Path (Join-Path $ModulePath $ConfigFile)).releaseBehaviour) }
+        Update-MFProject -ReleaseBehaviour simplesign
+        (Import-Clixml -Path $moduleConfig).releaseBehaviour | Should -BeExactly 'SimpleSign'
+        $seen | Should -BeExactly 'SimpleSign'
+        #Another setting leaves both alone, and -WhatIf changes neither
+        Update-MFProject -Description 'Something else'
+        Update-MFProject -ReleaseBehaviour NoSign -WhatIf
+        (Import-Clixml -Path $moduleConfig).releaseBehaviour | Should -BeExactly 'SimpleSign'
+        $seen | Should -HaveCount 1
+        Update-MFProject -ReleaseBehaviour NoSign
+        (Import-Clixml -Path $moduleConfig).releaseBehaviour | Should -BeExactly 'NoSign'
+        { Update-MFProject -ReleaseBehaviour Other } | Should -Throw '*NoSign,SimpleSign*'
     }
 
     It 'Should keep one branch as a list, as the setting is always one' {

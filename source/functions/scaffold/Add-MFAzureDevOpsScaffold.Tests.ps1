@@ -24,9 +24,8 @@ BeforeAll{
     }
 
     Set-Location $testPath
-    #Our function checks for a moduleForgeConfig, but doesn't check the contents
-    #Creating an empty file should suffice
-    new-Item -ItemType File -Name 'moduleForgeConfig.xml'
+    #A project with no settings of its own, as one from before a setting existed has
+    [pscustomobject]@{ moduleName = 'ScaffoldModule' } | Export-Clixml -Path 'moduleForgeConfig.xml'
     
     #Some references to make things easier
     $azdFolder = join-path -Path $testPath -ChildPath '.azuredevops'
@@ -47,6 +46,7 @@ BeforeAll{
     . $PSCommandPath.Replace('Add-MFAzureDevOpsScaffold.Tests.ps1','Add-MFProjectScripts.ps1')
     #To tell an existing file that's ModuleForge's template from a changed one, and to keep CONVENTIONS.md up to date
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+        'Read-MFProjectConfig.ps1'
         'Get-MFTemplateHash.ps1'
         'Get-MFTemplateStatus.ps1'
         'Get-MFTemplateUnreadSetting.ps1'
@@ -188,7 +188,8 @@ Describe 'Build and Release form matches GitHub' {
         $ghText | Should -BeLike "*$([WildcardPattern]::Escape($parseLine))*"
     }
     It 'Should not tag or publish on a dry run' {
-        $azdText | Should -Match '- \$\{\{ if eq\(parameters\.dry_run, false\) \}\}:\r?\n  - template: releaseModule\.yml'
+        #releaseModule.yml is told it's a dry run, as SimpleSign tries out the signing in one. Its release job is what's left out
+        $azdText | Should -Match '- template: releaseModule\.yml[^\n]*\r?\n  parameters:\r?\n(?:    [^\n]*\n)*    dry_run: \$\{\{ parameters\.dry_run \}\}\s*$'
         [regex]::Matches($azdText, 'template: ') | Should -HaveCount 1
         $azdText | Should -Not -Match 'Apply Version Tag|DotNetCoreCLI'
     }
@@ -198,7 +199,7 @@ Describe 'Add-MFAzureDevOpsScaffold run again' {
     It 'Should only warn about the files that were changed, not ones that are still ModuleForge''s templates' {
         $again = Join-Path $TestDrive 'runAgainAzureDevOps'
         $null = New-Item -ItemType Directory -Path $again
-        $null = New-Item -ItemType File -Path (Join-Path $again 'moduleForgeConfig.xml')
+        [pscustomobject]@{ moduleName = 'ScaffoldModule' } | Export-Clixml -Path (Join-Path $again 'moduleForgeConfig.xml')
         Add-MFAzureDevOpsScaffold -ModulePath $again
         $unchanged = Add-MFAzureDevOpsScaffold -ModulePath $again -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] }
         #The warning stream, as -WarningVariable misses warnings written inside a .foreach{} block. Not BuildDependencies.psd1, whose pin differs from the template on purpose, and whose warning users never see, as it's silenced
@@ -241,12 +242,12 @@ Describe 'Add-MFAzureDevOpsScaffold should copy if files exist and -force is use
 
 Describe 'Add-MFAzureDevOpsScaffold adds the Release Handover' {
     BeforeAll{
-        #A project of its own for each test, with the empty config the scaffold checks for
+        #A project of its own for each test, with the config the scaffold reads
         $newHandoverProject = {
             param([string]$Name)
             $path = Join-Path $TestDrive $Name
             $null = New-Item -ItemType Directory -Path (Join-Path $path '.azuredevops' -AdditionalChildPath 'pipelines') -Force
-            $null = New-Item -ItemType File -Path (Join-Path $path 'moduleForgeConfig.xml')
+            [pscustomobject]@{ moduleName = 'ScaffoldModule' } | Export-Clixml -Path (Join-Path $path 'moduleForgeConfig.xml')
             $path
         }
         $handoverTemplate = Join-Path $sourcePath 'resource' -AdditionalChildPath 'azureDevOps','pipelines','releaseHandover.yml.example'
@@ -285,4 +286,40 @@ AfterAll{
     Remove-Variable mockPsScriptRoot -ErrorAction Ignore
     Set-Location $currentPath
     remove-Item $testPath -Force -Recurse -ProgressAction SilentlyContinue
+}
+
+Describe 'Add-MFAzureDevOpsScaffold for a project that signs its releases' {
+    BeforeEach{
+        $signPath = Join-Path $TestDrive ([guid]::NewGuid().ToString('n'))
+        $null = New-Item -ItemType Directory -Path $signPath
+        [pscustomobject]@{ moduleName = 'SignModule'; releaseBehaviour = 'SimpleSign' } | Export-Clixml -Path (Join-Path $signPath 'moduleForgeConfig.xml')
+        $release = Join-Path $signPath '.azuredevops/pipelines/releaseModule.yml'
+        $template = Join-Path $sourcePath 'resource/azureDevOps/pipelines/releaseModule.simpleSign.yml.example'
+    }
+
+    It 'Should add the releaseModule.yml for SimpleSign, with the scripts it runs, and say the certificate is needed' {
+        #The warning stream, as -WarningVariable misses warnings written inside a .foreach{} block
+        $warned = Add-MFAzureDevOpsScaffold -modulePath $signPath -WarningAction Continue 3>&1
+        Get-MFTemplateHash -Path $release | Should -Be (Get-MFTemplateHash -Path $template)
+        @(Get-ChildItem -Path (Split-Path $release -Parent) -Filter 'releaseModule*') | Should -HaveCount 1
+        Join-Path $signPath 'scripts/signing/Invoke-MFPackageSigning.ps1' | Should -Exist
+        "$warned" | Should -BeLike '*signing certificate as secrets*'
+    }
+
+    It 'Should keep a changed one, and replace it with -Force' {
+        $null = New-Item -ItemType Directory -Path (Split-Path $release -Parent) -Force
+        Set-Content -LiteralPath $release -Value '#ours'
+        Add-MFAzureDevOpsScaffold -modulePath $signPath -WarningAction SilentlyContinue
+        Get-Content -LiteralPath $release | Should -Be '#ours'
+        Add-MFAzureDevOpsScaffold -modulePath $signPath -force -WarningAction SilentlyContinue
+        Get-MFTemplateHash -Path $release | Should -Be (Get-MFTemplateHash -Path $template)
+    }
+
+    It 'Should add the plain one, and no signing scripts, for any other project' {
+        [pscustomobject]@{ moduleName = 'SignModule' } | Export-Clixml -Path (Join-Path $signPath 'moduleForgeConfig.xml')
+        $warned = Add-MFAzureDevOpsScaffold -modulePath $signPath -WarningAction Continue 3>&1
+        Get-Content -LiteralPath $release | Should -Contain '# ReleaseBehaviour: NoSign'
+        Join-Path $signPath 'scripts/signing' | Should -Not -Exist
+        "$warned" | Should -Not -BeLike '*certificate*'
+    }
 }

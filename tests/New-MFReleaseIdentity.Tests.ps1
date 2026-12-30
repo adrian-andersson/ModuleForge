@@ -68,22 +68,30 @@ Describe 'New-MFReleaseIdentity' {
         $result.Signature | Should -BeNullOrEmpty
     }
 
-    It 'ends a signed copy''s tag with +signed, and records the certificate and the release it''s a copy of' {
-        $result = & $scriptPath @values -Signed -SigningThumbprint ('A1' * 32) -SignedFrom 'v1.2.0-prev002' -SignedFromRunId '41' -UnsignedPackageSHA256 ('B1' * 32)
-        $result.Version | Should -BeExactly '1.2.0-prev003'
-        $result.Tag | Should -BeExactly 'v1.2.0-prev003+signed'
-        $result.Signed | Should -BeTrue
-        $result.Signature.Thumbprint | Should -BeExactly ('a1' * 32)
-        $result.Signature.SignedFrom | Should -BeExactly 'v1.2.0-prev002'
-        $result.Signature.SignedFromRunId | Should -BeExactly '41'
-        $result.Signature.UnsignedPackageSHA256 | Should -BeExactly ('b1' * 32)
-        $check = & $testScriptPath -Path $values.Path -Tag 'v1.2.0-prev003+signed'
-        $check.Problems | Should -BeNullOrEmpty
-    }
+    Context 'for a signed release' {
+        BeforeEach{
+            $certificates = Join-Path -Path $TestDrive -ChildPath 'signing-certificates.p7b'
+            Set-Content -LiteralPath $certificates -Value 'the public certificates'
+            $signing = @{ SigningSubject = "CN=Contoso,`nO=Contoso"; SigningThumbprint = 'A1' * 32; SigningCertificatesPath = $certificates; UnsignedPackageSHA256 = 'B1' * 32 }
+        }
 
-    It 'won''t call a release signed without the certificate and what it''s a copy of' {
-        { & $scriptPath @values -Signed } | Should -Throw -ExpectedMessage '*SigningThumbprint*UnsignedPackageSHA256*SignedFrom *SignedFromRunId*'
-        Test-Path -LiteralPath $values.Path | Should -BeFalse
+        It 'records who signed it, its certificates and what was signed, under the version''s own tag' {
+            $result = & $scriptPath @values @signing
+            $result.Tag | Should -BeExactly 'v1.2.0-prev003'
+            $result.Signed | Should -BeTrue
+            $result.Signature.Subject | Should -BeExactly 'CN=Contoso, O=Contoso'
+            $result.Signature.Thumbprint | Should -BeExactly ('a1' * 32)
+            $result.Signature.Certificates.Name | Should -BeExactly 'signing-certificates.p7b'
+            $result.Signature.Certificates.SHA256 | Should -BeExactly (Get-FileHash -LiteralPath $certificates -Algorithm SHA256).Hash.ToLower()
+            $result.Signature.UnsignedPackageSHA256 | Should -BeExactly ('b1' * 32)
+            (& $testScriptPath -Path $values.Path -Tag 'v1.2.0-prev003').Problems | Should -BeNullOrEmpty
+        }
+
+        It 'won''t call a release signed without <_>' -ForEach 'SigningSubject', 'SigningThumbprint', 'SigningCertificatesPath', 'UnsignedPackageSHA256' {
+            $signing.Remove($_)
+            { & $scriptPath @values @signing } | Should -Throw -ExpectedMessage "*A signed release needs $_ too*"
+            Test-Path -LiteralPath $values.Path | Should -BeFalse
+        }
     }
 
     It 'names the SBOM with its hash, and won''t take a file that isn''t one' {

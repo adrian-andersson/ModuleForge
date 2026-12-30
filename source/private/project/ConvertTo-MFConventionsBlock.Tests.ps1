@@ -23,7 +23,7 @@ BeforeAll{
             ExportFolders = @('functions'); PreferredPublicFolder = 'Functions'; PreferredTestFileLocation = 'SideBySide'
             Platforms = @('GitHub'); OptionalWorkflows = @('BuildTest'); RuleSets = @('CLM','HelpExamples')
             ChangeLogPrefixes = @(Get-MFChangeLogPrefix); ChangelogAttribution = $false; LimitReleasesToBranches = @()
-            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false; AllowAZDTagRelease = $false; AutoSignReleases = 'Stable'
+            PublishStableToPSGallery = $false; AllowPSGalleryPublishForPrivateRepo = $false; AllowAZDTagRelease = $false; ReleaseBehaviour = 'NoSign'; SignPrereleases = $false
             ModuleForgePin = '[1.5.0, 2.0.0)'; ModuleForgePinPrerelease = $false
             PesterCoverageRunner = 'Linux'; PesterAdditionalRunners = @('Windows','macOS'); PesterCoverageTestsMustPass = $true
             PesterAdditionalMustPass = $true; CoverageTarget = 75; CoverageMustPass = $true; FileCoverageTarget = 75
@@ -106,13 +106,12 @@ Describe 'ConvertTo-MFConventionsBlock' {
         (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ChangelogAttribution = $true })).Contains('names who wrote it') | Should -Be $true
     }
 
-    It 'Should say what is signed only when the project has Simple Signing: <Setting>' -ForEach @(
-        @{ Setting = 'Stable'; Expected = '| Signing | Simple Signing signs each stable release once it''s out,' }
-        @{ Setting = 'All'; Expected = '| Signing | Simple Signing signs each release, prereleases too, once it''s out,' }
-        @{ Setting = 'None'; Expected = '| Signing | Simple Signing signs a release when someone runs it,' }
-    ) {
-        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting })).Contains('| Signing |') | Should -BeFalse
-        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ AutoSignReleases = $Setting; OptionalWorkflows = @('BuildTest','SimpleSigning') })).Contains($Expected) | Should -BeTrue
+    It 'Should say what is signed only when Build and Release signs' {
+        $block.Contains('| Signing |') | Should -BeFalse
+        #On its own, the setting for prereleases does nothing
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ SignPrereleases = $true })).Contains('| Signing |') | Should -BeFalse
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ReleaseBehaviour = 'SimpleSign' })).Contains('| Signing | Build and Release signs each stable release. Prereleases aren''t signed |') | Should -BeTrue
+        (ConvertTo-MFConventionsBlock -Facts (& $factsWith @{ ReleaseBehaviour = 'SimpleSign'; SignPrereleases = $true })).Contains('| Signing | Build and Release signs every release, prereleases too |') | Should -BeTrue
     }
 
     It 'Should name the branches that can release only when they''re limited, so other projects keep the block they have' {
