@@ -21,6 +21,9 @@ BeforeAll{
     $buildText = (Get-Content -Path (Join-Path $workflows 'buildandrelease.yml') -Raw) -replace '\r\n', "`n"
     $jobs = & $jobsOf $signText
     $buildJobs = & $jobsOf $buildText
+    #Build and Release's release job calls these, through releaseModule.yml
+    $finaliseText = (Get-Content -Path (Join-Path $workflows 'finaliseRelease.yml') -Raw) -replace '\r\n', "`n"
+    $finaliseJobs = & $jobsOf $finaliseText
 
     #A step's script, ready to run
     $getStep = {
@@ -268,9 +271,9 @@ Describe 'Simple Signing' {
 
 Describe 'Build and Release and signing' {
     It 'has no signing in it: only whether to start Simple Signing, and starting it, last' {
-        $buildText | Should -Not -Match 'secrets\.SIGNING|windows-latest|Invoke-MFPackageSigning'
-        @([regex]::Matches($buildJobs.release, '(?m)^      - name: (.*)$'))[-1].Groups[1].Value | Should -BeLike 'Start Simple Signing*'
-        $buildJobs.release | Should -Match ([regex]::Escape('if: needs.build.outputs.sign == ''true'''))
+        "$buildText$finaliseText" | Should -Not -Match 'secrets\.SIGNING|windows-latest|Invoke-MFPackageSigning'
+        @([regex]::Matches($finaliseJobs.follow, '(?m)^      - name: (.*)$'))[-1].Groups[1].Value | Should -BeLike 'Start Simple Signing*'
+        $finaliseJobs.follow | Should -Match ([regex]::Escape('if: fromJSON(inputs.release).sign == ''true'''))
         $buildJobs.build | Should -Match ([regex]::Escape('sign: ${{ steps.signing.outputs.start }}'))
     }
 
@@ -297,7 +300,7 @@ Describe 'Build and Release and signing' {
     }
 
     It 'only warns when Simple Signing doesn''t start, as a failed run couldn''t be signed later' {
-        $step = (& $getStep $buildJobs.release 'Start Simple Signing').ToString()
+        $step = (& $getStep $finaliseJobs.follow 'Start Simple Signing').ToString()
         $step | Should -Match ([regex]::Escape('gh workflow run simpleSigning.yml --ref $env:REF -f "run_id=$($env:GITHUB_RUN_ID)"'))
         $step | Should -Match 'write-warning'
         $step | Should -Not -Match 'throw'
@@ -305,7 +308,7 @@ Describe 'Build and Release and signing' {
     }
 
     Context 'Create new tag' {
-        BeforeAll{ $tagStep = & $getStep $buildJobs.release 'Create new tag' }
+        BeforeAll{ $tagStep = & $getStep $finaliseJobs.release 'Create new tag' }
         BeforeEach{ $ghCalls = [Collections.Generic.List[string]]::new() }
 
         It 'stops when <Taken> took its version while it built' -ForEach @(@{ Taken = 'v1.7.1+signed' }, @{ Taken = 'v1.8.0-prev001' }) {

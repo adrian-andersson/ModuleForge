@@ -59,7 +59,7 @@ Describe 'Azure DevOps hands release.json on' {
     BeforeAll{
         $azureDevOps = Join-Path $PSScriptRoot '../source/resource/azureDevOps/pipelines'
         $buildAndRelease = (Get-Content -Path (Join-Path $azureDevOps 'buildAndRelease.yml') -Raw) -replace '\r\n', "`n"
-        $release = $buildAndRelease.Substring($buildAndRelease.IndexOf('  - job: release'))
+        $release = (Get-Content -Path (Join-Path $azureDevOps 'finaliseRelease.yml') -Raw) -replace '\r\n', "`n"
         $buildTest = (Get-Content -Path (Join-Path $azureDevOps 'buildTest.yml.example') -Raw) -replace '\r\n', "`n"
     }
 
