@@ -71,7 +71,7 @@ moduleforge:contentSHA256, not one of CycloneDX's own hashes, which a tool would
 Nothing in the package runs or is loaded: the manifest and any assembly are read as data.
 Build and
 Release runs this.
-Sign Release runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so nothing
+Simple Signing runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so nothing
 has to be installed beside the signing key.
 
 ## EXAMPLES

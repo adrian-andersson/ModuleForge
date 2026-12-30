@@ -168,10 +168,10 @@ HelpMessage: ''
 
 ### -AutoSignReleases
 
-Which releases Build and Release has signed once they're out, by starting Sign Release: Stable, the default, All to
+Which releases Build and Release has signed once they're out, by starting Simple Signing: Stable, the default, All to
 sign prereleases too, or None to only sign by hand.
 It does nothing until the project has that workflow, from
-Add-MFProjectWorkflow -Name SignRelease, and most projects never need it
+Add-MFProjectWorkflow -Name SimpleSigning, and most projects never need it
 
 ```yaml
 Type: System.String
