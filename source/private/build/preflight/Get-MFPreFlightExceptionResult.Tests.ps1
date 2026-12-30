@@ -80,6 +80,11 @@ Describe 'Get-MFPreFlightExceptionResult' {
         (Get-MFPreFlightExceptionResult -Context (& $newContext)).Status | Should -Be 'Passed'
     }
 
+    It 'Should list a feed given a token apart from the checks loosened' {
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @([PSCustomObject]@{ Kind = 'Feed'; Where = 'BuildRepositories.psd1'; Name = 'Team'; Detail = 'Sends MF_FEED_TOKEN_1 to https://a.example.org' }) } }
+        (Get-MFPreFlightExceptionResult -Context (& $newContext)).Summary | Should -Be '1 feed given a token or a new address since it left main, each a decision to check'
+    }
+
     It 'Should pass when nothing was added' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Exceptions = @() } }
         (Get-MFPreFlightExceptionResult -Context (& $newContext)).Summary | Should -Be 'No new suppressions, skipped tests or loosened checks since it left main'

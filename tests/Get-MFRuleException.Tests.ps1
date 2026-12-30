@@ -296,6 +296,61 @@ Describe 'Get-Thing' {
         }
     }
 
+    Context 'Where feed tokens are sent' {
+        BeforeAll{
+            function Get-FeedText
+            {
+                PARAM([string]$Uri = 'https://a.example.org/index.json', [string]$Token = "; Token = 'MF_FEED_TOKEN_1'", [int]$Priority = 30)
+                "@{ Feeds = @( @{ Name = 'Team'; Uri = '$Uri'; Priority = $Priority$Token } ) }"
+            }
+        }
+
+        It 'lists a feed newly given a token, in a new file or one already there' {
+            $root = New-ExceptionRepo
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText)
+            $result = Get-Exception $root
+            $result.Exceptions.Kind | Should -Be 'Feed'
+            $result.Exceptions.Name | Should -Be 'Team'
+            $result.Exceptions.Detail | Should -Be 'Sends MF_FEED_TOKEN_1 to https://a.example.org/index.json'
+            $result.Report | Should -Match '1 feed given a token or a new address'
+            $result.Report | Should -Match '#### Where feed tokens are sent'
+
+            $root = New-ExceptionRepo -Files @{ 'BuildRepositories.psd1' = Get-FeedText -Token '' }
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText)
+            (Get-Exception $root).Exceptions.Detail | Should -Be 'Sends MF_FEED_TOKEN_1 to https://a.example.org/index.json'
+        }
+
+        It 'lists a feed whose address changed, with the old one, as the same token goes somewhere else' {
+            $root = New-ExceptionRepo -Files @{ 'BuildRepositories.psd1' = Get-FeedText }
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText -Uri 'https://elsewhere.example.org/index.json')
+            (Get-Exception $root).Exceptions.Detail | Should -Be 'Sends MF_FEED_TOKEN_1 to https://elsewhere.example.org/index.json, where it was sent to https://a.example.org/index.json'
+        }
+
+        It 'leaves alone a change that sends no token anywhere new, and a feed with no token' {
+            $root = New-ExceptionRepo -Files @{ 'BuildRepositories.psd1' = Get-FeedText }
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText -Priority 10)
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText -Token '' -Uri 'https://open.example.org/index.json')
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
+        }
+
+        It 'never repeats a Token that isn''t one of the five names, as it may be the token itself' {
+            $pasted = 'not' + '-a-real-' + 'token'
+            $root = New-ExceptionRepo
+            Set-RepoFile $root 'BuildRepositories.psd1' (Get-FeedText -Token "; Token = '$pasted'")
+            $result = Get-Exception $root
+            $result.Exceptions.Detail | Should -BeLike 'Sends a token that isn''t one of the five names to *'
+            $result.Report.Contains($pasted) | Should -BeFalse
+        }
+
+        It 'reads the file as data, so a file that isn''t plain data runs nothing and lists nothing' {
+            $root = New-ExceptionRepo
+            Set-RepoFile $root 'BuildRepositories.psd1' "@{ Feeds = @( @{ Name = (New-Item ran.txt); Token = 'MF_FEED_TOKEN_1' } ) }"
+            (Get-Exception $root).Exceptions | Should -BeNullOrEmpty
+            Join-Path $root 'ran.txt' | Should -Not -Exist
+        }
+    }
+
     Context 'Rule sets and lint' {
 
         It 'lists a rule set removed and one changed, and leaves one added alone' {

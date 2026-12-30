@@ -17,6 +17,8 @@
           RuleSet      a Project Rules set removed or changed under PSScriptAnalyzer, as a change to a rule can change
                        what it finds
           Lint         a rule newly excluded, or a severity no longer checked, in the lint workflow
+          Feed         a feed in BuildRepositories.psd1 newly given a token, or whose address changed, as that's where the
+                       token is sent
           Template     one of ModuleForge's workflows, pipelines or scripts/ files changed or removed, with how many lines, as
                        they run the checks. Expected when Update-MFProjectTemplate updated them, which this can't tell from
                        an edit without ModuleForge. Invoke-MFPreFlight can, so it lists only the edits
@@ -432,6 +434,33 @@ try
         foreach($severity in $was.Severity.Where({ $_ -notin $now.Severity })){ & $newException 'Lint' $lintPath 0 $severity 'No longer checked, so lint no longer reports findings at this severity' }
     }
 
+    #Feeds: where each token is sent. The address is in the repository and the token isn't, so a change to one sends the
+    #same token somewhere else. Read as data, so nothing in the file runs
+    $feedPath = 'BuildRepositories.psd1'
+    $tokenFeeds = {
+        param([string]$Text)
+        $ast = & $parse $Text
+        $table = if($ast){ $ast.Find({ $args[0] -is [Management.Automation.Language.HashtableAst] }, $false) }
+        #A file that isn't plain data stops every install, which names it, so it has no feeds here
+        $data = if($table){ try{ $table.SafeGetValue() }catch{ Write-Verbose "Couldn't read a $($feedPath): $($_.Exception.Message)" } }
+        foreach($feed in @($data.Feeds | Where-Object { $_ -is [Collections.IDictionary] -and $_.Token }))
+        {
+            [PSCustomObject]@{ Name = "$($feed.Name)"; Token = "$($feed.Token)"; Uri = "$($feed.Uri)".TrimEnd('/') }
+        }
+    }
+    if($changed.Where({ $_.Path -eq $feedPath -and $_.Status -ne 'D' }))
+    {
+        $was = @(& $tokenFeeds (& $baseText $feedPath))
+        foreach($feed in @(& $tokenFeeds (& $headText $feedPath)))
+        {
+            if($was.Where({ $_.Token -eq $feed.Token -and $_.Uri -eq $feed.Uri })){ continue }
+            #A value that isn't one of the five names may be a real token, and this goes in a comment
+            $secret = if($feed.Token -match '^MF_FEED_TOKEN_[1-5]$'){ $feed.Token.ToUpperInvariant() }else{ 'a token that isn''t one of the five names' }
+            $before = $was.Where({ $_.Name -eq $feed.Name -and $_.Token -eq $feed.Token }, 'First')[0]
+            & $newException 'Feed' $feedPath 0 $feed.Name "Sends $secret to $($feed.Uri)$(if($before){ ", where it was sent to $($before.Uri)" })"
+        }
+    }
+
     #Templates: ModuleForge's own workflows and scripts, changed or removed. One added is a new check, not a looser one, and
     #one that only moved, as an update moves scripts into subfolders, is still there under its own name
     $isTemplate = {
@@ -479,10 +508,12 @@ if(!$exceptions.Count)
         $suppressions = @($exceptions.Where({ $_.Kind -eq 'Suppression' })).Count
         $skips = @($exceptions.Where({ $_.Kind -eq 'Skip' })).Count
         $loosened = @($exceptions.Where({ $_.Kind -in 'Setting', 'RuleSet', 'Lint' })).Count
+        $feeds = @($exceptions.Where({ $_.Kind -eq 'Feed' })).Count
         $templates = @($exceptions.Where({ $_.Kind -eq 'Template' })).Count
         if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
         if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
         if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
+        if($feeds){ & $plural $feeds 'feed given a token or a new address' 'feeds given a token or a new address' }
         if($templates){ & $plural $templates 'ModuleForge workflow or script changed' 'ModuleForge workflows or scripts changed' }
     ) -join ', '
     $report.Add("🔎 **$counts** since this left ``$baseLabel``. Each is a decision to check, not a fault: that it has a reason, and the reason holds.")
@@ -490,6 +521,7 @@ if(!$exceptions.Count)
         @{ Kinds = @('Suppression'); Title = 'Suppressions'; Header = '| Where | Rule, and what it applies to | Reason |' }
         @{ Kinds = @('Skip'); Title = 'Skipped tests'; Header = '| Where | Test | How |' }
         @{ Kinds = @('Setting', 'RuleSet', 'Lint'); Title = 'Checks loosened or changed'; Header = '| Where | What | Change |' }
+        @{ Kinds = @('Feed'); Title = 'Where feed tokens are sent'; Note = 'Check each address is one that should have that token.'; Header = '| Where | Feed | Change |' }
         @{ Kinds = @('Template'); Title = 'ModuleForge''s workflows and scripts'; Note = 'Expected when `Update-MFProjectTemplate` updated them. Otherwise read each one, as they run the checks and the release.'; Header = '| Where | File | Change |' }
     )
     foreach($table in $tables)

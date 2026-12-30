@@ -59,9 +59,10 @@ function Invoke-MFPreFlight
               Exceptions     the project's own scripts/Get-MFRuleException.ps1: the exceptions the work makes to the
                              checks since the branch left the default branch, or on it, since the last release, uncommitted
                              work included. New or changed suppressions with their Justification, tests newly skipped, and
-                             checks loosened, such as a coverage target lowered or a rule set removed. Also edits to
-                             ModuleForge's own workflows and scripts, but not what an update changed in them. The Detail lists
-                             each. Findings, never Failed, as each is a decision for a person to check, not a fault
+                             checks loosened, such as a coverage target lowered or a rule set removed. Also a feed in
+                             BuildRepositories.psd1 given a token or a new address, and edits to ModuleForge's own workflows
+                             and scripts, but not what an update changed in them. The Detail lists each. Findings, never
+                             Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
                              files with no test, private functions nothing calls, and commands the code calls that nothing
                              provides. The Detail gives each check, with its first 20 findings, and when a check has
