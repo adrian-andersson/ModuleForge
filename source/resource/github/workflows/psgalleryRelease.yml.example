@@ -147,6 +147,11 @@ jobs:
           get-module $moduleList|Select-object Name,@{name='version';expression={if($_.PrivateData.PSData.Prerelease){"$($_.Version)-$($_.PrivateData.PSData.Prerelease)"}else{"$($_.Version)"}}}|Format-Table
 
       - name: Register GitHub Packages repository
+          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
         shell: pwsh
         id: repoSetup
         if: success()
@@ -200,7 +205,9 @@ jobs:
           write-verbose "Found release: $($selectedRelease | Format-List | Out-String)"
           if($selectedRelease)
           {
-            $selectedRelease | Install-PSResource -Credential $credential
+            #What it depends on is what was saved above, so none is looked for in this feed. The publish checks PSGallery has each one
+            $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+            $selectedRelease | Install-PSResource -Credential $credential -SkipDependencyCheck
           }
           else
           {

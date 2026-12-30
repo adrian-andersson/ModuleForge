@@ -79,7 +79,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install dependencies #Pester from BuildDependencies.psd1, as the other workflows use
+      - name: Install dependencies #Pester, and what the module depends on, from BuildDependencies.psd1, as the other workflows use
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
@@ -95,6 +95,12 @@ jobs:
           $VerbosePreference = 'Continue'
           $repoUrl = "https://nuget.pkg.github.com/$($env:GITHUB_REPOSITORY_OWNER)/index.json"
           Write-Verbose "GitHub Packages feed: $repoUrl"
+          #What the module depends on, as Build and Release saves it: each from the repository BuildDependencies.psd1 names, as
+          #this repository's feed may not have it
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved | Format-Table
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           Register-PSResourceRepository -Name 'myGHPackages' -Uri $repoUrl -Trusted
           Get-PSResourceRepository | Select-Object Name,Uri,Trusted | Format-List
 
@@ -260,7 +266,9 @@ jobs:
           $moduleVersion = if($selectedRelease.Prerelease){ "$($selectedRelease.Version)-$($selectedRelease.Prerelease)" } else { "$($selectedRelease.Version)" }
           Write-Verbose "Testing ${moduleName}: $moduleVersion"
           "module_version=$moduleVersion" >> $env:GITHUB_OUTPUT
-          $selectedRelease | Install-PSResource -Credential $credential
+          #Its dependencies are the ones saved above, so none are looked for in this feed
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+          $selectedRelease | Install-PSResource -Credential $credential -SkipDependencyCheck
 
           # The "name fix" — correct module folder casing for case-sensitive Linux imports
           Write-Verbose 'Resolving module case'

@@ -155,6 +155,11 @@ jobs:
         shell: pwsh
         run: |
           $VerbosePreference = 'Continue'
+          #What the module depends on, each from the repository BuildDependencies.psd1 names, as this repository's feed may not have it
+          $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'
+          $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+          $saved|Format-Table -Property Name,Version,Description
+          "MF_DEPENDENCY_PATH=$savePath" >> $env:GITHUB_ENV
           $repoUrl = "https://nuget.pkg.github.com/$($env:GITHUB_REPOSITORY_OWNER)/index.json"
           write-verbose "Got repoUrl: $repoUrl"
           $repositorySplat = @{
@@ -200,7 +205,9 @@ jobs:
           write-verbose "Found release: $($selectedRelease | Format-List | Out-String)"
           if($selectedRelease)
           {
-            $selectedRelease | Install-PSResource -Credential $credential
+            #What it depends on is what was saved above, so none is looked for in this feed
+            $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+            $selectedRelease | Install-PSResource -Credential $credential -SkipDependencyCheck
           }else{
             throw "Module $moduleName version $semver not found in GitHub Packages"
           }
@@ -247,6 +254,8 @@ jobs:
             if(!$version){ throw "$name was not installed" }
             Import-Module -Name $name -RequiredVersion $version -ErrorAction Stop
           }
+          #The docs come from the module as it imports, which needs what it depends on
+          $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
           write-verbose "Generating docs for $moduleName"
           Write-MFModuleDocs -ModuleName $moduleName -ModulePath ./docs-branch -StampAllDocs
 

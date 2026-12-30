@@ -498,7 +498,8 @@ jobs:
             new-item -itemType Directory -path $repositoryPath
           }
           register-mfLocalPsResourceRepository -path $repositoryPath
-          publish-psresource -repository LocalTestRepository -path $psd1Ref
+          #This repository holds only this module, so what it requires isn't there. The Save dependencies step found each one
+          publish-psresource -repository LocalTestRepository -path $psd1Ref -SkipDependenciesCheck
 
           $nuRef = (get-childItem -path $repositoryPath -recurse -filter *.nupkg).fullname
           if($nuRef)

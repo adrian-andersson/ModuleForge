@@ -69,6 +69,12 @@ jobs:
       $installed | Format-Table
       #Each step is a new session, so the test step imports this exact version
       Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$($installed.ModuleVersion)"
+      #What the module depends on, as Build and Release saves it: each from the repository BuildDependencies.psd1 names, as
+      #this feed may not have it
+      $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
+      $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath
+      $saved | Format-Table
+      Write-Output "##vso[task.setvariable variable=MF_DEPENDENCY_PATH]$savePath"
     displayName: 'Install dependencies'
 
   - pwsh: |
@@ -152,7 +158,9 @@ jobs:
       Write-Verbose "Testing ${moduleName}: $moduleVersion"
       #For the summary step. Set as soon as each is known, so a run that fails part way still reports what it got
       Write-Output "##vso[task.setvariable variable=BUILDTEST_MODULE_VERSION]$moduleVersion"
-      $selectedRelease | Install-PSResource -Credential $credential -TrustRepository -Quiet -ErrorAction Stop
+      #Its dependencies are the ones saved above, so none are looked for in this feed
+      $env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"
+      $selectedRelease | Install-PSResource -Credential $credential -SkipDependencyCheck -TrustRepository -Quiet -ErrorAction Stop
 
       #A feed can lowercase the package id, which breaks Import-Module by name on case-sensitive Linux
       ($env:PSModulePath -split [IO.Path]::PathSeparator).ForEach{
