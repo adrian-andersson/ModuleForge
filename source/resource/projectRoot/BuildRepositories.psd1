@@ -16,11 +16,17 @@
 #   Uri       where it is. HTTPS, with no user name, password or query string
 #   Type      'NuGet', the default, or 'ContainerRegistry'
 #   Priority  a whole number from 0 to 100, where lower wins. 30 by default, ahead of MAR, 40, and PSGallery, 50
-# Only feeds that need no sign-in for now. No secrets, user names or tenants belong in this file.
+#   Token     for a feed that needs a sign-in, the name of the secret that holds its token: MF_FEED_TOKEN_1 to
+#             MF_FEED_TOKEN_5. Never the token itself. Feeds can share one. Not for a ContainerRegistry
+#   Expires   the last day the feed can be used, such as '2030-01-31'. Builds warn from 30 days before, then fail
+#             while a dependency still comes from it. ExpiryWarningDays, beside Policy, changes the 30
+# The tokens go in the pipeline's secrets, under those names, and need read access only. No user name is needed.
+# Nothing secret belongs in this file.
 #
 #   Feeds = @(
 #       @{ Name = 'Community'; Uri = 'https://feeds.example.org/powershell/v3/index.json' }
 #       @{ Name = 'Vetted'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry'; Priority = 20 }
+#       @{ Name = 'Team'; Uri = 'https://nuget.pkg.github.com/example/index.json'; Token = 'MF_FEED_TOKEN_1'; Expires = '2030-01-31' }
 #   )
 @{
     Policy = 'Default'

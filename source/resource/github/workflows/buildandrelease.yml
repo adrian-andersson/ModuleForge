@@ -231,6 +231,12 @@ jobs:
         shell: pwsh
         env:
           DEPENDENCY_SOURCE: ${{ github.event.inputs.dependency_source }}
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           $source = switch($env:DEPENDENCY_SOURCE)
@@ -259,6 +265,13 @@ jobs:
 
       - name: Save dependencies #What the module depends on, from BuildDependencies.psd1, into this run's own folder, so nothing the runner already has stands in
         shell: pwsh
+        env:
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           #Each module at the version the file pins, from the repository it names. The step stops if one came from
@@ -447,7 +460,8 @@ jobs:
             new-item -itemType Directory -path $repositoryPath
           }
           register-mfLocalPsResourceRepository -path $repositoryPath
-          publish-psresource -repository LocalTestRepository -path $psd1Ref
+          #This repository holds only this module, so what it requires isn't there. The Save dependencies step found each one
+          publish-psresource -repository LocalTestRepository -path $psd1Ref -SkipDependenciesCheck
 
           $nuRef = (get-childItem -path $repositoryPath -recurse -filter *.nupkg).fullname
           if($nuRef)
@@ -693,6 +707,13 @@ jobs:
 
       - name: Install the build tools #The bootstrap, as in the build job: Pester and the other build tools, at their pins. Then the repository policy in BuildRepositories.psd1 applies
         shell: pwsh
+        env:
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           #Installing runs none of their code. Only the build test does
@@ -702,6 +723,13 @@ jobs:
 
       - name: Save dependencies #Again, on this machine, and check they are the ones the package's manifest says it was built with
         shell: pwsh
+        env:
+          #The token of each feed in BuildRepositories.psd1 that needs one. A secret that isn't set does nothing
+          MF_FEED_TOKEN_1: ${{ secrets.MF_FEED_TOKEN_1 }}
+          MF_FEED_TOKEN_2: ${{ secrets.MF_FEED_TOKEN_2 }}
+          MF_FEED_TOKEN_3: ${{ secrets.MF_FEED_TOKEN_3 }}
+          MF_FEED_TOKEN_4: ${{ secrets.MF_FEED_TOKEN_4 }}
+          MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
           #The build test imports the module, so it needs every module it depends on. Saved as the build job saved them:

@@ -501,3 +501,155 @@ Describe 'Install-MFBuildDependencies and the repository policy' {
         { & (join-path $scripts 'Install-MFBuildDependencies.ps1') -OnRunner $false } | Should -Throw '*has a BuildRepositories.psd1, but no scripts/Get-MFBuildRepository.ps1*'
     }
 }
+
+Describe 'Install-MFBuildDependencies and feeds that need a token' {
+    BeforeAll{
+        $slots = 1..5 | ForEach-Object { "MF_FEED_TOKEN_$_" }
+        $savedSlots = @{}
+        foreach($slot in $slots + 'TF_BUILD'){ $savedSlots[$slot] = [Environment]::GetEnvironmentVariable($slot) }
+        function New-FeedProject
+        {
+            PARAM([string]$Dependencies)
+            $root = New-TestProject $Dependencies
+            Set-Content -LiteralPath (join-path $root 'BuildRepositories.psd1') -Value "@{ Feeds = @( @{ Name = 'TeamA'; Uri = 'https://a.example.org/index.json'; Token = 'MF_FEED_TOKEN_1' }; @{ Name = 'TeamB'; Uri = 'https://b.example.org/index.json'; Token = 'MF_FEED_TOKEN_2' }; @{ Name = 'Open'; Uri = 'https://open.example.org/index.json' } ) }"
+            $root
+        }
+        $pester = "'Pester' = @{ version = '6.3.0'; repository = 'PSGallery' }"
+        $toolA = "'ToolA' = @{ version = '[1.0.0, 2.0.0)'; repository = 'TeamA'; prerelease = 'true'; reinstall = 'true' }"
+        $toolB = "'ToolB' = @{ version = '2.0.0'; repository = 'TeamB'; skipDependencyCheck = 'true' }"
+        $openTool = "'OpenTool' = @{ version = '3.0.0'; repository = 'Open' }"
+    }
+    AfterAll{
+        foreach($slot in $savedSlots.Keys){ [Environment]::SetEnvironmentVariable($slot, $savedSlots[$slot]) }
+    }
+    BeforeEach{
+        foreach($slot in $slots + 'TF_BUILD'){ [Environment]::SetEnvironmentVariable($slot, $null) }
+        Mock Install-PSResource {}
+        Mock Save-PSResource {}
+        Mock Install-Module {}
+        Mock Start-Sleep {}
+        Mock Get-InstalledPSResource { [PSCustomObject]@{ Name = $Name; Version = [version]'1.0.0'; Prerelease = $null } }
+        Mock Get-PSResourceRepository { [PSCustomObject]@{ Name = 'PSGallery'; Uri = [uri]'https://www.powershellgallery.com/api/v2' } }
+        Mock Register-PSResourceRepository {}
+    }
+
+    It 'Should install from each feed with its own token, and send none to PSGallery or an open feed' {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        #A secret pasted with a new line after it still works
+        $env:MF_FEED_TOKEN_2 = "fake-b`n"
+        $null = & $scriptPath -ProjectPath (New-FeedProject "@{ $pester; $toolA; $toolB; $openTool }") -OnRunner $true
+        Should -Invoke Install-PSResource -Times 3 -Exactly
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $RequiredResource -and !$Credential -and (@($RequiredResource.Keys | Sort-Object) -join ',') -eq 'OpenTool,Pester' }
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'ToolA' -and $Repository -eq 'TeamA' -and $Version -eq '[1.0.0, 2.0.0)' -and $Prerelease -and $Reinstall -and $Credential.GetNetworkCredential().Password -eq 'fake-a' }
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'ToolB' -and $Repository -eq 'TeamB' -and $SkipDependencyCheck -and !$Prerelease -and $Credential.GetNetworkCredential().Password -eq 'fake-b' }
+    }
+
+    It 'Should stop before any feed is registered or contacted when a secret is <Case>, naming the feed and the secret' -ForEach @(
+        @{ Case = 'empty, as GitHub gives one that is not there'; Value = ''; Azure = $null; Where = '*Settings, Secrets and variables, Actions*' }
+        @{ Case = 'left as its name, as Azure DevOps gives one that is not there'; Value = '$(MF_FEED_TOKEN_2)'; Azure = 'True'; Where = '*secret variable of the pipeline*' }
+    ) {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        $env:MF_FEED_TOKEN_2 = $Value
+        $env:TF_BUILD = $Azure
+        $project = New-FeedProject "@{ $pester; $toolA; $toolB }"
+        $caught = { & $scriptPath -ProjectPath $project -OnRunner $true } | Should -Throw '*The feed TeamB needs the secret MF_FEED_TOKEN_2, which is empty or missing*pull request from a fork*' -PassThru
+        $caught.Exception.Message | Should -BeLike $Where
+        $caught.Exception.Message | Should -Not -Match 'TeamA|fake-a'
+        Should -Invoke Register-PSResourceRepository -Times 0 -Exactly
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+    }
+
+    It 'Should not ask for the token of a feed nothing being installed comes from' {
+        $null = & $scriptPath -ProjectPath (New-FeedProject "@{ $pester; $toolA }") -Name Pester -OnRunner $true
+        Should -Invoke Install-PSResource -Times 1 -Exactly
+    }
+
+    It 'Should use the feed as this machine has it registered when its token is not set, off a runner' {
+        $null = & $scriptPath -ProjectPath (New-FeedProject "@{ $toolA }") -OnRunner $false
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $RequiredResource.ContainsKey('ToolA') -and !$Credential }
+    }
+
+    It 'Should name the feed and its secret when the feed <Case>, and never the token' -ForEach @(
+        @{ Case = 'refuses the token'; Tool = 'toolA'; ErrorText = "'Response status code does not indicate success: 401 (Unauthorized).' Re-run the command with -Credential."; Expected = '*The feed TeamA refused the token in MF_FEED_TOKEN_1. It may have expired*401*' }
+        @{ Case = 'says the package is not there'; Tool = 'toolA'; ErrorText = "Package(s) 'ToolA' could not be installed from repository 'TeamA'."; Expected = "*If it is in the feed TeamA, the token in MF_FEED_TOKEN_1 may not be able to read it.*could not be installed*" }
+    ) {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        Mock Install-PSResource { throw $ErrorText }
+        $caught = { & $scriptPath -ProjectPath (New-FeedProject "@{ $toolA }") -OnRunner $true } | Should -Throw $Expected -PassThru
+        $caught.Exception.Message | Should -Not -Match 'fake-a'
+        #A refused token isn't a brief outage
+        Should -Invoke Start-Sleep -Times 0 -Exactly
+    }
+
+    It 'Should give a module its own case back when <Command> leaves it in a lowercase folder, as GitHub Packages does' -ForEach @(
+        @{ Command = 'Install-PSResource' }
+        @{ Command = 'Save-PSResource' }
+    ) {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        $env:MFTestModules = join-path $TestDrive ([guid]::NewGuid().Guid)
+        #Another module there already, whose folder is none of this script's business when it installs
+        $null = new-item -ItemType File -Path (join-path $env:MFTestModules 'other/1.0.0/Other.psd1') -Force
+        Mock Get-InstalledPSResource {}
+        $fake = {
+            $folder = join-path $env:MFTestModules 'toola/1.0.0'
+            $null = new-item -ItemType Directory -Path $folder -Force
+            Set-Content -LiteralPath (join-path $folder 'ToolA.psd1') -Value "@{ ModuleVersion = '1.0.0' }"
+            [PSCustomObject]@{ Name = 'toola'; Repository = 'TeamA'; RepositorySourceLocation = 'https://a.example.org/index.json' } | Export-Clixml -Path (join-path $folder 'PSGetModuleInfo.xml')
+            [PSCustomObject]@{ Name = 'toola'; InstalledLocation = $env:MFTestModules }
+        }
+        Mock $Command $fake
+        try{
+            $splat = @{ ProjectPath = New-FeedProject "@{ $toolA }"; OnRunner = $true }
+            if($Command -eq 'Save-PSResource')
+            {
+                Remove-Item -LiteralPath (join-path $env:MFTestModules 'other') -Recurse -Force
+                $splat.SavePath = $env:MFTestModules
+            }
+            $null = & $scriptPath @splat
+            $folders = (Get-ChildItem -LiteralPath $env:MFTestModules -Directory).Name
+            #-ccontains, as Should -Contain ignores case
+            $folders -ccontains 'ToolA' | Should -BeTrue
+            if($Command -eq 'Install-PSResource'){ $folders -ccontains 'other' | Should -BeTrue }
+            else{ (Get-Content -LiteralPath (join-path $env:MFTestModules 'mfBuildSetup.json') -Raw | ConvertFrom-Json).BuildToolDependencies.Name -ccontains 'ToolA' | Should -BeTrue }
+        }finally{
+            Remove-Item -LiteralPath Env:MFTestModules -ErrorAction SilentlyContinue
+        }
+    }
+
+    It 'Should try again when something holds the lowercase folder, and only warn when it never lets go (<Held> times)' -ForEach @(
+        @{ Held = 2; Tries = 3; Name = 'ToolA' }
+        @{ Held = 9; Tries = 4; Name = 'toola' }
+    ) {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        $saved = join-path $TestDrive ([guid]::NewGuid().Guid)
+        $folder = join-path $saved 'toola/1.0.0'
+        Mock Get-InstalledPSResource {}
+        Mock Save-PSResource {
+            $null = new-item -ItemType Directory -Path $folder -Force
+            Set-Content -LiteralPath (join-path $folder 'ToolA.psd1') -Value "@{ ModuleVersion = '1.0.0' }"
+            [PSCustomObject]@{ Name = 'toola'; Repository = 'TeamA'; RepositorySourceLocation = 'https://a.example.org/index.json' } | Export-Clixml -Path (join-path $folder 'PSGetModuleInfo.xml')
+        }
+        $renames = @{ Tried = 0 }
+        #The real command, captured first, as a mock that calls it by name calls itself
+        $realRename = Get-Command -Name Rename-Item -CommandType Cmdlet
+        Mock Rename-Item {
+            $renames.Tried++
+            if($renames.Tried -le $Held){ throw 'The process cannot access the file' }
+            & $realRename -LiteralPath $LiteralPath -NewName $NewName
+        }
+        $output = & $scriptPath -ProjectPath (New-FeedProject "@{ $toolA }") -SavePath $saved -OnRunner $true -WarningAction Continue 3>&1
+        $renames.Tried | Should -Be $Tries
+        (Get-ChildItem -LiteralPath $saved -Directory).Name | Should -BeExactly $Name
+        @($output | Where-Object { $_ -is [System.Management.Automation.WarningRecord] -and "$_" -like 'Could not rename the folder*' }).Count | Should -Be ($Held -gt 3 ? 1 : 0)
+    }
+
+    It 'Should save from a feed with its token, and say when a feed with none needs one' {
+        $env:MF_FEED_TOKEN_1 = 'fake-a'
+        Mock Get-InstalledPSResource {}
+        Mock Save-PSResource { throw '401 (Unauthorized)' } -ParameterFilter { $Repository -eq 'Open' }
+        $saved = join-path $TestDrive 'savedWithToken'
+        { & $scriptPath -ProjectPath (New-FeedProject "@{ $openTool }") -SavePath $saved -OnRunner $true } | Should -Throw '*The feed Open needs a sign-in. Give it a Token in BuildRepositories.psd1*'
+        { & $scriptPath -ProjectPath (New-FeedProject "@{ $toolA; $openTool }") -Name ToolA -SavePath $saved -OnRunner $true } | Should -Not -Throw
+        Should -Invoke Save-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'ToolA' -and $Repository -eq 'TeamA' -and $Path -eq $saved -and $IncludeXml -and $Credential.GetNetworkCredential().Password -eq 'fake-a' }
+    }
+}

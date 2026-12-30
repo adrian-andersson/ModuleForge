@@ -78,11 +78,13 @@ function Get-MFPreFlightExceptionResult
         $suppressions = @($found.Where({ $_.Kind -eq 'Suppression' })).Count
         $skips = @($found.Where({ $_.Kind -eq 'Skip' })).Count
         $templates = @($found.Where({ $_.Kind -eq 'Template' })).Count
-        $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip', 'Template' })).Count
+        $feeds = @($found.Where({ $_.Kind -eq 'Feed' })).Count
+        $loosened = @($found.Where({ $_.Kind -notin 'Suppression', 'Skip', 'Feed', 'Template' })).Count
         $summary = @(
             if($suppressions){ & $plural $suppressions 'suppression' 'suppressions' }
             if($skips){ & $plural $skips 'skipped test' 'skipped tests' }
             if($loosened){ & $plural $loosened 'check loosened or changed' 'checks loosened or changed' }
+            if($feeds){ & $plural $feeds 'feed given a token or a new address' 'feeds given a token or a new address' }
             if($templates){ & $plural $templates 'ModuleForge workflow or script edited' 'ModuleForge workflows or scripts edited' }
         ) -join ', '
         #Each is a decision for a person to check, not a fault, so Findings, never Failed

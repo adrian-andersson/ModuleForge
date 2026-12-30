@@ -60,7 +60,10 @@ Describe 'DocsUpdate in <Name>' -ForEach $workflows {
     It 'Should generate the docs in a job with read permissions only, and no DOCS_PAT' {
         @($generate).Count | Should -Be 1
         $generate.Permissions | Should -Not -Match ':\s*write\b'
-        $generate.Text | Should -Not -Match 'DOCS_PAT|secrets\.'
+        #The feeds' read-only tokens are the one exception, as the module can't be imported without what it depends on. They
+        #go to the install step alone, which runs none of the module's code: FeedTokens.Workflows.Tests.ps1 checks that
+        $otherSecrets = $generate.Text -replace '(?m)^\s*MF_FEED_TOKEN_[1-5]: \$\{\{ secrets\.MF_FEED_TOKEN_[1-5] \}\}\r?$'
+        $otherSecrets | Should -Not -Match 'DOCS_PAT|secrets\.'
     }
 
     It 'Should push and open the pull request from a job that runs no module code' {

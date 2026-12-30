@@ -121,7 +121,10 @@ Describe 'Get-MFBuildRepository feeds' {
         @{ Case = 'its Type is unknown'; Feed = "@{ Name = 'Odd'; Uri = 'https://feeds.example.org'; Type = 'Docker' }"; Expected = "Feed 'Odd'*Type 'Docker'*NuGet or ContainerRegistry" }
         @{ Case = 'its Priority is text'; Feed = "@{ Name = 'Text'; Uri = 'https://feeds.example.org'; Priority = '20' }"; Expected = "Feed 'Text'*Priority '20'*whole number from 0 to 100*" }
         @{ Case = 'its Priority is out of range'; Feed = "@{ Name = 'Far'; Uri = 'https://feeds.example.org'; Priority = 101 }"; Expected = "Feed 'Far'*Priority '101'*" }
-        @{ Case = 'it has a Credential, which this version does not read'; Feed = "@{ Name = 'Private'; Uri = 'https://feeds.example.org'; Credential = 'Stored' }"; Expected = "Feed 'Private'*has a Credential*" }
+        @{ Case = 'it has a Credential, not a Token'; Feed = "@{ Name = 'Private'; Uri = 'https://feeds.example.org'; Credential = 'Stored' }"; Expected = "Feed 'Private'*has a Credential*Token = 'MF_FEED_TOKEN_1'" }
+        @{ Case = 'its Token is a sixth slot'; Feed = "@{ Name = 'Sixth'; Uri = 'https://feeds.example.org'; Token = 'MF_FEED_TOKEN_6' }"; Expected = "Feed 'Sixth'*isn't MF_FEED_TOKEN_1 to MF_FEED_TOKEN_5*" }
+        @{ Case = 'it is a ContainerRegistry with a Token'; Feed = "@{ Name = 'Registry'; Uri = 'https://registry.example.org'; Type = 'ContainerRegistry'; Token = 'MF_FEED_TOKEN_1' }"; Expected = "Feed 'Registry'*PSResourceGet can't use*Azure*" }
+        @{ Case = 'its Expires is not year first'; Feed = "@{ Name = 'Date'; Uri = 'https://feeds.example.org'; Expires = '31/01/2030' }"; Expected = "Feed 'Date'*Expires '31/01/2030'*year first*" }
         @{ Case = 'it has a misspelt key'; Feed = "@{ Name = 'Typo'; Url = 'https://feeds.example.org'; Uri = 'https://feeds.example.org' }"; Expected = "Feed 'Typo'*doesn't read, 'Url'*" }
         @{ Case = 'it is not a hashtable'; Feed = "'https://feeds.example.org'"; Expected = "Feed 1*isn't a hashtable*" }
     ) {
@@ -153,6 +156,73 @@ Describe 'Get-MFBuildRepository feeds' {
         $result = & $scriptPath -ProjectPath (New-TestProject -Repositories "@{ Policy = (Get-Date) }")
         $result.Valid | Should -BeFalse
         $result.Problems[0] | Should -BeLike "BuildRepositories.psd1 can't be read as a data file*"
+    }
+}
+
+Describe 'Get-MFBuildRepository feed tokens and expiry' {
+    BeforeAll{
+        #A feed that expires on 2030-01-31, with one module from it, or none
+        function Get-ExpiringFeed
+        {
+            PARAM([string]$Today, [string[]]$Module = 'TeamTools', [string]$Extra = '')
+            $dependencies = "@{ $(@($Module | Where-Object { $_ } | ForEach-Object { "'$_' = @{ version = '1.0.0'; repository = 'Team' }" }) -join '; ') }"
+            $project = New-TestProject -Dependencies $dependencies -Repositories "@{ $Extra Feeds = @( @{ Name = 'Team'; Uri = 'https://feeds.example.org'; Expires = '2030-01-31' } ) }"
+            & $scriptPath -ProjectPath $project -Today $Today
+        }
+    }
+
+    It 'Should give the name of each feed''s secret, whatever its case, and nothing for a feed without one' {
+        $project = New-TestProject -Repositories "@{ Feeds = @( @{ Name = 'Team'; Uri = 'https://feeds.example.org'; Token = 'mf_feed_token_2' }; @{ Name = 'Open'; Uri = 'https://open.example.org' } ) }"
+        $result = & $scriptPath -ProjectPath $project
+        $result.Valid | Should -BeTrue
+        $result.Feeds.Where({ $_.Name -eq 'Team' }).Token | Should -BeExactly 'MF_FEED_TOKEN_2'
+        @($result.Feeds.Where({ $_.Name -ne 'Team' }).Token | Where-Object { $_ }) | Should -HaveCount 0
+    }
+
+    It 'Should never repeat a Token that is not one of the names, as it may be the token itself' {
+        $pasted = 'not' + '-a-real-' + 'token'
+        $project = New-TestProject -Repositories "@{ Feeds = @( @{ Name = 'Team'; Uri = 'https://feeds.example.org'; Token = '$pasted' } ) }"
+        $result = & $scriptPath -ProjectPath $project
+        $result.Problems | Should -HaveCount 1
+        $result.Problems[0] | Should -BeLike "Feed 'Team'*the name of the secret, not the token*revoke it*"
+        ($result | ConvertTo-Json -Depth 5).Contains($pasted) | Should -BeFalse
+    }
+
+    It 'Should say nothing until 30 days before a feed expires' {
+        $result = Get-ExpiringFeed -Today '2029-12-31'
+        $result.Valid | Should -BeTrue
+        $result.Warnings | Should -BeNullOrEmpty
+    }
+
+    It 'Should warn <Case>, naming what comes from the feed' -ForEach @(
+        @{ Case = '30 days before'; Today = '2030-01-01'; When = 'in 30 days' }
+        @{ Case = 'the day before'; Today = '2030-01-30'; When = 'tomorrow' }
+        @{ Case = 'on its last day'; Today = '2030-01-31'; When = 'today' }
+    ) {
+        $result = Get-ExpiringFeed -Today $Today
+        $result.Valid | Should -BeTrue
+        $result.Warnings | Should -BeLike "Feed 'Team' expires $When, on 2030-01-31. TeamTools still comes from it. *"
+    }
+
+    It 'Should be a problem once it has expired, naming every module that still comes from it' {
+        $result = Get-ExpiringFeed -Today '2030-02-01' -Module 'TeamTools', 'TeamReports'
+        $result.Valid | Should -BeFalse
+        $result.Problems | Should -BeLike "Feed 'Team' expired on 2030-01-31, and TeamReports, TeamTools still come from it.*"
+    }
+
+    It 'Should only warn once it has expired when nothing comes from it' {
+        $result = Get-ExpiringFeed -Today '2030-02-01' -Module @()
+        $result.Valid | Should -BeTrue
+        $result.Warnings | Should -BeLike "Feed 'Team' expired on 2030-01-31, and nothing comes from it.*remove the feed*"
+    }
+
+    It 'Should warn from ExpiryWarningDays before, when the file sets it' {
+        (Get-ExpiringFeed -Today '2029-12-31' -Extra 'ExpiryWarningDays = 60;').Warnings | Should -BeLike '*in 31 days*'
+        (Get-ExpiringFeed -Today '2030-01-30' -Extra 'ExpiryWarningDays = 0;').Warnings | Should -BeNullOrEmpty
+    }
+
+    It 'Should name an ExpiryWarningDays it can not use' {
+        (Get-ExpiringFeed -Today '2029-01-01' -Extra "ExpiryWarningDays = 'soon';").Problems | Should -BeLike "ExpiryWarningDays*'soon'*whole number from 0 to 365*"
     }
 }
 

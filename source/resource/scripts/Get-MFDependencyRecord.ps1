@@ -134,6 +134,8 @@ $modules = foreach($folder in $folders)
         elseif(Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -ieq "$ownName.psd1" }){ $ownName }
         else{ Split-Path -Path (Split-Path -Path $folder -Parent) -Leaf }
     $manifestFile = Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -ieq "$name.psd1" } | Select-Object -First 1
+    #As the module spells it, as some feeds, GitHub Packages among them, lowercase what they serve
+    if($manifestFile){ $name = $manifestFile.BaseName }
     #A manifest is read as data, so nothing in it runs. One that isn't plain data leaves what the package declared
     $manifest = if($manifestFile){ try{ Import-PowerShellDataFile -LiteralPath $manifestFile.FullName -ErrorAction Stop }catch{ Write-Verbose "Can't read $($manifestFile.FullName) as data: $($_.Exception.Message)" } }
 
