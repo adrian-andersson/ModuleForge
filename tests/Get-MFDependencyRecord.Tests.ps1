@@ -148,6 +148,45 @@ Describe 'Get-MFDependencyRecord content hash' {
     }
 }
 
+Describe 'Get-MFDependencyRecord and a file something else is holding' {
+    BeforeAll{
+        $heldModule = join-path -path $TestDrive -childPath 'MFFxHeld/1.0.0'
+        $null = new-item -ItemType Directory -Path $heldModule -Force
+        Set-Content -LiteralPath (join-path $heldModule 'MFFxHeld.psd1') -Value "@{ ModuleVersion = '1.0.0' }"
+        Set-Content -LiteralPath (join-path $heldModule 'data.txt') -Value 'held'
+        $expectedHash = (& $scriptPath -ModuleBase $heldModule).Entries[0].ContentSHA256
+        #The real command, captured first, as a mock that calls it by name calls itself
+        $realHash = Get-Command -Name Get-FileHash
+    }
+    BeforeEach{
+        $reads = @{ Tried = 0 }
+        Mock Start-Sleep {}
+        Mock Get-FileHash {
+            if("$LiteralPath" -like '*data.txt')
+            {
+                $reads.Tried++
+                #As Get-FileHash does: returns nothing, unless its errors are asked to stop
+                if($reads.Tried -le $Held)
+                {
+                    if($PesterBoundParameters.ErrorAction -eq 'Stop'){ throw 'The process cannot access the file' }
+                    return
+                }
+            }
+            & $realHash -LiteralPath $LiteralPath -Algorithm SHA256
+        }
+    }
+
+    It 'Should try again, and give the same hash, when the file is let go' -ForEach @(@{ Held = 2 }) {
+        (& $scriptPath -ModuleBase $heldModule).Entries[0].ContentSHA256 | Should -BeExactly $expectedHash
+        $reads.Tried | Should -Be 3
+    }
+
+    It 'Should stop, naming the file, when it never is' -ForEach @(@{ Held = 9 }) {
+        { & $scriptPath -ModuleBase $heldModule } | Should -Throw "Can't read *data.txt to record its hash, after 4 tries: The process cannot access the file*"
+        $reads.Tried | Should -Be 4
+    }
+}
+
 Describe 'Get-MFDependencyRecord where each module came from' {
     BeforeAll{
         #MFFxLeft from the right place, and the MFFxBase it needs from another repository, as a nested dependency never should

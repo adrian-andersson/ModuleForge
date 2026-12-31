@@ -78,6 +78,19 @@ function ConvertTo-MFFeedUri
     if("$Uri" -and [uri]::TryCreate("$Uri", [System.UriKind]::Absolute, [ref]$parsed)){ $parsed.GetLeftPart([System.UriPartial]::Path).TrimEnd('/') }else{ "$Uri" }
 }
 
+function Get-MFFileHash
+{
+    #Something else, such as a virus scanner, can hold a file for a moment, so wait and try again. Get-FileHash on its own
+    #only writes an error and returns nothing, so without -ErrorAction Stop what fails next doesn't say which file it was
+    PARAM([string]$File)
+    foreach($wait in 0, 1, 2, 4)
+    {
+        if($wait){ Start-Sleep -Seconds $wait }
+        try{ return (Get-FileHash -LiteralPath $File -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower() }catch{ $hashError = $_.Exception.Message }
+    }
+    throw "Can't read $File to record its hash, after 4 tries: $hashError"
+}
+
 function Get-MFContentHash
 {
     #One hash over the folder: every file's hash and path, in ordinal path order. The same lines sha256sum writes
@@ -87,7 +100,7 @@ function Get-MFContentHash
     #Typed, as sorting an untyped array sorts a copy of it, and leaves this one in the order the disk gave
     [string[]]$files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') } | Where-Object { $_ -ne 'PSGetModuleInfo.xml' })
     [Array]::Sort($files, [System.StringComparer]::Ordinal)
-    $lines = foreach($file in $files){ "$((Get-FileHash -LiteralPath (Join-Path -Path $root -ChildPath $file) -Algorithm SHA256).Hash.ToLower())  $file" }
+    $lines = foreach($file in $files){ "$(Get-MFFileHash -File (Join-Path -Path $root -ChildPath $file))  $file" }
     $bytes = [System.Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n"))
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try{ [System.BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLower() }finally{ $sha.Dispose() }
@@ -96,7 +109,7 @@ function Get-MFContentHash
 function Get-MFFileHashOrEmpty
 {
     PARAM([string]$File)
-    if($File -and (Test-Path -LiteralPath $File -PathType Leaf)){ (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash.ToLower() }else{ '' }
+    if($File -and (Test-Path -LiteralPath $File -PathType Leaf)){ Get-MFFileHash -File $File }else{ '' }
 }
 
 #Every module version folder to record

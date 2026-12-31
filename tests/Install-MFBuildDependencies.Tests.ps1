@@ -590,6 +590,8 @@ Describe 'Install-MFBuildDependencies and feeds that need a token' {
         #Another module there already, whose folder is none of this script's business when it installs
         $null = new-item -ItemType File -Path (join-path $env:MFTestModules 'other/1.0.0/Other.psd1') -Force
         Mock Get-InstalledPSResource {}
+        #No build tools to record, so this doesn't read whichever ones this machine has. The SavePath tests record the real ones
+        Mock Get-Module { if($Name -eq 'Microsoft.PowerShell.PSResourceGet'){ [PSCustomObject]@{ Version = [version]'1.2.1' } } }
         $fake = {
             $folder = join-path $env:MFTestModules 'toola/1.0.0'
             $null = new-item -ItemType Directory -Path $folder -Force
@@ -624,6 +626,8 @@ Describe 'Install-MFBuildDependencies and feeds that need a token' {
         $saved = join-path $TestDrive ([guid]::NewGuid().Guid)
         $folder = join-path $saved 'toola/1.0.0'
         Mock Get-InstalledPSResource {}
+        #No build tools to record, so this doesn't read whichever ones this machine has. The SavePath tests record the real ones
+        Mock Get-Module { if($Name -eq 'Microsoft.PowerShell.PSResourceGet'){ [PSCustomObject]@{ Version = [version]'1.2.1' } } }
         Mock Save-PSResource {
             $null = new-item -ItemType Directory -Path $folder -Force
             Set-Content -LiteralPath (join-path $folder 'ToolA.psd1') -Value "@{ ModuleVersion = '1.0.0' }"
@@ -646,6 +650,8 @@ Describe 'Install-MFBuildDependencies and feeds that need a token' {
     It 'Should save from a feed with its token, and say when a feed with none needs one' {
         $env:MF_FEED_TOKEN_1 = 'fake-a'
         Mock Get-InstalledPSResource {}
+        #No build tools to record, so this doesn't read whichever ones this machine has. The SavePath tests record the real ones
+        Mock Get-Module { if($Name -eq 'Microsoft.PowerShell.PSResourceGet'){ [PSCustomObject]@{ Version = [version]'1.2.1' } } }
         Mock Save-PSResource { throw '401 (Unauthorized)' } -ParameterFilter { $Repository -eq 'Open' }
         $saved = join-path $TestDrive 'savedWithToken'
         { & $scriptPath -ProjectPath (New-FeedProject "@{ $openTool }") -SavePath $saved -OnRunner $true } | Should -Throw '*The feed Open needs a sign-in. Give it a Token in BuildRepositories.psd1*'
