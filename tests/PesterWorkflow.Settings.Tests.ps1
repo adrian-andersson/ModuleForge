@@ -216,6 +216,17 @@ Describe 'Coverage by file in the <Name>' -ForEach $pipelines {
         $fileCoverage = $shared.fileCoverage."$([array]::IndexOf($AllPaths, $Path))".value
     }
 
+    It 'Should never round coverage up to 100%, and rounds the rest as before' {
+        $line = [regex]::Match((& $getMarked $Path 'coverage by file'), '(?m)^\s*\$roundPercent = .*$').Value
+        . ([scriptblock]::Create($line))
+        & $roundPercent 99.96 0 | Should -Be 99
+        & $roundPercent 99.96 1 | Should -Be 99.9
+        & $roundPercent 100 0 | Should -Be 100
+        & $roundPercent 84.6 0 | Should -Be 85
+        & $roundPercent 0 1 | Should -Be 0
+        (Get-Content -LiteralPath $Path -Raw).Contains('$outputs.coverage = & $roundPercent $pesterCapture.CodeCoverage.CoveragePercent 0') | Should -BeTrue
+    }
+
     It 'Should give the three least covered, with their commands and percent' {
         $fileCoverage.leastCovered.file | Should -Be @('source/private/Get-Unused.ps1', 'source/public/Get-Half.ps1', 'source/public/Get-Thing.ps1')
         $fileCoverage.leastCovered.percent | Should -Be @(0, 66.7, 100)

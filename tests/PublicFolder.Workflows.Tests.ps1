@@ -153,6 +153,15 @@ Describe 'Invoke-MFPester.ps1 coverage for each file' {
         $defaults.FileCoverage.LeastCovered.File | Should -Be @('source/private/Get-Unused.ps1', 'source/public/Get-Half.ps1', 'source/public/Get-Thing.ps1')
     }
 
+    It 'Should never round coverage up to 100%, in total, for a file or on average' {
+        $line = [regex]::Match((Get-Content -LiteralPath $script -Raw), '(?m)^\s*\$roundPercent = .*$').Value
+        . ([scriptblock]::Create($line))
+        & $roundPercent 99.96 | Should -Be 99.9
+        & $roundPercent 100 | Should -Be 100
+        & $roundPercent 84.64 | Should -Be 84.6
+        [regex]::Matches((Get-Content -LiteralPath $script -Raw), '\[math\]::Round\([^)]*(Percent|\.Hit)').Count | Should -Be 1 -Because 'only that line rounds a percentage'
+    }
+
     It 'Should give the average, the files below the target, and those at 0%' {
         $defaults.FileCoverage.Average | Should -Be 55.6
         $defaults.FileCoverage.BelowTarget | Should -Be 2

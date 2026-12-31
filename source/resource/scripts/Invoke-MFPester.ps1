@@ -443,6 +443,8 @@ try
         Invoke-Pester -Configuration $pesterConfig
     }
 
+    #Never rounded up to 100, as that would say everything was run
+    $roundPercent = { param([double]$Percent) if($Percent -lt 100){ [math]::Min(99.9, [math]::Round($Percent, 1)) }else{ 100 } }
     #Coverage for each file, from the commands Pester ran and missed, so there's no second run. A file with no commands,
     #such as one holding only a class or data, has nothing to measure: it's listed apart, and left out of every figure,
     #as it's tested through the code that uses it. A file with commands and none run is at 0%, and counts
@@ -458,12 +460,12 @@ try
             $count = $counts[$path]
             if(!$count){ $nothingToMeasure.Add((& $relative $path)); continue }
             $commands = $count.Hit + $count.Missed
-            $measured.Add([PSCustomObject][ordered]@{ File = & $relative $path; Commands = $commands; Executed = $count.Hit; Percent = [math]::Round(100 * $count.Hit / $commands, 1) })
+            $measured.Add([PSCustomObject][ordered]@{ File = & $relative $path; Commands = $commands; Executed = $count.Hit; Percent = & $roundPercent (100 * $count.Hit / $commands) })
         }
         $byPercent = @($measured | Sort-Object -Property Percent, File)
         $fileCoverage = [PSCustomObject][ordered]@{
             Target           = $fileCoverageTarget
-            Average          = $(if($byPercent){ [math]::Round(($byPercent | Measure-Object -Property Percent -Average).Average, 1) })
+            Average          = $(if($byPercent){ & $roundPercent ($byPercent | Measure-Object -Property Percent -Average).Average })
             BelowTarget      = @($byPercent | Where-Object Percent -lt $fileCoverageTarget).Count
             ZeroCoverage     = @($byPercent | Where-Object Percent -eq 0 | ForEach-Object File)
             LeastCovered     = @($byPercent | Select-Object -First 3)
@@ -488,7 +490,7 @@ try
         NotRun           = [int]$run.NotRunCount
         FailedContainers = [int]$run.FailedContainersCount
         Duration         = "$($run.Duration)"
-        Coverage         = $(if($run.CodeCoverage){ [math]::Round($run.CodeCoverage.CoveragePercent, 1) })
+        Coverage         = $(if($run.CodeCoverage){ & $roundPercent $run.CodeCoverage.CoveragePercent })
         CoverageTarget   = $(if($run.CodeCoverage){ $coverageTarget })
         FileCoverage     = $run.FileCoverage
         FailedTests      = @($run.Failed | ForEach-Object { [ordered]@{ Name = & $testName $_; File = & $relative $_.ScriptBlock.File; Error = & $testError $_ } })

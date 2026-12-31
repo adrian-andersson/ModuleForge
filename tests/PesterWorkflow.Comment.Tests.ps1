@@ -122,6 +122,14 @@ Describe 'Pester comment in the <Name>' -ForEach $workflows {
         $plain.Contains('Failed tests') | Should -BeFalse
         $plain.Contains('skipped</summary>') | Should -BeFalse
     }
+    It 'Should call <Coverage>% <Badge>' -ForEach @(
+        @{ Coverage = 98; Badge = '🟢 Good coverage' }
+        @{ Coverage = 99; Badge = '🟢 Good coverage' }
+        @{ Coverage = 100; Badge = '🟢 Perfect coverage 🏅' }
+    ) {
+        $text = & $renderSection 'Linux' 'coverage' 'success' @{ result = 'Passed'; passedCount = 1; coverage = $Coverage } $settings
+        $text.Contains("**Coverage:** $Coverage% $Badge`n") | Should -BeTrue
+    }
     It 'Should say the badge is about coverage' {
         $text = Get-Content -Path $Path -Raw
         $text.Contains('"🟢 Good coverage"') | Should -BeTrue

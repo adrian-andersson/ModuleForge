@@ -73,6 +73,21 @@ Describe 'Get-MFPreFlightTestResult' {
             $result.Summary | Should -BeLike '*Coverage wasn''t measured, so run it without -SkipCodeCoverage before a pull request'
         }
 
+        It 'Should never round coverage up to 100%: <Measured> is <Expected>' -ForEach @(
+            @{ Measured = 99.7; Expected = 99 }
+            @{ Measured = 100; Expected = 100 }
+            @{ Measured = 84.6; Expected = 85 }
+        ) {
+            Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath)'
+            $sent = @{}
+            Mock Invoke-MFChildPowerShell { $sent.Script = $Script; [PSCustomObject]@{ Passed = 3; Failed = 0; Result = 'Passed'; FailedContainers = 0; FailedTests = @() } }
+            $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
+            #The line the other process works it out with, on a run with this much coverage
+            $line = [regex]::Match($sent.Script, '(?m)^\s+Coverage = (?<code>\$\(.*\))\s*$').Groups['code'].Value
+            $r = [PSCustomObject]@{ CodeCoverage = [PSCustomObject]@{ CoveragePercent = $Measured } }
+            & ([scriptblock]::Create($line)) | Should -Be $Expected
+        }
+
         It 'Should be in the quickest format to write, where the script has a choice' {
             Set-Content -LiteralPath $pester -Value 'param([string]$CoveragePath, [string]$CoverageFormat)'
             $null = Get-MFPreFlightTestResult -Context (& $newContext $project)
