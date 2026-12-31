@@ -402,6 +402,36 @@ Describe 'Release Handover workflow template' {
         [regex]::Match($pullRequest, $branches).Groups[1].Value | Should -Be ([regex]::Match($push, $branches).Groups[1].Value)
     }
 
+    It 'Should make the release label only when there isn''t one, in <File>, so a project''s own colour and description stay' -ForEach @(
+        @{ File = 'the template'; Relative = 'source/resource/github/workflows/releaseHandover.yml.example' }
+        @{ File = 'ModuleForge''s own'; Relative = '.github/workflows/releaseHandover.yml' }
+    ) {
+        $text = (Get-Content -Path (Join-Path $root $Relative) -Raw) -replace '\r\n', "`n"
+        $step = [scriptblock]::Create([regex]::Match($text, '(?s)#So the label is there to add\..*?(?=\n\s*\n)').Value)
+        $calls = [Collections.Generic.List[string]]::new()
+        $repo = 'owner/repo'
+        $exists = $true
+        $refuse = $false
+        function gh
+        {
+            $calls.Add($args -join ' ')
+            if($args[0] -eq 'api'){ $global:LASTEXITCODE = [int]!$exists; if($exists){ 'release' }else{ '{"message":"Not Found"}' }; return }
+            $global:LASTEXITCODE = [int]$refuse
+        }
+        & $step
+        $calls | Should -Be @('api repos/owner/repo/labels/release --jq .name')
+
+        $calls.Clear()
+        $exists = $false
+        & $step 6>$null
+        $calls | Should -HaveCount 2
+        $calls[1] | Should -BeLike 'label create release --color*'
+        $calls[1] | Should -Not -Match '--force'
+
+        $refuse = $true
+        & $step 3>&1 6>$null | Should -BeLike 'Unable to make the release label*'
+    }
+
     It 'Should only read a comment that starts with the marker as a release comment' {
         [regex]::Matches($template, 'startswith\("<!-- moduleforge:release-handover"\)').Count | Should -Be 2
         $template | Should -Not -Match 'contains\("<!-- moduleforge:release-handover'

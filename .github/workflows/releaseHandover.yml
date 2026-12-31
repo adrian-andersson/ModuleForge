@@ -55,8 +55,14 @@ jobs:
           #The head ref comes from the pull request, so only letters, digits and a few separators go into the comment
           $branch = $env:HEAD_REF -replace '[^A-Za-z0-9._/-]', ''
 
-          #So the label is there to add. --force leaves an existing one as it is, apart from its colour and description
-          gh label create release --color 1D76DB --description 'Release when merged: Build and Release runs the recommended Release choice' --force | Out-Null
+          #So the label is there to add. One that's there is left alone, so a project can give it its own colour and description
+          $found = gh api "repos/$repo/labels/release" --jq '.name' 2>$null
+          if($LASTEXITCODE -ne 0 -or !$found)
+          {
+            gh label create release --color 1D76DB --description 'Release when merged: Build and Release runs the recommended Release choice' 2>&1 | Out-String | write-host
+            #Another pull request's run can make it between the two, so only a warning. The comment below still works without it
+            if($LASTEXITCODE -ne 0){ write-warning "Unable to make the release label. A 🚀 on the comment works without it" }
+          }
 
           #A label only counts if it's added after the comment below, so one added before goes, whatever brought this
           #run: a new commit, a reopen, or a draft made ready. A label left behind wouldn't count, but would look as if it did
