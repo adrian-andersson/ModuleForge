@@ -55,4 +55,59 @@ Describe 'Get-MFTemplateStatus' {
         $plain = [PSCustomObject]@{ ProjectPath = 'other.md'; Source = $source; Optional = $false; Alternative = $null }
         (Get-MFTemplateStatus -Template $plain -Path $file -History @{}).Status | Should -Be 'Customised'
     }
+
+    Context 'releaseModule.yml, which has a template for each ReleaseBehaviour' {
+        BeforeAll{
+            $plain = Join-Path $folder 'releaseModule.yml'
+            $signs = Join-Path $folder 'releaseModule.simpleSign.yml.example'
+            Set-Content -LiteralPath $plain -Value '# ReleaseBehaviour: NoSign', 'now'
+            Set-Content -LiteralPath $signs -Value '# ReleaseBehaviour: SimpleSign', 'now'
+            $release = [PSCustomObject]@{ ProjectPath = 'releaseModule.yml'; Source = $plain; Optional = $false; Alternative = $null; Variants = [ordered]@{ NoSign = $plain; SimpleSign = $signs } }
+            #Each with an earlier version
+            $releaseHistory = @{
+                'releaseModule.yml' = @{ (& $hashOf 'plain, before') = @('1.7.0') }
+                'releaseModule.yml|SimpleSign' = @{ (& $hashOf 'signs, before') = @('1.7.1') }
+            }
+        }
+
+        It 'Calls the one for <Has> <Status> when the setting is "<Setting>"' -ForEach @(
+            @{ Setting = 'NoSign'; Has = 'NoSign'; Status = 'Current' }
+            @{ Setting = 'SimpleSign'; Has = 'SimpleSign'; Status = 'Current' }
+            @{ Setting = 'simplesign'; Has = 'SimpleSign'; Status = 'Current' }
+            #A project from before the setting, or one a newer ModuleForge named
+            @{ Setting = ''; Has = 'NoSign'; Status = 'Current' }
+            @{ Setting = 'Later'; Has = 'NoSign'; Status = 'Current' }
+            @{ Setting = 'SimpleSign'; Has = 'NoSign'; Status = 'Outdated' }
+            @{ Setting = 'NoSign'; Has = 'SimpleSign'; Status = 'Outdated' }
+        ) {
+            Copy-Item -LiteralPath $release.Variants[$Has] -Destination $file
+            $result = Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour $Setting
+            $result.Status | Should -Be $Status
+            $wanted = if($Setting -eq 'SimpleSign'){ $signs }else{ $plain }
+            $result.Source | Should -Be $wanted -Because 'an update writes the one the setting asks for'
+            if($Status -eq 'Current'){ $result.Note | Should -BeNullOrEmpty }else{ $result.Note | Should -BeLike "This is the one for $Has, *ReleaseBehaviour is $Setting, so Build and Release stops. Update-MFProjectTemplate replaces it" }
+        }
+
+        It 'Knows an earlier version of either, and what replaces it' {
+            Set-Content -LiteralPath $file -Value 'signs, before'
+            $result = Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour SimpleSign
+            $result.Status, $result.Version, $result.Source, $result.Note | Should -Be 'Outdated', '1.7.1', $signs, $null
+            Set-Content -LiteralPath $file -Value 'plain, before'
+            $result = Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour SimpleSign
+            $result.Status, $result.Version, $result.Source | Should -Be 'Outdated', '1.7.0', $signs
+            $result.Note | Should -BeLike 'This is the one for NoSign,*'
+        }
+
+        It 'Keeps one the project changed, and says so only when it''s for another behaviour' {
+            Set-Content -LiteralPath $file -Value '# ReleaseBehaviour: SimpleSign', 'my own'
+            $result = Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour SimpleSign
+            $result.Status, $result.Source, $result.Note | Should -Be 'Customised', $signs, $null
+            $result = Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour NoSign
+            $result.Status, $result.Source | Should -Be 'Customised', $plain
+            $result.Note | Should -BeLike '*the one for SimpleSign*It has your changes, so it''s kept*'
+            #One with no such line is from before the line, so it doesn't sign
+            Set-Content -LiteralPath $file -Value 'my own'
+            (Get-MFTemplateStatus -Template $release -Path $file -History $releaseHistory -ReleaseBehaviour SimpleSign).Note | Should -BeLike 'This is the one for NoSign,*'
+        }
+    }
 }

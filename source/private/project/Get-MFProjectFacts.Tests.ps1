@@ -51,7 +51,8 @@ Describe 'Get-MFProjectFacts' {
         $facts.ChangelogAttribution | Should -BeFalse
         $facts.LimitReleasesToBranches | Should -BeNullOrEmpty
         $facts.PublishStableToPSGallery | Should -BeFalse
-        $facts.AutoSignReleases | Should -Be 'Stable'
+        $facts.ReleaseBehaviour | Should -BeExactly 'NoSign'
+        $facts.SignPrereleases | Should -BeFalse
         $facts.AllowPSGalleryPublishForPrivateRepo | Should -BeFalse
         $facts.AllowAZDTagRelease | Should -BeFalse
         $facts.StageBuilds | Should -BeFalse
@@ -70,7 +71,7 @@ Describe 'Get-MFProjectFacts' {
     }
 
     It 'Should read the settings the project has' {
-        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1'; limitReleasesToBranches = [string[]]@('main', 'release/*'); publishStableToPSGallery = $true; allowPSGalleryPublishForPrivateRepo = $true; allowAZDTagRelease = $true; stageBuilds = $true; pesterParallel = $true; autoSignReleases = 'All' } -Folders 'source/functions','source/public'
+        $root = & $newProject 'settings' -Config @{ preferredPublicFolder = 'Public'; preferredTestFileLocation = 'TestsFolder'; changelogAttribution = $true; minimumPsVersion = [version]'5.1'; limitReleasesToBranches = [string[]]@('main', 'release/*'); publishStableToPSGallery = $true; allowPSGalleryPublishForPrivateRepo = $true; allowAZDTagRelease = $true; stageBuilds = $true; pesterParallel = $true; releaseBehaviour = 'SimpleSign'; signPrereleases = $true } -Folders 'source/functions','source/public'
         $facts = Get-MFProjectFacts -ModulePath $root -Catalog $catalog
         $facts.MinimumPsVersion | Should -Be '5.1'
         $facts.PreferredPublicFolder | Should -Be 'Public'
@@ -82,7 +83,8 @@ Describe 'Get-MFProjectFacts' {
         $facts.AllowAZDTagRelease | Should -BeTrue
         $facts.StageBuilds | Should -BeTrue
         $facts.PesterParallel | Should -BeTrue
-        $facts.AutoSignReleases | Should -Be 'All'
+        $facts.ReleaseBehaviour | Should -BeExactly 'SimpleSign'
+        $facts.SignPrereleases | Should -BeTrue
         $facts.ExportFolders | Should -Be @('functions','public')
     }
 

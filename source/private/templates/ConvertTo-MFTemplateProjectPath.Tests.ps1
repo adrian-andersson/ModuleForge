@@ -29,6 +29,17 @@ Describe 'ConvertTo-MFTemplateProjectPath' {
         $result.Optional | Should -Be $Optional
     }
 
+    It 'Should map <ResourcePath> to releaseModule.yml, for the behaviour <Variant>' -ForEach @(
+        @{ ResourcePath = 'github/workflows/releaseModule.yml'; ProjectPath = '.github/workflows/releaseModule.yml'; Variant = $null; Optional = $false }
+        @{ ResourcePath = 'github/workflows/releaseModule.simpleSign.yml.example'; ProjectPath = '.github/workflows/releaseModule.yml'; Variant = 'SimpleSign'; Optional = $true }
+        @{ ResourcePath = 'azureDevOps/pipelines/releaseModule.simpleSign.yml.example'; ProjectPath = '.azuredevops/pipelines/releaseModule.yml'; Variant = 'SimpleSign'; Optional = $true }
+    ) {
+        $result = ConvertTo-MFTemplateProjectPath -ResourcePath $ResourcePath
+        $result.ProjectPath | Should -BeExactly $ProjectPath
+        $result.Variant | Should -BeExactly $Variant
+        $result.Optional | Should -Be $Optional
+    }
+
     It 'Should give nothing for a resource that isn''t copied into projects, <_>' -ForEach @(
         'newFunction/Function.ps1.txt'
         'projectRoot/BuildDependencies.psd1'

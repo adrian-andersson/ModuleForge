@@ -3,23 +3,56 @@
 #
 # It isn't a pipeline, so don't create one for it. Build and Release includes releaseModule.yml once its tests have passed,
 # and that includes this, all inside the one run. So a release only ever comes from a build, and the package here is the
-# one that run built and tested. It waits for the build and test jobs, so it can't run by itself.
+# one that run built and tested, and signed, where the project signs its releases. It waits for the build and test jobs, so it
+# can't run by itself.
 #
 # There's nothing to set up or run. To release, run Build and Release.
 
 parameters:
   - name: feed_name #The Azure DevOps feed Build and Release publishes to
     type: string
+  - name: dry_run #Release nothing: the job is skipped
+    type: boolean
+  - name: signs #releaseModule.yml has the jobs sign and test_signed, so this waits for them too
+    type: boolean
+    default: false
 
-#One job, on a fresh agent. It checks the package against the hashes the build job gave, then tags and publishes it. It
-#checks out nothing and installs nothing, so none of the repository's code runs there.
+#One job, on a fresh agent. It checks the package against the hashes it was given, then tags and publishes it. It checks out
+#nothing and installs nothing, so none of the repository's code runs there.
 jobs:
 - job: release
   displayName: 'Release'
   dependsOn:
   - build
   - test
-  condition: succeeded()
+  - ${{ if eq(parameters.signs, true) }}:
+    - sign
+    - test_signed
+  ${{ if eq(parameters.dry_run, true) }}:
+    condition: false
+  ${{ if and(eq(parameters.dry_run, false), eq(parameters.signs, false)) }}:
+    condition: succeeded()
+  ${{ if and(eq(parameters.dry_run, false), eq(parameters.signs, true)) }}:
+    #When this one is signed, sign and test_signed both passed. When it isn't, both were skipped. Anything else, and
+    #nothing is released. succeeded() is false after a skipped job, so each is named
+    condition: |
+      and(
+        not(canceled()),
+        in(dependencies.build.result, 'Succeeded', 'SucceededWithIssues'),
+        in(dependencies.test.result, 'Succeeded', 'SucceededWithIssues'),
+        or(
+          and(
+            eq(dependencies.build.outputs['signing.sign'], 'true'),
+            in(dependencies.sign.result, 'Succeeded', 'SucceededWithIssues'),
+            in(dependencies.test_signed.result, 'Succeeded', 'SucceededWithIssues')
+          ),
+          and(
+            eq(dependencies.build.outputs['signing.sign'], 'false'),
+            eq(dependencies.sign.result, 'Skipped'),
+            eq(dependencies.test_signed.result, 'Skipped')
+          )
+        )
+      )
   pool:
     name: 'Azure Pipelines'
     vmImage: 'ubuntu-latest'
@@ -27,39 +60,48 @@ jobs:
     NEXT_VERSION: $[ dependencies.build.outputs['handover.next_version'] ]
     COMMIT: $[ dependencies.build.outputs['handover.commit'] ]
     PACKAGE_NAME: $[ dependencies.build.outputs['handover.package_name'] ]
-    PACKAGE_SHA256: $[ dependencies.build.outputs['handover.package_sha256'] ]
-    IDENTITY_SHA256: $[ dependencies.build.outputs['handover.identity_sha256'] ]
-    SIGN: $[ dependencies.build.outputs['signing.start'] ]
+    SIGN: $[ dependencies.build.outputs['signing.sign'] ]
     publishFeed: $[ dependencies.build.outputs['feed.publishFeed'] ]
+    ${{ if eq(parameters.signs, false) }}:
+      ARTIFACT: release-package
+      PACKAGE_SHA256: $[ dependencies.build.outputs['handover.package_sha256'] ]
+      IDENTITY_SHA256: $[ dependencies.build.outputs['handover.identity_sha256'] ]
+    ${{ if eq(parameters.signs, true) }}:
+      #What the sign job handed over, or the build job's when this one isn't signed
+      ARTIFACT: $[ coalesce(dependencies.sign.outputs['record.artifact'], 'release-package') ]
+      PACKAGE_SHA256: $[ coalesce(dependencies.sign.outputs['record.package_sha256'], dependencies.build.outputs['handover.package_sha256']) ]
+      IDENTITY_SHA256: $[ coalesce(dependencies.sign.outputs['record.identity_sha256'], dependencies.build.outputs['handover.identity_sha256']) ]
   steps:
   - checkout: none #Nothing from the repository runs here
 
   - download: current
-    artifact: release-package
+    artifact: $(ARTIFACT)
     displayName: 'Download the package'
 
   - pwsh: |
-      #Against the hash the build job gave, the same one the test job checked, so what's released is what was tested
+      #Against the hashes it was handed over with, the ones the tests checked, so what's released is what was tested
       $VerbosePreference = 'Continue'
-      $handoverPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package'
+      $handoverPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath $env:ARTIFACT
       $files = @(Get-ChildItem -LiteralPath $handoverPath -File -Recurse)
       Write-Verbose "Handed over: $($files.Name -join ', ')"
       $nupkgs = @($files | Where-Object { $_.Extension -eq '.nupkg' })
       if($nupkgs.Count -ne 1 -or $nupkgs[0].Name -ne $env:PACKAGE_NAME){ throw "❌ Expected one package, $($env:PACKAGE_NAME), but the artifact holds: $($files.Name -join ', ')" }
       $packageHash = (Get-FileHash -LiteralPath $nupkgs[0].FullName -Algorithm SHA256).Hash.ToLower()
-      if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but the build job handed over $($env:PACKAGE_SHA256). Nothing was released" }
+      if($packageHash -ne $env:PACKAGE_SHA256){ throw "❌ $($env:PACKAGE_NAME) has SHA-256 $packageHash, but $($env:PACKAGE_SHA256) was handed over. Nothing was released" }
       $identityPath = Join-Path -Path $handoverPath -ChildPath 'release.json'
       $identityHash = if(Test-Path -LiteralPath $identityPath){ (Get-FileHash -LiteralPath $identityPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
-      if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but the build job handed over $($env:IDENTITY_SHA256). Nothing was released" }
-      #release.json is the one that was handed over, so the hash it gives the SBOM is too
-      $sbom = (Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json).Sbom
-      if($sbom)
+      if($identityHash -ne $env:IDENTITY_SHA256){ throw "❌ release.json has SHA-256 $identityHash, but $($env:IDENTITY_SHA256) was handed over. Nothing was released" }
+      $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
+      #Before anything is tagged, so a release that should be signed never goes out without it
+      if([bool]$identity.Signed -ne ($env:SIGN -eq 'true')){ throw "❌ This release should$(if($env:SIGN -ne 'true'){ 'n''t' }) be signed, but release.json says it $(if($identity.Signed){ 'is' }else{ 'isn''t' }). Nothing was released" }
+      #release.json is the one that was handed over, so the hashes it gives the SBOM and the public certificates are too
+      foreach($file in @(if($identity.Sbom){ @{ Name = 'bom.json'; Recorded = $identity.Sbom } }; if($identity.Signed){ @{ Name = 'signing-certificates.p7b'; Recorded = $identity.Signature.Certificates } }))
       {
-        $sbomPath = Join-Path -Path $handoverPath -ChildPath 'bom.json'
-        $sbomHash = if(Test-Path -LiteralPath $sbomPath){ (Get-FileHash -LiteralPath $sbomPath -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
-        if($sbom.Name -cne 'bom.json' -or $sbomHash -ne $sbom.SHA256){ throw "❌ bom.json has SHA-256 $sbomHash, but release.json has $($sbom.SHA256) for $($sbom.Name). Nothing was released" }
+        $path = Join-Path -Path $handoverPath -ChildPath $file.Name
+        $hash = if(Test-Path -LiteralPath $path){ (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLower() }else{ 'none, as it''s missing' }
+        if($file.Recorded.Name -cne $file.Name -or $hash -ne $file.Recorded.SHA256){ throw "❌ $($file.Name) has SHA-256 $hash, but release.json has $($file.Recorded.SHA256) for $($file.Recorded.Name). Nothing was released" }
       }
-      Write-Host "✅ $($env:PACKAGE_NAME), release.json and the SBOM match what was handed over and tested"
+      Write-Host "✅ $($env:PACKAGE_NAME) and every file with it match what was handed over and tested"
       Write-Output "##vso[task.setvariable variable=nuget_Package_Path]$($nupkgs[0].FullName)"
     displayName: 'Check the package'
 
@@ -79,7 +121,7 @@ jobs:
         Write-Warning "Tag $ver is already on $($env:COMMIT), from an earlier attempt, so it is left as it is"
         return
       }
-      #Another pipeline can release while this one builds: a signed copy takes the version after the release it's of.
+      #A tag can be made by hand while this one builds.
       #Only whole versions count, as in the build job: PowerShell would read a v2 tag as 2.0.0
       $semverTag = '^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(\.(0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*)?(\+[0-9a-zA-Z-]+(\.[0-9a-zA-Z-]+)*)?\z'
       $taken = @($found | ForEach-Object { $_.name -replace '^refs/tags/', '' } | Where-Object { $_ -cmatch $semverTag -and [semver]($_ -replace '^v', '' -replace '\+.*$', '') -ge [semver]$env:NEXT_VERSION })
@@ -105,9 +147,9 @@ jobs:
       publishVstsFeed: '$(publishFeed)' #Found by 'Find the Azure Artifacts feed' in the build job
 
   - pwsh: |
-      #release.json from the build job, against what it reported, before the pipelines after this one rely on it
-      $path = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/release.json'
-      if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but the build job handed over no release.json, so the pipelines after this one can't tell which release this run made" }
+      #release.json, against what was handed over with it, before the pipelines after this one rely on it
+      $path = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "$($env:ARTIFACT)/release.json"
+      if(!(Test-Path -LiteralPath $path)){ throw "❌ v$($env:NEXT_VERSION) is released, but no release.json was handed over, so the pipelines after this one can't tell which release this run made" }
       $identity = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop
       $expected = [ordered]@{
         Tag = "v$($env:NEXT_VERSION)"
@@ -118,16 +160,19 @@ jobs:
       $problems = foreach($key in $expected.Keys)
       {
         $actual = if($key -like 'Package.*'){ $identity.Package[$key.Split('.')[1]] }else{ $identity[$key] }
-        if("$actual" -cne $expected[$key]){ "$key is '$actual', but the build job reported '$($expected[$key])'" }
+        if("$actual" -cne $expected[$key]){ "$key is '$actual', but '$($expected[$key])' was handed over" }
       }
-      if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what the build job reported:`n$($problems -join "`n")" }
+      if($problems){ throw "❌ v$($env:NEXT_VERSION) is released, but its release.json isn't what was handed over:`n$($problems -join "`n")" }
       $folder = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'release-identity'
       $null = New-Item -ItemType Directory -Path $folder -Force
       Copy-Item -LiteralPath $path -Destination $folder
-      #With the SBOM, for whoever wants what the release is made of
-      $sbomPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/bom.json'
-      if(Test-Path -LiteralPath $sbomPath){ Copy-Item -LiteralPath $sbomPath -Destination $folder }
-      Write-Host "✅ release.json is v$($env:NEXT_VERSION), as the build job reported. The pipelines after this one read it from this run's release-identity artifact"
+      #With the SBOM, for whoever wants what the release is made of, and the public certificates of a signed one
+      foreach($name in 'bom.json', 'signing-certificates.p7b')
+      {
+        $extraPath = Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "$($env:ARTIFACT)/$name"
+        if(Test-Path -LiteralPath $extraPath){ Copy-Item -LiteralPath $extraPath -Destination $folder }
+      }
+      Write-Host "✅ release.json is v$($env:NEXT_VERSION), as it was handed over. The pipelines after this one read it from this run's release-identity artifact"
     displayName: 'Check the release identity'
 
   - publish: $(Agent.TempDirectory)/release-identity
@@ -136,7 +181,7 @@ jobs:
 
   - pwsh: |
       #What was released and where, on the run's summary page
-      $identity = Get-Content -LiteralPath (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath 'release-package/release.json') -Raw | ConvertFrom-Json
+      $identity = Get-Content -LiteralPath (Join-Path -Path $env:PIPELINE_WORKSPACE -ChildPath "$($env:ARTIFACT)/release.json") -Raw | ConvertFrom-Json
       $summaryPath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'ReleaseSummary.md'
       @(
         '## 🚀 Release summary'
@@ -148,42 +193,10 @@ jobs:
         "| Package | $($env:PACKAGE_NAME) |"
         "| SHA-256 | ``$($env:PACKAGE_SHA256)`` |"
         "| Published to | The $($env:FEED_NAME) feed in Azure Artifacts |"
-        '| Signed | No |'
+        "| Signed | $(if($identity.Signed){ "By $($identity.Signature.Subject.Replace('|', '\|'))" }else{ 'No' }) |"
         ''
       ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
       Write-Output "##vso[task.uploadsummary]$summaryPath"
     displayName: 'Release summary'
     env:
-      FEED_NAME: ${{ parameters.feed_name }}
-
-  - pwsh: |
-      #A warning, not a failed run, when it doesn't start: the release is made, and Simple Signing only signs what a
-      #successful run made
-      try{
-        $headers = @{ Authorization = "Bearer $env:SYSTEM_ACCESSTOKEN" }
-        $project = "$($env:COLLECTION_URI.TrimEnd('/'))/$($env:PROJECT_ID)"
-        #Simple Signing is whichever pipeline in this project runs its file from this repository
-        $definitions = @((Invoke-RestMethod -Uri "$project/_apis/build/definitions?repositoryId=$($env:REPOSITORY_ID)&repositoryType=TfsGit&includeAllProperties=true&api-version=7.1" -Headers $headers -ErrorAction Stop).value)
-        $definition = $definitions | Where-Object { "$($_.process.yamlFilename)".TrimStart('/') -eq '.azuredevops/pipelines/simpleSigning.yml' } | Select-Object -First 1
-        if(!$definition){ throw 'no pipeline in this project runs .azuredevops/pipelines/simpleSigning.yml. Create one' }
-        $body = @{
-          resources = @{ repositories = @{ self = @{ refName = $env:SOURCE_BRANCH } } }
-          templateParameters = @{ run_id = $env:BUILD_ID; feed_name = $env:FEED_NAME }
-        } | ConvertTo-Json -Depth 6 -Compress
-        $run = Invoke-RestMethod -Method Post -Uri "$project/_apis/pipelines/$($definition.id)/runs?api-version=7.1" -Headers $headers -Body $body -ContentType 'application/json; charset=utf-8' -ErrorAction Stop
-        write-host "Started $($definition.name), which releases a signed copy of v$($env:NEXT_VERSION): $($run._links.web.href)"
-      }catch{
-        Write-Output "##vso[task.logissue type=warning]v$($env:NEXT_VERSION) is released, but Simple Signing didn't start: $($_.Exception.Message -replace '[\r\n]+', ' ') It needs Queue builds and Edit queue build configuration on Simple Signing for this project's build service. Run it by hand"
-      }
-    displayName: 'Start Simple Signing'
-    #Last, as it waits for this run to finish. Where the build job decided this release is signed. Put no job after this
-    #one: with one parallel job, Simple Signing holds the only agent while it waits. Move this step to your last job instead
-    condition: and(succeeded(), eq(variables['SIGN'], 'true'))
-    env:
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
-      COLLECTION_URI: $(System.CollectionUri)
-      PROJECT_ID: $(System.TeamProjectId)
-      REPOSITORY_ID: $(Build.Repository.ID)
-      SOURCE_BRANCH: $(Build.SourceBranch)
-      BUILD_ID: $(Build.BuildId)
       FEED_NAME: ${{ parameters.feed_name }}

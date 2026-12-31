@@ -16,7 +16,7 @@ BeforeAll{
     #ReleaseSplit.Tests.ps1 checks how
     $buildAt = $text.IndexOf("`n- job: build`n")
     $testAt = $text.IndexOf("`n- job: test`n")
-    $releaseAt = $text.IndexOf("`n- `${{ if eq(parameters.dry_run, false) }}:`n")
+    $releaseAt = $text.IndexOf("`n- template: releaseModule.yml")
     $jobs = @{
         build = $text.Substring($buildAt, $testAt - $buildAt)
         test = $text.Substring($testAt, $releaseAt - $testAt)
@@ -56,15 +56,16 @@ Describe 'Azure DevOps Build and Release: three jobs' {
         $text | Should -Not -Match 'build_test'
     }
 
-    It 'leaves out only the release job in a dry run, so a dry run still tests the package' {
-        $text | Should -Match ([regex]::Escape("- `${{ if eq(parameters.dry_run, false) }}:`n  - template: releaseModule.yml"))
-        $jobs.test | Should -Not -Match ([regex]::Escape('- ${{ if eq(parameters.dry_run, false) }}:') + '\n  - job')
-        $jobs.test.Substring(0, 200) | Should -Not -Match 'condition:'
+    It 'skips only the release job in a dry run, so a dry run still tests the package' {
+        $jobs.release | Should -Match ([regex]::Escape("  `${{ if eq(parameters.dry_run, true) }}:`n    condition: false`n"))
+        $jobs.test.Substring(0, 200) | Should -Not -Match 'condition:|dry_run'
     }
 
     It 'runs test after build, and release after both have passed' {
         $jobs.test | Should -Match '\n  dependsOn: build\n'
-        $jobs.release | Should -Match '\n  dependsOn:\n  - build\n  - test\n  condition: succeeded\(\)\n'
+        $jobs.release | Should -Match '\n  dependsOn:\n  - build\n  - test\n'
+        #When it signs, SimpleSign's jobs are in it too, which AzureDevOps.SimpleSign.Tests.ps1 checks
+        $jobs.release | Should -Match ([regex]::Escape("  `${{ if and(eq(parameters.dry_run, false), eq(parameters.signs, false)) }}:`n    condition: succeeded()`n"))
     }
 
     It 'gives the <Job> job the version, commit, package name and hash the build job handed over' -ForEach @(

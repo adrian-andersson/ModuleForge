@@ -1,6 +1,12 @@
 name: Release Module
 
+# ReleaseBehaviour: NoSign
+#
 # How this project releases. This one is NoSign: the package goes out exactly as it was built and tested.
+#
+# Update-MFProject -ReleaseBehaviour chooses which version of this file a project has. Build and Release reads the line at
+# the top, and stops when it isn't the one the project's settings ask for. The other is SimpleSign, which signs the package
+# with a code signing certificate first.
 #
 # Build and Release calls this once its tests have passed, inside the same run, so it has no way to be started by hand. It
 # decides what happens to the package between the build and the release, and hands over to finaliseRelease.yml, which every

@@ -3,10 +3,10 @@
         Signs the scripts in a module's package, and packs it again.
 
     .DESCRIPTION
-        Simple Signing's sign job runs this on its copy of a release's package, before it's tested and published. It takes
-        the scripts out of the package, signs each with Authenticode and a timestamp, checks each signature, and
-        puts them back. Every other file in the package is left as it is, and the package on disk only changes once
-        every signature has passed.
+        A release that's signed has this run on its package, once Initialize-MFPackageSigning.ps1 has made it ready and
+        before it's tested again and published. It takes the scripts out of the package, signs each with Authenticode and
+        a timestamp, checks each signature, and puts them back. Every other file in the package is left as it is, and
+        the package on disk only changes once every signature has passed.
 
         It signs the files Get-MFSigningFile.ps1 lists, and only those: the manifest, the module script, and any other
         script the manifest loads, such as the validators. Nothing under resource/ is signed. Any script left unsigned is

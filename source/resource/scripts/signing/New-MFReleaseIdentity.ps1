@@ -23,9 +23,8 @@
 
         With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
 
-        Simple Signing writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed. Signature then
-        holds the signing certificate's thumbprint, and what it's a copy of: the release's tag, the run that made it, and
-        the SHA256 of its package. RunId is Simple Signing's own run, and Commit is the one that was built.
+        A signed release has the same tag and version as an unsigned one. Signature then holds who signed it, their
+        certificate's thumbprint, the file with the public certificates, and the SHA256 of the package before it was signed.
 
         Each value is checked before anything is written, so a malformed value fails the release job rather than
         a later workflow. Needs only PowerShell: it does not import or depend on ModuleForge.
@@ -86,19 +85,16 @@ PARAM(
     #The release's SBOM, bom.json, to name with its hash
     [Parameter()]
     [string]$SbomPath,
-    #The package is a signed copy. Needs SigningThumbprint, SignedFrom, SignedFromRunId and UnsignedPackageSHA256
+    #Who signed the package: the certificate's subject. A signed release needs all four of these, and any other has none
     [Parameter()]
-    [switch]$Signed,
+    [string]$SigningSubject,
     #SHA256 thumbprint of the signing certificate
     [Parameter()]
     [string]$SigningThumbprint,
-    #The tag of the release it's a copy of
+    #The public certificates released with it, signing-certificates.p7b, to name with their hash
     [Parameter()]
-    [string]$SignedFrom,
-    #The Build and Release run that made that release
-    [Parameter()]
-    [string]$SignedFromRunId,
-    #SHA256 of that release's package
+    [string]$SigningCertificatesPath,
+    #SHA256 of the package before it was signed
     [Parameter()]
     [string]$UnsignedPackageSHA256
 )
@@ -107,16 +103,17 @@ $problems = [Collections.Generic.List[string]]::new()
 $semver = $Version -replace '^v', '' -as [semver]
 if(!$semver){ $problems.Add("Version '$Version' isn't a semantic version") }
 if($Commit -notmatch '^[0-9a-f]{40}$'){ $problems.Add("Commit '$Commit' isn't a full 40-character SHA") }
+$signing = [ordered]@{ SigningSubject = $SigningSubject; SigningThumbprint = $SigningThumbprint; SigningCertificatesPath = $SigningCertificatesPath; UnsignedPackageSHA256 = $UnsignedPackageSHA256 }
+$notGiven = @($signing.Keys | Where-Object { !$signing[$_] })
+$isSigned = $notGiven.Count -lt $signing.Count
+if($isSigned -and $notGiven){ $problems.Add("A signed release needs $($notGiven -join ', ') too") }
 foreach($hash in @(
     @{ Name = 'PackageSHA256'; Value = $PackageSHA256 }
     @{ Name = 'Psd1SHA256'; Value = $Psd1SHA256 }
     @{ Name = 'Psm1SHA256'; Value = $Psm1SHA256 }
     if($ChangeLogSHA256){ @{ Name = 'ChangeLogSHA256'; Value = $ChangeLogSHA256 } }
-    if($Signed)
-    {
-        @{ Name = 'SigningThumbprint'; Value = $SigningThumbprint }
-        @{ Name = 'UnsignedPackageSHA256'; Value = $UnsignedPackageSHA256 }
-    }
+    if($SigningThumbprint){ @{ Name = 'SigningThumbprint'; Value = $SigningThumbprint } }
+    if($UnsignedPackageSHA256){ @{ Name = 'UnsignedPackageSHA256'; Value = $UnsignedPackageSHA256 } }
 ))
 {
     if($hash.Value -notmatch '^[0-9a-fA-F]{64}$'){ $problems.Add("$($hash.Name) '$($hash.Value)' isn't a SHA256") }
@@ -138,8 +135,6 @@ if([uri]::TryCreate($Repository.Trim(), [UriKind]::Absolute, [ref]$repositoryUri
 }
 if($RunId -notmatch '^\d+$'){ $problems.Add("RunId '$RunId' isn't a number") }
 if($RunAttempt -notmatch '^\d+$'){ $problems.Add("RunAttempt '$RunAttempt' isn't a number") }
-if($Signed -and (!$SignedFrom.StartsWith('v') -or !($SignedFrom.Substring(1) -as [semver]))){ $problems.Add("SignedFrom '$SignedFrom' isn't a release's tag") }
-if($Signed -and $SignedFromRunId -notmatch '^\d+$'){ $problems.Add("SignedFromRunId '$SignedFromRunId' isn't a number") }
 
 #Every file in the module, from the package that's released
 $files = $null
@@ -190,6 +185,12 @@ if($SbomPath)
     if($content.bomFormat -cne 'CycloneDX'){ $problems.Add("$($sbomFile.Name) isn't a CycloneDX SBOM") }
     $sbom = [ordered]@{ Name = $sbomFile.Name; Format = "CycloneDX $($content.specVersion)"; SHA256 = (Get-FileHash -LiteralPath $sbomFile.FullName -Algorithm SHA256).Hash.ToLower() }
 }
+$certificates = $null
+if($SigningCertificatesPath)
+{
+    $certificatesFile = Get-Item -LiteralPath $SigningCertificatesPath -ErrorAction Stop
+    $certificates = [ordered]@{ Name = $certificatesFile.Name; SHA256 = (Get-FileHash -LiteralPath $certificatesFile.FullName -Algorithm SHA256).Hash.ToLower() }
+}
 if($problems.Count)
 {
     throw "Unable to write the release identity:`n$($problems -join "`n")"
@@ -199,9 +200,9 @@ $identity = [ordered]@{
     SchemaVersion = 1
     ModuleName = $ModuleName
     Version = "$semver"
-    Tag = "v$semver$(if($Signed){ '+signed' })"
+    Tag = "v$semver"
     Prerelease = [bool]$semver.PreReleaseLabel
-    Signed = [bool]$Signed
+    Signed = $isSigned
     Commit = $Commit
     Package = [ordered]@{ Name = $PackageName; SHA256 = $PackageSHA256.ToLower() }
     Psd1SHA256 = $Psd1SHA256.ToLower()
@@ -210,7 +211,8 @@ $identity = [ordered]@{
     ContentSHA256 = $contentHash
     Files = $files
     Sbom = $sbom
-    Signature = if($Signed){ [ordered]@{ Thumbprint = $SigningThumbprint.ToLower(); SignedFrom = $SignedFrom; SignedFromRunId = $SignedFromRunId; UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
+    #On one line, as a certificate's subject can't break a table or a log it's written in
+    Signature = if($isSigned){ [ordered]@{ Subject = $SigningSubject -replace '[\r\n]+', ' '; Thumbprint = $SigningThumbprint.ToLower(); Certificates = $certificates; UnsignedPackageSHA256 = $UnsignedPackageSHA256.ToLower() } }else{ $null }
     Repository = $Repository
     RunId = $RunId
     RunAttempt = $RunAttempt

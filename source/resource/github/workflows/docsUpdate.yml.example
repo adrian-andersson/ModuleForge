@@ -114,7 +114,7 @@ jobs:
 
           write-verbose 'Getting release list'
           $releases = gh release list --limit 100 --json tagName,name,isPrerelease,createdAt | ConvertFrom-Json -ErrorAction Stop
-          #A signed copy's tag ends +signed. It documents the same as the release it's a copy of
+          #ModuleForge 1.7's early prereleases tagged a signed copy of a release, ending +signed. It documents the same
           $releases = @($releases | Where-Object { $_.tagName -notlike '*+*' })
 
           if($releaseSelector -eq 'latest-release')

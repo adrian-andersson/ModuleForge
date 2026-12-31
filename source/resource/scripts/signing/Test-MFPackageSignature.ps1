@@ -3,9 +3,9 @@
         Checks a signed package against the one it was made from: only signatures were added, and each one is valid.
 
     .DESCRIPTION
-        Simple Signing's test job runs this on a machine that never held the signing key, before the build test. The sign job
-        changed the package, so this ties the result to what was released: it takes the package from before signing,
-        which the test job makes again itself from the release's own, and the signed one, and checks that:
+        The job that tests a signed package runs this on a machine that never held the signing key, before the build test.
+        Signing changed the package, so this ties the result to what was built: it takes the package from before signing,
+        which that job makes ready again itself with Initialize-MFPackageSigning.ps1, and the signed one, and checks that:
           - they hold the same files
           - every file that shouldn't be signed is the same in both, byte for byte
           - every file that should be signed starts with exactly what was built, and all that follows is one signature

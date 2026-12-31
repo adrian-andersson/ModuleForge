@@ -16,6 +16,9 @@ function ConvertTo-MFTemplateProjectPath
             A .example ending, for an optional file, and a .template ending, which keeps ModuleForge's own test runs from
             reading a file, are dropped. Anything else isn't copied into projects, so gives nothing.
 
+            releaseModule.yml has a version for each ReleaseBehaviour. releaseModule.simpleSign.yml.example is the one for
+            SimpleSign: it goes to the same path, and Variant says which it is.
+
             Keyed by the path in the project, a template keeps its history across renames in ModuleForge, such as
             buildTest.yml becoming buildTest.yml.example.
 
@@ -26,8 +29,8 @@ function ConvertTo-MFTemplateProjectPath
             Where the optional Build Test workflow goes in a project.
 
             #### OUTPUT
-            ProjectPath                     Optional
-            -----------                     --------
+            ProjectPath                     Optional Variant
+            -----------                     -------- -------
             .github/workflows/buildTest.yml     True
 
         .NOTES
@@ -62,9 +65,13 @@ function ConvertTo-MFTemplateProjectPath
             if($path -clike "$folder*")
             {
                 $projectPath = $folders[$folder] + $path.Substring($folder.Length)
+                #Its name in ModuleForge says which behaviour it's for. In a project it's always releaseModule.yml
+                $variant = if($projectPath -match '/releaseModule\.(?<name>\w+)\.yml\.example$'){ $Matches.name.Substring(0,1).ToUpperInvariant() + $Matches.name.Substring(1) }
+                if($variant){ $projectPath = $projectPath -replace '/releaseModule\.\w+\.yml', '/releaseModule.yml' }
                 [PSCustomObject]@{
                     ProjectPath = $projectPath -replace '\.(example|template)$', ''
                     Optional    = $projectPath -like '*.example'
+                    Variant     = $variant
                 }
                 return
             }

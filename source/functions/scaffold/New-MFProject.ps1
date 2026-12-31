@@ -153,12 +153,16 @@ function New-MFProject
         #PSGallery can only be unlisted, not deleted
         [Parameter()]
         [bool]$AllowPSGalleryPublishForPrivateRepo = $false,
-        #Which releases Build and Release has signed once they're out, by starting Simple Signing: Stable, the default, All to
-        #sign prereleases too, or None to only sign by hand. It does nothing until the project has that workflow, from
-        #Add-MFProjectWorkflow -Name SimpleSigning, and most projects never need it
+        #How Build and Release releases. NoSign, the default, releases the package as it was built. SimpleSign signs it first,
+        #with the organisation's code signing certificate, for machines that only run signed code. That needs the certificate
+        #as secrets: the top of releaseModule.yml says how. Most projects never need it. Change it with Update-MFProject
+        #-ReleaseBehaviour
         [Parameter()]
-        [ValidateSet('Stable','All','None')]
-        [string]$AutoSignReleases = 'Stable',
+        [ValidateSet('NoSign','SimpleSign')]
+        [string]$ReleaseBehaviour = 'NoSign',
+        #Whether prereleases are signed too, where ReleaseBehaviour signs. Off by default, so only stable releases are
+        [Parameter()]
+        [bool]$SignPrereleases = $false,
         #Azure DevOps only. Whether the release tag on a pull request releases it when it merges, as a rocket reply under the
         #Release Handover's comment does. Off by default: Azure DevOps doesn't record who added a tag, or when, so the
         #release is put down to whoever completed the pull request, who vouches for a tag someone else may have added
@@ -349,7 +353,9 @@ function New-MFProject
             limitReleasesToBranches = $releaseBranches
             publishStableToPSGallery = $PublishStableToPSGallery
             allowPSGalleryPublishForPrivateRepo = $AllowPSGalleryPublishForPrivateRepo
-            autoSignReleases = $AutoSignReleases
+            #ValidateSet takes any case, but the workflows match the name exactly
+            releaseBehaviour = $(if($ReleaseBehaviour -eq 'SimpleSign'){ 'SimpleSign' }else{ 'NoSign' })
+            signPrereleases = $SignPrereleases
             allowAZDTagRelease = $AllowAZDTagRelease
             stageBuilds = $StageBuilds
             pesterParallel = $PesterParallel

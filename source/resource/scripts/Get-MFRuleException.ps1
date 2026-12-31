@@ -100,12 +100,12 @@ $checkDefaults = [ordered]@{
 
 #The files ModuleForge gives a project to run its checks and releases, so a change to one of the project's own workflows or
 #scripts isn't listed. A test checks this against ModuleForge's templates
-$workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'finaliseRelease', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'releaseModule', 'scriptAnalyzerLintReport', 'simpleSigning'
+$workflowNames = 'buildandrelease', 'buildTest', 'docsUpdate', 'finaliseRelease', 'pesterTest', 'projectRules', 'psgalleryRelease', 'releaseHandover', 'releaseModule', 'scriptAnalyzerLintReport'
 $scriptNames = @(
-    'Add-MFSigningTrust', 'Copy-MFPackageVersion', 'Get-MFAzureSigningRun', 'Get-MFBuildRepository', 'Get-MFCommitSummary', 'Get-MFDependencyRecord'
-    'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFSigningFile', 'Get-MFSigningRun', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
-    'Install-MFBuildDependencies', 'Invoke-MFBuildTest', 'Invoke-MFModuleAudit', 'Invoke-MFPackageSigning', 'Invoke-MFPester', 'Invoke-MFProjectRules'
-    'New-MFReleaseIdentity', 'New-MFReleaseSbom', 'Test-MFDependencyRecord', 'Test-MFPackageSignature', 'Test-MFReleaseIdentity', 'Test-MFSignedLanguageMode', 'Test-MFSigningSource'
+    'Add-MFSigningTrust', 'Get-MFBuildRepository', 'Get-MFCommitSummary', 'Get-MFDependencyRecord'
+    'Get-MFReleaseIdentity', 'Get-MFRuleException', 'Get-MFSigningFile', 'Get-MFTestDependency', 'Get-ReleaseHandoverDecision'
+    'Initialize-MFPackageSigning', 'Install-MFBuildDependencies', 'Invoke-MFBuildTest', 'Invoke-MFModuleAudit', 'Invoke-MFPackageSigning', 'Invoke-MFPester', 'Invoke-MFProjectRules'
+    'New-MFReleaseIdentity', 'New-MFReleaseSbom', 'Test-MFDependencyRecord', 'Test-MFPackageSignature', 'Test-MFReleaseIdentity', 'Test-MFSignedLanguageMode'
 )
 
 #The Justification of the suppression New-MFFunction's test template starts a test file with. A test checks the two agree

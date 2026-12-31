@@ -111,11 +111,15 @@ function Add-MFAzureDevOpsScaffold
         $handoverOn = $firstScaffold -and !(test-path (join-path $moduleAzdFolder 'pipelines' -AdditionalChildPath 'releaseHandover.yml'))
 
         $childItemSource = get-childitem $resourceFolderAzd -Recurse
+        #releaseModule.yml has a version for each releaseBehaviour. The plain one is NoSign's
+        $behaviour = "$((Read-MFProjectConfig -Path $mfConfigFile).releaseBehaviour)"
+        $releaseModule = $childItemSource.Where({ $behaviour -and $_.Name -ieq "releaseModule.$behaviour.yml.example" }, 'First')[0]
         $childItemSource.foreach{
             #Optional pipelines, ending .example in ModuleForge, are turned on by name with Add-MFProjectWorkflow. A first
             #scaffold adds the Release Handover, which does nothing until it has a pipeline and someone asks for a release
             $turnOn = $firstScaffold -and $_.Name -eq 'releaseHandover.yml.example'
             if($_.Name -like '*.example' -and !$turnOn){ write-verbose "Not adding the optional $($_.Name)"; return }
+            $sourcePath = if($releaseModule -and $_.Name -eq 'releaseModule.yml'){ $releaseModule.FullName }else{ $_.FullName }
             write-verbose "Checking file: $($_.name)`n Need to replace $resourceFolderAzd with $moduleAzdFolder"
             #Need to not use .replace method as it is case sensitive.
             $destinationPath = $_.FullName -replace [regex]::Escape($resourceFolderAzd), $moduleAzdFolder
@@ -134,17 +138,18 @@ function Add-MFAzureDevOpsScaffold
                         Write-Verbose "Skipping directory: $($_.FullName)"
                     }else{
                         write-warning "Overwrite $destinationPath"
-                        copy-item -Path $_.FullName -Destination $destinationPath -Force
+                        copy-item -Path $sourcePath -Destination $destinationPath -Force
                     }
-                }elseif($_.PSIsContainer -or (Get-MFTemplateHash -Path $destinationPath) -eq (Get-MFTemplateHash -Path $_.FullName)){
+                }elseif($_.PSIsContainer -or (Get-MFTemplateHash -Path $destinationPath) -eq (Get-MFTemplateHash -Path $sourcePath)){
                     #A folder, or a file that's already ModuleForge's template, isn't worth a warning
                     write-verbose "$destinationPath is already there"
                 }else{
                     write-warning "Skipping $destinationPath as it exists"
                 }
             }else{
-                write-verbose "Copying $($_) to $destinationPath"
-                copy-item -Path $_.FullName -Destination $destinationPath
+                write-verbose "Copying $($sourcePath) to $destinationPath"
+                copy-item -Path $sourcePath -Destination $destinationPath
+                if($sourcePath -ne $_.FullName){ write-warning "This project signs its releases, which needs the signing certificate as secrets before Build and Release can run. The top of $destinationPath says how to add them" }
             }
         }
         #Pipeline templates call the project scripts, and existing projects may not have them. Skips existing files

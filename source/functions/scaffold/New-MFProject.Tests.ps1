@@ -21,6 +21,7 @@ BeforeAll{
         'Get-MFLicenseUri.ps1'
         'Get-MFDefaultBranch.ps1'
         'Update-MFProject.ps1'
+        'Update-MFReleaseModule.ps1'
         'Add-MFProjectScripts.ps1'
         'Add-MFFilesAndFolders.ps1'
         'Add-MFGithubScaffold.ps1'
@@ -388,8 +389,21 @@ Describe 'New-MFProject trims a trailing path separator' {
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).allowAZDTagRelease | Should -BeFalse
         (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).pesterParallel | Should -BeFalse
     }
-    It 'Should have stable releases signed by default, for a project that adds Simple Signing' {
-        (Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')).autoSignReleases | Should -BeExactly 'Stable'
+    It 'Should release without signing by default, with the releaseModule.yml for that' {
+        $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')
+        $saved.releaseBehaviour | Should -BeExactly 'NoSign'
+        $saved.signPrereleases | Should -BeFalse
+        #Dropped before 1.7 was released
+        $saved.PSObject.Properties.Name | Should -Not -Contain 'autoSignReleases'
+    }
+    It 'Should save the release behaviour as the workflows spell it, and scaffold the releaseModule.yml for it' {
+        $signPath = join-path $TestDrive -ChildPath 'signs'
+        $null = New-Item -ItemType Directory -Path $signPath -Force
+        New-MFProject -ModuleName 'Signs' -Description 'A test' -ModulePath $signPath -ReleaseBehaviour simplesign -SignPrereleases $true
+        $saved = Import-Clixml -Path (join-path $signPath -ChildPath 'moduleForgeConfig.xml')
+        $saved.releaseBehaviour | Should -BeExactly 'SimpleSign'
+        $saved.signPrereleases | Should -BeTrue
+        { New-MFProject -ModuleName 'Signs' -Description 'A test' -ModulePath $signPath -ReleaseBehaviour Other } | Should -Throw '*NoSign,SimpleSign*'
     }
     It 'Should start with the coverage runner on Linux, no other runners, and every check able to fail' {
         $saved = Import-Clixml -Path (join-path $testPath -ChildPath 'moduleForgeConfig.xml')

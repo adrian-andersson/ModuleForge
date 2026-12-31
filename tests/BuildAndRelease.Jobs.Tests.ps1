@@ -141,8 +141,9 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $header.release | Should -Match 'packages: write'
         }
 
-        It 'Should skip only the release job in a dry run' {
-            $header.release | Should -Match ([regex]::Escape('if: ${{ !inputs.dry_run }}'))
+        It 'Should skip only the release job in a dry run, unless it would be signed, so the signing is tried out too' {
+            $condition = if($Split){ 'if: ${{ !inputs.dry_run || needs.build.outputs.sign == ''true'' }}' }else{ 'if: ${{ !inputs.dry_run }}' }
+            $header.release | Should -Match ([regex]::Escape($condition))
             $header.test | Should -Not -Match 'dry_run'
         }
 
@@ -362,16 +363,16 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
 
         It 'Should pass release.json that is what the build job reported' {
             & $writeIdentity
-            (& $runStep $checkIdentity $reported).Log | Should -Match 'release\.json is v1\.2\.0, as the build job reported'
+            (& $runStep $checkIdentity $reported).Log | Should -Match "release\.json is v1\.2\.0, as $(if($Split){ 'it was handed over' }else{ 'the build job reported' })"
         }
 
         It 'Should stop, naming each difference, when release.json isn''t what the build job reported' {
             & $writeIdentity @{ PackageSHA256 = '00' * 32; Psm1SHA256 = '11' * 32 }
-            { & $runStep $checkIdentity $reported } | Should -Throw '*isn''t what the build job reported*Package.SHA256 is ''0000*Psm1SHA256 is ''1111*'
+            { & $runStep $checkIdentity $reported } | Should -Throw "*isn't what $(if($Split){ 'was handed over' }else{ 'the build job reported' })*Package.SHA256 is '0000*Psm1SHA256 is '1111*"
         }
 
         It 'Should stop when the build job handed over no release.json' {
-            { & $runStep $checkIdentity $reported } | Should -Throw '*handed over no release.json*'
+            { & $runStep $checkIdentity $reported } | Should -Throw "*$(if($Split){ 'no release.json was handed over' }else{ 'handed over no release.json' })*"
         }
 
         It 'Should give the PSGallery publish this run, and start an older copy that refuses it with the tag alone' {

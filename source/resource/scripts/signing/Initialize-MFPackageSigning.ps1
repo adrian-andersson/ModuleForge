@@ -1,18 +1,17 @@
 <#
     .SYNOPSIS
-        Copies a module's package at another version, changing the version and nothing else that matters.
+        Makes a module's package ready to sign: marks it as signed, and makes each file read the same on every machine.
 
     .DESCRIPTION
-        Simple Signing runs this before signing. A feed holds one package for each version, so a signed copy of a release
-        that's already in the feed needs a version of its own.
+        A release that's signed has this run on its package before signing, as both have to be in the files a signature
+        covers. The version stays as it is.
 
-        It changes the package in three places:
-          - the manifest: its version and prerelease, a Signed tag, and SignedFrom, the release this is a copy of, beside
-            what ModuleForge recorded when it was built
-          - the .nuspec, which a feed reads: its version, and the same tag, so a search shows which versions are signed
-          - the package's own properties, which hold the version and tags again
+        It adds a Signed tag to the package in three places, so a search of a feed shows which versions are signed:
+          - the manifest's tags
+          - the .nuspec, which a feed reads
+          - the package's own properties, which hold the tags again
         The manifest is edited in place, so its comments and layout stay, then read back, and it stops if anything but
-        those values differs.
+        the tags differs.
 
         It also adds a byte order mark to a file that will be signed, where it has characters outside ASCII, such as an
         emoji or an accent, and no mark. Without one, Windows guesses how to read the file when it signs it or checks its
@@ -21,20 +20,20 @@
 
         Every other file is copied as it is, byte for byte.
 
-        The same package and version always give the same files, so a job that never had the signing key can run this
-        again on the package that was released, and compare.
+        The same package always gives the same files, so a job that never had the signing key can run this again on the
+        package that was built, and compare.
 
         The manifest is read as data, so nothing in it runs. Needs only PowerShell: it does not import or depend on
         ModuleForge.
 
     .EXAMPLE
-        ./scripts/signing/Copy-MFPackageVersion.ps1 -PackagePath ./MyModule.1.7.0.nupkg -ModuleName MyModule -Version 1.7.1 -SignedFrom v1.7.0 -Destination ./renumbered
+        ./scripts/signing/Initialize-MFPackageSigning.ps1 -PackagePath ./built/MyModule.1.7.0.nupkg -ModuleName MyModule -Destination ./ready
 
-        Writes ./renumbered/MyModule.1.7.1.nupkg, ready to sign.
+        Writes ./ready/MyModule.1.7.0.nupkg, ready to sign.
 
     .OUTPUTS
-        [PSCustomObject] - the new package's PackagePath, SHA256 and Version, Changed, each file that differs, and
-        MarkAdded, those that were given a byte order mark
+        [PSCustomObject] - the new package's PackagePath and SHA256, Changed, each file that differs, and MarkAdded, those
+        that were given a byte order mark
 
     .NOTES
         Author: Adrian Andersson
@@ -42,28 +41,18 @@
 [CmdletBinding()]
 [OutputType([PSCustomObject])]
 PARAM(
-    #The package to copy, a .nupkg. It's left as it is
+    #The package that was built, a .nupkg. It's left as it is
     [Parameter(Mandatory)]
     [string]$PackagePath,
     #The module's name, as moduleForgeConfig.xml has it
     [Parameter(Mandatory)]
     [string]$ModuleName,
-    #The copy's version, such as 1.7.1, or 1.7.0-prev004 for a copy of a prerelease
-    [Parameter(Mandatory)]
-    [string]$Version,
-    #The tag of the release this is a copy of, such as v1.7.0
-    [Parameter(Mandatory)]
-    [ValidatePattern('^v[0-9A-Za-z.-]+$')]
-    [string]$SignedFrom,
-    #The folder to write the copy in. It's made if it's missing
+    #The folder to write the copy in, under the same name. It's made if it's missing
     [Parameter(Mandatory)]
     [string]$Destination
 )
 
 $source = Get-Item -LiteralPath $PackagePath -ErrorAction Stop
-$semver = $Version -as [semver]
-if(!$semver -or "$semver" -cne $Version -or $semver.BuildLabel){ throw "Version '$Version' isn't a semantic version a package can have" }
-$newNumber = "$($semver.Major).$($semver.Minor).$($semver.Patch)"
 
 $utf8 = [Text.UTF8Encoding]::new($false, $true)
 $readBytes = {
@@ -86,52 +75,30 @@ $valueOf = {
 }
 
 $editManifest = {
-    param([string]$Text, [string]$From)
+    param([string]$Text)
     $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$errors)
     $top = $ast.Find({ param($node) $node -is [Management.Automation.Language.HashtableAst] }, $false)
     if($errors -or !$top){ throw "$ModuleName.psd1 isn't a manifest this script can read" }
-    #Each change is where it starts, how much it replaces, and what goes there. Made from the end, so none moves another
-    $edits = [Collections.Generic.List[object]]::new()
-    $replace = { param($Node, [string]$With) $edits.Add([PSCustomObject]@{ At = $Node.Extent.StartOffset; Length = $Node.Extent.EndOffset - $Node.Extent.StartOffset; With = $With }) }
-    #A new first entry in a hashtable, on a line of its own, just inside its @{
-    $insert = { param($Table, [string]$Line) $edits.Add([PSCustomObject]@{ At = $Table.Extent.StartOffset + 2; Length = 0; With = "`n        $Line" }) }
-
-    $versionNode = & $valueOf $top 'ModuleVersion'
-    if(!$versionNode){ throw "$ModuleName.psd1 has no ModuleVersion" }
-    & $replace $versionNode "'$newNumber'"
-
     $privateData = & $valueOf $top 'PrivateData'
     $psData = if($privateData){ & $valueOf $privateData 'PSData' }
-    if($psData -isnot [Management.Automation.Language.HashtableAst]){ throw "$ModuleName.psd1 has no PrivateData.PSData, where its tags and prerelease go" }
-    $labelNode = & $valueOf $psData 'Prerelease'
-    if([bool]$labelNode -ne [bool]$semver.PreReleaseLabel){ throw "$ModuleName.psd1 $(if($labelNode){ 'is' }else{ 'isn''t' }) a prerelease, and $Version $(if($labelNode){ 'isn''t' }else{ 'is' }), so it can't be a copy of it" }
-    if($labelNode){ & $replace $labelNode "'$($semver.PreReleaseLabel)'" }
+    if($psData -isnot [Management.Automation.Language.HashtableAst]){ throw "$ModuleName.psd1 has no PrivateData.PSData, where its tags go" }
 
     $tagsNode = & $valueOf $psData 'Tags'
-    if($tagsNode)
-    {
-        $tags = @($tagsNode.FindAll({ param($node) $node -is [Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { $_.Value })
-        & $replace $tagsNode "@($(($tags + 'Signed' | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ', '))"
-    }else{
-        & $insert $psData "Tags = @('Signed')"
-    }
-    #Beside what the build recorded, where there's a record
-    $record = & $valueOf $privateData 'ModuleForge'
-    if($record -is [Management.Automation.Language.HashtableAst]){ & $insert $record "SignedFrom = '$From'" }
-
-    foreach($edit in $edits | Sort-Object -Property At -Descending){ $Text = $Text.Remove($edit.At, $edit.Length).Insert($edit.At, $edit.With) }
-    $Text
+    #A new first entry, on a line of its own, just inside the table's @{
+    if(!$tagsNode){ return $Text.Insert($psData.Extent.StartOffset + 2, "`n        Tags = @('Signed')") }
+    $tags = @($tagsNode.FindAll({ param($node) $node -is [Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { $_.Value })
+    if('Signed' -in $tags){ return $Text }
+    $with = "@($(($tags + 'Signed' | ForEach-Object { "'$($_.Replace("'", "''"))'" }) -join ', '))"
+    $Text.Remove($tagsNode.Extent.StartOffset, $tagsNode.Extent.EndOffset - $tagsNode.Extent.StartOffset).Insert($tagsNode.Extent.StartOffset, $with)
 }
 
-#A manifest as data, with what this script may change taken out, to show nothing else did
-$withoutChanges = {
+#A manifest as data, without its tags, to show nothing else changed
+$withoutTags = {
     param([string]$Text, [string]$Path)
     [IO.File]::WriteAllText($Path, $Text, $utf8)
     $data = Import-PowerShellDataFile -LiteralPath $Path -ErrorAction Stop
-    $data.Remove('ModuleVersion')
-    foreach($key in 'Prerelease', 'Tags'){ $data.PrivateData.PSData.Remove($key) }
-    if($data.PrivateData.ModuleForge -is [Collections.IDictionary]){ $data.PrivateData.ModuleForge.Remove('SignedFrom') }
+    $data.PrivateData.PSData.Remove('Tags')
     #Sorted, as a hashtable's order isn't kept
     $sorted = {
         param($Value)
@@ -142,16 +109,11 @@ $withoutChanges = {
     & $sorted $data | ConvertTo-Json -Depth 20 -Compress
 }
 
-#One element of an XML file, which has to be there once. What it holds is escaped, so a < is always the file's own
-$setElement = {
-    param([string]$Text, [string]$FileName, [string]$Element, [string]$From, [string]$To)
-    $pattern = "<$Element>$([regex]::Escape($From))</$Element>"
-    if([regex]::Matches($Text, "<$Element>").Count -ne 1 -or $Text -cnotmatch $pattern){ throw "$FileName doesn't have <$Element>$From</$Element> once, so its version can't be changed safely" }
-    $Text.Replace("<$Element>$From</$Element>", "<$Element>$To</$Element>")
-}
+#The tag, in an element of an XML file that lists them. What an element holds is escaped, so a < is always the file's own
 $addKeyword = {
     param([string]$Text, [string]$Element, [string]$Before)
     $found = [regex]::Match($Text, "<$Element>(?<value>[^<]*)</$Element>")
+    if($found.Success -and 'Signed' -cin ($found.Groups['value'].Value -split '\s+')){ return $Text }
     if($found.Success){ return $Text.Remove($found.Index, $found.Length).Insert($found.Index, "<$Element>$("$($found.Groups['value'].Value) Signed".Trim())</$Element>") }
     $at = $Text.LastIndexOf($Before)
     if($at -lt 0){ throw "There's nowhere for <$Element> in the package's own files" }
@@ -159,9 +121,9 @@ $addKeyword = {
 }
 
 $null = New-Item -ItemType Directory -Path $Destination -Force
-$target = Join-Path -Path (Resolve-Path -LiteralPath $Destination).ProviderPath -ChildPath "$ModuleName.$Version.nupkg"
+$target = Join-Path -Path (Resolve-Path -LiteralPath $Destination).ProviderPath -ChildPath $source.Name
 if($target -eq $source.FullName){ throw 'The copy would replace the package it''s made from. Give another -Destination' }
-$working = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfVersion-$([guid]::NewGuid().ToString('n'))"
+$working = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "mfPrepare-$([guid]::NewGuid().ToString('n'))"
 $null = New-Item -ItemType Directory -Path $working
 try{
     $draft = Join-Path -Path $working -ChildPath 'copy.nupkg'
@@ -175,22 +137,16 @@ try{
 
         $manifest = & $readText $manifestEntry
         $manifestPath = Join-Path -Path $working -ChildPath 'manifest.psd1'
-        [IO.File]::WriteAllText($manifestPath, $manifest.Text, $utf8)
-        $before = Import-PowerShellDataFile -LiteralPath $manifestPath -ErrorAction Stop
-        $label = $before.PrivateData.PSData.Prerelease
-        $oldVersion = "$($before.ModuleVersion)$(if($label){ "-$label" })"
-        $newManifest = & $editManifest $manifest.Text $SignedFrom
-        if((& $withoutChanges $manifest.Text $manifestPath) -cne (& $withoutChanges $newManifest $manifestPath)){ throw "Changing the version of $ModuleName.psd1 changed something else in it, so nothing was written" }
+        $newManifest = & $editManifest $manifest.Text
+        if((& $withoutTags $manifest.Text $manifestPath) -cne (& $withoutTags $newManifest $manifestPath)){ throw "Adding a tag to $ModuleName.psd1 changed something else in it, so nothing was written" }
 
         $changes = [ordered]@{ $manifestEntry.FullName = [PSCustomObject]@{ Text = $newManifest; Mark = $manifest.Mark } }
         $nuspec = & $readText $nuspecEntry
-        $text = & $setElement $nuspec.Text $nuspecEntry.FullName 'version' $oldVersion $Version
-        $changes[$nuspecEntry.FullName] = [PSCustomObject]@{ Text = & $addKeyword $text 'tags' '</metadata>'; Mark = $nuspec.Mark }
+        $changes[$nuspecEntry.FullName] = [PSCustomObject]@{ Text = & $addKeyword $nuspec.Text 'tags' '</metadata>'; Mark = $nuspec.Mark }
         foreach($entry in $propertyEntry)
         {
             $property = & $readText $entry
-            $text = & $setElement $property.Text $entry.FullName 'version' $oldVersion $Version
-            $changes[$entry.FullName] = [PSCustomObject]@{ Text = & $addKeyword $text 'keywords' '</coreProperties>'; Mark = $property.Mark }
+            $changes[$entry.FullName] = [PSCustomObject]@{ Text = & $addKeyword $property.Text 'keywords' '</coreProperties>'; Mark = $property.Mark }
         }
 
         #A signature covers the file's text, not its bytes, and without a mark Windows can read that in the machine's code page
@@ -236,7 +192,6 @@ try{
 [PSCustomObject]@{
     PackagePath = $target
     SHA256 = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash.ToLower()
-    Version = $Version
     Changed = @($changes.Keys)
     MarkAdded = @($markAdded)
 }

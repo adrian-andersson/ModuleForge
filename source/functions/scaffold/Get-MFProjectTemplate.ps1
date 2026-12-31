@@ -12,7 +12,8 @@ function Get-MFProjectTemplate
 
             Each file has a Status:
               Current      the same as the template this ModuleForge has
-              Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely
+              Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely.
+                           Also a releaseModule.yml for another ReleaseBehaviour than the project's setting, as Note says
               Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else. Every
                            update keeps it as it is, so it can predate a setting. When a workflow doesn't name a
                            setting the project has set, and ModuleForge's template reads, Note names the setting
@@ -161,6 +162,7 @@ function Get-MFProjectTemplate
 
             #The settings the project has set, to check a workflow it has changed still reads them. A config that can't be
             #read is another command's to report
+            $config = $null
             $setSettings = @(
                 try{
                     $config = Read-MFProjectConfig -Path (Join-Path -Path $root -ChildPath $ConfigFile) -ErrorAction Stop
@@ -195,17 +197,17 @@ function Get-MFProjectTemplate
                 if(!(Test-Path -LiteralPath $fullPath -PathType Leaf) -and (($template.OnlyIfCalled -and $template.ProjectPath -notin $called.Path) -or $template.ProjectPath -in $moved.MovedTo)){ continue }
                 #The template an update would write is the alternative, such as the detailed pull request template, if
                 #that's the one the project has
-                $found = Get-MFTemplateStatus -Template $template -Path $fullPath -History $history
+                $found = Get-MFTemplateStatus -Template $template -Path $fullPath -History $history -ReleaseBehaviour "$($config.releaseBehaviour)"
                 $status = $found.Status
                 $source = $found.Source
-                $templateNote = $null
+                $templateNote = $found.Note
 
                 if($status -in 'Outdated','Missing' -and $template.Kind -eq 'Workflow'){ $workflowText[$template.ProjectPath] = $source }
 
                 #A workflow the project changed is kept as it is by every update, so it may be from before a setting was
                 #added, which then does nothing in it, with no error
-                $unread = @(if($status -eq 'Customised' -and $template.Kind -eq 'Workflow'){ Get-MFTemplateUnreadSetting -Path $fullPath -Source $template.Source -Setting $setSettings })
-                if($unread)
+                $unread = @(if($status -eq 'Customised' -and $template.Kind -eq 'Workflow'){ Get-MFTemplateUnreadSetting -Path $fullPath -Source $source -Setting $setSettings })
+                if($unread -and !$templateNote)
                 {
                     $templateNote = "Doesn't read $($unread -join ', '), which this project sets and ModuleForge's template reads, so $(if($unread.Count -eq 1){ 'it does' }else{ 'they do' }) nothing here. Update-MFProjectTemplate -WriteNew writes the template beside it, to bring the change across"
                 }
