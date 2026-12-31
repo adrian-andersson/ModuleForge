@@ -102,7 +102,7 @@ $results = foreach($item in $items){ $item }
 
 Code the policy trusts, such as a module signed with a certificate it allows, runs in Full Language mode instead. So CLM is a check for modules that must run on such machines **and** can't be signed, such as scripts and modules handed around a team with no signing certificate, or run where the policy can't be changed to trust one. If signing is viable, sign the module and leave this out. If yours never runs on such machines, leave it out too. A clean result is a prompt, not proof: a static check can't see everything, so test the module under CLM too if it matters.
 
-This rule set reads the source, and has `IgnoreSignatures` on, so it checks everything as unsigned code. [Sign Release](../tutorials/signing-releases.md#on-locked-down-machines) runs the same rule with it off, before and after signing, and says in the signed release's notes whether signing is enough: `CLMCheck: Pass` or `Fail`. You don't need this rule set for that.
+This rule set reads the source, and has `IgnoreSignatures` on, so it checks everything as unsigned code. [Signing a release](../tutorials/signing-releases.md#on-locked-down-machines) runs the same rule with it off, before and after signing, and says in the release's notes whether signing is enough: `CLMCheck: Pass` or `Fail`. You don't need this rule set for that.
 
 When the project has CLM, the [Modernize](#modernize) rules that would recommend something CLM blocks are left out.
 

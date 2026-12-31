@@ -19,7 +19,7 @@ A ModuleForge project has files in it that you didn't write: workflows, a `scrip
 | `scripts/` | Scripts you, `Invoke-MFPreFlight` and the workflows run | Always |
 | `scripts/pull-request/` | What the lint and Release Handover workflows run on a pull request | When a workflow you have calls them |
 | `scripts/release-checks/` | What the workflows run to check a package or a release | When a workflow you have calls them |
-| `scripts/signing/` | What Sign Release runs | Only when you've added [Sign Release](../tutorials/signing-releases.md) |
+| `scripts/signing/` | What signs a release, and tests the signed package | Only when your project [signs its releases](../tutorials/signing-releases.md) |
 | `buildTest/` | Tests of the finished package, which run before each release | Always, with a scaffold |
 | `PSScriptAnalyzer/` | The [Project Rules](./ProjectRules.md) you chose | When you've added a rule set |
 
@@ -38,7 +38,7 @@ ModuleForge is a module, so most of what it does is a command inside it. A scrip
 3. **It runs where nothing else should be loaded.** The job that signs a package has your signing key, so it installs no modules at all.
 4. **It's a sensitive step, so your own repository should carry it.** You can read it, a change to it is a pull request that you review, and it's the same next year as when you last approved it.
 
-If none of those is true, it's a command. ModuleForge 1.7 moved three out of `scripts/` for that reason: `New-MFReleaseSbom`, `New-MFReleaseIdentity` and `Test-MFReleaseChecksum`. Build and Release and PSGallery Release have ModuleForge loaded by the time they need them. Sign Release doesn't, so a project that signs has the first two in `scripts/signing/` as well.
+If none of those is true, it's a command. ModuleForge 1.7 moved three out of `scripts/` for that reason: `New-MFReleaseSbom`, `New-MFReleaseIdentity` and `Test-MFReleaseChecksum`. Build and Release and PSGallery Release have ModuleForge loaded by the time they need them. The job that signs doesn't, so a project that signs has the first two in `scripts/signing/` as well.
 
 ---
 
@@ -59,6 +59,7 @@ The numbers are the reasons above.
 | `Get-MFBuildRepository.ps1` | Reads your [repository policy](./RepositoryPolicy.md), for the script above | 1, 4 |
 | `Get-MFDependencyRecord.ps1` | Hashes each dependency as it's saved, for the script above | 4 |
 | `Invoke-MFBuildTest.ps1` | Installs the finished package and runs `buildTest/` against it | 1, 3 |
+| `Get-MFRunnerModule.ps1` | Under the `Strict` policy, checks that no module arrived while those tests ran | 1, 3 |
 
 **`scripts/pull-request/`**
 
@@ -75,7 +76,7 @@ The numbers are the reasons above.
 | `Get-MFReleaseIdentity.ps1` | Fetches `release.json`, from the run that made a release | 3, 4 |
 | `Test-MFReleaseIdentity.ps1` | Checks a package or an installed module against it | 1, 3, 4 |
 
-**`scripts/signing/`** is for Sign Release alone, and all of it is there for reasons 3 and 4. [Signing Your Releases](../tutorials/signing-releases.md) covers what it does.
+**`scripts/signing/`** is for signing alone, and all of it is there for reasons 3 and 4. [Signing Your Releases](../tutorials/signing-releases.md) covers what it does.
 
 ---
 

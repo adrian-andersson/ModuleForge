@@ -7,9 +7,9 @@ nav_order: 3.8
 
 # Signing with Azure Key Vault
 
-[Sign Release](./signing-releases.md) normally signs with a `.pfx` file kept in a secret. This page changes it to sign with a private key that's **made in Azure Key Vault and can never leave it**. There's no key file, no password, and no secret in your repository.
+[Signing your releases](./signing-releases.md) with `SimpleSign` uses a `.pfx` file kept in a secret. This page changes it to sign with a private key that's **made in Azure Key Vault and can never leave it**. There's no key file, no password, and no secret in your repository. It needs ModuleForge 1.7 or newer.
 
-ModuleForge doesn't do this for you yet, though a workflow for it is planned. Until then, you change one file and add two, and look after them yourself.
+ModuleForge doesn't do this for you yet, though it's planned, as another `ReleaseBehaviour`. Until then, you change the workflow and add two files, and look after them yourself.
 
 > **What's been tested.** The signing script has signed a whole package through ModuleForge's own checks, with a stand-in for the vault. An earlier version of it ran on a GitHub Windows runner, where every signature read as `Valid` and the module imported under `AllSigned`. It hasn't been run against a real vault yet, or on Azure DevOps. So start with a dry run, in step 6.
 
@@ -50,7 +50,7 @@ Your code never goes to Azure. Nothing is installed either, as the Windows machi
 
 ## Before you start
 
-- Sign Release, added as [Signing Your Releases](./signing-releases.md) says. Skip its steps 1 and 3, the certificate and the key.
+- `SimpleSign`, turned on as [Signing Your Releases](./signing-releases.md) says, on a branch you haven't merged. Skip its steps 1 and 3, the certificate and the key.
 - An Azure subscription where you can create a vault and assign roles, and a tenant where you can register an app.
 - Azure PowerShell on your own machine: `Install-PSResource Az.KeyVault, Az.Resources`.
 
@@ -139,7 +139,7 @@ Ask them for their own public certificates as a `.p7b` file as well, such as `si
 This is who the `sign` job is when it talks to Azure. It has **no password or secret**: Azure trusts the job because of where it's running.
 
 ```powershell
-$app = New-AzADApplication -DisplayName 'Sign Release - MyModule'
+$app = New-AzADApplication -DisplayName 'Signing - MyModule'
 $principal = New-AzADServicePrincipal -ApplicationId $app.AppId
 
 #Use the vault, and nothing else in your subscription
@@ -162,7 +162,7 @@ Tell Azure which job to trust. The name has to match exactly, and has two forms:
 
 ```powershell
 $subject = 'repo:contoso@123456/MyModule@456789:environment:signing'
-New-AzADAppFederatedCredential -ApplicationObjectId $app.Id -Name 'sign-release' -Issuer 'https://token.actions.githubusercontent.com' -Audience 'api://AzureADTokenExchange' -Subject $subject
+New-AzADAppFederatedCredential -ApplicationObjectId $app.Id -Name 'signing' -Issuer 'https://token.actions.githubusercontent.com' -Audience 'api://AzureADTokenExchange' -Subject $subject
 ```
 
 Then, in your repository:
@@ -188,8 +188,8 @@ A **service connection** does the same job:
 2. Choose **App registration or managed identity (manual)**, with **Workload identity federation**. Call it `moduleforge-signing`.
 3. It shows an **Issuer** and a **Subject identifier**. Use them in the `New-AzADAppFederatedCredential` command above, in place of GitHub's.
 4. Fill in your tenant, your subscription and `$app.AppId`, then verify and save. Leave **Grant access permission to all pipelines** unticked.
-5. In the connection's **Security**, allow only the Sign Release pipeline.
-6. Under **Approvals and checks**, add **Branch control**, and allow `refs/heads/main`.
+5. In the connection's **Security**, allow only the Build and Release pipeline.
+6. Under **Approvals and checks**, add **Branch control**, and allow `refs/heads/main`, and any other branch you release from.
 
 ---
 
@@ -334,7 +334,7 @@ try{
 
 ## Step 5 - Change what signs
 
-`Invoke-MFPackageSigning.ps1` doesn't change. It picks the files, hands them to whatever you choose, and checks everything before and after. So the only file to edit is `signRelease.yml`, and most of that is signing in to Azure.
+`Invoke-MFPackageSigning.ps1` doesn't change. It picks the files, hands them to whatever you choose, and checks everything before and after. What changes is the `sign` job in `releaseModule.yml`, and most of that is signing in to Azure.
 
 First, commit the public certificate, so a signature from any other one is refused. It isn't a secret:
 
@@ -348,7 +348,7 @@ $null = $public.Add((Get-AzKeyVaultCertificate -VaultName $vaultName -Name $cert
 
 ### On GitHub
 
-In the `sign` job, change `permissions`, and uncomment `environment`:
+In `releaseModule.yml`, in the `sign` job, change `permissions`, and uncomment `environment`:
 
 ```yaml
     permissions:
@@ -357,7 +357,13 @@ In the `sign` job, change `permissions`, and uncomment `environment`:
     environment: signing
 ```
 
-In its **Sign the package** step, replace the two `SIGNING_CERTIFICATE` lines under `env` with:
+Build and Release calls that file, and a called workflow can't have a permission its caller doesn't give it. So in `buildandrelease.yml`, add the same line to the `release` job's `permissions`, or the run won't start:
+
+```yaml
+      id-token: write #For the sign job in releaseModule.yml, to sign in to Azure
+```
+
+Back in the `sign` job's **Sign the package** step, replace the two `SIGNING_CERTIFICATE` lines under `env` with:
 
 {% raw %}
 ```yaml
@@ -385,27 +391,27 @@ $signer = @{
 
 ### On Azure DevOps
 
-In the `sign` job, add these to `variables`, with your own values:
+Only `releaseModule.yml` changes. In the `sign` job, take `- group: moduleforge-signing` out of `variables`, as there's no secret to keep, and add these, with your own values:
 
 ```yaml
-  - name: SIGNING_VAULT
-    value: 'contoso-signing'
-  - name: SIGNING_CERTIFICATE_NAME
-    value: 'powershell-signing'
+    - name: SIGNING_VAULT
+      value: 'contoso-signing'
+    - name: SIGNING_CERTIFICATE_NAME
+      value: 'powershell-signing'
 ```
 
 The **Sign the package** step has to run as a task that signs in to Azure. Change its first line, `- pwsh: |`, to this, and indent its script by four more spaces:
 
 ```yaml
-  - task: AzurePowerShell@5
-    displayName: 'Sign the package'
-    inputs:
-      azureSubscription: 'moduleforge-signing' #The service connection
-      azurePowerShellVersion: 'LatestVersion'
-      pwsh: true
-      workingDirectory: '$(Build.SourcesDirectory)'
-      ScriptType: 'InlineScript'
-      Inline: |
+    - task: AzurePowerShell@5
+      displayName: 'Sign the package'
+      inputs:
+        azureSubscription: 'moduleforge-signing' #The service connection
+        azurePowerShellVersion: 'LatestVersion'
+        pwsh: true
+        workingDirectory: '$(Build.SourcesDirectory)'
+        ScriptType: 'InlineScript'
+        Inline: |
 ```
 
 Take out the step's old `displayName`, and its `env` with the two `SIGNING_CERTIFICATE` lines. Then replace the block marked **What signs the files** with the `$signer` part of the GitHub one above, from `$signer = @{` to its closing `}`. The task has signed in already.
@@ -426,7 +432,7 @@ It has to be installed first, in the job that can use your key, so pin its versi
 
 ## Step 6 - Try it
 
-Commit it on a branch, and merge it. Then run Sign Release by hand with **dry run** ticked. It signs and tests your newest release with the vault's key, and stops before releasing anything.
+Commit it on a branch, and merge it. Then run Build and Release from `main` with **dry run** ticked, and a Release choice that would be signed, such as a stable one. It builds, signs with the vault's key and tests the signed package, then stops before releasing anything.
 
 When that works, take away your own role from step 1:
 
@@ -440,9 +446,9 @@ The certificates to send to your machines are in `signing-certificates.p7b`, whi
 
 ## Looking after it
 
-- **Updates.** `Update-MFProjectTemplate` leaves the workflow you changed as it is. After a ModuleForge update, run it with `-WriteNew`, and bring the new version's changes across [by hand](./updating-scaffold.md#5-compare-the-files-youve-changed).
-- **Logs.** Send the vault's **Audit** logs to a Log Analytics workspace, and each signature is recorded. One that doesn't match a Sign Release run is worth a look.
-- **Renewing.** Running step 2 again makes a new version of the certificate, and the vault signs with it at once. So send the new certificate to your machines first, and commit it over `scripts/signing-certificate.p7b`. Until you do, Sign Release stops, saying the files are signed by another certificate. Older releases are timestamped, so they stay valid as long as machines still trust the old one.
+- **Updates.** `Update-MFProjectTemplate` leaves a workflow you've changed as it is. On GitHub, that's now Build and Release as well as `releaseModule.yml`. After a ModuleForge update, run it with `-WriteNew`, and bring the new versions' changes across [by hand](./updating-scaffold.md#5-compare-the-files-youve-changed).
+- **Logs.** Send the vault's **Audit** logs to a Log Analytics workspace, and each signature is recorded. One that doesn't match a Build and Release run is worth a look.
+- **Renewing.** Running step 2 again makes a new version of the certificate, and the vault signs with it at once. So send the new certificate to your machines first, and commit it over `scripts/signing-certificate.p7b`. Until you do, a release that would be signed stops, saying the files are signed by another certificate. Older releases are timestamped, so they stay valid as long as machines still trust the old one.
 - **If something looks wrong.** Remove the app's *Key Vault Crypto User* role, and signing stops. Nobody has a copy of the key, but anything already signed is still trusted. [If the key leaks](./signing-releases.md#if-the-key-leaks) covers what to weigh up.
 
 ---
@@ -452,6 +458,7 @@ The certificates to send to your machines are in `signing-certificates.p7b`, whi
 | The run says | What to do |
 | --- | --- |
 | `AADSTS700213` or `AADSTS70021`, no matching federated identity | The subject in step 3 is wrong. The error quotes the one it was sent: use that |
+| The run doesn't start, and says a nested job is requesting `id-token: write` | It's missing from the `release` job in `buildandrelease.yml` |
 | `ACTIONS_ID_TOKEN_REQUEST_URL` is empty, or the sign-in address isn't valid | `id-token: write` is missing from the `sign` job |
 | `Forbidden`, or the caller isn't authorized | The app is missing a role, or it was added in the last few minutes. If the vault limits which networks can reach it, a hosted runner can't |
 | `has no certificate called` | Check the two names. If you asked your own authority, the certificate they sent back hasn't been imported yet |

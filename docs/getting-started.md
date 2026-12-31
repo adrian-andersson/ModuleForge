@@ -117,9 +117,10 @@ Optional workflows are turned on by name, such as `Add-MFProjectWorkflow -Name B
 | `BuildTest` | [Tests the published module](./tutorials/build-test.md), installed from your feed, after each release |
 | `ProjectRules` | The [Project Rules](./Concepts/ProjectRules.md) check on pull requests. `Add-MFProjectRules` turns it on for you |
 | `ReleaseHandover` | [Releasing from a pull request](./tutorials/release-handover.md): decide on the pull request, and Build and Release runs when it merges. A new project's scaffold already has it, and it releases nothing until someone asks |
-| `SignRelease` | [Signing a copy of each stable release](./tutorials/signing-releases.md) with your organization's certificate. Most projects don't need it |
 | `PSGalleryRelease` | [Publishing to PSGallery](./tutorials/github/psGallery-Release-Workflow.md). GitHub only |
 | `DocsUpdate` | [A documentation site](./tutorials/github/github-tutorial-04-documentation-site.md), generated from your help. GitHub only |
+
+Signing isn't one of these. It's a setting, `Update-MFProject -ReleaseBehaviour SimpleSign`, and most projects don't need it: see [Signing Your Releases](./tutorials/signing-releases.md).
 
 `Get-MFProjectTemplate` shows which you have, and whether each file ModuleForge gave you is up to date. See [Updating Your Workflows and Templates](./tutorials/updating-scaffold.md).
 

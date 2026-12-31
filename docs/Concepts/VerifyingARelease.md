@@ -26,7 +26,7 @@ The hashes live away from the machine being checked:
 | Platform | Where the release's hashes are |
 | --- | --- |
 | **GitHub** | At the end of the release's notes, under **SHA256 Checksums**. From 1.7, `release.json` is attached to the release too. Before, it's only in the `release-identity` artifact of the run that made it |
-| **Azure DevOps** | In the build summary on the run's **Extensions** tab, and in `release.json`, in the run's `release-identity` artifact. For a [signed copy](../tutorials/signing-releases.md), look in the Sign Release run that made it: the Sign job's summary, and the same artifact. All of them last as long as the run is kept, so retain the runs of releases you may need to verify |
+| **Azure DevOps** | In the build summary on the run's **Extensions** tab, and in `release.json`, in the run's `release-identity` artifact. For a [signed release](../tutorials/signing-releases.md), use `release.json`, as the build summary's are from before it was signed. All of them last as long as the run is kept, so retain the runs of releases you may need to verify |
 
 That separation is the point. To change a module and make it still verify, someone has to change the files on the machine **and** the published hashes, which means breaking into two systems.
 

@@ -40,7 +40,17 @@ flowchart LR
 | **Test** | Checks the package against the hash. Saves the dependencies again, on this machine, and checks they're the ones the manifest records. Installs the package as a user would, and runs `buildTest/` against it | Your module, its dependencies and your build tests | Read-only: `contents` and `packages` |
 | **Release** | Checks the package against the same hash. Creates the tag, the release and the package on your feed. Uploads the [release identity](#the-release-identity) | Nothing from the repository. It checks nothing out and installs nothing | Write: `contents`, `packages`, and `actions` to start the PSGallery workflow |
 
-Signing isn't part of it. A project that signs its releases has [another workflow](../tutorials/signing-releases.md), which takes the package this one made and releases a signed copy. All Build and Release does is start it, as its last step.
+### Three files, from ModuleForge 1.7
+
+The release job is in files of its own, so a project can change how it releases without changing how it builds:
+
+| File | Holds |
+| --- | --- |
+| `buildandrelease.yml` | The build and test jobs. It's the one you run |
+| `releaseModule.yml` | What happens to the package between the tests and the release. By default, nothing. With [signing](../tutorials/signing-releases.md) turned on, it's signed and tested again |
+| `finaliseRelease.yml` | The release itself: the tag, the release and the feed. Every way of releasing ends here, so the token that can write is used in one file |
+
+It's still one run. The other two can't be started by hand. The `ReleaseBehaviour` setting chooses which `releaseModule.yml` a project has, and Build and Release stops before it builds when the file isn't the one the setting asks for.
 
 Three things follow from that table:
 
@@ -86,7 +96,7 @@ The build job also writes `release.json`, a small file that says exactly which r
 - the tag and version, and the commit that was built
 - the package's file name and SHA-256
 - the SHA-256 of the `.psd1` and `.psm1` inside the package, and of the change log
-- from ModuleForge 1.7, the SHA-256 of every file in the module, one hash over all of them, the SBOM's name and hash, and for a signed copy, its certificate's thumbprint and the release it's a copy of
+- from ModuleForge 1.7, the SHA-256 of every file in the module, one hash over all of them, the SBOM's name and hash, and when it's signed, its certificate's thumbprint and the hash of the package before it was signed
 - the repository, run and attempt that made it
 
 The release job checks it against what the build job reported, and once the release exists, uploads it as the run's `release-identity` artifact. From 1.7 it's attached to the release as well, so an installed copy can be [checked against it](./VerifyingARelease.md) for as long as the release is there.
@@ -99,7 +109,7 @@ Nothing in it is secret. Any user name or password in the repository's address i
 
 ## Dry runs
 
-A dry run does everything except the release job. It builds, hashes, tests, and leaves the package as an artifact you can download. So a dry run answers "would this release work?", and not only "does it build?".
+A dry run does everything except the release job. It builds, hashes, tests, and leaves the package as an artifact you can download. Where the release would be [signed](../tutorials/signing-releases.md), it signs and tests that too. So a dry run answers "would this release work?", and not only "does it build?".
 
 ---
 
@@ -122,7 +132,7 @@ Keep these, and the pattern holds:
 - **Treat what the earlier jobs pass on as data.** The release job reads their outputs from environment variables, and never pastes them into script text.
 - **Keep the hash check first** in the test and release jobs, before anything uses the package.
 
-To add your own step that changes the package, put it in a job of its own between build and test, and hand the result on with a new hash. Then what was changed is also what was tested.
+To add your own step that changes the package, put it in a job of its own between build and test, and hand the result on with a new hash. Then what was changed is also what was tested. Signing works the same way, after the tests, with a second test of what it signed.
 
 ---
 

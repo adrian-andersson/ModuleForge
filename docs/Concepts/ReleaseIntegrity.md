@@ -89,7 +89,7 @@ It holds nothing new: it's the manifest's [record of what the module was built w
 
 Nothing records where a file under `bin/` came from, so each is marked as of unknown origin.
 
-A [signed copy](../tutorials/signing-releases.md) has an SBOM of its own, which names the release it's a copy of as its ancestor, with that version and its package's SHA-256. It's under `pedigree`, CycloneDX's word for what something was made from.
+A [signed release](../tutorials/signing-releases.md)'s SBOM is made after signing, so it describes the package you install.
 
 ---
 
