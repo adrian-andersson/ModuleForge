@@ -398,11 +398,12 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                 #Stands in for gh: lists $active as the repository's workflows, and refuses any start $refuse matches
                 $active = @()
                 $refuse = $null
+                $listFails = $false
                 function gh
                 {
                     $line = $args -join ' '
                     $calls.Add($line)
-                    if($args[0] -eq 'api'){ $global:LASTEXITCODE = 0; return $active }
+                    if($args[0] -eq 'api'){ $global:LASTEXITCODE = [int]$listFails; return $active }
                     $global:LASTEXITCODE = [int]($refuse -and $line -like $refuse)
                 }
             }
@@ -435,7 +436,15 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                 $result = & $runStep $startFollowing $followEnv
                 $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but buildTest\.yml didn''t start\. Run it by hand'
                 #GitHub ends a step with the last program's exit code
-                if($Split){ $global:LASTEXITCODE | Should -Be 0 }
+                $global:LASTEXITCODE | Should -Be 0
+            }
+
+            It 'Should warn, and not fail the release, when the workflows can''t be listed' {
+                $listFails = $true
+                $result = & $runStep $startFollowing $followEnv
+                $calls | Should -HaveCount 1
+                $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but Build Test and Docs Update couldn''t be started'
+                $global:LASTEXITCODE | Should -Be 0
             }
         }
     }
