@@ -15,12 +15,18 @@ BeforeAll{
     #Remove our test module and start clean
     Uninstall-PSResource -Name $TestModuleName -ErrorAction Ignore -Scope CurrentUser
 
-    #Fresh Install our test module
-    Install-PSResource $TestModuleName -Repository PSGallery -TrustRepository -Scope CurrentUser
+    #Fresh Install our test module. PSGallery can fail for a moment, so it's asked again before every test here fails
+    $installError = $null
+    for($try = 1; $try -le 3; $try++)
+    {
+        try{ Install-PSResource $TestModuleName -Repository PSGallery -TrustRepository -Scope CurrentUser -ErrorAction Stop }catch{ $installError = $_ }
+        $ModuleBase = (Get-Module $TestModuleName -ListAvailable | Select-Object -First 1).ModuleBase
+        if($ModuleBase){ break }
+    }
+    if(!$ModuleBase){ throw "$TestModuleName couldn't be installed from PSGallery in three tries, so nothing here was tested: $(if($installError){ $installError }else{ 'it gave no error' })" }
 
     #Now we need to figure out how to do a rename of our module
     #I suspect things from the PSGallery are discoverable with Get-Module, because they won't have this problem
-    $ModuleBase = (Get-Module $TestModuleName -ListAvailable | Select-Object -First 1).ModuleBase
     $ModuleFolder = Split-Path $ModuleBase -Parent
     If($ModuleFolder)
     {

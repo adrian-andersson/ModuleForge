@@ -254,6 +254,100 @@ function Get-Thing
         }
     }
 
+    Context 'Clash' {
+        BeforeAll{
+            $clashOf = { param([string]$Root) (& $scriptPath -ProjectPath $Root -Check Clash).Checks[0] }
+        }
+        It 'Should name a function, a class or an enum defined twice, wherever each is, with the line of each' {
+            $root = & $newProject 'clashTwice' @{
+                'source/functions/Get-Thing.ps1'       = 'function Get-Thing {}'
+                'source/private/helpers/Things.ps1'    = "`nfunction get-thing {}`nfunction Get-Other {}"
+                'source/classes/Ticket.ps1'            = 'class Ticket {}'
+                'source/enums/Kinds.ps1'               = 'enum Ticket { One }'
+            }
+            $check = & $clashOf $root
+            $check.Status | Should -Be 'Findings'
+            $check.Findings.Name | Should -Be @('Get-Thing', 'Ticket')
+            $check.Findings[0].Reason | Should -BeLike 'Defined 2 times: a function in source/functions/Get-Thing.ps1:1, and a function in source/private/helpers/Things.ps1:2. Whichever the build adds last silently replaces the rest*'
+            $check.Findings[1].Reason | Should -BeLike 'Defined 2 times: an enum in *, and a class in source/classes/Ticket.ps1:1. PowerShell can''t load one module with both*'
+        }
+        It 'Should say an alias hides a function with its name' {
+            $root = & $newProject 'clashAlias' @{
+                'source/functions/Get-Thing.ps1'    = 'function Get-Thing { [Alias(''Get-OldThing'')]PARAM() }'
+                'source/functions/Get-OldThing.ps1' = 'function Get-OldThing {}'
+            }
+            $finding = (& $clashOf $root).Findings
+            $finding.Name | Should -Be 'Get-OldThing'
+            $finding.Reason | Should -BeLike '*an alias of Get-Thing in source/functions/Get-Thing.ps1:1. An alias comes before a function, so the function is never called by its name*'
+        }
+        It 'Should leave out one of two in an if, and a helper inside a function' {
+            $root = & $newProject 'clashChoice' @{
+                'source/private/Get-Path.ps1'   = 'if($IsWindows){ function Get-Path {} }else{ function Get-Path {} }'
+                'source/functions/Get-One.ps1'  = 'function Get-One { function Get-Inner {}; Get-Inner }'
+                'source/functions/Get-Two.ps1'  = 'function Get-Two { function Get-Inner {}; Get-Inner }'
+            }
+            (& $clashOf $root).Status | Should -Be 'Clean'
+        }
+        It 'Should name a function or an alias that PowerShell has its own of, unless a suppression says why' {
+            $root = & $newProject 'clashBuiltIn' @{
+                'source/functions/Get-Content.ps1'   = 'function Get-Content {}'
+                'source/functions/Get-Thing.ps1'     = 'function Get-Thing { [Alias(''dir'')]PARAM() }'
+                'source/functions/Get-Clipboard.ps1' = "function Get-Clipboard {`n[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', 'Get-Clipboard', Justification = 'Also reads images')]`nPARAM()`n}"
+            }
+            $check = & $clashOf $root
+            $check.Findings.Name | Sort-Object | Should -Be @('dir', 'Get-Content')
+            $check.Findings.Where({ $_.Name -eq 'dir' })[0].Reason | Should -BeLike 'An alias of Get-Thing, at line 1, with the name of one of PowerShell''s own commands*'
+            $check.Justified.Name | Should -Be 'Get-Clipboard'
+            $check.Justified.Reason | Should -BeLike '*on purpose: Also reads images'
+        }
+        It 'Should list a suppression that no longer applies, or has no reason' {
+            $root = & $newProject 'clashStale' @{
+                'source/functions/Get-Thing.ps1'     = "function Get-Thing {`n[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', 'Get-Content', Justification = 'It was called that')]`nPARAM()`n}"
+                'source/functions/Get-Clipboard.ps1' = "function Get-Clipboard {`n[Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', 'Get-Clipboard')]`nPARAM()`n}"
+            }
+            $check = & $clashOf $root
+            $check.Findings.Where({ $_.Path -eq 'source/functions/Get-Thing.ps1:2' })[0].Reason | Should -BeLike '*names Get-Content, which isn''t a name of this function*Remove it'
+            $check.Findings.Name | Should -Contain 'Get-Clipboard'
+            $check.Justified | Should -BeNullOrEmpty
+        }
+        It 'Should name two built files with the same name, whatever their case, but not a test beside its function' {
+            $root = & $newProject 'clashFiles' @{
+                'source/functions/Get-Thing.ps1'       = 'function Get-Thing {}'
+                'source/functions/Get-Thing.Tests.ps1' = '#a test'
+                'source/private/old/get-thing.ps1'     = 'function Get-OldThing {}'
+            }
+            $finding = (& $clashOf $root).Findings
+            $finding.Reason | Should -BeLike 'The same file name as source/private/old/get-thing.ps1*'
+        }
+        It 'Should name what git has that differs only in case, or that Windows can''t have, once for a folder' {
+            $root = & $newProject 'clashGit' @{ 'source/functions/Get-Thing.ps1' = 'function Get-Thing {}' }
+            #Written into git's list of files alone, as this machine may not be able to have them. Git for Windows refuses
+            #to add such a name unless it's told not to check
+            git -C $root init -q
+            git -C $root config core.protectNTFS false
+            git -C $root add source
+            $blob = git -C $root rev-parse ':source/functions/Get-Thing.ps1'
+            foreach($path in 'source/functions/get-thing.ps1', 'source/Resource/a.txt', 'source/resource/b.txt', 'source/resource/what?.txt', 'tests/Aux.Tests.ps1')
+            {
+                git -C $root -c core.protectNTFS=false update-index --add --cacheinfo "100644,$blob,$path"
+            }
+            $findings = (& $clashOf $root).Findings
+            $found = @{}
+            foreach($finding in $findings){ $found[$finding.Path] = $finding.Reason }
+            $findings | Should -HaveCount 4
+            $found.Keys.Where({ $_ -ceq 'source/functions/get-thing.ps1' -or $_ -ceq 'source/functions/Get-Thing.ps1' }) | Should -HaveCount 1
+            $found['source/resource'] | Should -BeLike 'Differs only in case from source/*esource*'
+            $found['source/resource/what?.txt'] | Should -BeLike 'Its name has ? in it, so Windows can''t have it*'
+            $found['tests/Aux.Tests.ps1'] | Should -BeLike 'Its name is Aux, which Windows keeps for a device*'
+        }
+        It 'Should leave git''s exit code as it was, outside a repository' {
+            $root = & $newProject 'clashNoGit' @{ 'source/functions/Get-Thing.ps1' = 'function Get-Thing {}' }
+            $global:LASTEXITCODE = 0
+            (& $clashOf $root).Status | Should -Be 'Clean'
+            $global:LASTEXITCODE | Should -Be 0
+        }
+    }
+
     Context 'TestSize' {
         BeforeAll{
             #A function of 2 code lines, and tests of 60 and 40, as one assertion a line, with help and blank lines that don't count
@@ -337,6 +431,29 @@ function $Name
             }
             $check.Findings.Count | Should -Be 1
             $check.Findings[0].Name -split ', ' | Sort-Object | Should -Be @('Get-One', 'Get-Three', 'Get-Two')
+        }
+        It 'Should name the first of several blocks of the same length, so it names the same lines on every run' {
+            #Eight blocks both functions have, each with commands of its own, and further apart in one function than the other. What's
+            #between them differs, so no block is longer than the rest
+            $blocks = {
+                param([string]$Name, [string]$Own, [int]$Apart)
+                "function $Name {"
+                foreach($number in 1..8)
+                {
+                    "    Get-$Own$(" -$Own" * ($number * $Apart))"
+                    "    foreach(`$item in Get-Part$number -Path `$Path){ if(`$item.Size$number -gt 5){ Set-Part$number -Path `$item.Path$number -Value (`$item.Text$number.Trim() + 'x') -Force; Write-Part$number -Name `$item.Name$number -Count (`$item.Lines$number.Count) } }"
+                }
+                "    Get-$Own"
+                '}'
+            }
+            $check = & $audit 'similarSameLength' @{
+                'source/private/Get-One.ps1' = & $blocks 'Get-One' 'First' 1
+                'source/private/Get-Two.ps1' = & $blocks 'Get-Two' 'Second' 2
+            }
+            $check.Findings.Count | Should -Be 1
+            $check.Findings[0].Reason | Should -BeLike '*and 7 shorter blocks,*'
+            $check.Findings[0].Reason | Should -BeLike '*source/private/Get-One.ps1:3)*'
+            $check.Findings[0].Reason | Should -BeLike '*source/private/Get-Two.ps1:3)*'
         }
         It 'Should leave out a table of values, short code, and functions that share nothing' {
             $table = { param([string]$Name) "function $Name {
@@ -444,8 +561,8 @@ $((1..12 | ForEach-Object { "    Get-Process -Id $_ | Stop-Process -WhatIf; [Mat
         }
         $result = & $scriptPath -ProjectPath $root
         $result.ProjectPath | Should -Be (Resolve-Path -LiteralPath $root).ProviderPath
-        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')
-        $result.Checks.Status | Should -Be (@('Clean') * 6)
+        $result.Checks.Name | Should -Be @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar')
+        $result.Checks.Status | Should -Be (@('Clean') * 7)
     }
 
     It 'Should find the project from its own folder, as scripts/ in a project' {
@@ -459,6 +576,6 @@ $((1..12 | ForEach-Object { "    Get-Process -Id $_ | Stop-Process -WhatIf; [Mat
 
     It 'Should report nothing for a project with no source folder' {
         $result = & $scriptPath -ProjectPath (& $newProject 'empty' @{})
-        $result.Checks.Status | Should -Be (@('Clean') * 6)
+        $result.Checks.Status | Should -Be (@('Clean') * 7)
     }
 }

@@ -1,8 +1,8 @@
 <#
     .SYNOPSIS
         Checks a ModuleForge project across its files: what the build leaves out, what has no test, private functions
-        nothing calls, commands it calls that nothing provides, tests many times longer than their code, and code
-        repeated across functions.
+        nothing calls, commands it calls that nothing provides, names that clash, tests many times longer than their
+        code, and code repeated across functions.
 
     .DESCRIPTION
         Checks a PSScriptAnalyzer rule can't make, as a rule sees one script block at a time. Each check reports what it
@@ -31,6 +31,13 @@
                       as & "Get-$Kind", can't be checked, so it's listed as unknown. What PowerShell and the system
                       provide is read on the machine running this, so a Windows-only command is found on Windows and
                       not elsewhere
+          Clash       names that mean two things: a function, alias, class or enum defined twice, in one file or two, as the
+                      build puts them in one module and only one can be used; a function or alias with the name of a
+                      command PowerShell comes with; two files the build reads with the same name; two files or folders
+                      under source or tests that differ only in case, which are one on Windows and macOS; and a file or
+                      folder there whose name Windows can't have, such as one with a : in it, or called CON. A function
+                      that replaces one of PowerShell's commands on purpose says so with a suppression for MFAuditClash
+                      that names the command, and a Justification. It's then in Justified, with the reason
           TestSize    tests many times longer than the code they test: 5 times its code lines or more, and at least 50.
                       Only a hint, as a long test can be right, such as one with many cases, so it reports Hints, never
                       Findings. A test far longer than its function often re-states the code, or tests mocks or
@@ -69,10 +76,17 @@
         Put above a function's param block, this tells the Similar check that its code is like Read-OtherThing's on
         purpose, and why. The check then lists the block they share as justified.
 
+    .EXAMPLE
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', 'Get-Clipboard', Justification = 'Also reads images')]
+
+        Put above the param block of the module's own Get-Clipboard, this tells the Clash check that it replaces
+        PowerShell's on purpose, and why.
+
     .OUTPUTS
         [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize
         and Similar), Findings, each with its Path from the project root, Name and Reason, Note, with what to do about
-        them, and Justified, each block of repeated code that's alike on purpose, with its Path, Name and Reason
+        them, and Justified, each block of repeated code that's alike on purpose, and each function that replaces one of
+        PowerShell's commands on purpose, with its Path, Name and Reason
 
     .NOTES
         Author: Adrian Andersson
@@ -85,8 +99,8 @@ PARAM(
     [string]$ProjectPath,
     #The checks to run. Every one by default
     [Parameter()]
-    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')]
-    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')
+    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar')]
+    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar')
 )
 
 if(!$ProjectPath)
@@ -141,17 +155,36 @@ $readBuilt = {
         {
             $tokens = $errors = $null
             $ast = [Management.Automation.Language.Parser]::ParseFile($item.File.FullName, [ref]$tokens, [ref]$errors)
-            $calls = @($ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true))
+            #One walk of the syntax for every check, as each walk runs its script block for every part of it
+            $nodes = $ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] -or $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -or $args[0] -is [Management.Automation.Language.AttributeAst] }, $true)
+            $calls = @(foreach($node in $nodes){ if($node -is [Management.Automation.Language.CommandAst]){ $node } })
             $commands = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach($command in $calls)
             {
                 $commandName = $command.GetCommandName()
                 if($commandName){ $null = $commands.Add($commandName) }
             }
-            [PSCustomObject]@{ Item = $item; Ast = $ast; Calls = $calls; Commands = $commands; Text = $ast.Extent.Text }
+            [PSCustomObject]@{ Item = $item; Ast = $ast; Tokens = $tokens; Nodes = $nodes; Calls = $calls; Commands = $commands; Text = $ast.Extent.Text }
         })
     }
     $cache.Read
+}
+
+#Every command PowerShell comes with, whatever else is installed here: its cmdlets, functions and aliases, and what the
+#modules in its own folder export
+$findBuiltIn = {
+    if(!$cache.ContainsKey('BuiltIn'))
+    {
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($entry in [initialsessionstate]::CreateDefault().Commands){ if($entry.CommandType -in 'Cmdlet', 'Function', 'Alias'){ $null = $names.Add($entry.Name) } }
+        foreach($module in Get-Module -ListAvailable -Name (Join-Path -Path $PSHOME -ChildPath 'Modules/*') -ErrorAction SilentlyContinue)
+        {
+            foreach($name in $module.ExportedCommands.Keys){ $null = $names.Add($name) }
+        }
+        $cache.BuiltIn = $names
+    }
+    #As one value, not a list of names
+    , $cache.BuiltIn
 }
 
 #Each test file by the name it tests. A test anywhere in source or tests counts, as projects keep them beside the code or
@@ -189,8 +222,7 @@ $suppressionsOf = {
 #it can't outlive the test: the file named must be in source or tests, and must name what it's said to test
 $testedElsewhere = {
     param([IO.FileInfo]$File, $Tests)
-    $tokens = $errors = $null
-    $ast = [Management.Automation.Language.Parser]::ParseFile($File.FullName, [ref]$tokens, [ref]$errors)
+    $ast = (& $readBuilt).Where({ $_.Item.File.FullName -eq $File.FullName }, 'First')[0].Ast
     $claim = & $suppressionsOf $ast 'MFAuditUntested' | Select-Object -First 1
     if(!$claim){ return [PSCustomObject]@{ Claimed = $false; Problem = $null } }
     $named = [regex]::Match($claim.Justification, '[\w.-]+\.Tests\.ps1', 'IgnoreCase')
@@ -200,18 +232,28 @@ $testedElsewhere = {
                elseif([IO.File]::ReadAllText($testPath).IndexOf($File.BaseName, [StringComparison]::OrdinalIgnoreCase) -lt 0){ "Its MFAuditUntested suppression names $($named.Value), which doesn't mention $($File.BaseName)" }
     [PSCustomObject]@{ Claimed = $true; Problem = $problem }
 }
+#What each kind of token is reduced to for comparing code, by the kind's number: nothing for one left out, and null for
+#its own text. An array, as looking a kind up by name takes most of the time there is
+$reducedKinds = [object[]]::new(1 + ([int[]][enum]::GetValues([Management.Automation.Language.TokenKind]) | Measure-Object -Maximum).Maximum)
+foreach($set in @('', 'Comment NewLine LineContinuation EndOfInput'), @('V', 'Variable SplattedVariable'), @('S', 'StringLiteral StringExpandable HereStringLiteral HereStringExpandable'), @('N', 'Number'))
+{
+    foreach($kind in $set[1] -split ' '){ $reducedKinds[[int][Management.Automation.Language.TokenKind]$kind] = $set[0] }
+}
 #Lines holding code: any token but a comment, so blank lines, comments and help don't count
 $codeLines = {
-    param([string]$Path)
-    $tokens = $errors = $null
-    $null = [Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
-    $lines = [Collections.Generic.HashSet[int]]::new()
-    foreach($token in $tokens)
+    param($Tokens)
+    #Tokens come in order, so a line already counted is never past the last one
+    $count = $last = 0
+    foreach($token in $Tokens)
     {
-        if($token.Kind -in 'Comment', 'NewLine', 'LineContinuation', 'EndOfInput'){ continue }
-        for($line = $token.Extent.StartLineNumber; $line -le $token.Extent.EndLineNumber; $line++){ $null = $lines.Add($line) }
+        if($reducedKinds[[int]$token.Kind] -eq ''){ continue }
+        $extent = $token.Extent
+        $start = $extent.StartLineNumber
+        $end = $extent.EndLineNumber
+        if($start -le $last){ $start = $last + 1 }
+        if($end -ge $start){ $count += $end - $start + 1; $last = $end }
     }
-    $lines.Count
+    $count
 }
 #Whether a piece of syntax is inside another, such as a call inside a function
 $isInside = {
@@ -248,28 +290,28 @@ $similarTokens = 40
 $similarNote = 'For each, in this order. 1. Move the repeated code into one private function, and have each function call it with its own parameters. 2. If the functions do nearly the same job, see whether one of them, with an extra parameter and a small change, would do for all. 3. If neither suits, say why they''re alike on purpose, above the param block of one of them, naming the other: [Diagnostics.CodeAnalysis.SuppressMessageAttribute(''MFAuditSimilar'', ''<the other function>'', Justification = ''<why>'')]'
 #Each function's code after its param block as a list of tokens, with names and values reduced to a letter each
 $readTokens = {
-    foreach($item in $built)
+    foreach($file in & $readBuilt)
     {
-        $tokens = $errors = $null
-        $ast = [Management.Automation.Language.Parser]::ParseFile($item.File.FullName, [ref]$tokens, [ref]$errors)
+        $item = $file.Item
+        $tokens = $file.Tokens
+        $ast = $file.Ast
         foreach($function in $ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Parent -isnot [Management.Automation.Language.FunctionMemberAst] }, $false))
         {
             $from = if($function.Body.ParamBlock){ $function.Body.ParamBlock.Extent.EndOffset }else{ $function.Body.Extent.StartOffset }
-            $kept = [Collections.Generic.List[object]]::new()
-            $shape = [Collections.Generic.List[string]]::new()
-            foreach($token in $tokens)
+            $to = $function.Body.Extent.EndOffset
+            #No list to add to, as on Windows calling a .NET method costs more than all the rest of the loop
+            $kept = @(foreach($token in $tokens)
             {
-                if($token.Extent.StartOffset -lt $from -or $token.Extent.EndOffset -gt $function.Body.Extent.EndOffset){ continue }
-                $reduced = switch -Regex ("$($token.Kind)")
-                {
-                    '^(Comment|NewLine|LineContinuation|EndOfInput)$' { $null; break }
-                    '^(Variable|SplattedVariable)$' { 'V'; break }
-                    '^(StringLiteral|StringExpandable|HereStringLiteral|HereStringExpandable)$' { 'S'; break }
-                    '^Number$' { 'N'; break }
-                    default { $token.Text.ToLowerInvariant() }
-                }
-                if($null -ne $reduced){ $shape.Add($reduced); $kept.Add($token) }
-            }
+                $extent = $token.Extent
+                if($extent.StartOffset -lt $from){ continue }
+                if($extent.EndOffset -gt $to){ break }
+                if($reducedKinds[[int]$token.Kind] -ne ''){ $token }
+            })
+            $shape = @(foreach($token in $kept)
+            {
+                $reduced = $reducedKinds[[int]$token.Kind]
+                if($null -ne $reduced){ $reduced }else{ $token.Text.ToLowerInvariant() }
+            })
             if($shape.Count -lt $similarTokens){ continue }
             [PSCustomObject]@{ Name = $function.Name; Path = & $relative $item.File.FullName; Shape = $shape; Tokens = $kept; Suppressions = @(& $suppressionsOf $function 'MFAuditSimilar') }
         }
@@ -278,26 +320,51 @@ $readTokens = {
 #Every run of the same code in two functions: which functions, where it starts in each, and how long it is
 $findRuns = {
     param($Functions)
+    #Each different token gets a character of its own, and every function's go in one string, so a run of them is a short
+    #piece of it, which is quick to compare
+    $letters = [hashtable]::new([StringComparer]::Ordinal)
+    $begins = [int[]]::new($Functions.Count)
+    $length = 0
+    for($f = 0; $f -lt $Functions.Count; $f++){ $begins[$f] = $length; $length += $Functions[$f].Shape.Count }
+    $code = -join @(foreach($function in $Functions)
+    {
+        foreach($token in $function.Shape)
+        {
+            $letter = $letters[$token]
+            if($null -eq $letter){ $letter = $letters[$token] = [char]($letters.Count + 1) }
+            $letter
+        }
+    })
+    $firstSeen = [hashtable]::new([StringComparer]::Ordinal)
     $windows = [Collections.Generic.Dictionary[string, Collections.Generic.List[int[]]]]::new()
     for($f = 0; $f -lt $Functions.Count; $f++)
     {
-        $shape = $Functions[$f].Shape
-        for($i = 0; $i -le $shape.Count - $similarTokens; $i++)
+        $begin = $begins[$f]
+        $last = $begin + $Functions[$f].Shape.Count - $similarTokens
+        for($i = $begin; $i -le $last; $i++)
         {
-            $key = [string]::Join(' ', $shape.GetRange($i, $similarTokens))
-            $places = $null
-            if(!$windows.TryGetValue($key, [ref]$places)){ $places = [Collections.Generic.List[int[]]]::new(); $windows[$key] = $places }
-            $places.Add(@($f, $i))
+            $key = $code.Substring($i, $similarTokens)
+            #Most are only there once, so a list is only made for a second one
+            $first = $firstSeen[$key]
+            if($null -eq $first){ $firstSeen[$key] = $i; continue }
+            if(!$windows.ContainsKey($key))
+            {
+                $windows[$key] = [Collections.Generic.List[int[]]]::new()
+                $from = [Array]::BinarySearch($begins, [int]$first)
+                if($from -lt 0){ $from = -$from - 2 }
+                $windows[$key].Add(@($from, ($first - $begins[$from])))
+            }
+            $windows[$key].Add(@($f, ($i - $begin)))
         }
     }
     #Matching windows for each pair of functions, by how far apart they are, so windows that follow on are one run
-    $pairs = @{}
+    $pairs = [Collections.Generic.Dictionary[string, Collections.Generic.List[int]]]::new()
     foreach($window in $windows.GetEnumerator())
     {
         $places = $window.Value
         if($places.Count -lt 2){ continue }
         #A list of values, such as a table of strings, repeats the same few tokens, and isn't code to share
-        if([Collections.Generic.HashSet[string]]::new([string[]]$window.Key.Split(' ')).Count -lt 10){ continue }
+        if([Collections.Generic.HashSet[char]]::new([char[]]$window.Key).Count -lt 10){ continue }
         for($a = 0; $a -lt $places.Count; $a++)
         {
             #In a block many functions share, each is compared with the next few, which still joins them all
@@ -349,7 +416,7 @@ $joinRuns = {
             $byFunction[$place[0]].Add($entry)
         }
     }
-    $blocks = @{}
+    $blocks = [Collections.Generic.Dictionary[int, Collections.Generic.List[object]]]::new()
     for($i = 0; $i -lt $Runs.Count; $i++)
     {
         $root = & $rootOf $i
@@ -412,13 +479,20 @@ $checks = foreach($name in $Check)
         }
         'TestSize' {
             $tests = & $findTests
-            foreach($item in $built)
+            foreach($file in & $readBuilt)
             {
+                $item = $file.Item
                 $testPath = $null
                 if(!$tests.TryGetValue($item.File.BaseName, [ref]$testPath)){ continue }
-                $testLines = & $codeLines $testPath
+                #Reading a test's syntax is the slow part, so only for one whose lines, blank ones and all, are enough
+                $allLines = [IO.File]::ReadAllLines($testPath).Count
+                if($allLines -lt $testSizeLines){ continue }
+                $sourceLines = [Math]::Max((& $codeLines $file.Tokens), 1)
+                if([Math]::Round($allLines / $sourceLines, 1) -lt $testSizeRatio){ continue }
+                $tokens = $errors = $null
+                $null = [Management.Automation.Language.Parser]::ParseFile($testPath, [ref]$tokens, [ref]$errors)
+                $testLines = & $codeLines $tokens
                 if($testLines -lt $testSizeLines){ continue }
-                $sourceLines = [Math]::Max((& $codeLines $item.File.FullName), 1)
                 $ratio = [Math]::Round($testLines / $sourceLines, 1)
                 if($ratio -lt $testSizeRatio){ continue }
                 & $newFinding (& $relative $testPath) $item.File.BaseName "$testLines code lines, $ratio times the $sourceLines in $(& $relative $item.File.FullName). Only a hint, as a long test can be right, such as one with many cases. Check it tests what a caller relies on, rather than re-stating the code, or testing mocks or PowerShell itself"
@@ -506,6 +580,102 @@ $checks = foreach($name in $Check)
                 }
             }
         }
+        'Clash' {
+            #Where each name is defined: functions with their aliases, as they share one set of names, then classes with
+            #enums. Only at the top of a file, so one of two in an if, or a helper inside a function, isn't a clash
+            $commands = [Collections.Generic.Dictionary[string, Collections.Generic.List[psobject]]]::new([StringComparer]::OrdinalIgnoreCase)
+            $types = [Collections.Generic.Dictionary[string, Collections.Generic.List[psobject]]]::new([StringComparer]::OrdinalIgnoreCase)
+            $addName = {
+                param($To, [string]$Name, [string]$Kind, $Extent, $File, $Function)
+                if(!$To.ContainsKey($Name)){ $To[$Name] = [Collections.Generic.List[psobject]]::new() }
+                $To[$Name].Add([PSCustomObject]@{ Kind = $Kind; Path = $File; Line = $Extent.StartLineNumber; Function = $Function })
+            }
+            $suppressions = [Collections.Generic.List[psobject]]::new()
+            foreach($file in & $readBuilt)
+            {
+                $path = & $relative $file.Item.File.FullName
+                foreach($statement in @($file.Ast.BeginBlock.Statements; $file.Ast.EndBlock.Statements))
+                {
+                    if($statement -is [Management.Automation.Language.TypeDefinitionAst])
+                    {
+                        & $addName $types $statement.Name $(if($statement.IsEnum){ 'Enum' }else{ 'Class' }) $statement.Extent $path
+                    }
+                    if($statement -isnot [Management.Automation.Language.FunctionDefinitionAst]){ continue }
+                    $functionName = $statement.Name -replace '^(global|script|local|private):', ''
+                    & $addName $commands $functionName 'Function' $statement.Extent $path $functionName
+                    foreach($attribute in @($statement.Body.ParamBlock.Attributes).Where({ $_.TypeName.Name -match '^(System\.Management\.Automation\.)?Alias(Attribute)?$' }))
+                    {
+                        foreach($value in $attribute.PositionalArguments.FindAll({ $args[0] -is [Management.Automation.Language.StringConstantExpressionAst] }, $true))
+                        {
+                            & $addName $commands $value.Value 'Alias' $value.Extent $path $functionName
+                        }
+                    }
+                    foreach($claim in & $suppressionsOf $statement 'MFAuditClash'){ $suppressions.Add([PSCustomObject]@{ Claim = $claim; Function = $functionName; Path = $path; Used = $false }) }
+                }
+            }
+            $describe = { param($Place) "$(if($Place.Kind -eq 'Alias'){ "an alias of $($Place.Function)" }else{ "$(if($Place.Kind -eq 'Enum'){ 'an' }else{ 'a' }) $($Place.Kind.ToLower())" }) in $($Place.Path):$($Place.Line)" }
+            foreach($set in @{ Names = $commands; Effect = 'Whichever the build adds last silently replaces the rest' }, @{ Names = $types; Effect = 'PowerShell can''t load one module with both' })
+            {
+                foreach($defined in $set.Names.Keys)
+                {
+                    $places = $set.Names[$defined]
+                    if($places.Count -lt 2){ continue }
+                    & $newFinding $places[0].Path $defined "Defined $($places.Count) times: $(@($places | ForEach-Object { & $describe $_ }) -join ', and '). $(if($places.Kind -contains 'Alias' -and $places.Kind -contains 'Function'){ 'An alias comes before a function, so the function is never called by its name' }else{ $set.Effect }). Rename one, or remove it"
+                }
+            }
+            $builtIn = & $findBuiltIn
+            foreach($defined in $commands.Keys)
+            {
+                if(!$builtIn.Contains($defined)){ continue }
+                $place = $commands[$defined][0]
+                $claim = $suppressions.Where({ $_.Function -eq $place.Function -and $_.Claim.Target -eq $defined }, 'First')[0]
+                if($claim)
+                {
+                    $claim.Used = $true
+                    if($claim.Claim.Justification){ $justified.Add((& $newFinding $place.Path $defined "Has the name of one of PowerShell's own commands on purpose: $($claim.Claim.Justification)")); continue }
+                }
+                & $newFinding $place.Path $defined "$(if($place.Kind -eq 'Alias'){ "An alias of $($place.Function), at line $($place.Line)" }else{ "A function, at line $($place.Line)" }), with the name of one of PowerShell's own commands. It runs instead of PowerShell's, in the module, and for whoever imports it if it's exported. Rename it, or say why it's right, above its param block: [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', '$defined', Justification = '<why>')]"
+            }
+            foreach($claim in $suppressions.Where({ !$_.Used }))
+            {
+                & $newFinding "$($claim.Path):$($claim.Claim.Line)" $claim.Function "Its MFAuditClash suppression names $(if($claim.Claim.Target){ "$($claim.Claim.Target), which isn't a name of this function that PowerShell has too. Remove it" }else{ 'no command. Give the one it replaces as the second argument' })"
+            }
+
+            #File names. Everything in source and tests, and what git has there: Windows and macOS can only show one of two
+            #names that differ in case, so git is the only place both can be seen
+            $onDisk = foreach($folder in 'source', 'tests')
+            {
+                $full = Join-Path -Path $ProjectPath -ChildPath $folder
+                if(Test-Path -LiteralPath $full){ Get-ChildItem -LiteralPath $full -Recurse | ForEach-Object { & $relative $_.FullName } }
+            }
+            $exitCode = $global:LASTEXITCODE
+            #-z, as git writes a name outside ASCII as an escape otherwise
+            $inGit = try{ "$(git -C $ProjectPath ls-files -z -- source tests 2>$null)" -split "`0" | Where-Object { $_ } }catch{ Write-Verbose "Unable to list git's files: $($_.Exception.Message)" }
+            $global:LASTEXITCODE = $exitCode
+            #Each folder in a path too, as a folder's name is as easily one Windows refuses
+            $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach($path in @($onDisk; $inGit)){ for($part = $path; $part; $part = [IO.Path]::GetDirectoryName($part).Replace('\', '/')){ if(!$paths.Add($part)){ break } } }
+            foreach($group in @($paths | Group-Object -Property { $_.ToLowerInvariant() }).Where({ $_.Count -gt 1 }))
+            {
+                $same = @($group.Group | Sort-Object)
+                #One finding for a folder, not one for each file in it too
+                if(@($same | ForEach-Object { [IO.Path]::GetFileName($_) } | Select-Object -Unique).Count -lt 2){ continue }
+                & $newFinding $same[0] ([IO.Path]::GetFileName($same[0])) "Differs only in case from $(@($same | Select-Object -Skip 1) -join ', '). They're two on Linux, and one on Windows and macOS, where only one of them is there. Keep one, with git mv"
+            }
+            foreach($group in @($built | Group-Object -Property { $_.File.Name.ToLowerInvariant() }).Where({ $_.Count -gt 1 }))
+            {
+                $where = @($group.Group | ForEach-Object { & $relative $_.File.FullName })
+                & $newFinding $where[0] $group.Group[0].File.Name "The same file name as $(@($where | Select-Object -Skip 1) -join ', '). Tests and New-MFFunction find a file by its name, so which one they'd get is unclear. Rename one"
+            }
+            foreach($path in $paths)
+            {
+                $leaf = [IO.Path]::GetFileName($path)
+                $problem = if($leaf -match '[<>:"|?*\\]'){ "has $($Matches[0]) in it" }
+                           elseif($leaf -match '[. ]$'){ 'ends in a dot or a space' }
+                           elseif($leaf -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)'){ "is $($Matches[1]), which Windows keeps for a device" }
+                if($problem){ & $newFinding $path $leaf "Its name $problem, so Windows can't have it, and git can't check the project out there. Rename it" }
+            }
+        }
         'Undefined' {
             $read = & $readBuilt
             #What the project defines: every function, nested ones included, and every alias, from [Alias()] on a
@@ -513,11 +683,11 @@ $checks = foreach($name in $Check)
             $defined = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
             foreach($file in $read)
             {
-                foreach($function in $file.Ast.FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] }, $true))
+                foreach($function in @($file.Nodes).Where({ $_ -is [Management.Automation.Language.FunctionDefinitionAst] }))
                 {
                     $null = $defined.Add(($function.Name -replace '^(global|script|local|private):', ''))
                 }
-                foreach($attribute in $file.Ast.FindAll({ $args[0] -is [Management.Automation.Language.AttributeAst] -and $args[0].TypeName.Name -match '^(System\.Management\.Automation\.)?Alias(Attribute)?$' -and $args[0].Parent -is [Management.Automation.Language.ParamBlockAst] }, $true))
+                foreach($attribute in @($file.Nodes).Where({ $_ -is [Management.Automation.Language.AttributeAst] -and $_.TypeName.Name -match '^(System\.Management\.Automation\.)?Alias(Attribute)?$' -and $_.Parent -is [Management.Automation.Language.ParamBlockAst] }))
                 {
                     foreach($value in $attribute.PositionalArguments.FindAll({ $args[0] -is [Management.Automation.Language.StringConstantExpressionAst] }, $true)){ $null = $defined.Add($value.Value) }
                 }
@@ -578,6 +748,7 @@ $checks = foreach($name in $Check)
                 $where
             }
 
+            $builtIn = & $findBuiltIn
             $dependencyText = if($dependencyNames.Count){ "a module in RequiredModules or BuildDependencies.psd1 ($(@($dependencyNames | Select-Object -Unique) -join ', '))" }else{ 'a module in RequiredModules or BuildDependencies.psd1, which list none' }
             foreach($file in $read)
             {
@@ -603,6 +774,7 @@ $checks = foreach($name in $Check)
                     #Module\Command names its module, which makes no difference to whether the command exists
                     $bare = $commandName -replace '^[^\\]+\\(?=[^\\]+$)', ''
                     if($defined.Contains($bare) -or $exported.ContainsKey($bare) -or $seen.Contains($bare)){ continue }
+                    if($builtIn.Contains($bare)){ continue }
                     #Checked before it counts as seen, so a later call to it without the check is still listed
                     if(& $isGuarded $call $bare){ continue }
                     $null = $seen.Add($bare)

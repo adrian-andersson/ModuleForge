@@ -49,7 +49,7 @@ function Get-MFProject
                                        for a new project
               its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                                        private functions nothing calls, commands the code calls that nothing
-                                       provides, and, as hints, tests at least 5 times as long as the code they
+                                       provides, names that clash, and, as hints, tests at least 5 times as long as the code they
                                        test, and code repeated across functions, from ModuleForge's own copy of
                                        scripts/Invoke-MFModuleAudit.ps1. Empty without -Audit, so an ordinary call
                                        stays fast
@@ -129,8 +129,8 @@ function Get-MFProject
             (Get-MFProject -Audit).Audit.Findings
 
             #### DESCRIPTION
-            What the audit finds: files the build leaves out, files with no test, private functions nothing calls, and
-            commands the code calls that nothing provides.
+            What the audit finds: files the build leaves out, files with no test, private functions nothing calls,
+            commands the code calls that nothing provides, and names that clash.
 
             #### OUTPUT
             Path                            Name          Reason
@@ -157,8 +157,8 @@ function Get-MFProject
         #List every version tag, not only those since the last stable release and that release
         [Parameter()]
         [switch]$AllTags,
-        #Audit the source: files the build leaves out, files with no test, private functions nothing calls, and commands
-        #the code calls that nothing provides
+        #Audit the source: files the build leaves out, files with no test, private functions nothing calls, commands
+        #the code calls that nothing provides, and names that clash
         [Parameter()]
         [switch]$Audit,
         #Module Config reference

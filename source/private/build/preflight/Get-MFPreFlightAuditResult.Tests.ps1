@@ -42,17 +42,25 @@ Describe 'Get-MFPreFlightAuditResult' {
     }
 
     It 'Should count what each check found, in words' {
-        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 1), (& $check 'Untested' 2), (& $check 'Uncalled' 1), (& $check 'Undefined' 3)) } }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 1), (& $check 'Untested' 2), (& $check 'Uncalled' 1), (& $check 'Undefined' 3), (& $check 'Clash' 2)) } }
         $result = Get-MFPreFlightAuditResult -Context (& $newContext)
         $result.Status | Should -Be 'Findings'
-        $result.Summary | Should -Be '1 file the build leaves out, 2 files with no test, 1 private function nothing calls, 3 commands called that nothing provides'
+        $result.Summary | Should -Be '1 file the build leaves out, 2 files with no test, 1 private function nothing calls, 3 commands called that nothing provides, 2 names that clash'
     }
 
     It 'Should pass, saying so, when every check is clean' {
         Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 0), (& $check 'Untested' 0)) } }
         $result = Get-MFPreFlightAuditResult -Context (& $newContext)
         $result.Status | Should -Be 'Passed'
-        $result.Summary | Should -BeLike 'Nothing left out of the build, every file has a test*'
+        $result.Summary | Should -BeLike 'Nothing left out of the build, every file has a test*, and every command called is provided'
+    }
+
+    It 'Should only say no names clash when the project''s script checked, and count what replaces PowerShell''s own on purpose' {
+        $clash = [PSCustomObject]@{ Name = 'Clash'; Status = 'Clean'; Findings = 0; Justified = @('source/a.ps1: on purpose') }
+        Mock Invoke-MFChildPowerShell { [PSCustomObject]@{ Checks = @((& $check 'LeftOut' 0), $clash) } }
+        $result = Get-MFPreFlightAuditResult -Context (& $newContext)
+        $result.Status | Should -Be 'Passed'
+        $result.Summary | Should -BeLike '*, and no names clash. 1 function replaces one of PowerShell''s commands on purpose'
     }
 
     It 'Should add long tests to the summary as a hint, without changing the status' {

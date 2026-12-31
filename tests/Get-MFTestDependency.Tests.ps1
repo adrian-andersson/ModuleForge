@@ -45,3 +45,12 @@ Describe 'Get-MFTestDependency' {
         { & $scriptPath -SourcePath (join-path $TestDrive 'nope') -Name 'Get-One.ps1' } | Should -Throw '*Source folder not found*'
     }
 }
+
+Describe 'How ModuleForge''s own tests use it' {
+    It 'Should never run a script from scripts/, which only exists on a computer with the link to source/resource/scripts' {
+        #New-MFFunction writes that path, as it is right in every other project
+        $folders = @('source', 'tests', 'buildTest').ForEach({ Join-Path -Path $projectRoot -ChildPath $_ })
+        $wrong = Get-ChildItem -LiteralPath $folders -Recurse -File -Filter *.Tests.ps1 | Select-String -Pattern '&\s*\(Join-Path\s+(-Path\s+)?\$projectRoot\s+(-ChildPath\s+)?[''"]scripts\b'
+        $wrong.ForEach({ "$($_.Filename):$($_.LineNumber)" }) -join ', ' | Should -BeNullOrEmpty -Because 'these should use source/resource/scripts, as CI has no scripts/'
+    }
+}

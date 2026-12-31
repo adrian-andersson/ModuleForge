@@ -128,10 +128,10 @@
                 type = 'array', 'null'
                 description = 'With -Audit, each check of scripts/Invoke-MFModuleAudit.ps1, with its findings. Null without -Audit'
                 items = @{ type = 'object'; properties = @{
-                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. TestSize: tests at least 5 times as long as the code they test, as a hint. Similar: code repeated across functions, as a hint' }
+                    Name = @{ enum = 'LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar'; description = 'LeftOut: files the build leaves out. Untested: files with no test. Uncalled: private functions nothing calls. Undefined: commands the code calls that nothing provides. Clash: names that mean two things, such as a function defined twice. TestSize: tests at least 5 times as long as the code they test, as a hint. Similar: code repeated across functions, as a hint' }
                     Status = @{ enum = 'Clean', 'Findings', 'Hints'; description = 'Hints only for TestSize and Similar, which never give findings' }
                     Note = @{ type = 'string', 'null'; description = 'What to do about the findings. Only Similar has one' }
-                    Justified = @{ type = 'array'; description = 'Repeated code that''s alike on purpose, by an MFAuditSimilar suppression in the code, with its reason. Empty for the other checks'; items = @{ type = 'object'; properties = @{
+                    Justified = @{ type = 'array'; description = 'What''s so on purpose, by a suppression in the code, with its reason: repeated code, by MFAuditSimilar, and a function that replaces one of PowerShell''s commands, by MFAuditClash. Empty for the other checks'; items = @{ type = 'object'; properties = @{
                         Path = @{ type = 'string'; description = 'From the project root' }
                         Name = @{ type = 'string'; description = 'The functions' }
                         Reason = @{ type = 'string' }
