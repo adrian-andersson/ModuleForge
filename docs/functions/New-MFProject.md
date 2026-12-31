@@ -28,15 +28,15 @@ New-MFProject [-ModuleName] <string> [-Description] <string> [[-MinimumPsVersion
  [[-LintMustPass] <bool>] [[-ProjectRulesMustPass] <string[]>] [[-SourceProvenance] <string>]
  [[-BuildTestReleaseNotes] <bool>] [[-ChangelogAttribution] <bool>]
  [[-LimitReleasesToBranches] <string[]>] [[-PublishStableToPSGallery] <bool>]
- [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-AutoSignReleases] <string>]
- [[-AllowAZDTagRelease] <bool>] [[-StageBuilds] <bool>] [[-PesterParallel] <bool>]
- [[-PreferredTestFileLocation] <string>] [[-PreferredPublicFolder] <string>]
- [[-FunctionPrefix] <string>] [[-ModuleAuthors] <string[]>] [[-CompanyName] <string>]
- [[-ModuleTags] <string[]>] [[-ModulePath] <string>] [[-ProjectUri] <string>] [[-IconUri] <string>]
- [[-LicenseUri] <string>] [[-ConfigFile] <string>] [[-RequiredModules] <Object[]>]
- [[-ExternalModuleDependencies] <string[]>] [[-DefaultCommandPrefix] <string>]
- [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>] [-ProjectRules] [-AddConventions] [-WhatIf]
- [-Confirm] [<CommonParameters>]
+ [[-AllowPSGalleryPublishForPrivateRepo] <bool>] [[-ReleaseBehaviour] <string>]
+ [[-SignPrereleases] <bool>] [[-AllowAZDTagRelease] <bool>] [[-StageBuilds] <bool>]
+ [[-PesterParallel] <bool>] [[-PreferredTestFileLocation] <string>]
+ [[-PreferredPublicFolder] <string>] [[-FunctionPrefix] <string>] [[-ModuleAuthors] <string[]>]
+ [[-CompanyName] <string>] [[-ModuleTags] <string[]>] [[-ModulePath] <string>]
+ [[-ProjectUri] <string>] [[-IconUri] <string>] [[-LicenseUri] <string>] [[-ConfigFile] <string>]
+ [[-RequiredModules] <Object[]>] [[-ExternalModuleDependencies] <string[]>]
+ [[-DefaultCommandPrefix] <string>] [[-PrivateData] <hashtable>] [[-Scaffold] <string[]>]
+ [-ProjectRules] [-AddConventions] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -133,7 +133,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 23
+  Position: 24
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -157,30 +157,6 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: 21
-  IsRequired: false
-  ValueFromPipeline: false
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-DontShow: false
-AcceptedValues: []
-HelpMessage: ''
-```
-
-### -AutoSignReleases
-
-Which releases Build and Release has signed once they're out, by starting Sign Release: Stable, the default, All to
-sign prereleases too, or None to only sign by hand.
-It does nothing until the project has that workflow, from
-Add-MFProjectWorkflow -Name SignRelease, and most projects never need it
-
-```yaml
-Type: System.String
-DefaultValue: Stable
-SupportsWildcards: false
-Aliases: []
-ParameterSets:
-- Name: (All)
-  Position: 22
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -249,7 +225,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 30
+  Position: 31
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -271,7 +247,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 36
+  Position: 37
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -359,7 +335,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 39
+  Position: 40
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -402,7 +378,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 38
+  Position: 39
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -472,7 +448,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 28
+  Position: 29
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -493,7 +469,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 34
+  Position: 35
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -515,7 +491,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 35
+  Position: 36
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -610,7 +586,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 29
+  Position: 30
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -654,7 +630,7 @@ Aliases:
 - Path
 ParameterSets:
 - Name: (All)
-  Position: 32
+  Position: 33
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -676,7 +652,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 31
+  Position: 32
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -820,7 +796,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 25
+  Position: 26
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -843,7 +819,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 27
+  Position: 28
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -865,7 +841,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 26
+  Position: 27
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -887,7 +863,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 40
+  Position: 41
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -957,7 +933,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 33
+  Position: 34
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -993,6 +969,35 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
+### -ReleaseBehaviour
+
+How Build and Release releases.
+NoSign, the default, releases the package as it was built.
+SimpleSign signs it first,
+with the organisation's code signing certificate, for machines that only run signed code.
+That needs the certificate
+as secrets: the top of releaseModule.yml says how.
+Most projects never need it.
+Change it with Update-MFProject
+-ReleaseBehaviour
+
+```yaml
+Type: System.String
+DefaultValue: NoSign
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 22
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
 ### -RequiredModules
 
 Modules that must be imported into the global environment prior to importing this module
@@ -1004,7 +1009,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 37
+  Position: 38
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -1027,7 +1032,29 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 41
+  Position: 42
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -SignPrereleases
+
+Whether prereleases are signed too, where ReleaseBehaviour signs.
+Off by default, so only stable releases are
+
+```yaml
+Type: System.Boolean
+DefaultValue: False
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 23
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -1076,7 +1103,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 24
+  Position: 25
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false

@@ -17,18 +17,11 @@ Writes a release's SBOM, a list of what's in the module and what built it, as Cy
 
 ## SYNTAX
 
-### Release (Default)
+### All parameter sets
 
 ```
-New-MFReleaseSbom -PackagePath <string> -ModuleName <string> -Path <string> [-WhatIf] [-Confirm]
- [<CommonParameters>]
-```
-
-### Signed
-
-```
-New-MFReleaseSbom -PackagePath <string> -ModuleName <string> -Path <string> -SignedFrom <string>
- -UnsignedPackageSHA256 <string> [-WhatIf] [-Confirm] [<CommonParameters>]
+New-MFReleaseSbom [-PackagePath] <string> [-ModuleName] <string> [-Path] <string> [-WhatIf]
+ [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -56,8 +49,6 @@ A scanner can leave them out by it
 For a .NET assembly, its name and version, and
     who its signature names, too.
 Nothing records where a binary came from, so its origin is 'unknown'
-  - for a signed copy, the release it's a copy of, as its ancestor in CycloneDX's pedigree, with the SHA256 of
-    that release's package
 
 A module from PSGallery has a package URL, which is how a scanner looks it up.
 One from another feed has only
@@ -71,8 +62,8 @@ moduleforge:contentSHA256, not one of CycloneDX's own hashes, which a tool would
 Nothing in the package runs or is loaded: the manifest and any assembly are read as data.
 Build and
 Release runs this.
-Sign Release runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so nothing
-has to be installed beside the signing key.
+A release that's signed runs the same code as a script, scripts/signing/New-MFReleaseSbom.ps1, so
+nothing has to be installed beside the signing key.
 
 ## EXAMPLES
 
@@ -117,7 +108,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: Named
+  Position: 1
   IsRequired: true
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -138,7 +129,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: Named
+  Position: 0
   IsRequired: true
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -159,49 +150,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: Named
-  IsRequired: true
-  ValueFromPipeline: false
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-DontShow: false
-AcceptedValues: []
-HelpMessage: ''
-```
-
-### -SignedFrom
-
-For a signed copy: the tag of the release it's a copy of
-
-```yaml
-Type: System.String
-DefaultValue: ''
-SupportsWildcards: false
-Aliases: []
-ParameterSets:
-- Name: Signed
-  Position: Named
-  IsRequired: true
-  ValueFromPipeline: false
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-DontShow: false
-AcceptedValues: []
-HelpMessage: ''
-```
-
-### -UnsignedPackageSHA256
-
-For a signed copy: the SHA256 of that release's package
-
-```yaml
-Type: System.String
-DefaultValue: ''
-SupportsWildcards: false
-Aliases: []
-ParameterSets:
-- Name: Signed
-  Position: Named
+  Position: 2
   IsRequired: true
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
