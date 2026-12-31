@@ -30,7 +30,10 @@ function New-MFFunction
             as it is. Set it with Update-MFProject -FunctionPrefix.
 
             It won't create a file whose name is already used anywhere under source, as the build and the tests both find
-            files by name. A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
+            files by name. Nor one for a name another file already defines, as a function or an alias, or a class or an
+            enum, as the build would put both in the module and only the last would be used. A function whose verb isn't an
+            approved PowerShell verb is refused too, unless you use -Force. One with the name of one of PowerShell's own
+            commands is made, with a warning, as it would run instead of PowerShell's.
 
             -Only makes one of the two files. -Only Test is for code that's already written, such as a module brought
             across from another project: it finds the file by name, makes its test, and lists the files it uses in the
@@ -312,6 +315,9 @@ function New-MFFunction
                 throw "$fileName already exists, at $($existing.FullName). Each name can only be used once, as the build and the tests find files by name"
             }
         }
+
+        #Whatever file it's in, as the build puts them all in one module. A test is for what's there already
+        if($makeSource){ Confirm-MFNameIsFree -Root (Get-Item -LiteralPath $ModulePath).FullName -Name $Name -Type:($typeDetail.Kind -ne 'function') }
 
         $author = if($config.moduleAuthors){ @($config.moduleAuthors)[0] }else{ 'Your Name' }
         $fill = {

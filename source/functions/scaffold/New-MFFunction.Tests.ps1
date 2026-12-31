@@ -22,6 +22,10 @@ BeforeAll{
         'Get-MFWorkflowFile.ps1'
         'Get-MFWorkflowScript.ps1'
         'ConvertTo-MFPrefixedName.ps1'
+        'Get-MFFileDefinition.ps1'
+        'Get-MFNameDefinition.ps1'
+        'Test-MFBuiltInCommand.ps1'
+        'Confirm-MFNameIsFree.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -174,6 +178,22 @@ Describe 'New-MFFunction refuses' {
         $path = & $newTestProject
         $null = New-MFFunction -Name Get-Thing -Type Private -ModulePath $path
         { New-MFFunction -Name Get-Thing -ModulePath $path } | Should -Throw '*Get-Thing.ps1 already exists*'
+    }
+
+    It 'Should refuse a name another file defines, as a function or an alias, saying where' {
+        $path = & $newTestProject
+        Set-Content -Path (Join-Path $path 'source/private/Things.ps1') -Value "function Get-Thing {}`nfunction Get-Other { [Alias('Get-OldThing')]PARAM() }`nclass Report {}"
+        { New-MFFunction -Name Get-Thing -ModulePath $path } | Should -Throw 'Get-Thing is already defined, as a function, at source/private/Things.ps1:1*'
+        { New-MFFunction -Name Get-OldThing -ModulePath $path } | Should -Throw 'Get-OldThing is already defined, as an alias of Get-Other, at source/private/Things.ps1:2*'
+        { New-MFFunction -Name Report -Type Enums -ModulePath $path } | Should -Throw 'Report is already defined, as a class, at source/private/Things.ps1:3*'
+        New-MFFunction -Name Get-Things -ModulePath $path | Should -HaveCount 2
+    }
+
+    It 'Should make a function with the name of one of PowerShell''s own commands, and warn' {
+        $path = & $newTestProject
+        $warnings = @(New-MFFunction -Name Get-Content -ModulePath $path -WarningAction Continue 3>&1 | Where-Object { $_ -is [Management.Automation.WarningRecord] })
+        $warnings.Message -like 'PowerShell has a command called Get-Content*' | Should -HaveCount 1
+        Join-Path $path 'source/functions/Get-Content.ps1' | Should -Exist
     }
 
     It 'Should refuse a name whose test file is already in the tests folder' {
