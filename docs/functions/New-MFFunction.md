@@ -66,7 +66,12 @@ Set it with Update-MFProject -FunctionPrefix.
 
 It won't create a file whose name is already used anywhere under source, as the build and the tests both find
 files by name.
-A function whose verb isn't an approved PowerShell verb is refused too, unless you use -Force.
+Nor one for a name another file already defines, as a function or an alias, or a class or an
+enum, as the build would put both in the module and only the last would be used.
+A function whose verb isn't an
+approved PowerShell verb is refused too, unless you use -Force.
+One with the name of one of PowerShell's own
+commands is made, with a warning, as it would run instead of PowerShell's.
 
 -Only makes one of the two files.
 -Only Test is for code that's already written, such as a module brought
