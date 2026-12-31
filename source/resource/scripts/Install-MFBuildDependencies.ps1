@@ -28,6 +28,10 @@
         Pester and PSScriptAnalyzer are always installed for -ForTests unless the setting is None. If the file
         does not pin them, the latest comes from PSGallery with a warning.
 
+        Pass -SavePath with -ForTests, as the Pester workflow does, to install only the build tools. What All adds is
+        then saved into that folder, and where each module came from is checked, as -SavePath does on its own, below.
+        With the other settings nothing is saved, and the folder isn't made.
+
         Pass -Bootstrap as the first step of a job. It installs the build tools the file lists, at their pins,
         with ModuleForge, Pester and PSScriptAnalyzer whether it lists them or not: ModuleForge, Pester,
         PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS and Microsoft.PowerShell.SecretManagement. With -Name,
@@ -50,17 +54,16 @@
         The repository policy comes from BuildRepositories.psd1, read by Get-MFBuildRepository.ps1, beside this
         script. A project without that file has the Default policy, and installs as it always has. Anything in
         the two files that breaks the policy's rules stops the install, naming it.
-          - Default     everything may come from PSGallery
-          - SemiStrict  only the build tools may come from PSGallery. Nothing else falls back to it, and after
-                        -Bootstrap on a runner PSGallery is unregistered, so nothing later in the job can
-          - Strict      nothing comes from PSGallery, which -Bootstrap unregisters on a runner before it installs
-                        anything. A build tool the file doesn't list must already be on the runner
+          - Default  everything may come from PSGallery
+          - Strict   only the build tools may come from PSGallery. Nothing else falls back to it, and after
+                     -Bootstrap on a runner PSGallery is unregistered, so nothing later in the job can.
+                     SemiStrict is an old name for it
 
         On a runner, GitHub Actions or Azure Pipelines, the feeds BuildRepositories.psd1 declares are registered
         when they are missing, and MAR is when the policy isn't Default or the file names it. Anywhere else,
         nothing is registered or unregistered. A feed already registered under the same name at another address
-        stops the install. So does a repository called PSGallery or MAR that isn't the real one, under SemiStrict
-        or Strict. Under Default that is a warning.
+        stops the install. So does a repository called PSGallery or MAR that isn't the real one, under Strict.
+        Under Default that is a warning.
 
         A feed with a Token in BuildRepositories.psd1 is signed in to with the token in the environment variable of
         that name, MF_FEED_TOKEN_1 to MF_FEED_TOKEN_5, which the workflows fill from the secret of the same name. The
@@ -94,6 +97,12 @@
         .\scripts\Install-MFBuildDependencies.ps1 -ForTests
 
         Install what the project's testDependencies setting asks for, before a Pester run.
+
+    .EXAMPLE
+        .\scripts\Install-MFBuildDependencies.ps1 -ForTests -SavePath $env:RUNNER_TEMP/mfModules
+
+        The same, with everything but the build tools saved into the run's folder and checked, as the Pester workflow
+        does. Put the folder first on PSModulePath before the tests.
 
     .EXAMPLE
         .\scripts\Install-MFBuildDependencies.ps1 -ForBuildTest
@@ -298,19 +307,20 @@ function Get-MFModuleReport
         'PSGallery' { 'latest from PSGallery' }
         'PSGalleryPrerelease' { 'latest from PSGallery, prereleases included' }
         'Runner' { "the runner's own copy, as testDependencies is None" }
-        'RunnerStrict' { "the runner's own copy, as the repository policy is Strict and $DependencyFile doesn't list it" }
     }
     [PSCustomObject]@{
         Name = $ModuleName
         #Import-Module -RequiredVersion takes the version without any prerelease label
         ModuleVersion = if($Version){ "$Version" }else{ $null }
         Version = if($Version){ "$Version$(if($Prerelease){"-$Prerelease"})" }else{ 'not found' }
-        Source = if($From -eq 'RunnerStrict'){ 'Runner' }else{ $From }
+        Source = $From
         Description = $description
     }
 }
 
 $testsAll = $false
+#With -ForTests and -SavePath, what's saved once the build tools are installed
+$saveAfter = $null
 if($Bootstrap)
 {
     if($ForTests -or $ForBuildTest)
@@ -323,9 +333,9 @@ if($Bootstrap)
         throw "-Bootstrap installs build tools only, and $($notTools -join ', ') $(if($notTools.Count -eq 1){ "isn't one" }else{ "aren't" }). The build tools are $($buildTools -join ', ')"
     }
 }
-if($SavePath -and ($Bootstrap -or $ForTests -or $ForBuildTest))
+if($SavePath -and ($Bootstrap -or $ForBuildTest))
 {
-    throw '-SavePath can not be used with -Bootstrap, -ForTests or -ForBuildTest. It saves what the module depends on, after the bootstrap'
+    throw '-SavePath can not be used with -Bootstrap or -ForBuildTest. It saves what the module depends on, after the bootstrap'
 }
 if($ForBuildTest)
 {
@@ -369,9 +379,18 @@ if($ForTests)
             return
         }
         'PesterAndScriptAnalyzer' { $Name = 'Pester','PSScriptAnalyzer' }
-        'All' { $testsAll = $true }
+        'All' {
+            $testsAll = $true
+            #What All adds to the build tools is saved after them, at the end of this script. Until then, this is an ordinary install
+            if($SavePath)
+            {
+                $saveAfter = @{ SavePath = $SavePath; Source = $Source; ProjectPath = $ProjectPath; DependencyFile = $DependencyFile; OnRunner = $OnRunner }
+                if($SetupFile){ $saveAfter.SetupFile = $SetupFile }
+            }
+        }
         default { throw "Unknown testDependencies value '$testDependencies' in moduleForgeConfig.xml. Use None, PesterAndScriptAnalyzer or All" }
     }
+    $SavePath = $null
 }
 
 #The repository policy and feeds, and anything in the two files that breaks the policy's rules, before anything installs
@@ -392,10 +411,6 @@ Write-Verbose "Repository policy: $policy"
 $resourceGet = Get-Module -ListAvailable -Name Microsoft.PowerShell.PSResourceGet | Sort-Object -Property Version -Descending | Select-Object -First 1
 if(!$resourceGet -or $resourceGet.Version -lt [version]'1.0.0')
 {
-    if($policy -eq 'Strict')
-    {
-        throw 'Microsoft.PowerShell.PSResourceGet 1.0.0 or newer not found, and under the Strict policy it is not installed from PSGallery. PowerShell 7.4 and newer include it'
-    }
     Write-Warning 'Microsoft.PowerShell.PSResourceGet 1.0.0 or newer not found. Installing it from PSGallery'
     Install-Module -Name Microsoft.PowerShell.PSResourceGet -Repository PSGallery -Force -SkipPublisherCheck -Scope CurrentUser
 }
@@ -423,6 +438,7 @@ if($testsAll)
     #Tests can't run without Pester, so never leave it to the file to remember it. Tests load from source,
     #so they never need the ModuleForge that builds the module
     $wanted = @(@('Pester','PSScriptAnalyzer') + $wanted | Sort-Object -Unique | Where-Object { $_ -ne 'ModuleForge' })
+    if($saveAfter){ $wanted = @($wanted | Where-Object { $_ -in $buildTools -and $_ -ne 'Microsoft.PowerShell.PSResourceGet' }) }
 }
 
 #Match the file's module names case-insensitively, as PowerShell does
@@ -448,20 +464,13 @@ foreach($moduleName in $wanted)
     {
         $galleryName = if($fileName){ $fileName }else{ $moduleName }
         #Only what the policy lets come from PSGallery may fall back to it
-        $isTool = $moduleName -in $buildTools
-        if($policy -eq 'Strict' -or ($policy -eq 'SemiStrict' -and !$isTool))
+        if($policy -ne 'Default' -and $moduleName -notin $buildTools)
         {
             if($Source -ne 'RequiredResourceFile')
             {
-                throw "-Source $Source takes $moduleName from PSGallery, which the $policy policy doesn't allow$(if($policy -eq 'SemiStrict'){ ' for anything but a build tool' })"
+                throw "-Source $Source takes $moduleName from PSGallery, which the $policy policy doesn't allow for anything but a build tool"
             }
-            if(!$isTool)
-            {
-                throw "$moduleName is not pinned in $DependencyFile, and under the $policy policy it can't come from PSGallery. Add it there, with the repository it comes from"
-            }
-            #Strict, and a build tool the file doesn't list: the maintainer supplies it on the runner
-            $moduleSources[$galleryName] = 'RunnerStrict'
-            continue
+            throw "$moduleName is not pinned in $DependencyFile, and under the $policy policy it can't come from PSGallery. Add it there, with the repository it comes from"
         }
         if($Source -eq 'RequiredResourceFile')
         {
@@ -552,13 +561,8 @@ function Remove-MFGalleryRepository
     }
 }
 $galleryRegistered = [bool]($registered | Where-Object { ([uri]"$($_.Uri)").Host -in $psGalleryHosts })
-if($Bootstrap -and $OnRunner -and $policy -eq 'Strict' -and $galleryRegistered)
-{
-    Remove-MFGalleryRepository
-    $galleryRegistered = $false
-}
 
-#Under SemiStrict, PSGallery is gone once the bootstrap has run, so a build tool pinned to it must already be
+#Under Strict, PSGallery is gone once the bootstrap has run, so a build tool pinned to it must already be
 #installed, and is used as it is
 if($policy -ne 'Default' -and !$galleryRegistered)
 {
@@ -607,7 +611,7 @@ if($SavePath)
     Repair-MFFolderCase -Path $SavePath
 
     #Where each listed module should have come from: the repository its entry names, at that repository's address.
-    #PSGallery and MAR are at their own addresses under SemiStrict and Strict, and wherever this machine has them under Default
+    #PSGallery and MAR are at their own addresses under Strict, and wherever this machine has them under Default
     $registered = @(Get-PSResourceRepository -ErrorAction SilentlyContinue)
     $expected = @{}
     foreach($moduleName in @($dependencies.Keys) + @($fromGallery) | Sort-Object -Unique)
@@ -762,30 +766,26 @@ foreach($moduleName in $fromGallery)
     Invoke-MFInstallWithRetry -What $moduleName -Install { Install-PSResource @gallerySplat }
 }
 
-#Report the version each module resolved to. For a pinned module that is the newest installed copy the pin
-#allows, which may not be the newest installed copy, so workflows import it by exact version
-if($Bootstrap -and $OnRunner -and $policy -eq 'SemiStrict')
+if($Bootstrap -and $OnRunner -and $policy -ne 'Default')
 {
     #The build tools are in, so nothing else in the job can come from PSGallery
     Remove-MFGalleryRepository
 }
 
+#Report the version each module resolved to. For a pinned module that is the newest installed copy the pin
+#allows, which may not be the newest installed copy, so workflows import it by exact version
 foreach($moduleName in $moduleSources.Keys)
 {
     $from = $moduleSources[$moduleName]
-    if($from -eq 'RunnerStrict')
-    {
-        $found = Get-Module -ListAvailable -Name $moduleName | Sort-Object -Property Version -Descending | Select-Object -First 1
-        if(!$found)
-        {
-            throw "$moduleName isn't on the runner, and $DependencyFile doesn't list it. Under the Strict policy nothing comes from PSGallery: add it to the runner, or list it with a feed BuildRepositories.psd1 declares"
-        }
-        Get-MFModuleReport -ModuleName $moduleName -From $from -Version $found.Version -Prerelease $found.PrivateData.PSData.Prerelease
-        continue
-    }
     $pin = if($from -eq 'Pinned'){ $pins[$moduleName] }
     $installedSplat = @{ Name = $moduleName; ErrorAction = 'SilentlyContinue' }
     if($pin){ $installedSplat.Version = $pin }
     $installed = Get-InstalledPSResource @installedSplat | Sort-Object -Property Version -Descending | Select-Object -First 1
     Get-MFModuleReport -ModuleName $moduleName -From $from -Pin $pin -Version $installed.Version -Prerelease $installed.Prerelease
+}
+
+if($saveAfter)
+{
+    #What else the tests load, saved and checked by this same script, now the build tools are in
+    & $PSCommandPath @saveAfter
 }

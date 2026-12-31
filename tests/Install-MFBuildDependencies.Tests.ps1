@@ -239,6 +239,35 @@ Describe 'Install-MFBuildDependencies -ForTests' {
         "$warned" | Should -Match 'Pester is not pinned'
     }
 
+    It 'Should save what All adds to the build tools with -SavePath, after installing them' {
+        $env:MFTestOrder = $null
+        Mock Install-PSResource { $env:MFTestOrder += "install $($RequiredResource.Keys | Sort-Object);" }
+        Mock Save-PSResource { $env:MFTestOrder += "save $Name;" }
+        Mock Get-InstalledPSResource {}
+        $project = New-TestProject $allFour.Insert($allFour.IndexOf('{') + 1, " 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' };")
+        Set-TestDependencies -Path $project -Value 'All'
+        $savePath = join-path $project 'saved'
+        $result = & $scriptPath -ProjectPath $project -ForTests -SavePath $savePath -OnRunner $false
+        $env:MFTestOrder | Should -Be 'install Microsoft.PowerShell.PlatyPS Pester PSScriptAnalyzer;save ImportExcel;'
+        $env:MFTestOrder = $null
+        $result.Name | Should -Be @('Microsoft.PowerShell.PlatyPS', 'Pester', 'PSScriptAnalyzer', 'ImportExcel')
+        join-path $savePath 'mfBuildSetup.json' | Should -Exist
+    }
+
+    It 'Should save nothing, and make no folder, with -SavePath when testDependencies is <Value>' -ForEach @(
+        @{ Value = 'None'; Installs = 0 }
+        @{ Value = 'PesterAndScriptAnalyzer'; Installs = 1 }
+    ) {
+        Mock Save-PSResource {}
+        $project = New-TestProject $allFour
+        Set-TestDependencies -Path $project -Value $Value
+        $savePath = join-path $project 'saved'
+        $null = & $scriptPath -ProjectPath $project -ForTests -SavePath $savePath -InformationAction SilentlyContinue
+        Should -Invoke Install-PSResource -Times $Installs -Exactly
+        Should -Invoke Save-PSResource -Times 0 -Exactly
+        $savePath | Should -Not -Exist
+    }
+
     It 'Should throw for an unknown testDependencies value' {
         $project = New-TestProject $allFour
         Set-TestDependencies -Path $project -Value 'Everything'
@@ -373,74 +402,46 @@ Describe 'Install-MFBuildDependencies and the repository policy' {
     }
 
     It 'Should stop before installing anything when the files break the policy, naming what does' {
-        $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' } }"
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' } }"
         { & $scriptPath -ProjectPath $project -OnRunner $false } | Should -Throw '*ImportExcel in BuildDependencies.psd1 comes from PSGallery*'
         Should -Invoke Install-PSResource -Times 0 -Exactly
     }
 
-    It 'Should register the declared feeds and MAR on a runner, install the tools, then unregister PSGallery, under SemiStrict' {
+    It 'Should register the declared feeds and MAR on a runner, install the tools, then unregister PSGallery, under Strict' {
         $env:MFTestOrder = $null
         Mock Register-PSResourceRepository { $env:MFTestOrder += "register $Name;" }
         Mock Install-PSResource { $env:MFTestOrder += 'install;' }
         Mock Unregister-PSResourceRepository { $env:MFTestOrder += "unregister $Name;" }
-        $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
         $null = & $scriptPath -ProjectPath $project -Bootstrap -OnRunner $true -InformationAction SilentlyContinue
         $env:MFTestOrder | Should -Be 'register Vetted;register MAR;install;unregister PSGallery;'
         Should -Invoke Register-PSResourceRepository -Times 1 -Exactly -ParameterFilter { $Name -eq 'Vetted' -and "$Uri" -eq 'https://registry.example.org' -and $Priority -eq 20 -and "$ApiVersion" -eq 'ContainerRegistry' -and !$Trusted }
         Should -Invoke Register-PSResourceRepository -Times 1 -Exactly -ParameterFilter { $Name -eq 'MAR' -and "$Uri" -eq 'https://mcr.microsoft.com' -and $Priority -eq 40 -and $Trusted }
     }
 
-    It 'Should unregister PSGallery before installing anything under Strict, and take an unlisted build tool from the runner' {
-        $env:MFTestOrder = $null
-        Mock Install-PSResource { $env:MFTestOrder += 'install;' }
-        Mock Unregister-PSResourceRepository { $env:MFTestOrder += "unregister $Name;" }
-        Mock Get-Module { & $realGetModule @PesterBoundParameters }
-        Mock Get-Module { [PSCustomObject]@{ Name = $Name; Version = [version]'6.3.0'; PrivateData = @{ PSData = @{} } } } -ParameterFilter { $ListAvailable -and $Name -in 'Pester','PSScriptAnalyzer' }
+    It 'Should not fall back to PSGallery for a dependency under Strict' {
         $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'Vetted' } }"
-        $result = & $scriptPath -ProjectPath $project -Bootstrap -OnRunner $true -InformationAction SilentlyContinue
-        $env:MFTestOrder | Should -Be 'unregister PSGallery;install;'
-        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $RequiredResource.Count -eq 1 -and $RequiredResource['ModuleForge'].repository -eq 'Vetted' }
-        Should -Invoke Install-PSResource -Times 0 -Exactly -ParameterFilter { $Repository -eq 'PSGallery' }
-        $pester = $result | Where-Object Name -eq 'Pester'
-        $pester.Source | Should -Be 'Runner'
-        $pester.Version | Should -Be '6.3.0'
-        $pester.Description | Should -BeLike "the runner's own copy, as the repository policy is Strict*"
-    }
-
-    It 'Should fail under Strict when an unlisted build tool is not on the runner' {
-        Mock Get-Module { & $realGetModule @PesterBoundParameters }
-        Mock Get-Module {} -ParameterFilter { $ListAvailable -and $Name -in 'Pester','PSScriptAnalyzer' }
-        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'Vetted' } }"
-        { & $scriptPath -ProjectPath $project -Bootstrap -OnRunner $true -InformationAction SilentlyContinue } | Should -Throw "*isn't on the runner*Under the Strict policy nothing comes from PSGallery*"
-    }
-
-    It 'Should not fall back to PSGallery for <Module> under <Policy>' -ForEach @(
-        @{ Policy = 'SemiStrict'; Module = 'ImportExcel'; Expected = "*ImportExcel is not pinned*under the SemiStrict policy it can't come from PSGallery*" }
-        @{ Policy = 'Strict'; Module = 'ImportExcel'; Expected = "*ImportExcel is not pinned*under the Strict policy it can't come from PSGallery*" }
-    ) {
-        $project = New-PolicyProject -Policy $Policy -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'Vetted' } }"
-        { & $scriptPath -ProjectPath $project -Name $Module -OnRunner $false } | Should -Throw $Expected
+        { & $scriptPath -ProjectPath $project -Name ImportExcel -OnRunner $false } | Should -Throw "*ImportExcel is not pinned*under the Strict policy it can't come from PSGallery*"
         Should -Invoke Install-PSResource -Times 0 -Exactly
     }
 
-    It 'Should still fall back to PSGallery for a build tool under SemiStrict, with a warning' {
+    It 'Should still fall back to PSGallery for a build tool under Strict, or SemiStrict, its old name, with a warning' {
         $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' } }"
         $null = & $scriptPath -ProjectPath $project -Name Pester -OnRunner $false -WarningVariable warned -WarningAction SilentlyContinue
         Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'Pester' -and $Repository -eq 'PSGallery' }
         "$warned" | Should -Match 'Pester is not pinned'
     }
 
-    It 'Should refuse -Source <Source> for <Module> under <Policy>' -ForEach @(
-        @{ Policy = 'Strict'; Source = 'PSGallery'; Module = 'ModuleForge' }
-        @{ Policy = 'SemiStrict'; Source = 'PSGalleryPrerelease'; Module = 'ImportExcel' }
-    ) {
-        $project = New-PolicyProject -Policy $Policy -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'Vetted' }; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
-        { & $scriptPath -ProjectPath $project -Source $Source -Name $Module -OnRunner $false } | Should -Throw "*-Source $Source takes $Module from PSGallery, which the $Policy policy doesn't allow*"
+    It 'Should refuse -Source PSGalleryPrerelease for a dependency under Strict, and allow it for a build tool' {
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
+        { & $scriptPath -ProjectPath $project -Source PSGalleryPrerelease -Name ImportExcel -OnRunner $false } | Should -Throw "*-Source PSGalleryPrerelease takes ImportExcel from PSGallery, which the Strict policy doesn't allow*"
+        $null = & $scriptPath -ProjectPath $project -Source PSGalleryPrerelease -Name ModuleForge -OnRunner $false
+        Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'ModuleForge' -and $Repository -eq 'PSGallery' -and $Prerelease }
     }
 
     It 'Should use a build tool pinned to PSGallery as it is installed, once the bootstrap has unregistered PSGallery' {
         Mock Get-PSResourceRepository { [PSCustomObject]@{ Name = 'Vetted'; Uri = [uri]'https://registry.example.org' } }
-        $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
         $result = & $scriptPath -ProjectPath $project -ForBuildTest -OnRunner $true
         Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $RequiredResource.Count -eq 1 -and $RequiredResource.ContainsKey('ImportExcel') }
         ($result | Where-Object Name -eq 'Pester').Description | Should -Be 'pinned 6.3.0 in BuildDependencies.psd1'
@@ -449,12 +450,12 @@ Describe 'Install-MFBuildDependencies and the repository policy' {
     It 'Should say to bootstrap first when PSGallery is gone and a build tool pinned to it is not installed' {
         Mock Get-PSResourceRepository { [PSCustomObject]@{ Name = 'Vetted'; Uri = [uri]'https://registry.example.org' } }
         Mock Get-InstalledPSResource {}
-        $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ $tools }"
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ $tools }"
         { & $scriptPath -ProjectPath $project -Name Pester -OnRunner $true } | Should -Throw "*Pester comes from PSGallery, which isn't registered*-Bootstrap first*"
     }
 
     It 'Should register nothing, and unregister nothing, off a runner' {
-        $project = New-PolicyProject -Policy 'SemiStrict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
+        $project = New-PolicyProject -Policy 'Strict' -Dependencies "@{ $tools; 'ImportExcel' = @{ version = '7.8.10'; repository = 'Vetted' } }"
         $null = & $scriptPath -ProjectPath $project -Bootstrap -OnRunner $false
         Should -Invoke Register-PSResourceRepository -Times 0 -Exactly
         Should -Invoke Unregister-PSResourceRepository -Times 0 -Exactly
@@ -476,7 +477,7 @@ Describe 'Install-MFBuildDependencies and the repository policy' {
 
     It 'Should <Outcome> when the repository registered as PSGallery is another feed, under <Policy>' -ForEach @(
         @{ Policy = 'Default'; Outcome = 'warn' }
-        @{ Policy = 'SemiStrict'; Outcome = 'stop' }
+        @{ Policy = 'Strict'; Outcome = 'stop' }
     ) {
         Mock Get-PSResourceRepository { [PSCustomObject]@{ Name = 'PSGallery'; Uri = [uri]'https://mirror.example.org/api/v2' } }
         $project = New-PolicyProject -Policy $Policy -Dependencies "@{ $tools }"

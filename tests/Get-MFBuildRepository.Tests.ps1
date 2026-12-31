@@ -228,57 +228,54 @@ Describe 'Get-MFBuildRepository feed tokens and expiry' {
 
 Describe 'Get-MFBuildRepository policies' {
     It 'Should read the policy whatever its case, from a file with no Feeds' {
-        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories "@{ Policy = 'semistrict' }")
-        $result.Policy | Should -BeExactly 'SemiStrict'
+        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories "@{ Policy = 'strict' }")
+        $result.Policy | Should -BeExactly 'Strict'
         $result.Problems | Should -HaveCount 0
         $result.Feeds.Name | Should -Be @('MAR','PSGallery')
     }
 
+    It 'Should read SemiStrict, its name in ModuleForge 1.6, as Strict' {
+        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','semiStrict') -Dependencies $galleryOnly)
+        $result.Policy | Should -BeExactly 'Strict'
+        $result.Problems | Should -HaveCount 1
+        $result.Problems[0] | Should -BeLike 'ImportExcel in *Under the Strict policy only the build tools do*'
+    }
+
     It 'Should name an unknown policy, and treat it as the strictest' {
         $result = & $scriptPath -ProjectPath (New-TestProject -Repositories "@{ Policy = 'Loose' }" -Dependencies $galleryOnly)
-        $result.Problems[0] | Should -BeLike "Policy in BuildRepositories.psd1 is 'Loose'. It should be Default, SemiStrict or Strict"
+        $result.Problems[0] | Should -BeLike "Policy in BuildRepositories.psd1 is 'Loose'. It should be Default or Strict"
         $result.Policy | Should -Be 'Strict'
-        ($result.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'Nothing'
+        ($result.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'BuildTools'
     }
 
-    It 'Should let only the build tools come from PSGallery under SemiStrict' {
-        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','SemiStrict') -Dependencies $galleryOnly)
+    It 'Should let only the build tools come from PSGallery under Strict' {
+        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','Strict') -Dependencies $galleryOnly)
         ($result.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'BuildTools'
         $result.Problems | Should -HaveCount 1
-        $result.Problems[0] | Should -BeLike 'ImportExcel in BuildDependencies.psd1 comes from PSGallery. Under the SemiStrict policy only the build tools do*'
+        $result.Problems[0] | Should -BeLike 'ImportExcel in BuildDependencies.psd1 comes from PSGallery. Under the Strict policy only the build tools do*'
     }
 
-    It 'Should pass under SemiStrict when everything but the build tools comes from MAR or a declared feed' {
+    It 'Should pass under Strict when everything but the build tools comes from MAR or a declared feed' {
         $dependencies = "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'ImportExcel' = @{ version = '7.8.10'; repository = 'vetted' }; 'Az.Accounts' = @{ version = '5.0.0'; repository = 'MAR' } }"
-        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','SemiStrict') -Dependencies $dependencies)
+        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','Strict') -Dependencies $dependencies)
         $result.Valid | Should -BeTrue
         $result.Dependencies.Feed | Should -Be @('MAR','Declared','PSGallery')
     }
 
-    It 'Should let nothing come from PSGallery under Strict, build tools included' {
-        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','Strict') -Dependencies $galleryOnly)
-        ($result.Feeds | Where-Object Name -eq 'PSGallery').UsedFor | Should -Be 'Nothing'
-        $result.Problems | Should -HaveCount 3
-        ($result.Problems -like 'ModuleForge in BuildDependencies.psd1 comes from PSGallery. Under the Strict policy nothing does*leave it out when the runner already has it') | Should -HaveCount 1
-    }
-
-    It 'Should fail an entry with no repository, or one that is not declared, under <Policy>' -ForEach @(
-        @{ Policy = 'SemiStrict' }
-        @{ Policy = 'Strict' }
-    ) {
+    It 'Should fail an entry with no repository, or one that is not declared, under Strict' {
         $dependencies = "@{ 'Loose' = @{ version = '1.0.0' }; 'Elsewhere' = @{ version = '1.0.0'; repository = 'CompanyFeed' } }"
-        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY',$Policy) -Dependencies $dependencies)
+        $result = & $scriptPath -ProjectPath (New-TestProject -Repositories $oneFeed.Replace('POLICY','Strict') -Dependencies $dependencies)
         $result.Problems | Should -HaveCount 2
         ($result.Problems -like "Elsewhere in BuildDependencies.psd1 comes from 'CompanyFeed', which BuildRepositories.psd1 doesn't declare*") | Should -HaveCount 1
-        ($result.Problems -like "Loose in BuildDependencies.psd1 names no repository. Under the $Policy policy every entry names one*") | Should -HaveCount 1
+        ($result.Problems -like "Loose in BuildDependencies.psd1 names no repository. Under the Strict policy every entry names one*") | Should -HaveCount 1
         $result.Warnings | Should -HaveCount 0
     }
 }
 
 Describe 'Get-MFBuildRepository -FailOnProblem' {
     It 'Should fail, naming every problem' {
-        $project = New-TestProject -Repositories "@{ Policy = 'Strict'; Feeds = @( @{ Name = 'Plain'; Uri = 'http://feeds.example.org' } ) }" -Dependencies "@{ 'Pester' = @{ version = '6.3.0'; repository = 'PSGallery' } }"
-        { & $scriptPath -ProjectPath $project -FailOnProblem } | Should -Throw "The project's repositories break 2 rules:*Feed 'Plain'*Pester in BuildDependencies.psd1 comes from PSGallery*"
+        $project = New-TestProject -Repositories "@{ Policy = 'Strict'; Feeds = @( @{ Name = 'Plain'; Uri = 'http://feeds.example.org' } ) }" -Dependencies "@{ 'ImportExcel' = @{ version = '7.8.10'; repository = 'PSGallery' } }"
+        { & $scriptPath -ProjectPath $project -FailOnProblem } | Should -Throw "The project's repositories break 2 rules:*Feed 'Plain'*ImportExcel in BuildDependencies.psd1 comes from PSGallery*"
     }
 
     It 'Should return the result when nothing is wrong' {

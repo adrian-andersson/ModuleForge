@@ -308,6 +308,8 @@ jobs:
           }
           "mf_version=$mfBuiltVersion" >> $env:GITHUB_OUTPUT
 
+          #Under the Strict policy in BuildRepositories.psd1, nothing may arrive while the module and its dependencies run
+          $modulesBefore = if((./scripts/Get-MFBuildRepository.ps1).Policy -eq 'Strict'){ ./scripts/Get-MFRunnerModule.ps1 }
           # Run the black-box build test suite against the installed module
           Import-Module Pester -RequiredVersion $env:PESTER_VERSION
           $config = New-PesterConfiguration
@@ -315,9 +317,11 @@ jobs:
           $config.Run.PassThru    = $true
           $config.Output.Verbosity = 'Detailed'
           $result = Invoke-Pester -Configuration $config
+          $arrived = if($modulesBefore){ (./scripts/Get-MFRunnerModule.ps1 -Since $modulesBefore).Problem }
+          $outcome = if($arrived){ 'Failed' }else{ "$($result.Result)" }
 
           #For the release notes. Written before the result is checked, so a failed run still reports its counts
-          "result=$($result.Result)" >> $env:GITHUB_OUTPUT
+          "result=$outcome" >> $env:GITHUB_OUTPUT
           "passed=$($result.PassedCount)" >> $env:GITHUB_OUTPUT
           "failed=$($result.FailedCount)" >> $env:GITHUB_OUTPUT
           "total=$($result.TotalCount)" >> $env:GITHUB_OUTPUT
@@ -327,6 +331,7 @@ jobs:
           if($result.FailedCount -gt 0 -or $result.Result -ne 'Passed'){
             throw "buildTest: $($result.FailedCount) test(s) failed against the published module"
           }
+          if($arrived){ throw "❌ buildTest: $arrived" }
           Write-Host ''
           Write-Host '================ buildTest summary ================'
           Write-Host "✅ Passed: $($result.PassedCount) test(s)"
