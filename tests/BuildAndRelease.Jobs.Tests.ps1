@@ -467,6 +467,21 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $code | Should -Match ([regex]::Escape('Copy-Item -Path $env:NUPKG_PATH -Destination $repositoryPath'))
             $code | Should -Match ([regex]::Escape('Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION'))
         }
+
+        It 'Should say which version failed, then why, as sentences' -ForEach @(
+            @{ Note = 'Under the Strict policy, no module may arrive'; Expected = '❌ Build test against 1.2.0: Under the Strict policy, no module may arrive. Nothing was released' }
+            @{ Note = ''; Expected = '❌ Build test against 1.2.0: 2 test(s) and 0 test file(s) failed. Nothing was released' }
+        ) {
+            #The step's own line, with a result that failed
+            $line = [scriptblock]::Create(((& $getStep 'test' 'Build test').ToString() -split '\n').Where({ $_ -match '^\s*if\(!\$passed\)\{ throw' }))
+            $passed = $false
+            $result = @{ Note = $Note; Failed = 2; FailedContainers = 0 }
+            $before = $env:NEXT_VERSION
+            try{
+                $env:NEXT_VERSION = '1.2.0'
+                { & $line } | Should -Throw -ExceptionType ([Management.Automation.RuntimeException]) -ExpectedMessage $Expected
+            }finally{ $env:NEXT_VERSION = $before }
+        }
     }
 
     Context 'Check the package, in the test job' {

@@ -799,7 +799,7 @@ jobs:
             foreach($line in $result.FailedTests){ "- $line" }
             ''
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
-          if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+          if(!$passed){ throw "❌ Build test against $($env:NEXT_VERSION): $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }). Nothing was released" }
 
   release:
     name: Release

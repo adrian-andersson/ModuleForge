@@ -234,6 +234,21 @@ Describe 'Azure DevOps Build and Release: the test job' {
         $code.IndexOf('Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION') | Should -BeGreaterThan $code.IndexOf('Register-PSResourceRepository')
         $code | Should -Match ([regex]::Escape('if(!$passed){ throw'))
     }
+
+    It 'says which version failed, then why, as sentences' -ForEach @(
+        @{ Note = 'Under the Strict policy, no module may arrive'; Expected = '❌ Build test against 1.2.0: Under the Strict policy, no module may arrive. Nothing was released' }
+        @{ Note = ''; Expected = '❌ Build test against 1.2.0: 2 test(s) and 0 test file(s) failed. Nothing was released' }
+    ) {
+        #The step's own line, with a result that failed
+        $line = [scriptblock]::Create(((& $getStep test 'Build test') -split '\n').Where({ $_ -match '^\s*if\(!\$passed\)\{ throw' }))
+        $passed = $false
+        $result = @{ Note = $Note; Failed = 2; FailedContainers = 0 }
+        $before = $env:NEXT_VERSION
+        try{
+            $env:NEXT_VERSION = '1.2.0'
+            { & $line } | Should -Throw -ExceptionType ([Management.Automation.RuntimeException]) -ExpectedMessage $Expected
+        }finally{ $env:NEXT_VERSION = $before }
+    }
 }
 
 Describe 'Azure DevOps Build and Release: every script parses as PowerShell' {
