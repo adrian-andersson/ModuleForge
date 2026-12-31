@@ -20,7 +20,8 @@
           - a module whose content isn't what the record has, or that came from another repository
 
         The same differences in BuildToolDependencies are warnings, as build tools come from the runner, and the
-        test job can use another runner image.
+        test job can use another runner image. A build tool that came with PowerShell, so has no repository, isn't
+        compared when the record is from another system, such as Linux: PowerShell ships a different copy for each.
 
         A package with no record, as one built by a ModuleForge older than Add-MFDependencyRecord has, is not a
         problem: Recorded is false, with a warning, and nothing is compared.
@@ -109,6 +110,10 @@ if(!$recorded)
 {
     $warnings.Add("The manifest in $($package.Name) has no dependency record, so there is nothing to compare what was saved here with. Add-MFDependencyRecord writes one, in a build with a ModuleForge that has it")
 }else{
+    #Signing builds on Linux and tests on Windows. A record or setup file that doesn't say is compared as before
+    $builtOn = if($section.Environment -is [System.Collections.IDictionary]){ "$($section.Environment.Platform)" }
+    $runningOn = if($setup.Environment -is [System.Collections.IDictionary]){ "$($setup.Environment.Platform)" }
+    $otherSystem = $builtOn -and $runningOn -and $builtOn -ne $runningOn
     foreach($list in 'Dependencies', 'BuildToolDependencies')
     {
         #A difference in what the module runs with is a problem. One in the build tools is a warning
@@ -139,6 +144,12 @@ if(!$recorded)
             if("$($was.Repository)" -ne "$($now.Repository)")
             {
                 $found.Add("$key came from $(if($was.Repository){ $was.Repository }else{ 'no named repository' }) when the module was built, and from $(if($now.Repository){ $now.Repository }else{ 'no named repository' }) here")
+                continue
+            }
+            if($otherSystem -and $list -eq 'BuildToolDependencies' -and !$was.Repository)
+            {
+                write-verbose "$key came with PowerShell, and the module was built on $builtOn, not $runningOn, so its content isn't compared"
+                $compared--
                 continue
             }
             if("$($was.ContentSHA256)" -ne "$($now.ContentSHA256)")

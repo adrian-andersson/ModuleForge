@@ -9,7 +9,8 @@ function Test-MFCommitMessage
             where it ends up:
               - In the release notes, under its heading, or under Breaking Changes for a ! or a BREAKING CHANGE: line
               - Left out on purpose, for a prefix the project leaves out, such as chore:, or a skip-changelog: true line
-              - Left out, perhaps by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion
+              - Left out, perhaps by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion.
+                A prefix with no colon after it, and a revert, each get a reason of their own
 
             Valid is $false only for a mistake. A subject over 120 characters is valid, with a note, as it reads poorly
             as a line in the release notes.
@@ -147,6 +148,7 @@ function Test-MFCommitMessage
             performance = 'perf'; refactoring = 'refactor'
             build = 'ci'; pipeline = 'ci'; chores = 'chore'; tidy = 'chore'
         }
+        $revertReason = 'A revert has no heading of its own, so it''s left out of the release notes, and the commit it undoes is still listed. If people had that change, say what they get now instead, under fix:, or fix!: when that breaks what they do'
         #With -AsJson, every message from the pipeline goes in one array, written at the end
         $results = [Collections.Generic.List[psobject]]::new()
     }
@@ -174,7 +176,7 @@ function Test-MFCommitMessage
             $subject = "$($item.Subject)".Trim()
             $read = ConvertFrom-MFCommitMessage -Subject $subject -Body $item.Body
             $known = if($read.HasPrefix){ $prefixes.Where({ $_.Prefix -eq $read.Prefix }, 'First')[0] }
-            $scopeText = if($read.Scope){ ", in a $($read.Scope) bullet" }
+            $scopeText = if($read.Scope){ ", in $(if($read.Scope -match '^[aeiou]'){ 'an' }else{ 'a' }) $($read.Scope) bullet" }
 
             $outcome, $heading, $reason, $suggestion = $null, $null, $null, $null
             if($read.Skipped)
@@ -185,13 +187,21 @@ function Test-MFCommitMessage
                 $outcome = 'NoPrefix'
                 $reason = 'No prefix, so it''s left out of the release notes. Start it with one, such as feat: or fix:. Get-MFGitPrefixHelp lists them'
                 if(!$subject){ $reason = 'The subject is empty' }
+                elseif($subject -match '^revert\b'){ $reason = $revertReason }
+                #A known prefix that isn't read as one: no colon, or a space before the scope's brackets
+                elseif($subject -match '^(?<type>[A-Za-z]+)(?<space>\s*)(?<scope>\([^()]*\))?(?<breaking>!?)(?<colon>\s*:)?\s*(?<message>\S.*)$' -and $prefixes.Where({ $_.Prefix -eq $Matches.type }) -and ($Matches.scope -or $Matches.space))
+                {
+                    $wrong = if($Matches.colon){ "a space between $($Matches.type) and its scope" }else{ "no colon after $($Matches.type)$($Matches.scope)" }
+                    $reason = "There's $wrong, so it isn't read as a prefix, and it's left out of the release notes"
+                    $suggestion = "$($Matches.type)$($Matches.scope)$($Matches.breaking): $($Matches.message)"
+                }
             }elseif($read.Breaking){
                 $outcome = 'Breaking'
                 $heading = 'Breaking Changes'
                 $reason = "Listed under Breaking Changes, at the top$scopeText"
             }elseif(!$known){
                 $outcome = 'UnknownPrefix'
-                $reason = "$($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes"
+                $reason = if($read.Prefix -eq 'revert'){ $revertReason }else{ "$($read.Prefix): isn't a prefix this project knows, so it's left out of the release notes" }
                 $guess = if($alias.ContainsKey($read.Prefix)){ $alias[$read.Prefix] }else{ $prefixes.Where({ $_.Prefix.StartsWith($read.Prefix) -or $read.Prefix.StartsWith($_.Prefix) }, 'First')[0].Prefix }
                 if($guess -and $prefixes.Where({ $_.Prefix -eq $guess })){
                     $suggestion = $subject -replace '^[A-Za-z]+', $guess

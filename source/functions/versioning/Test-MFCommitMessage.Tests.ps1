@@ -70,6 +70,48 @@ Describe 'Test-MFCommitMessage' {
         $result.Reason | Should -BeLike '*Start it with one*'
     }
 
+    It 'says what stops it being read as a prefix, for <Written>' -ForEach @(
+        @{ Written = 'feat adds -Force'; Reason = 'There''s no colon after feat,*'; Expected = 'feat: adds -Force' }
+        @{ Written = 'fix(Get-Thing) works again'; Reason = 'There''s no colon after fix(Get-Thing),*'; Expected = 'fix(Get-Thing): works again' }
+        @{ Written = 'feat(Get-Thing)! drops -Old'; Reason = 'There''s no colon after feat(Get-Thing),*'; Expected = 'feat(Get-Thing)!: drops -Old' }
+        @{ Written = 'feat (Get-Thing): adds -Force'; Reason = 'There''s a space between feat and its scope,*'; Expected = 'feat(Get-Thing): adds -Force' }
+    ) {
+        $result = Test-MFCommitMessage $Written -ModulePath $elsewhere
+        $result.Valid | Should -BeFalse
+        $result.Outcome | Should -Be 'NoPrefix'
+        $result.Reason | Should -BeLike $Reason
+        $result.Suggestion | Should -BeExactly $Expected
+        #What it suggests is read as meant
+        (Test-MFCommitMessage $result.Suggestion -ModulePath $elsewhere).Valid | Should -BeTrue
+    }
+
+    It 'makes no guess for <Written>, which only looks like a prefix' -ForEach @(
+        @{ Written = 'features for everyone' }
+        @{ Written = 'fix' }
+        @{ Written = 'fixtures are smaller' }
+    ) {
+        $result = Test-MFCommitMessage $Written -ModulePath $elsewhere
+        $result.Suggestion | Should -BeNullOrEmpty
+        $result.Reason | Should -BeLike 'No prefix*'
+    }
+
+    It 'says what a revert does to the release notes, for <Written>' -ForEach @(
+        @{ Written = 'revert: feat: adds -Force'; Outcome = 'UnknownPrefix' }
+        @{ Written = 'Revert "feat: adds -Force"'; Outcome = 'NoPrefix' }
+    ) {
+        $result = Test-MFCommitMessage $Written -ModulePath $elsewhere
+        $result.Valid | Should -BeFalse
+        $result.Outcome | Should -Be $Outcome
+        $result.Reason | Should -BeLike 'A revert has no heading of its own*the commit it undoes is still listed*'
+    }
+
+    It 'names the bullet <Bullet>' -ForEach @(
+        @{ Scope = 'Update-Thing'; Bullet = 'an Update-Thing bullet' }
+        @{ Scope = 'Get-Thing'; Bullet = 'a Get-Thing bullet' }
+    ) {
+        (Test-MFCommitMessage "feat($Scope): x" -ModulePath $elsewhere).Reason | Should -BeLike "*, in $Bullet"
+    }
+
     It 'suggests the prefix meant, for <Written>' -ForEach @(
         @{ Written = 'feature: adds -Force'; Expected = 'feat: adds -Force' }
         @{ Written = 'bugfix(Get-Thing): works again'; Expected = 'fix(Get-Thing): works again' }

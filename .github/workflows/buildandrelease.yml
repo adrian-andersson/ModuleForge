@@ -1103,6 +1103,42 @@ jobs:
             write-warning "Unable to trigger $($target): $_"
           }
 
+      - name: Trigger moduleforge.test.astrocontroltower #Control: a Strict, signed module with a dependency from each of two private feeds
+        shell: pwsh
+        env:
+          #Fine-grained PAT, Actions: read and write on the public test repositories (workflow_dispatch needs it)
+          DISPATCH_TOKEN: ${{ secrets.TEST_PUBLIC_DISPATCH_TOKEN }}
+        run: |
+          $VerbosePreference = 'Continue'
+          if(!$env:DISPATCH_TOKEN)
+          {
+            write-warning 'No TEST_PUBLIC_DISPATCH_TOKEN secret, so moduleforge.test.astrocontroltower is not triggered'
+            exit 0
+          }
+          $target = "$($env:GITHUB_REPOSITORY_OWNER)/moduleforge.test.astrocontroltower"
+          write-verbose "Starting Build and Release in $target with ModuleForge $($env:NEXT_VERSION) from GitHub Packages"
+          #main, built with this exact ModuleForge. The other inputs use their defaults, so the release is Next Prerelease.
+          #downstream_trigger marks the run as automatic in this release's Downstream testing table, as a run started here is a
+          #workflow_dispatch, like a manual one. GitHub rejects inputs a workflow doesn't have, so they need to exist there
+          $body = @{
+            ref = 'main'
+            inputs = @{
+              moduleforge_version = $env:NEXT_VERSION
+              downstream_trigger = 'automatic'
+            }
+          } | ConvertTo-Json
+          $headers = @{
+            Authorization = "Bearer $($env:DISPATCH_TOKEN)"
+            Accept = 'application/vnd.github+json'
+          }
+          #A failed trigger should not fail a release that is already published
+          try{
+            Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$target/actions/workflows/buildandrelease.yml/dispatches" -Headers $headers -Body $body -ContentType 'application/json'
+            write-host "✅ Triggered Build and Release in $target for ModuleForge $($env:NEXT_VERSION)"
+          }catch{
+            write-warning "Unable to trigger $($target): $_"
+          }
+
       - name: Trigger ModuleForge.AZDTest.Private #Build the Azure DevOps test module with this exact version, then buildTest it
         shell: pwsh
         env:

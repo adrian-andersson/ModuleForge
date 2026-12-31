@@ -137,6 +137,36 @@ Describe 'Test-MFDependencyRecord' {
         }
     }
 
+    Context 'when it was built on another system, as a signed release is' {
+        It 'Should <Outcome> for <Name>, <Case>' -ForEach @(
+            @{ Outcome = 'not warn'; Name = 'Microsoft.PowerShell.PSResourceGet'; Case = 'which came with PowerShell'; Repository = ''; BuiltOn = 'Unix'; Warnings = 0; Compared = 1 }
+            @{ Outcome = 'warn'; Name = 'Microsoft.PowerShell.PSResourceGet'; Case = 'when both are the same system'; Repository = ''; BuiltOn = 'Win32NT'; Warnings = 1; Compared = 2 }
+            @{ Outcome = 'warn'; Name = 'Pester'; Case = 'which came from a repository'; Repository = 'PSGallery'; BuiltOn = 'Unix'; Warnings = 1; Compared = 2 }
+        ) {
+            $dependencies = @((& $entry 'Top' '1.0.0'))
+            $section = "        ModuleForge = @{`n            Dependencies = @( @{ Name = 'Top'; Version = '1.0.0'; Repository = 'PSGallery'; ContentSHA256 = 'content-Top-1.0.0'; Installed = `$true } )`n            BuildToolDependencies = @( @{ Name = '$Name'; Version = '1.2.1'; Repository = '$Repository'; ContentSHA256 = 'theirs'; Installed = `$true } )`n            Environment = @{ Platform = '$BuiltOn' }`n        }"
+            $package = & $newPackage "system-$(New-Guid)" -Section $section
+            $setupFile = & $newSetup -Dependencies $dependencies -BuildToolDependencies @((& $entry $Name '1.2.1' -Content 'ours' -Repository $Repository))
+            $setup = Get-Content -LiteralPath $setupFile -Raw | ConvertFrom-Json -AsHashtable
+            $setup.Environment = @{ Platform = 'Win32NT' }
+            $setup | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $setupFile
+            $result = & $scriptPath -PackagePath $package -SetupFile $setupFile
+            $result.Warnings | Should -HaveCount $Warnings
+            $result.Compared | Should -Be $Compared
+            $result.Matched | Should -Be 1
+            $result.Problems | Should -HaveCount 0
+        }
+
+        It 'Should still find a problem in what the module runs with' {
+            $section = "        ModuleForge = @{`n            Dependencies = @( @{ Name = 'Top'; Version = '1.0.0'; ContentSHA256 = 'theirs'; Installed = `$true } )`n            BuildToolDependencies = @()`n            Environment = @{ Platform = 'Unix' }`n        }"
+            $setupFile = & $newSetup -Dependencies @((& $entry 'Top' '1.0.0' -Content 'ours' -Repository ''))
+            $setup = Get-Content -LiteralPath $setupFile -Raw | ConvertFrom-Json -AsHashtable
+            $setup.Environment = @{ Platform = 'Win32NT' }
+            $setup | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $setupFile
+            (& $scriptPath -PackagePath (& $newPackage 'system-problem' -Section $section) -SetupFile $setupFile).Problems | Should -BeLike "Top@1.0.0 isn't what the module was built with*"
+        }
+    }
+
     Context 'the package and the setup file' {
         It 'Should compare nothing, with a warning, when the manifest has <Case>' -ForEach @(
             @{ Case = 'a ModuleForge section with no record'; Section = "        ModuleForge = @{`n            Version = '1.5.2'`n        }" }
