@@ -146,16 +146,13 @@ To move to a newer ModuleForge, change the pin. `Update-MFProjectTemplate` never
 
 ## Private feeds and other repositories
 
-Each entry can name a `repository`. There are two ways that name comes to exist on the runner:
+Each entry can name a `repository`. For anything but PSGallery and MAR, declare that feed in `BuildRepositories.psd1`, with its address, and the pipelines register it for you. See [Declaring a feed](./RepositoryPolicy.md#declaring-a-feed).
 
-- **A feed that needs no sign-in** can be declared in `BuildRepositories.psd1`, with its address. The pipelines then register it for you. See [Declaring a feed](./RepositoryPolicy.md#declaring-a-feed).
-- **A feed that needs a sign-in** must be a PSResource repository **already registered on the runner**, with whatever credentials it needs, before the install step runs. If it isn't, the install fails.
+**A feed that needs a sign-in** also needs a read-only token, in a secret the file names. That needs ModuleForge 1.7: see [A feed that needs a token](../tutorials/private-package-feeds.md#a-feed-that-needs-a-token).
 
-For the second kind, ModuleForge deliberately doesn't manage credentials for you. Every private feed, whether Artifactory, a self-hosted NuGet server, an Azure Artifacts feed or another organization's GitHub Packages, has its own address, authentication and permissions, and those belong to you and your platform. In practice that means:
+**A feed that takes no token**, or any feed before 1.7, has to be registered by a step of your own, before the install step, with `Register-PSResourceRepository` and whatever credentials it needs. If it isn't there, the install fails. That works under the `Default` policy only.
 
-- **Register the feed** in a step before the install, with `Register-PSResourceRepository`.
-- **Give the pipeline access**: a secret mapped into that step, or for a feed on the same platform, a grant to the pipeline's identity. See [Using Private Package Feeds](../tutorials/private-package-feeds.md).
-- **Check it works** with a manual run before relying on it.
+Either way, check it works with a dry run before you rely on it.
 
 If the file is missing, or doesn't list a module a pipeline needs, that module comes from PSGallery with a warning, so a project still builds without the file.
 

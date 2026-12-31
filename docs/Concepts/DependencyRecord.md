@@ -120,7 +120,9 @@ For `Dependencies`, any difference stops the run before anything is released:
 - a module in the record that wasn't saved here, or one saved here that isn't in the record. That's what a version range gives when a newer version is published between the two jobs
 - a module whose content differs from the record, or that came from another repository
 
-The same differences in `BuildToolDependencies` are warnings, as build tools can come from the runner, and the two jobs may get different runner images.
+The same differences in `BuildToolDependencies` are warnings, as build tools can come from the runner, and the two jobs may get different runner images. A [signed release](../tutorials/signing-releases.md) is checked a third time, on Windows, where the signed package is tested.
+
+Two files are left out of a module's `ContentSHA256`, as they're about the install and not the module: `PSGetModuleInfo.xml`, and the package's own `.nuspec`, which some installs leave behind and others don't.
 
 So the record describes what the module was **tested** with, and not only what it was built with.
 

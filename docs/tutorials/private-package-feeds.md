@@ -6,7 +6,7 @@ nav_order: 4
 ---
 # Using Private Package Feeds
 
-ModuleForge's Build and Release publishes your module to a private package feed: GitHub Packages on GitHub, or an Azure Artifacts feed on Azure DevOps. This page covers installing from that feed, on your own machine and in CI, and the quirks you will meet along the way.
+ModuleForge's Build and Release publishes your module to a private package feed: GitHub Packages on GitHub, or an Azure Artifacts feed on Azure DevOps. This page covers installing from that feed, on your own machine and in CI, [building with modules from any other private feed](#a-feed-that-needs-a-token), and the quirks you will meet along the way.
 
 You only need to register a feed once per machine. After that, it works like PSGallery, with a credential.
 
@@ -84,7 +84,7 @@ The scaffolded workflows do the same thing for you where they install from a fee
 
 ## In CI
 
-The scaffolded pipelines already read your feed. These notes are for when you add your own steps, or read another repository's packages.
+The scaffolded pipelines already read your own module from your feed. These notes are for when you add your own steps, or read another repository's packages. For modules your module depends on, go to [A feed that needs a token](#a-feed-that-needs-a-token).
 
 | | GitHub Actions | Azure DevOps |
 | --- | --- | --- |
@@ -92,15 +92,55 @@ The scaffolded pipelines already read your feed. These notes are for when you ad
 | **Another repository's package** | The package must grant the reading repository access: on the package, **Package settings → Manage Actions access**, add the repository with the **Read** role | The project's build service needs a role on the feed |
 | **Organization-scoped feed** | Not applicable | Add the build service, usually `<Project> Build Service (<Org>)`, to the feed's **Permissions** with **Feed Reader**, or **Feed Publisher (Contributor)** to publish. Organization feeds often don't include it by default |
 
-Any other private feed, such as Artifactory or a self-hosted NuGet server, has to be registered on the runner, with its credentials, before anything installs from it. See [Build Dependencies](../Concepts/BuildDependencies.md).
+### A feed that needs a token
+
+When your module depends on modules from a feed that needs a sign-in, the pipelines need a token for it. That can be Azure Artifacts from GitHub, GitHub Packages from Azure DevOps, a supplier's feed, or a feed on the same platform: the built-in tokens above aren't used for dependencies. From ModuleForge 1.7, it takes three steps.
+
+**1. Make a token that can only read.** For [GitHub Packages or Azure Artifacts](#the-feed-address-and-token), the table at the top says which kind. Give it an expiry date.
+
+**2. Put it in a secret called `MF_FEED_TOKEN_1`.** There are five, up to `MF_FEED_TOKEN_5`.
+
+| | Where |
+| --- | --- |
+| **GitHub** | **Settings → Secrets and variables → Actions → New repository secret** |
+| **Azure DevOps** | A secret variable of that name on **each pipeline that installs modules**: Build and Release, Pester, Lint, and Build Test if you have it. A variable group saves repeating it, but each pipeline file then has to name the group, which makes it one you've changed |
+
+**3. Say which feed uses it**, in [`BuildRepositories.psd1`](../Concepts/RepositoryPolicy.md#declaring-a-feed):
+
+```powershell
+@{
+    Policy = 'Default'
+    Feeds  = @(
+        @{ Name = 'Team'; Uri = 'https://pkgs.dev.azure.com/contoso/_packaging/modules/nuget/v3/index.json'; Token = 'MF_FEED_TOKEN_1'; Expires = '2030-01-31' }
+    )
+}
+```
+
+Then name the feed in `BuildDependencies.psd1`, as `repository = 'Team'`, for each module that comes from it.
+
+Good to know:
+
+- **`Token` is the secret's name, never the token.** No user name is needed. Two feeds can share a secret, when one token reads both.
+- **Each token goes only to its own feed**, and only when something being installed comes from it.
+- **Fill in `Expires`.** Builds warn from 30 days before, so you can renew the token before a release fails on it. GitHub and Azure DevOps don't tell a build when a token is about to run out.
+- **Pull requests from a fork, or from Dependabot, get no secrets.** So a check that needs the feed fails on those, and says why.
+- **On your own machine,** the feed is used as you've registered it, such as with a secret vault. Or set an environment variable of the same name for the session.
+- **A new feed or a changed address shows up in review.** The pull request's Project Rules comment, and preflight's Exceptions step, list any change to where a token is sent.
+
+| The run says | What to do |
+| --- | --- |
+| `needs the secret MF_FEED_TOKEN_1, which is empty or missing` | Add the secret, under exactly that name. On Azure DevOps, add it to the pipeline that failed |
+| `refused the token in MF_FEED_TOKEN_1` | It has expired, been revoked, or can't read that feed. Make another |
+| `may not be able to read it`, after a module wasn't found | Check the module's name first. Some feeds say a package isn't there when the token isn't allowed to see it |
+| `expired on` | `Expires` has passed. Renew the token, replace the secret, and change the date |
 
 ### When your module depends on a module from a feed
 
 List it in `BuildDependencies.psd1`, with `repository` set to the feed's name. Since ModuleForge 1.6, that name matters more than it did:
 
 - **Build and Release checks where each dependency came from.** A module that arrived from another repository than its entry names stops the run. That's what catches a public module with the same name as your private one.
-- **A feed that needs no sign-in can be declared** in `BuildRepositories.psd1`, and the pipelines register it themselves. A feed that needs a sign-in is still registered by a step of your own, as above.
-- **The repository policy decides whether PSGallery may be used at all.** Under `SemiStrict` and `Strict`, only the build tools, or nothing, may come from it.
+- **Declare the feed in `BuildRepositories.psd1`**, and the pipelines register it themselves, with [its token](#a-feed-that-needs-a-token) if it needs one.
+- **The repository policy decides whether PSGallery may be used at all.** Under `Strict`, only the build tools may come from it.
 
 See [Where Builds Take Modules From](../Concepts/RepositoryPolicy.md). `Install-MFProjectDependency` runs the same check on your own machine, with the repositories you have registered.
 

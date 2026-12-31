@@ -108,7 +108,8 @@ The same goes for anything a pull request can influence: a branch name, a title,
 
 A build is only as trustworthy as what it installs. From ModuleForge 1.6:
 
-- **A repository policy.** `BuildRepositories.psd1` says where a build may take modules from. Under `SemiStrict` or `Strict`, PSGallery is unregistered on the runner, so nothing can fall back to it. See [Where Builds Take Modules From](./RepositoryPolicy.md).
+- **A repository policy.** `BuildRepositories.psd1` says where a build may take modules from. Under `Strict`, only the build tools may come from PSGallery. It's then unregistered on the runner, so nothing can fall back to it, and a module that arrives while the build tests run fails them. See [Where Builds Take Modules From](./RepositoryPolicy.md).
+- **Private feeds have a token each.** A feed's token goes only to that feed's address, and only to the steps that install or save modules. The file says which secret holds it, never the token. See [Using Private Package Feeds](../tutorials/private-package-feeds.md#a-feed-that-needs-a-token).
 - **Dependencies are saved for the run.** Build and Release saves each one at its pinned version, from the repository its entry names, into a folder of its own, and checks where each really came from. A module already on the runner can't stand in.
 - **Actions are pinned to a commit.** The templates refer to each GitHub Action by its full commit SHA, with the version in a comment, so a tag that's moved later can't change what runs.
 
