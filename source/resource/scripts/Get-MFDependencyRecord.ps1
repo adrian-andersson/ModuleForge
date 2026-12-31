@@ -16,8 +16,9 @@
           - Psm1SHA256      the root module's hash. Empty when the module has no .psm1, as a compiled one hasn't
           - ContentSHA256   one hash over every file in the module's folder: each file's SHA-256 and its path from
                             the folder, with forward slashes, one per line, in ordinal path order, then hashed.
-                            PSGetModuleInfo.xml is left out, as the install writes it. Covers a compiled module,
-                            and a .psm1 that loads other files
+                            PSGetModuleInfo.xml is left out, as the install writes it. So is the .nuspec of the
+                            package, which an install from GitHub Packages leaves behind on Linux and macOS,
+                            but not on Windows. Covers a compiled module, and a .psm1 that loads other files
           - DependsOn       the entries it needs, as Name@Version, from its manifest's RequiredModules and
                             ExternalModuleDependencies
           - Direct          whether the project names it itself, with -Direct
@@ -94,11 +95,14 @@ function Get-MFFileHash
 function Get-MFContentHash
 {
     #One hash over the folder: every file's hash and path, in ordinal path order. The same lines sha256sum writes
-    PARAM([string]$Folder)
+    PARAM([string]$Folder, [string]$Name)
     $root = (Resolve-Path -LiteralPath $Folder).ProviderPath.TrimEnd('\', '/')
+    #GitHub Packages lowercases the package id, so PSResourceGet looks for the .nuspec to delete by the wrong name where case
+    #matters, and leaves it. Without it, a module saved on Linux and on Windows has the same hash, which signing relies on
+    $notTheModules = 'PSGetModuleInfo.xml', "$Name.nuspec"
     #-Force, as a file whose name starts with a dot is hidden on Linux and macOS
     #Typed, as sorting an untyped array sorts a copy of it, and leaves this one in the order the disk gave
-    [string[]]$files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') } | Where-Object { $_ -ne 'PSGetModuleInfo.xml' })
+    [string[]]$files = @(Get-ChildItem -LiteralPath $root -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') } | Where-Object { $_ -notin $notTheModules })
     [Array]::Sort($files, [System.StringComparer]::Ordinal)
     $lines = foreach($file in $files){ "$(Get-MFFileHash -File (Join-Path -Path $root -ChildPath $file))  $file" }
     $bytes = [System.Text.Encoding]::UTF8.GetBytes((($lines -join "`n") + "`n"))
@@ -192,7 +196,7 @@ $modules = foreach($folder in $folders)
         RepositoryUri = if($sourceUri -in $psGalleryUri, $marUri){ $sourceUri }else{ '' }
         Psd1SHA256 = Get-MFFileHashOrEmpty -File $manifestFile.FullName
         Psm1SHA256 = Get-MFFileHashOrEmpty -File $rootModule
-        ContentSHA256 = Get-MFContentHash -Folder $folder
+        ContentSHA256 = Get-MFContentHash -Folder $folder -Name $name
         Needs = $needs
     }
 }

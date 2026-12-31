@@ -134,6 +134,16 @@ Describe 'Get-MFDependencyRecord content hash' {
         (& $hashOf).ContentSHA256 | Should -BeExactly $before.ContentSHA256
     }
 
+    It 'Should not change when the package''s .nuspec is left behind, as GitHub Packages'' are on Linux and not on Windows' {
+        $now = (& $hashOf).ContentSHA256
+        Set-Content -LiteralPath (join-path $loader 'MFFxLoader.nuspec') -Value '<package />'
+        (& $hashOf).ContentSHA256 | Should -BeExactly $now
+        #Only the package's own, at its root. Any other is one of the module's files
+        Set-Content -LiteralPath (join-path $loader 'lib/MFFxLoader.nuspec') -Value '<package />'
+        (& $hashOf).ContentSHA256 | Should -Not -Be $now
+        Remove-Item -LiteralPath (join-path $loader 'lib/MFFxLoader.nuspec'), (join-path $loader 'MFFxLoader.nuspec')
+    }
+
     It 'Should change when a file the .psm1 loads changes, though the .psm1''s own hash does not' {
         Add-Content -LiteralPath (join-path $loader 'lib/part.ps1') -Value '#changed'
         $after = & $hashOf
