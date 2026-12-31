@@ -23,8 +23,8 @@ For both platforms, in the order you'll meet them:
 - [Making the Most of Releases](./releases.md): what to pick in the Build and Release form, and when
 - [Releasing from a Pull Request](./release-handover.md): the optional Release Handover, where a label or a 🚀 releases a pull request when it merges
 - [Signing Your Releases](./signing-releases.md): signing with your organization's certificate, for machines that only run signed scripts
-- [Signing with Azure Key Vault](./signing-azure-key-vault.md): changing Sign Release to use a key that never leaves the vault
-- [Using Private Package Feeds](./private-package-feeds.md): installing your module from GitHub Packages or Azure Artifacts, and the quirks
+- [Signing with Azure Key Vault](./signing-azure-key-vault.md): signing with a key that never leaves the vault
+- [Using Private Package Feeds](./private-package-feeds.md): installing your module from GitHub Packages or Azure Artifacts, building with modules from any other private feed, and the quirks
 - [Testing the Published Module](./build-test.md): the build tests that run before each release, and the optional Build Test that runs after
 - [Updating Your Workflows and Templates](./updating-scaffold.md): getting a new ModuleForge version's workflows into your project, without losing your own changes
 - [Bringing an Existing Module to ModuleForge](./migrating-existing-module.md): moving a module you already have, keeping the versions you've published

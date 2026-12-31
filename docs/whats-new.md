@@ -17,8 +17,14 @@ The headline features of each ModuleForge release. Every release, including prer
 It's about signing a release, for the places that need it, and about a project that keeps itself honest: checks that hold at the release, and code that isn't written twice. [Upgrading from 1.6](#upgrading-from-16) lists what to change in a project.
 
 **Signed releases, for those who need them**
-- **Sign Release**, an optional workflow for GitHub and Azure DevOps, makes a signed copy of a stable release with your certificate. It's for a module that has to run where scripts must be signed, such as under `AllSigned` or App Control. Most modules never need it. See [Signing Your Releases](./tutorials/signing-releases.md).
+- **Build and Release can sign a release** with your certificate before it goes out, then test the signed package. It's for a module that has to run where scripts must be signed, such as under `AllSigned` or App Control. Most modules never need it. Turn it on with `Update-MFProject -ReleaseBehaviour SimpleSign`. See [Signing Your Releases](./tutorials/signing-releases.md).
+- **There's one package for each version, signed or not.** Stable releases are signed, and prereleases too with `-SignPrereleases $true`.
 - **Each release has an SBOM**, a list of what's in the module and what built it, as CycloneDX JSON.
+
+**Modules from private feeds**
+- **A build can take modules from a feed that needs a sign-in**, such as Azure Artifacts from GitHub, or GitHub Packages from Azure DevOps. Its read-only token goes in a secret, `MF_FEED_TOKEN_1` to `_5`, and `BuildRepositories.psd1` says which feed uses which. See [A feed that needs a token](./tutorials/private-package-feeds.md#a-feed-that-needs-a-token).
+- **A feed can have an expiry date**, and builds warn from 30 days before it.
+- **`Strict` means one thing: only the build tools may come from PSGallery.** That's what 1.6 called `SemiStrict`, which still works as an old name for it. Where each module came from is checked, and a module that arrives while the build tests run now fails them. See [Where Builds Take Modules From](./Concepts/RepositoryPolicy.md).
 
 **What must pass, must pass before a release**
 - **Build and Release checks every check your settings say must pass**, on the code it's releasing: Pester always, and Lint and Project Rules where their findings fail the check. See [What's checked before a release](./Concepts/GitHubAndAzureDevOps.md#whats-checked-before-a-release).
@@ -49,15 +55,14 @@ It's about signing a release, for the places that need it, and about a project t
 
 ### Upgrading from 1.6
 
-1. Move the pin in `BuildDependencies.psd1`, and run `Update-MFProjectTemplate`, as [for any upgrade](./tutorials/updating-scaffold.md). It moves some scripts into subfolders of `scripts/`.
-2. **On Azure DevOps**, Build and Release now looks for a passing run of the Pester pipeline, and of Lint and Project Rules if your settings need them. Each needs its pipeline.
-3. Look at `(Get-MFProject).DefaultDifferences`, and decide which to turn on.
-4. If you've kept your own `CONVENTIONS.md`, run `Add-MFConventions -WriteNew` to see what the new one says about repeated code.
+1. Move the pin in `BuildDependencies.psd1`, and run `Update-MFProjectTemplate`, as [for any upgrade](./tutorials/updating-scaffold.md). It moves some scripts into subfolders of `scripts/`, and adds `releaseModule.yml` and `finaliseRelease.yml`, which Build and Release now ends in. Commit those with it, as it won't start without them.
+2. **If your policy is `Strict`**, it now allows the build tools from PSGallery. To keep them off it, name your own feed for each one in `BuildDependencies.psd1`.
+3. **On Azure DevOps**, Build and Release now looks for a passing run of the Pester pipeline, and of Lint and Project Rules if your settings need them. Each needs its pipeline.
+4. Look at `(Get-MFProject).DefaultDifferences`, and decide which to turn on.
+5. If you've kept your own `CONVENTIONS.md`, run `Add-MFConventions -WriteNew` to see what the new one says about repeated code.
 
 ---
 ## 1.6.0
-
-> **In prerelease.** This section describes 1.6.0 as its prereleases stand, and becomes its release notes when it goes stable.
 
 It's about trust in what gets released: a package that's tested before it's released, a record of what it was built with, and checks a project decides for itself. [Upgrading from 1.5](#upgrading-from-15) lists what to change in a project.
 
