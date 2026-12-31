@@ -240,23 +240,8 @@ function New-MFFunction
             #Already written, so its name isn't checked again
         }elseif($typeDetail.Kind -eq 'function')
         {
-            if($Name -notmatch '^(?<verb>[A-Za-z]+)-(?<noun>[A-Za-z0-9]+)$')
-            {
-                throw "A function's name is Verb-Noun, such as Get-Thing. '$Name' isn't"
-            }
-            $verb = $Matches.verb
-            $approved = (Get-Verb).Verb
-            if($verb -notin $approved)
-            {
-                #Quiet, as with -Verbose it would write a line for each of the hundred or so approved verbs
-                $nearest = $approved | Sort-Object { Get-MFEditDistance -First $verb -Second $_ -Verbose:$false }, { $_ } | Select-Object -First 3
-                $message = "'$verb' isn't an approved PowerShell verb, so PSScriptAnalyzer will warn about $Name and Import-Module shows a warning. Nearest approved verbs: $($nearest -join ', '). Get-Verb lists them all"
-                if(!$Force)
-                {
-                    throw "$message. Use -Force to create it anyway"
-                }
-                write-warning $message
-            }
+            Confirm-MFApprovedVerb -Name $Name -Force:$Force
+            $verb = ($Name -split '-', 2)[0]
             $Name = ConvertTo-MFPrefixedName -Name $Name -Prefix $functionPrefix
             #The manifest adds this one at import, so a name that has it too gives callers it twice
             $importPrefix = "$($config.DefaultCommandPrefix)".Trim()

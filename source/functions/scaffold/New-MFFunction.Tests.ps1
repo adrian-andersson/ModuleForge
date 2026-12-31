@@ -17,6 +17,7 @@ BeforeAll{
         'Get-MFFolderItemDetails.ps1'
         'Add-MFProjectScripts.ps1'
         'Get-MFEditDistance.ps1'
+        'Confirm-MFApprovedVerb.ps1'
         'ConvertTo-MFTemplateProjectPath.ps1'
         'Get-MFTemplateCatalog.ps1'
         'Get-MFWorkflowFile.ps1'

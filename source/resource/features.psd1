@@ -13,9 +13,11 @@
     'Conventions.WriteNew'             = @{ Command = 'Add-MFConventions'; Parameter = 'WriteNew' }
     'Dependencies.Install'             = @{ Command = 'Install-MFProjectDependency' }
     'Function.Folder'                  = @{ Command = 'New-MFFunction'; Parameter = 'Folder' }
+    'Function.Move'                    = @{ Command = 'Move-MFFunction' }
     'Function.Only'                    = @{ Command = 'New-MFFunction'; Parameter = 'Only' }
     'Function.Overlap'                 = @{ Command = 'Find-MFSimilarFunction'; Parameter = 'All' }
     'Function.RepeatedCode'            = @{ Command = 'Find-MFRepeatedCode' }
+    'Function.Rename'                  = @{ Command = 'Rename-MFFunction' }
     'Function.Search'                  = @{ Command = 'Find-MFSimilarFunction'; Parameter = 'Text' }
     'Function.Similar'                 = @{ Command = 'Find-MFSimilarFunction' }
     'PreFlight.AsJson'                 = @{ Command = 'Invoke-MFPreFlight'; Parameter = 'AsJson' }
