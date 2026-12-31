@@ -12,7 +12,7 @@ BeforeAll{
     #The function under test, and anything it needs, by file name anywhere under source/, loaded in this order.
     #Put the files it depends on before it. Throws if a name is missing or found more than once
     $functionName = 'Confirm-MFApprovedVerb'
-    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+    $dependencies = & (Join-Path -Path $sourcePath -ChildPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFEditDistance.ps1'
         "$functionName.ps1"
     )

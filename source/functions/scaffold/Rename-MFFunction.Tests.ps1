@@ -12,7 +12,7 @@ BeforeAll{
     #The function under test, and anything it needs, by file name anywhere under source/, loaded in this order.
     #Put the files it depends on before it. Throws if a name is missing or found more than once
     $functionName = 'Rename-MFFunction'
-    $dependencies = & (Join-Path -Path $projectRoot -ChildPath 'scripts' -AdditionalChildPath 'Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
+    $dependencies = & (Join-Path -Path $sourcePath -ChildPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFEditDistance.ps1'
         'Confirm-MFApprovedVerb.ps1'
         'Get-MFFileDefinition.ps1'
@@ -176,7 +176,7 @@ Describe 'Rename-MFFunction' {
         It 'Should change only the case of a name, with no alias' {
             git -C $root tag v1.0.0
             $null = Rename-MFFunction -Name 'get-report' -NewName 'Get-REPORT' @common
-            (Get-ChildItem -Path (Join-Path -Path $root -ChildPath 'source/functions') -Filter 'Get-Report.ps1').Name | Should -BeExactly 'Get-REPORT.ps1'
+            (Get-ChildItem -Path (Join-Path -Path $root -ChildPath 'source/functions')).Name -like 'Get-Report.ps1' | Should -BeExactly 'Get-REPORT.ps1'
             & $read 'source/functions/Get-REPORT.ps1' | Should -Not -BeLike '*Alias*'
         }
     }
