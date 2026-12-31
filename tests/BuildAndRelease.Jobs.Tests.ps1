@@ -398,11 +398,12 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                 #Stands in for gh: lists $active as the repository's workflows, and refuses any start $refuse matches
                 $active = @()
                 $refuse = $null
+                $listFails = $false
                 function gh
                 {
                     $line = $args -join ' '
                     $calls.Add($line)
-                    if($args[0] -eq 'api'){ $global:LASTEXITCODE = 0; return $active }
+                    if($args[0] -eq 'api'){ $global:LASTEXITCODE = [int]$listFails; return $active }
                     $global:LASTEXITCODE = [int]($refuse -and $line -like $refuse)
                 }
             }
@@ -435,7 +436,15 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
                 $result = & $runStep $startFollowing $followEnv
                 $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but buildTest\.yml didn''t start\. Run it by hand'
                 #GitHub ends a step with the last program's exit code
-                if($Split){ $global:LASTEXITCODE | Should -Be 0 }
+                $global:LASTEXITCODE | Should -Be 0
+            }
+
+            It 'Should warn, and not fail the release, when the workflows can''t be listed' {
+                $listFails = $true
+                $result = & $runStep $startFollowing $followEnv
+                $calls | Should -HaveCount 1
+                $result.Summary | Should -Match 'v1\.2\.0-prev002 is released, but Build Test and Docs Update couldn''t be started'
+                $global:LASTEXITCODE | Should -Be 0
             }
         }
     }
@@ -466,6 +475,21 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
             $code | Should -Match ([regex]::Escape('$env:PSModulePath = "$($env:MF_DEPENDENCY_PATH)$([IO.Path]::PathSeparator)$($env:PSModulePath)"'))
             $code | Should -Match ([regex]::Escape('Copy-Item -Path $env:NUPKG_PATH -Destination $repositoryPath'))
             $code | Should -Match ([regex]::Escape('Invoke-MFBuildTest.ps1 -Repository LocalTestRepository -Version $env:NEXT_VERSION -PesterVersion $env:PESTER_VERSION'))
+        }
+
+        It 'Should say which version failed, then why, as sentences' -ForEach @(
+            @{ Note = 'Under the Strict policy, no module may arrive'; Expected = '❌ Build test against 1.2.0: Under the Strict policy, no module may arrive. Nothing was released' }
+            @{ Note = ''; Expected = '❌ Build test against 1.2.0: 2 test(s) and 0 test file(s) failed. Nothing was released' }
+        ) {
+            #The step's own line, with a result that failed
+            $line = [scriptblock]::Create(((& $getStep 'test' 'Build test').ToString() -split '\n').Where({ $_ -match '^\s*if\(!\$passed\)\{ throw' }))
+            $passed = $false
+            $result = @{ Note = $Note; Failed = 2; FailedContainers = 0 }
+            $before = $env:NEXT_VERSION
+            try{
+                $env:NEXT_VERSION = '1.2.0'
+                { & $line } | Should -Throw -ExceptionType ([Management.Automation.RuntimeException]) -ExpectedMessage $Expected
+            }finally{ $env:NEXT_VERSION = $before }
         }
     }
 

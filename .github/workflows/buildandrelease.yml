@@ -799,7 +799,7 @@ jobs:
             foreach($line in $result.FailedTests){ "- $line" }
             ''
           ) -join "`n" >> $env:GITHUB_STEP_SUMMARY
-          if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+          if(!$passed){ throw "❌ Build test against $($env:NEXT_VERSION): $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }). Nothing was released" }
 
   release:
     name: Release
@@ -1015,6 +1015,7 @@ jobs:
           {
             write-warning "Unable to list this repository's workflows, so Build Test and Docs Update aren't started for $ver. Run them by hand if the project has them"
             "⚠️ $ver is released, but Build Test and Docs Update couldn't be started. Run them by hand if the project has them.`n" >> $env:GITHUB_STEP_SUMMARY
+            $global:LASTEXITCODE = 0 #GitHub ends the step with this, so gh's failure would fail the run, and skip the triggers below
             return
           }
           #What each is given when its copy is from before run_id: Docs Update's own default is the last stable release
@@ -1040,6 +1041,7 @@ jobs:
             }
             "Started $workflow for $ver, as a Release Handover run doesn't start it by finishing. Its run is in this repository's Actions.`n" >> $env:GITHUB_STEP_SUMMARY
           }
+          $global:LASTEXITCODE = 0 #As above, when the last one didn't start
 
       - name: Trigger ModuleForge.Test.Private #Build the test module with this exact version, then buildTest it
         shell: pwsh

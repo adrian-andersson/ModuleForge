@@ -904,7 +904,7 @@ jobs:
         foreach($line in $result.FailedTests){ "- $line" }
       ) -join "`n" | Out-File -FilePath $summaryPath -Encoding UTF8
       Write-Output "##vso[task.uploadsummary]$summaryPath"
-      if(!$passed){ throw "❌ Build test: $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }) against $env:NEXT_VERSION. Nothing was released" }
+      if(!$passed){ throw "❌ Build test against $($env:NEXT_VERSION): $(if($result.Note){ $result.Note }else{ "$($result.Failed) test(s) and $($result.FailedContainers) test file(s) failed" }). Nothing was released" }
     #Installs the finished package as a user would, then runs buildTest/ against it, before anything is tagged or published
     displayName: 'Build test'
     env:
