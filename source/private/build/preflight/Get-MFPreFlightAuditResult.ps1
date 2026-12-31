@@ -81,16 +81,19 @@ function Get-MFPreFlightAuditResult
             if($count['Untested']){ & $plural $count['Untested'] 'file with no test' 'files with no test' }
             if($count['Uncalled']){ "$(& $plural $count['Uncalled'] 'private function' 'private functions') nothing calls" }
             if($count['Undefined']){ "$(& $plural $count['Undefined'] 'command' 'commands') called that nothing provides" }
+            if($count['Clash']){ & $plural $count['Clash'] 'name that clashes' 'names that clash' }
         ) -join ', '
-        if(!$summary){ $summary = 'Nothing left out of the build, every file has a test, every private function is called, and every command called is provided' }
+        if(!$summary){ $summary = "Nothing left out of the build, every file has a test, every private function is called, $(if($count.ContainsKey('Clash')){ 'every command called is provided, and no names clash' }else{ 'and every command called is provided' })" }
         #TestSize and Similar give hints, never findings, so they're added to the summary without changing the status
         $hints = @(
             if($count['TestSize']){ "$(& $plural $count['TestSize'] 'test is' 'tests are') at least 5 times as long as the code tested" }
             if($count['Similar']){ & $plural $count['Similar'] 'place where functions repeat the same code' 'places where functions repeat the same code' }
         )
         if($hints){ $summary += ". $(if($hints.Count -eq 1){ 'A hint' }else{ 'Hints' }): $($hints -join ', ')" }
-        $justified = [int](@($checks.Justified).Where({ $_ }).Count)
-        if($justified){ $summary += ". $(& $plural $justified 'repeat is' 'repeats are') justified in the code" }
+        $justified = @{}
+        foreach($auditCheck in $checks){ $justified[$auditCheck.Name] = @($auditCheck.Justified | Where-Object { $_ }).Count }
+        if($justified['Similar']){ $summary += ". $(& $plural $justified['Similar'] 'repeat is' 'repeats are') justified in the code" }
+        if($justified['Clash']){ $summary += ". $(& $plural $justified['Clash'] 'function replaces one' 'functions replace some') of PowerShell's commands on purpose" }
         $status = if($checks.Where({ $_.Status -eq 'Findings' })){ 'Findings' }else{ 'Passed' }
         & $newResult $step $status $summary $checks
     }

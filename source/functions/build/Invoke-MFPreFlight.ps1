@@ -64,8 +64,8 @@ function Invoke-MFPreFlight
                              and scripts, but not what an update changed in them. The Detail lists each. Findings, never
                              Failed, as each is a decision for a person to check, not a fault
               Audit          the project's own scripts/Invoke-MFModuleAudit.ps1: files under source the build leaves out,
-                             files with no test, private functions nothing calls, and commands the code calls that nothing
-                             provides. The Detail gives each check, with its first 20 findings, and when a check has
+                             files with no test, private functions nothing calls, commands the code calls that nothing
+                             provides, and names that clash, such as a function defined twice. The Detail gives each check, with its first 20 findings, and when a check has
                              more, the file that holds them all. Findings, never Failed, as each is for a person to
                              decide on. Tests at least 5 times as long as the code they test, and code repeated across
                              functions, are hints in the summary, which never change the status. For repeated code,

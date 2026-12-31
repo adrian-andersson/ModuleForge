@@ -1,8 +1,8 @@
 <#
     .SYNOPSIS
         Checks a ModuleForge project across its files: what the build leaves out, what has no test, private functions
-        nothing calls, commands it calls that nothing provides, tests many times longer than their code, and code
-        repeated across functions.
+        nothing calls, commands it calls that nothing provides, names that clash, tests many times longer than their
+        code, and code repeated across functions.
 
     .DESCRIPTION
         Checks a PSScriptAnalyzer rule can't make, as a rule sees one script block at a time. Each check reports what it
@@ -31,6 +31,13 @@
                       as & "Get-$Kind", can't be checked, so it's listed as unknown. What PowerShell and the system
                       provide is read on the machine running this, so a Windows-only command is found on Windows and
                       not elsewhere
+          Clash       names that mean two things: a function, alias, class or enum defined twice, in one file or two, as the
+                      build puts them in one module and only one can be used; a function or alias with the name of a
+                      command PowerShell comes with; two files the build reads with the same name; two files or folders
+                      under source or tests that differ only in case, which are one on Windows and macOS; and a file or
+                      folder there whose name Windows can't have, such as one with a : in it, or called CON. A function
+                      that replaces one of PowerShell's commands on purpose says so with a suppression for MFAuditClash
+                      that names the command, and a Justification. It's then in Justified, with the reason
           TestSize    tests many times longer than the code they test: 5 times its code lines or more, and at least 50.
                       Only a hint, as a long test can be right, such as one with many cases, so it reports Hints, never
                       Findings. A test far longer than its function often re-states the code, or tests mocks or
@@ -69,10 +76,17 @@
         Put above a function's param block, this tells the Similar check that its code is like Read-OtherThing's on
         purpose, and why. The check then lists the block they share as justified.
 
+    .EXAMPLE
+        [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', 'Get-Clipboard', Justification = 'Also reads images')]
+
+        Put above the param block of the module's own Get-Clipboard, this tells the Clash check that it replaces
+        PowerShell's on purpose, and why.
+
     .OUTPUTS
         [PSCustomObject] - ProjectPath, and Checks: each check's Name, Status (Clean or Findings, or Hints for TestSize
         and Similar), Findings, each with its Path from the project root, Name and Reason, Note, with what to do about
-        them, and Justified, each block of repeated code that's alike on purpose, with its Path, Name and Reason
+        them, and Justified, each block of repeated code that's alike on purpose, and each function that replaces one of
+        PowerShell's commands on purpose, with its Path, Name and Reason
 
     .NOTES
         Author: Adrian Andersson
@@ -85,8 +99,8 @@ PARAM(
     [string]$ProjectPath,
     #The checks to run. Every one by default
     [Parameter()]
-    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')]
-    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'TestSize', 'Similar')
+    [ValidateSet('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar')]
+    [string[]]$Check = @('LeftOut', 'Untested', 'Uncalled', 'Undefined', 'Clash', 'TestSize', 'Similar')
 )
 
 if(!$ProjectPath)
@@ -152,6 +166,23 @@ $readBuilt = {
         })
     }
     $cache.Read
+}
+
+#Every command PowerShell comes with, whatever else is installed here: its cmdlets, functions and aliases, and what the
+#modules in its own folder export
+$findBuiltIn = {
+    if(!$cache.ContainsKey('BuiltIn'))
+    {
+        $names = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($entry in [initialsessionstate]::CreateDefault().Commands){ if($entry.CommandType -in 'Cmdlet', 'Function', 'Alias'){ $null = $names.Add($entry.Name) } }
+        foreach($module in Get-Module -ListAvailable -Name (Join-Path -Path $PSHOME -ChildPath 'Modules/*') -ErrorAction SilentlyContinue)
+        {
+            foreach($name in $module.ExportedCommands.Keys){ $null = $names.Add($name) }
+        }
+        $cache.BuiltIn = $names
+    }
+    #As one value, not a list of names
+    , $cache.BuiltIn
 }
 
 #Each test file by the name it tests. A test anywhere in source or tests counts, as projects keep them beside the code or
@@ -504,6 +535,102 @@ $checks = foreach($name in $Check)
                     }
                     & $newFinding (& $relative $file.Item.File.FullName) $function.Name $reason
                 }
+            }
+        }
+        'Clash' {
+            #Where each name is defined: functions with their aliases, as they share one set of names, then classes with
+            #enums. Only at the top of a file, so one of two in an if, or a helper inside a function, isn't a clash
+            $commands = [Collections.Generic.Dictionary[string, Collections.Generic.List[psobject]]]::new([StringComparer]::OrdinalIgnoreCase)
+            $types = [Collections.Generic.Dictionary[string, Collections.Generic.List[psobject]]]::new([StringComparer]::OrdinalIgnoreCase)
+            $addName = {
+                param($To, [string]$Name, [string]$Kind, $Extent, $File, $Function)
+                if(!$To.ContainsKey($Name)){ $To[$Name] = [Collections.Generic.List[psobject]]::new() }
+                $To[$Name].Add([PSCustomObject]@{ Kind = $Kind; Path = $File; Line = $Extent.StartLineNumber; Function = $Function })
+            }
+            $suppressions = [Collections.Generic.List[psobject]]::new()
+            foreach($file in & $readBuilt)
+            {
+                $path = & $relative $file.Item.File.FullName
+                foreach($statement in @($file.Ast.BeginBlock.Statements; $file.Ast.EndBlock.Statements))
+                {
+                    if($statement -is [Management.Automation.Language.TypeDefinitionAst])
+                    {
+                        & $addName $types $statement.Name $(if($statement.IsEnum){ 'Enum' }else{ 'Class' }) $statement.Extent $path
+                    }
+                    if($statement -isnot [Management.Automation.Language.FunctionDefinitionAst]){ continue }
+                    $functionName = $statement.Name -replace '^(global|script|local|private):', ''
+                    & $addName $commands $functionName 'Function' $statement.Extent $path $functionName
+                    foreach($attribute in @($statement.Body.ParamBlock.Attributes).Where({ $_.TypeName.Name -match '^(System\.Management\.Automation\.)?Alias(Attribute)?$' }))
+                    {
+                        foreach($value in $attribute.PositionalArguments.FindAll({ $args[0] -is [Management.Automation.Language.StringConstantExpressionAst] }, $true))
+                        {
+                            & $addName $commands $value.Value 'Alias' $value.Extent $path $functionName
+                        }
+                    }
+                    foreach($claim in & $suppressionsOf $statement 'MFAuditClash'){ $suppressions.Add([PSCustomObject]@{ Claim = $claim; Function = $functionName; Path = $path; Used = $false }) }
+                }
+            }
+            $describe = { param($Place) "$(if($Place.Kind -eq 'Alias'){ "an alias of $($Place.Function)" }else{ "$(if($Place.Kind -eq 'Enum'){ 'an' }else{ 'a' }) $($Place.Kind.ToLower())" }) in $($Place.Path):$($Place.Line)" }
+            foreach($set in @{ Names = $commands; Effect = 'Whichever the build adds last silently replaces the rest' }, @{ Names = $types; Effect = 'PowerShell can''t load one module with both' })
+            {
+                foreach($defined in $set.Names.Keys)
+                {
+                    $places = $set.Names[$defined]
+                    if($places.Count -lt 2){ continue }
+                    & $newFinding $places[0].Path $defined "Defined $($places.Count) times: $(@($places | ForEach-Object { & $describe $_ }) -join ', and '). $(if($places.Kind -contains 'Alias' -and $places.Kind -contains 'Function'){ 'An alias comes before a function, so the function is never called by its name' }else{ $set.Effect }). Rename one, or remove it"
+                }
+            }
+            $builtIn = & $findBuiltIn
+            foreach($defined in $commands.Keys)
+            {
+                if(!$builtIn.Contains($defined)){ continue }
+                $place = $commands[$defined][0]
+                $claim = $suppressions.Where({ $_.Function -eq $place.Function -and $_.Claim.Target -eq $defined }, 'First')[0]
+                if($claim)
+                {
+                    $claim.Used = $true
+                    if($claim.Claim.Justification){ $justified.Add((& $newFinding $place.Path $defined "Has the name of one of PowerShell's own commands on purpose: $($claim.Claim.Justification)")); continue }
+                }
+                & $newFinding $place.Path $defined "$(if($place.Kind -eq 'Alias'){ "An alias of $($place.Function), at line $($place.Line)" }else{ "A function, at line $($place.Line)" }), with the name of one of PowerShell's own commands. It runs instead of PowerShell's, in the module, and for whoever imports it if it's exported. Rename it, or say why it's right, above its param block: [Diagnostics.CodeAnalysis.SuppressMessageAttribute('MFAuditClash', '$defined', Justification = '<why>')]"
+            }
+            foreach($claim in $suppressions.Where({ !$_.Used }))
+            {
+                & $newFinding "$($claim.Path):$($claim.Claim.Line)" $claim.Function "Its MFAuditClash suppression names $(if($claim.Claim.Target){ "$($claim.Claim.Target), which isn't a name of this function that PowerShell has too. Remove it" }else{ 'no command. Give the one it replaces as the second argument' })"
+            }
+
+            #File names. Everything in source and tests, and what git has there: Windows and macOS can only show one of two
+            #names that differ in case, so git is the only place both can be seen
+            $onDisk = foreach($folder in 'source', 'tests')
+            {
+                $full = Join-Path -Path $ProjectPath -ChildPath $folder
+                if(Test-Path -LiteralPath $full){ Get-ChildItem -LiteralPath $full -Recurse | ForEach-Object { & $relative $_.FullName } }
+            }
+            $exitCode = $global:LASTEXITCODE
+            #-z, as git writes a name outside ASCII as an escape otherwise
+            $inGit = try{ "$(git -C $ProjectPath ls-files -z -- source tests 2>$null)" -split "`0" | Where-Object { $_ } }catch{ Write-Verbose "Unable to list git's files: $($_.Exception.Message)" }
+            $global:LASTEXITCODE = $exitCode
+            #Each folder in a path too, as a folder's name is as easily one Windows refuses
+            $paths = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+            foreach($path in @($onDisk; $inGit)){ for($part = $path; $part; $part = [IO.Path]::GetDirectoryName($part).Replace('\', '/')){ if(!$paths.Add($part)){ break } } }
+            foreach($group in @($paths | Group-Object -Property { $_.ToLowerInvariant() }).Where({ $_.Count -gt 1 }))
+            {
+                $same = @($group.Group | Sort-Object)
+                #One finding for a folder, not one for each file in it too
+                if(@($same | ForEach-Object { [IO.Path]::GetFileName($_) } | Select-Object -Unique).Count -lt 2){ continue }
+                & $newFinding $same[0] ([IO.Path]::GetFileName($same[0])) "Differs only in case from $(@($same | Select-Object -Skip 1) -join ', '). They're two on Linux, and one on Windows and macOS, where only one of them is there. Keep one, with git mv"
+            }
+            foreach($group in @($built | Group-Object -Property { $_.File.Name.ToLowerInvariant() }).Where({ $_.Count -gt 1 }))
+            {
+                $where = @($group.Group | ForEach-Object { & $relative $_.File.FullName })
+                & $newFinding $where[0] $group.Group[0].File.Name "The same file name as $(@($where | Select-Object -Skip 1) -join ', '). Tests and New-MFFunction find a file by its name, so which one they'd get is unclear. Rename one"
+            }
+            foreach($path in $paths)
+            {
+                $leaf = [IO.Path]::GetFileName($path)
+                $problem = if($leaf -match '[<>:"|?*\\]'){ "has $($Matches[0]) in it" }
+                           elseif($leaf -match '[. ]$'){ 'ends in a dot or a space' }
+                           elseif($leaf -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)'){ "is $($Matches[1]), which Windows keeps for a device" }
+                if($problem){ & $newFinding $path $leaf "Its name $problem, so Windows can't have it, and git can't check the project out there. Rename it" }
             }
         }
         'Undefined' {
