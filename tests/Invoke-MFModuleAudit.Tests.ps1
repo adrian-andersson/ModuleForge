@@ -432,6 +432,29 @@ function $Name
             $check.Findings.Count | Should -Be 1
             $check.Findings[0].Name -split ', ' | Sort-Object | Should -Be @('Get-One', 'Get-Three', 'Get-Two')
         }
+        It 'Should name the first of several blocks of the same length, so it names the same lines on every run' {
+            #Eight blocks both functions have, each with commands of its own, and further apart in one function than the other. What's
+            #between them differs, so no block is longer than the rest
+            $blocks = {
+                param([string]$Name, [string]$Own, [int]$Apart)
+                "function $Name {"
+                foreach($number in 1..8)
+                {
+                    "    Get-$Own$(" -$Own" * ($number * $Apart))"
+                    "    foreach(`$item in Get-Part$number -Path `$Path){ if(`$item.Size$number -gt 5){ Set-Part$number -Path `$item.Path$number -Value (`$item.Text$number.Trim() + 'x') -Force; Write-Part$number -Name `$item.Name$number -Count (`$item.Lines$number.Count) } }"
+                }
+                "    Get-$Own"
+                '}'
+            }
+            $check = & $audit 'similarSameLength' @{
+                'source/private/Get-One.ps1' = & $blocks 'Get-One' 'First' 1
+                'source/private/Get-Two.ps1' = & $blocks 'Get-Two' 'Second' 2
+            }
+            $check.Findings.Count | Should -Be 1
+            $check.Findings[0].Reason | Should -BeLike '*and 7 shorter blocks,*'
+            $check.Findings[0].Reason | Should -BeLike '*source/private/Get-One.ps1:3)*'
+            $check.Findings[0].Reason | Should -BeLike '*source/private/Get-Two.ps1:3)*'
+        }
         It 'Should leave out a table of values, short code, and functions that share nothing' {
             $table = { param([string]$Name) "function $Name {
     @{

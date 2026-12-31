@@ -322,7 +322,7 @@ $findRuns = {
         }
     }
     #Matching windows for each pair of functions, by how far apart they are, so windows that follow on are one run
-    $pairs = @{}
+    $pairs = [Collections.Generic.Dictionary[string, Collections.Generic.List[int]]]::new()
     foreach($window in $windows.GetEnumerator())
     {
         $places = $window.Value
@@ -380,7 +380,7 @@ $joinRuns = {
             $byFunction[$place[0]].Add($entry)
         }
     }
-    $blocks = @{}
+    $blocks = [Collections.Generic.Dictionary[int, Collections.Generic.List[object]]]::new()
     for($i = 0; $i -lt $Runs.Count; $i++)
     {
         $root = & $rootOf $i
