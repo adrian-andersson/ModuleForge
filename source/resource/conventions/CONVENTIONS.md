@@ -320,8 +320,8 @@ Each pull request runs two kinds of lint, and each posts its own comment:
   - **SecretsScan**: tokens, keys and passwords written into the code
   - **Suppressions**: a suppressed rule with no `Justification` saying why
   - **Placeholders**: unfinished work, such as a throw saying it isn't implemented, a function that does nothing yet, template help text, and `TODO` comments
-  - **Pitfalls**: code that runs but does the wrong thing, such as `ArrayList.Add` leaking into output, `break` in `ForEach-Object`, brackets in a `-like` pattern, and `.Count` on output not wrapped in `@()`
-  - **ErrorHygiene**: errors that go unseen, such as a `catch` that drops the error, a `try` whose commands have no `-ErrorAction Stop`, and `-ErrorAction SilentlyContinue` with no comment saying why
+  - **Pitfalls**: code that runs but does the wrong thing, such as `ArrayList.Add` leaking into output, `break` in `ForEach-Object`, brackets in a `-like` pattern that look meant as text, and `.Count` on output not wrapped in `@()`
+  - **ErrorHygiene**: errors that go unseen, such as a `catch` that drops the error, a `try` whose commands have no `-ErrorAction Stop`, and `-ErrorAction SilentlyContinue` on a command that changes something, with no comment saying why
   - **Contract**: functions that don't behave as a caller expects, such as no `[CmdletBinding()]`, or pipeline input with no `process` block
   - **Compatibility**: syntax, commands and types the `MinimumPsVersion` doesn't have, such as the ternary operator in a module that targets 5.1
   - **Modernize**: code written for an older version than the `MinimumPsVersion`, where it has a better way, such as a version check that can't be true, `New-Object` where `::new()` is faster, or `Join-Path` inside `Join-Path`
