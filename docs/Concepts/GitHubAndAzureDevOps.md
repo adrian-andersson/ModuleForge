@@ -39,7 +39,7 @@ They can't be identical, because the platforms aren't. This page lists where the
 | **Release Handover** | A `release` label, or a 🚀 reaction on the release comment | A 🚀 reply under the release comment. The tag counts only if you allow it. Its pipeline is created by hand |
 | **Source provenance, with `Auto`** | The repository, branch and run URL are recorded when the repository is public | Always the shorter form, as Azure Pipelines doesn't say whether a repository is public |
 | **Build Test results** | Added to the release's notes | On the run's **Extensions** tab |
-| **The signing key**, for a project that [signs](../tutorials/signing-releases.md) | Two secrets, in an environment that only allows the branches you release from | Two secret variables, in a variable group that only Build and Release can use, from the branches you release from |
+| **The signing key**, for a project that [signs](../tutorials/signing-releases.md) | Two secrets, in an environment that only allows the branches you release from | A secure file, and its password in a variable group. Only Build and Release can use either, from the branches you release from |
 | **Tokens for [private feeds](../tutorials/private-package-feeds.md#a-feed-that-needs-a-token)** | Repository secrets, which every workflow that installs modules reads | Secret variables, on each pipeline that installs modules, or in a variable group they share |
 | **Publishing to PSGallery** | An optional workflow, which a Promote to Stable can start by itself | No template. Publish from GitHub, or by hand |
 | **A documentation site** | An optional Docs Update workflow opens a pull request with generated pages | No template |

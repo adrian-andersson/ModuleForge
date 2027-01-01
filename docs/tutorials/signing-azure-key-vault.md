@@ -391,7 +391,7 @@ $signer = @{
 
 ### On Azure DevOps
 
-Only `releaseModule.yml` changes. In the `sign` job, take `- group: moduleforge-signing` out of `variables`, as there's no secret to keep, and add these, with your own values:
+Only `releaseModule.yml` changes. In the `sign` job, take out the `DownloadSecureFile@1` step, and `- group: moduleforge-signing` from `variables`, as there's no file or password to keep. Add these to `variables`, with your own values:
 
 ```yaml
     - name: SIGNING_VAULT
@@ -414,7 +414,7 @@ The **Sign the package** step has to run as a task that signs in to Azure. Chang
         Inline: |
 ```
 
-Take out the step's old `displayName`, and its `env` with the two `SIGNING_CERTIFICATE` lines. Then replace the block marked **What signs the files** with the `$signer` part of the GitHub one above, from `$signer = @{` to its closing `}`. The task has signed in already.
+Take out the step's old `displayName`, and its `env` with the two `SIGNING_CERTIFICATE_` lines. Then replace the block marked **What signs the files** with the `$signer` part of the GitHub one above, from `$signer = @{` to its closing `}`. The task has signed in already.
 
 ### Or sign with AzureSignTool, as Pester does
 

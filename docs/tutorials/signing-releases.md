@@ -47,7 +47,7 @@ flowchart LR
 
 **There's one package for each version, signed or not.** A signed `v1.7.0` is `v1.7.0`, on your feed and on its release page. There's no unsigned one beside it to install by mistake.
 
-"Simple" is about the key: it's one `.pfx` file, kept as a secret. For a key that never leaves a vault, see [Keeping the key somewhere else](#keeping-the-key-somewhere-else).
+"Simple" is about the key: it's one `.pfx` file, kept as a secret on GitHub, and as a secure file on Azure DevOps. For a key that never leaves a vault, see [Keeping the key somewhere else](#keeping-the-key-somewhere-else).
 
 A release that isn't to be signed, such as a prerelease with `SignPrereleases` off, skips the two extra jobs and goes out as it was built.
 
@@ -93,7 +93,7 @@ You need a **code signing certificate with its private key, as a `.pfx` file wit
 
 If your own authority issued it, export the `.pfx` **with every certificate in its chain**. The runner has never heard of your authority, so it needs them to check the signature.
 
-**Give it a long, random password.** GitHub hides a secret's value wherever it turns up in a run, so a short, common word can hide part of what one job hands to the next, and the run stops.
+**Give it a long, random password.** On Azure DevOps, the password is what keeps the file locked until the step that signs. GitHub hides a secret's value wherever it turns up in a run, so a short, common word can hide part of what one job hands to the next, and the run stops.
 
 ---
 
@@ -115,6 +115,10 @@ Don't merge it yet. Once it's on `main`, a stable release has to be signed, and 
 
 ## Step 3 - Give it the key
 
+Each platform has its own place for it: [GitHub](#github), or [Azure DevOps](#azure-devops).
+
+### GitHub
+
 The `.pfx` goes in as text. This puts it on the clipboard, and nowhere else:
 
 ```powershell
@@ -127,8 +131,6 @@ It needs two secrets. Copy something else afterwards, so the key isn't left on t
 | --- | --- |
 | `SIGNING_CERTIFICATE` | The text on the clipboard |
 | `SIGNING_CERTIFICATE_PASSWORD` | The `.pfx` file's password |
-
-### GitHub
 
 Keep them in an **environment**, which hands them out only to runs from `main`:
 
@@ -147,18 +149,25 @@ Uncommenting the line makes the file one you've changed, so `Update-MFProjectTem
 
 ### Azure DevOps
 
-Keep them in a **variable group**, as only the pipeline and branch you choose can read its secrets:
+The `.pfx` is a **secure file**, and its password is a secret in a **variable group**. Both are in **Pipelines → Library**:
 
-1. Go to **Pipelines → Library → + Variable group**, and call it `moduleforge-signing`.
-2. Add the two, and click the padlock on each to make it secret. Checks and permissions protect only secret variables.
-3. Under **Pipeline permissions**, allow only Build and Release.
-4. Under **Approvals and checks**, add **Branch control**, and allow `refs/heads/main`. Write it in full, as `main` alone matches nothing.
+1. Rename your file to `moduleforge-signing.pfx`. Under **Secure files**, upload it.
+2. Under **Variable groups**, make one called `moduleforge-signing`. Add `SIGNING_CERTIFICATE_PASSWORD`, with the file's password, and click the padlock to make it secret. Checks and permissions protect only secret variables.
+3. On the secure file, open **Pipeline permissions**, and allow only Build and Release.
+4. Still on the secure file, open **Approvals and checks**, add **Branch control**, and allow `refs/heads/main`. Write it in full, as `main` alone matches nothing.
+5. Do steps 3 and 4 again on the variable group.
 
-There's no file to change, and no pipeline to create: `releaseModule.yml` is part of Build and Release.
+There's no pipeline file to change, and no pipeline to create: `releaseModule.yml` is part of Build and Release.
 
-**Don't skip steps 3 and 4.** Without both, anyone who can push a branch can read the certificate, with a changed copy of the file.
+**Don't skip steps 3 to 5.** Without them, anyone who can push a branch can read the certificate and its password, with a changed copy of `releaseModule.yml`.
 
-Azure DevOps checks the group before a run starts, whether or not that release will be signed. So every branch you release from has to be one the check allows.
+Azure DevOps looks for both before a run starts, whether or not that release will be signed. So every branch you release from has to be one their checks allow.
+
+> **Why not a secret variable, as on GitHub?** A variable in a variable group can have 4,096 characters at most. A 3072-bit certificate is longer than that as text, before you add the authority that issued it. The password fits easily.
+
+**To renew the certificate**, delete the secure file and upload the new one with the same name, as a secure file can't be changed. Then set its permissions and its check again, and update the password.
+
+Azure DevOps downloads the file before the `sign` job's first step. So it's on that machine for the whole job, but only the step that signs has the password, and that step deletes the file. The job runs none of your module's code.
 
 ---
 
@@ -309,12 +318,14 @@ Whoever has your key can sign code that your machines will trust. How to respond
 | The run says | What to do |
 | --- | --- |
 | `releaseBehaviour ... is SimpleSign, but ... releaseModule.yml is the one for NoSign` | Run `Update-MFProject -ReleaseBehaviour SimpleSign`, and commit what it changed. If you've changed `releaseModule.yml`, it keeps yours: bring the new one across [by hand](./updating-scaffold.md) |
-| `would be signed, but only main can sign` | Run it from `main`, or add the branch with `Update-MFProject -LimitReleasesToBranches`. In an environment or a variable group's check, allow it there too |
-| `SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD ... is missing or empty` | Add both. If they're in an environment, uncomment its line in the `sign` job, and check the branch is allowed |
+| `would be signed, but only main can sign` | Run it from `main`, or add the branch with `Update-MFProject -LimitReleasesToBranches`. In an environment, or the checks on a secure file and a variable group, allow it there too |
+| `SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD ... is missing or empty`, on GitHub | Add both. If they're in an environment, uncomment its line in the `sign` job, and check the branch is allowed |
 | `The sign job handed over nothing` | The certificate's password is a short, common word, and GitHub hid it in what the job handed on. Export the `.pfx` again with a long, random one |
-| `Variable group moduleforge-signing could not be found`, on Azure DevOps | Make the group, or allow Build and Release to use it, under its **Pipeline permissions** |
-| `isn't a .pfx file as base64` | Copy the text again, with the command in step 3 |
-| `expired on` | Replace both secrets with the new certificate's |
+| `Variable group moduleforge-signing could not be found`, or the same about the secure file `moduleforge-signing.pfx`, on Azure DevOps | Add the one it names, or allow Build and Release to use it, under its **Pipeline permissions** |
+| `Length of variable 'SIGNING_CERTIFICATE' is invalid`, on Azure DevOps | The certificate goes in as a secure file, not a variable: see [step 3](#azure-devops) |
+| `SIGNING_CERTIFICATE_PASSWORD secret variable is missing or empty`, on Azure DevOps | Add it to the variable group, and make it secret |
+| `isn't a .pfx file as base64`, on GitHub | Copy the text again, with the command in step 3 |
+| `expired on` | Replace the certificate and its password with the new one's |
 | `has characters outside ASCII but isn't UTF-8` | Save the file it names as UTF-8, and release again |
 | `reads as UnknownError after signing, not Valid` | The chain is missing. Export the `.pfx` again with every certificate in it |
 | `gave no timestamp ... after three tries` | The timestamp server is down or blocked. Run it again later |
