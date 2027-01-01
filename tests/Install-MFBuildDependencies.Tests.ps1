@@ -357,6 +357,26 @@ Describe 'Install-MFBuildDependencies -Bootstrap' {
         Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $RequiredResource.Count -eq 1 -and $RequiredResource.ContainsKey('Pester') }
     }
 
+    It 'Should leave out the tools -Exclude names, and install the rest the file lists' {
+        $result = & $scriptPath -ProjectPath (New-TestProject "@{ 'ModuleForge' = @{ version = '1.6.0'; repository = 'PSGallery' }; 'Pester' = @{ version = '6.3.0'; repository = 'PSGallery' }; 'PSScriptAnalyzer' = @{ version = '1.25.0'; repository = 'PSGallery' }; 'Microsoft.PowerShell.SecretManagement' = @{ version = '1.1.2'; repository = 'PSGallery' } }") -Bootstrap -Exclude ModuleForge -OnRunner $false
+        $result.Name | Should -Be @('Microsoft.PowerShell.SecretManagement','Pester','PSScriptAnalyzer')
+        Should -Invoke Install-PSResource -Times 0 -Exactly -ParameterFilter { $Name -eq 'ModuleForge' -or ($RequiredResource -and $RequiredResource.ContainsKey('ModuleForge')) }
+    }
+
+    It 'Should not fetch an excluded ModuleForge the file does not list, either' {
+        $project = New-TestProject "@{ 'Pester' = @{ version = '6.3.0'; repository = 'PSGallery' }; 'PSScriptAnalyzer' = @{ version = '1.25.0'; repository = 'PSGallery' } }"
+        (& $scriptPath -ProjectPath $project -Bootstrap -Exclude ModuleForge -OnRunner $false).Name | Should -Be @('Pester','PSScriptAnalyzer')
+    }
+
+    It 'Should not take -Exclude <Case>' -ForEach @(
+        @{ Case = 'without -Bootstrap'; Splat = @{ Exclude = 'ModuleForge' }; Message = '*-Exclude can only be used with -Bootstrap*' }
+        @{ Case = 'with -Name'; Splat = @{ Bootstrap = $true; Name = 'Pester'; Exclude = 'ModuleForge' }; Message = '*-Exclude can only be used with -Bootstrap, and not with -Name*' }
+        @{ Case = 'for a module that is not a build tool'; Splat = @{ Bootstrap = $true; Exclude = 'ImportExcel' }; Message = "*ImportExcel isn't one*" }
+    ) {
+        { & $scriptPath -ProjectPath (New-TestProject $allFour) -OnRunner $false @Splat } | Should -Throw $Message
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+    }
+
     It 'Should not take a module that is not a build tool' {
         { & $scriptPath -ProjectPath (New-TestProject $allFour) -Bootstrap -Name ImportExcel -OnRunner $false } | Should -Throw "*-Bootstrap installs build tools only, and ImportExcel isn't one*"
     }

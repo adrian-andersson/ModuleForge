@@ -35,7 +35,9 @@
         Pass -Bootstrap as the first step of a job. It installs the build tools the file lists, at their pins,
         with ModuleForge, Pester and PSScriptAnalyzer whether it lists them or not: ModuleForge, Pester,
         PSScriptAnalyzer, Microsoft.PowerShell.PlatyPS and Microsoft.PowerShell.SecretManagement. With -Name,
-        only those of them. On a runner it then applies the project's repository policy, below.
+        only those of them. With -Exclude, all but those, such as -Exclude ModuleForge in a job that only tests the
+        built package, or that already has its ModuleForge. On a runner it then applies the project's repository
+        policy, below.
 
         Pass -SavePath, after -Bootstrap, to save what the module depends on, as Build and Release does before it
         builds. Every module the file lists that isn't a build tool is saved into that folder, with
@@ -116,6 +118,11 @@
         Install the build tools BuildDependencies.psd1 lists, then, on a runner, apply the repository policy.
 
     .EXAMPLE
+        .\scripts\Install-MFBuildDependencies.ps1 -Bootstrap -Exclude ModuleForge
+
+        The same without ModuleForge, for a job that tests the built package and builds nothing.
+
+    .EXAMPLE
         .\scripts\Install-MFBuildDependencies.ps1 -SavePath $env:RUNNER_TEMP/mfModules
 
         Save what the module depends on into the run's folder, check where each came from, and write
@@ -150,6 +157,9 @@ PARAM(
     #Install the build tools, as the first step of a job, then apply the repository policy when on a runner
     [Parameter()]
     [switch]$Bootstrap,
+    #With -Bootstrap, the build tools to leave out, such as ModuleForge in a job that doesn't build
+    [Parameter()]
+    [string[]]$Exclude,
     #Save what the module depends on into this folder, not install it, then check where each came from and write the build setup file
     [Parameter()]
     [string]$SavePath,
@@ -321,13 +331,17 @@ function Get-MFModuleReport
 $testsAll = $false
 #With -ForTests and -SavePath, what's saved once the build tools are installed
 $saveAfter = $null
+if($Exclude -and (!$Bootstrap -or $Name))
+{
+    throw '-Exclude can only be used with -Bootstrap, and not with -Name. It leaves build tools out of the ones the bootstrap installs'
+}
 if($Bootstrap)
 {
     if($ForTests -or $ForBuildTest)
     {
         throw '-Bootstrap can not be used with -ForTests or -ForBuildTest. It installs the build tools, as the first step of a job'
     }
-    $notTools = @($Name | Where-Object { $_ -and $_ -notin $buildTools })
+    $notTools = @(@($Name) + @($Exclude) | Where-Object { $_ -and $_ -notin $buildTools })
     if($notTools)
     {
         throw "-Bootstrap installs build tools only, and $($notTools -join ', ') $(if($notTools.Count -eq 1){ "isn't one" }else{ "aren't" }). The build tools are $($buildTools -join ', ')"
@@ -428,7 +442,7 @@ if($dependencyPath)
 
 $wanted = if($Name){ $Name }
     #The build tools the file lists, and the three every project needs. PSResourceGet is doing the installing, so it isn't one to install
-    elseif($Bootstrap){ @($essentialModules + @($dependencies.Keys | Where-Object { $_ -in $buildTools }) | Where-Object { $_ -ne 'Microsoft.PowerShell.PSResourceGet' } | Sort-Object -Unique) }
+    elseif($Bootstrap){ @($essentialModules + @($dependencies.Keys | Where-Object { $_ -in $buildTools }) | Where-Object { $_ -ne 'Microsoft.PowerShell.PSResourceGet' -and $_ -notin $Exclude } | Sort-Object -Unique) }
     #What the module depends on, and anything else the file lists that isn't a build tool. Nothing, when it lists none
     elseif($SavePath){ @($dependencies.Keys | Where-Object { $_ -notin $buildTools }) }
     elseif($dependencies.Count){ @($dependencies.Keys) }
