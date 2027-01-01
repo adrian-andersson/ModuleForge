@@ -9,6 +9,9 @@
 
         Each entry has:
           - Name, Version   the module, with any prerelease label
+          - Author          who its manifest says wrote it. Empty when it doesn't say
+          - LicenseUri      where its manifest says its licence is. Empty when it doesn't say, and for a module from a
+                            feed that isn't PSGallery or MAR, as that address can name an organisation too
           - Repository      the repository it came from, as PSResourceGet recorded it when it was saved
           - RepositoryUri   only for PSGallery and MAR, and only when the address it came from is theirs. Another
                             feed is named, never located, as its address can name an organisation
@@ -188,12 +191,20 @@ $modules = foreach($folder in $folders)
     $rootModule = if("$($manifest.RootModule)" -like '*.psm1'){ Join-Path -Path $folder -ChildPath $manifest.RootModule }
         else{ (Get-ChildItem -LiteralPath $folder -File | Where-Object { $_.Name -ieq "$name.psm1" } | Select-Object -First 1).FullName }
     $sourceUri = ConvertTo-MFFeedUri -Uri $info.RepositorySourceLocation
+    $repositoryUri = if($sourceUri -in $psGalleryUri, $marUri){ $sourceUri }else{ '' }
+    $declared = if($manifest){ [PSCustomObject]@{ Author = $manifest.Author; LicenseUri = $manifest.PrivateData.PSData.LicenseUri } }else{ $info }
+    #One with no feed recorded, such as one that ships with PowerShell, came from no private one
+    $licenseUri = $null
+    $isPublic = $repositoryUri -or !"$($info.Repository)$sourceUri"
+    if(!$isPublic -or ![uri]::TryCreate("$($declared.LicenseUri)", [System.UriKind]::Absolute, [ref]$licenseUri) -or $licenseUri.Scheme -notin 'https', 'http' -or $licenseUri.UserInfo){ $licenseUri = '' }
     [PSCustomObject]@{
         Name = $name
         Version = $version
+        Author = "$($declared.Author)"
+        LicenseUri = if($licenseUri){ $licenseUri.AbsoluteUri }else{ '' }
         Repository = "$($info.Repository)"
         SourceUri = $sourceUri
-        RepositoryUri = if($sourceUri -in $psGalleryUri, $marUri){ $sourceUri }else{ '' }
+        RepositoryUri = $repositoryUri
         Psd1SHA256 = Get-MFFileHashOrEmpty -File $manifestFile.FullName
         Psm1SHA256 = Get-MFFileHashOrEmpty -File $rootModule
         ContentSHA256 = Get-MFContentHash -Folder $folder -Name $name
@@ -244,7 +255,7 @@ foreach($module in $modules | Sort-Object -Property Name, Version)
             if(!$missing.Contains($key))
             {
                 $missing[$key] = [ordered]@{
-                    Name = $need.Name; Version = $asked; Repository = ''; RepositoryUri = ''; Psd1SHA256 = ''; Psm1SHA256 = ''; ContentSHA256 = ''
+                    Name = $need.Name; Version = $asked; Author = ''; LicenseUri = ''; Repository = ''; RepositoryUri = ''; Psd1SHA256 = ''; Psm1SHA256 = ''; ContentSHA256 = ''
                     DependsOn = @(); Direct = $need.Name -in $Direct; Installed = $false
                 }
             }
@@ -254,6 +265,8 @@ foreach($module in $modules | Sort-Object -Property Name, Version)
     $entries["$($module.Name)@$($module.Version)"] = [ordered]@{
         Name = $module.Name
         Version = $module.Version
+        Author = $module.Author
+        LicenseUri = $module.LicenseUri
         Repository = $module.Repository
         RepositoryUri = $module.RepositoryUri
         Psd1SHA256 = $module.Psd1SHA256
@@ -268,7 +281,7 @@ foreach($module in $modules | Sort-Object -Property Name, Version)
 foreach($name in $Direct | Where-Object { $_ -and $_ -notin $modules.Name -and $_ -notin @($missing.Values.ForEach{ $_.Name }) })
 {
     $missing["$name@any"] = [ordered]@{
-        Name = $name; Version = 'any'; Repository = ''; RepositoryUri = ''; Psd1SHA256 = ''; Psm1SHA256 = ''; ContentSHA256 = ''
+        Name = $name; Version = 'any'; Author = ''; LicenseUri = ''; Repository = ''; RepositoryUri = ''; Psd1SHA256 = ''; Psm1SHA256 = ''; ContentSHA256 = ''
         DependsOn = @(); Direct = $true; Installed = $false
     }
 }

@@ -287,3 +287,43 @@ Describe 'Get-MFDependencyRecord public feeds and module folders' {
         $result.Entries[0].Repository | Should -BeExactly ''
     }
 }
+
+Describe 'Get-MFDependencyRecord and what a module says of itself' {
+    BeforeAll{
+        #A module folder as PSResourceGet leaves it, from a feed at this address. No address is one that came from no feed
+        $addModule = {
+            param([string]$Name, [string]$Manifest, [string]$Repository, [string]$Address)
+            $folder = Join-Path $TestDrive "$([guid]::NewGuid().ToString('n'))/$Name/1.0.0"
+            $null = New-Item -ItemType Directory -Path $folder -Force
+            Set-Content -LiteralPath (Join-Path $folder "$Name.psd1") -Value $Manifest
+            if($Repository){ [PSCustomObject]@{ Name = $Name; Version = '1.0.0'; Repository = $Repository; RepositorySourceLocation = $Address } | Export-Clixml -LiteralPath (Join-Path $folder 'PSGetModuleInfo.xml') }
+            (& $scriptPath -ModuleBase $folder).Entries
+        }
+        $gallery = 'https://www.powershellgallery.com/api/v2'
+    }
+
+    It 'Should give the author and the licence''s address from the manifest' {
+        $found = & $addModule 'Said' "@{ ModuleVersion = '1.0.0'; Author = 'A. Author'; PrivateData = @{ PSData = @{ LicenseUri = 'https://example.org/licence' } } }" 'PSGallery' $gallery
+        $found.Author, $found.LicenseUri | Should -Be 'A. Author', 'https://example.org/licence'
+    }
+
+    It 'Should give neither when the manifest has neither' {
+        $found = & $addModule 'Silent' "@{ ModuleVersion = '1.0.0' }" 'PSGallery' $gallery
+        $found.Author, $found.LicenseUri | Should -BeExactly '', ''
+    }
+
+    It 'Should leave out the licence''s address, and keep the author, for a module from another feed, as the address can name an organisation' {
+        $found = & $addModule 'Inside' "@{ ModuleVersion = '1.0.0'; Author = 'A. Author'; PrivateData = @{ PSData = @{ LicenseUri = 'https://git.example.org/team/licence' } } }" 'Vetted' 'https://registry.example.org'
+        $found.Author, $found.LicenseUri | Should -BeExactly 'A. Author', ''
+    }
+
+    It 'Should keep it for a module no feed gave, such as one that ships with PowerShell' {
+        (& $addModule 'Shipped' "@{ ModuleVersion = '1.0.0'; PrivateData = @{ PSData = @{ LicenseUri = 'https://example.org/licence' } } }").LicenseUri | Should -Be 'https://example.org/licence'
+    }
+
+    It 'Should leave out <Address>, which isn''t a web address to give out' -ForEach @(
+        @{ Address = 'see LICENSE' }, @{ Address = 'file:///c/licence.txt' }, @{ Address = 'https://someone:word@example.org/licence' }
+    ) {
+        (& $addModule 'Odd' "@{ ModuleVersion = '1.0.0'; PrivateData = @{ PSData = @{ LicenseUri = '$Address' } } }" 'PSGallery' $gallery).LicenseUri | Should -BeExactly ''
+    }
+}

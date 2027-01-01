@@ -22,6 +22,8 @@ function New-MFReleaseSbom
               - moduleforge:buildRecordSHA256, the SHA256 of that block. It's over the block's text, from its @{ to its }, as
                 UTF-8 with LF line endings, so a module has the same one before and after it's signed
               - what the module needs when it runs, with the scope 'required', and which module needs which
+              - the author and licence each of them, and the module itself, gives in its manifest, where it gives one. A
+                licence is its address, marked as declared, as nothing has read what's there
               - what only built and tested it, such as Pester and ModuleForge, with the scope 'excluded', which is CycloneDX's word for a
                 component that isn't there at runtime. A scanner can leave them out by it
               - each file in the module, with its SHA256. For a .NET assembly under bin/, its name and version, and who its

@@ -19,6 +19,8 @@
           - moduleforge:buildRecordSHA256, the SHA256 of that block. It's over the block's text, from its @{ to its }, as
             UTF-8 with LF line endings, so a module has the same one before and after it's signed
           - what the module needs when it runs, with the scope 'required', and which module needs which
+          - the author and licence each of them, and the module itself, gives in its manifest, where it gives one. A
+            licence is its address, marked as declared, as nothing has read what's there
           - what only built and tested it, such as Pester and ModuleForge, with the scope 'excluded', which is CycloneDX's word for a
             component that isn't there at runtime. A scanner can leave them out by it
           - each file in the module, with its SHA256. For a .NET assembly under bin/, its name and version, and who its
@@ -66,6 +68,16 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem, System.Reflection.Metad
 $hashOf = { param([byte[]]$Bytes) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLower() }
 #A property of ModuleForge's own. CycloneDX has names like these for what the format has no field for
 $property = { param([string]$Name, [string]$Value) [ordered]@{ name = "moduleforge:$Name"; value = $Value } }
+
+#A licence, as its manifest declares it. The address is its name too, as CycloneDX wants one and a manifest has none
+$toLicense = {
+    param([string]$Address)
+    $uri = $null
+    if([uri]::TryCreate($Address, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in 'https', 'http')
+    {
+        [ordered]@{ license = [ordered]@{ acknowledgement = 'declared'; name = $uri.AbsoluteUri; url = $uri.AbsoluteUri } }
+    }
+}
 
 function Get-MFAssemblyDetail
 {
@@ -164,6 +176,9 @@ $toComponent = {
         version = "$($Entry.Version)"
         scope = $Scope
     }
+    if($Entry.Author){ $component.authors = @([ordered]@{ name = $Entry.Author }) }
+    $licenses = @(& $toLicense $Entry.LicenseUri)
+    if($licenses){ $component.licenses = $licenses }
     #PSGallery only: see the description
     if($Entry.RepositoryUri -like 'https://www.powershellgallery.com/*')
     {
@@ -228,6 +243,8 @@ $main = [ordered]@{
 }
 if($manifest.Author){ $main.authors = @([ordered]@{ name = "$($manifest.Author)" }) }
 if($manifest.Description){ $main.description = "$($manifest.Description)" }
+$licenses = @(& $toLicense $manifest.PrivateData.PSData.LicenseUri)
+if($licenses){ $main.licenses = $licenses }
 $main.hashes = @([ordered]@{ alg = 'SHA-256'; content = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLower() })
 $main.properties = @(
     & $property 'package' $package.Name

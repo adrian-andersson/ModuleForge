@@ -42,7 +42,7 @@ Describe 'New-MFReleaseSbom.ps1' {
     Description = 'Tests an SBOM'
     RequiredModules = @(@{ ModuleName = 'Needed'; ModuleVersion = '1.0.0' })
     PrivateData = @{
-        PSData = @{ Prerelease = 'prev003'; ExternalModuleDependencies = @('Elsewhere') }
+        PSData = @{ LicenseUri = 'https://example.org/module'; Prerelease = 'prev003'; ExternalModuleDependencies = @('Elsewhere') }
         ModuleForge = @{
             Version = '1.7.0'
             Psd1SHA256 = 'e0e0e0e0'
@@ -51,8 +51,8 @@ Describe 'New-MFReleaseSbom.ps1' {
             Source = @{ Platform = 'GitHub Actions'; Commit = 'abab'; RunId = '571' }
             Environment = @{ PSVersion = '7.6.11'; RunnerImage = '' }
             Dependencies = @(
-                @{ Name = 'Needed'; Version = '1.4.0'; Repository = 'PSGallery'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; Psd1SHA256 = 'd1d1'; Psm1SHA256 = 'd2d2'; ContentSHA256 = 'a1a1'; DependsOn = @('Below@2.0.0-beta1', 'Gone@1.0.0'); Direct = $true; Installed = $true }
-                @{ Name = 'Below'; Version = '2.0.0-beta1'; Repository = 'Vetted'; ContentSHA256 = 'b2b2'; DependsOn = @(); Direct = $false; Installed = $true }
+                @{ Name = 'Needed'; Version = '1.4.0'; Author = 'N. Author'; LicenseUri = 'https://example.org/needed'; Repository = 'PSGallery'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; Psd1SHA256 = 'd1d1'; Psm1SHA256 = 'd2d2'; ContentSHA256 = 'a1a1'; DependsOn = @('Below@2.0.0-beta1', 'Gone@1.0.0'); Direct = $true; Installed = $true }
+                @{ Name = 'Below'; Version = '2.0.0-beta1'; Author = 'B. Author'; LicenseUri = 'see LICENSE'; Repository = 'Vetted'; ContentSHA256 = 'b2b2'; DependsOn = @(); Direct = $false; Installed = $true }
                 @{ Name = 'Elsewhere'; Version = '3.0.0'; DependsOn = @(); Direct = $true; Installed = $false }
             )
             BuildToolDependencies = @(
@@ -165,6 +165,17 @@ Describe 'New-MFReleaseSbom.ps1' {
         $component.Needed.purl | Should -BeExactly 'pkg:nuget/Needed@1.4.0?repository_url=https://www.powershellgallery.com/api/v2'
         $component.Below.PSObject.Properties.Name | Should -Not -Contain 'purl'
         & $propertyOf $component.Below 'repository' | Should -Be 'Vetted'
+    }
+
+    It 'gives the author and licence a manifest declares, and neither when it has none' {
+        $component.Needed.authors.name | Should -Be 'N. Author'
+        $component.Needed.licenses.license.url | Should -Be 'https://example.org/needed'
+        $component.Needed.licenses.license.acknowledgement | Should -BeExactly 'declared' -Because 'nothing has read the licence itself'
+        $main.licenses.license.url | Should -Be 'https://example.org/module'
+        $component.Below.authors.name | Should -Be 'B. Author'
+        $component.Below.PSObject.Properties.Name | Should -Not -Contain 'licenses' -Because 'what it gives isn''t an address'
+        $component.Pester.PSObject.Properties.Name | Should -Not -Contain 'authors'
+        $component.Pester.PSObject.Properties.Name | Should -Not -Contain 'licenses'
     }
 
     It 'says when a dependency is only known by name' {
