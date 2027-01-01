@@ -45,9 +45,13 @@ Describe 'New-MFReleaseSbom.ps1' {
         PSData = @{ Prerelease = 'prev003'; ExternalModuleDependencies = @('Elsewhere') }
         ModuleForge = @{
             Version = '1.7.0'
+            Psd1SHA256 = 'e0e0e0e0'
             Psm1SHA256 = 'f0f0f0f0'
+            BuildDate = '2027-01-01T13:09:06+00:00'
+            Source = @{ Platform = 'GitHub Actions'; Commit = 'abab'; RunId = '571' }
+            Environment = @{ PSVersion = '7.6.11'; RunnerImage = '' }
             Dependencies = @(
-                @{ Name = 'Needed'; Version = '1.4.0'; Repository = 'PSGallery'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; ContentSHA256 = 'a1a1'; DependsOn = @('Below@2.0.0-beta1', 'Gone@1.0.0'); Direct = $true; Installed = $true }
+                @{ Name = 'Needed'; Version = '1.4.0'; Repository = 'PSGallery'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; Psd1SHA256 = 'd1d1'; Psm1SHA256 = 'd2d2'; ContentSHA256 = 'a1a1'; DependsOn = @('Below@2.0.0-beta1', 'Gone@1.0.0'); Direct = $true; Installed = $true }
                 @{ Name = 'Below'; Version = '2.0.0-beta1'; Repository = 'Vetted'; ContentSHA256 = 'b2b2'; DependsOn = @(); Direct = $false; Installed = $true }
                 @{ Name = 'Elsewhere'; Version = '3.0.0'; DependsOn = @(); Direct = $true; Installed = $false }
             )
@@ -105,6 +109,47 @@ Describe 'New-MFReleaseSbom.ps1' {
         $identity.Sbom.Name, $identity.Sbom.Format, $identity.Sbom.SHA256 | Should -Be 'bom.json', 'CycloneDX 1.6', $result.SHA256
     }
 
+    It 'gives the hash of the manifest, the module file and every other file, as release.json does' {
+        & $propertyOf $main 'psd1SHA256' | Should -Be (& $hashOf ([Text.Encoding]::UTF8.GetBytes($manifest)))
+        & $propertyOf $main 'psm1SHA256' | Should -Be (& $hashOf ([Text.Encoding]::UTF8.GetBytes('function Get-Thing{ }')))
+        $main.components.name | Should -Be 'SbomModule.psd1', 'SbomModule.psm1', 'bin/Tool.dll', 'bin/notes.txt', 'resource/data.txt'
+        $data = $main.components | Where-Object { $_.name -eq 'resource/data.txt' }
+        $data.hashes.content | Should -Be (& $hashOf ([Text.Encoding]::UTF8.GetBytes('data')))
+        $data.PSObject.Properties.Name | Should -Not -Contain 'properties' -Because 'only what''s in bin/ has an origin nothing records'
+    }
+
+    It 'gives everything in the manifest''s ModuleForge block, on the module or the entry it''s about, and nothing that''s empty' {
+        $build = @{}
+        foreach($item in $main.properties | Where-Object { $_.name -like 'moduleforge:build:*' }){ $build[$item.name.Substring(18)] = $item.value }
+        ($build.Keys | Sort-Object) | Should -Be 'BuildDate', 'Environment.PSVersion', 'Source.Commit', 'Source.Platform', 'Source.RunId' -Because 'ModuleForge''s version and hashes are on its own entry'
+        $build.'Source.Commit', $build.'Environment.PSVersion' | Should -Be 'abab', '7.6.11'
+        #From the text, as ConvertFrom-Json turns a date into local time
+        Get-Content -LiteralPath $sbomPath -Raw | Should -Match '"moduleforge:build:BuildDate",\s+"value": "2027-01-01T13:09:06\+00:00"'
+        & $propertyOf $component.Needed 'psd1SHA256' | Should -Be 'd1d1'
+        & $propertyOf $component.Needed 'psm1SHA256' | Should -Be 'd2d2'
+        & $propertyOf $component.Needed 'direct' | Should -BeExactly 'true'
+        & $propertyOf $component.Below 'direct' | Should -BeExactly 'false'
+        $component.ModuleForge.version | Should -Be '1.7.0'
+        & $propertyOf $component.ModuleForge 'psd1SHA256' | Should -Be 'e0e0e0e0'
+        & $propertyOf $component.ModuleForge 'psm1SHA256' | Should -Be 'f0f0f0f0'
+    }
+
+    It 'gives the block''s own hash, the same after signing and with either line ending, and another when it changes' {
+        $recordHash = {
+            param([string]$Text)
+            $file = & $newPackage "record$([guid]::NewGuid().ToString('n'))" @{ 'SbomModule.psd1' = $Text; 'SbomModule.psm1' = '#' }
+            $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $file -ModuleName 'SbomModule' -Path "$file.json"
+            & $propertyOf (Get-Content -LiteralPath "$file.json" -Raw | ConvertFrom-Json).metadata.component 'buildRecordSHA256'
+        }
+        $lf = $manifest -replace '\r\n', "`n"
+        $start = $lf.IndexOf('@{', $lf.IndexOf('ModuleForge = @{'))
+        $expected = & $hashOf ([Text.Encoding]::UTF8.GetBytes($lf.Substring($start, $lf.LastIndexOf('}', $lf.LastIndexOf('}', $lf.LastIndexOf('}') - 1) - 1) + 1 - $start)))
+        & $propertyOf $main 'buildRecordSHA256' | Should -Be $expected
+        & $recordHash "$lf`n# SIG # Begin signature block`n# AAAA`n# SIG # End signature block`n" | Should -Be $expected
+        & $recordHash ($lf -replace "`n", "`r`n") | Should -Be $expected
+        & $recordHash $lf.Replace("'abab'", "'cdcd'") | Should -Not -Be $expected
+    }
+
     It 'marks what the module needs as required, and what only built it as excluded' {
         foreach($name in 'Needed', 'Below', 'Elsewhere'){ $component[$name].scope | Should -Be 'required' -Because $name }
         foreach($name in 'Pester', 'ModuleForge'){ $component[$name].scope | Should -Be 'excluded' -Because $name }
@@ -159,6 +204,7 @@ Describe 'New-MFReleaseSbom.ps1' {
         $read = Get-Content -LiteralPath $barePath -Raw | ConvertFrom-Json
         @($read.components).Count | Should -Be 0
         $read.metadata.component.version | Should -Be '1.0.0'
+        $read.metadata.component.properties.name | Should -Be 'moduleforge:package', 'moduleforge:psd1SHA256', 'moduleforge:psm1SHA256', 'moduleforge:contentSHA256'
     }
 
     It 'stops for a package without the module''s manifest' {
@@ -172,6 +218,6 @@ Describe 'New-MFReleaseSbom.ps1' {
         $signedPath = Join-Path $TestDrive 'signed.json'
         $null = & (Join-Path $scripts 'signing/New-MFReleaseSbom.ps1') -PackagePath $signed -ModuleName 'SbomModule' -Path $signedPath -WarningAction SilentlyContinue
         $read = Get-Content -LiteralPath $signedPath -Raw | ConvertFrom-Json
-        & $propertyOf $read.metadata.component.components[0] 'signedBy' | Should -Match 'CN=Microsoft Corporation.*Not verified'
+        & $propertyOf ($read.metadata.component.components | Where-Object { $_.name -eq 'bin/Signed.dll' }) 'signedBy' | Should -Match 'CN=Microsoft Corporation.*Not verified'
     }
 }
