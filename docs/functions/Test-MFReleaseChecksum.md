@@ -31,18 +31,20 @@ This cmdlet has the following aliases,
 
 ## DESCRIPTION
 
-Build and Release writes the SHA256 of the module's .psd1 and .psm1, as they are inside the package, at the
-end of each GitHub release's notes, under SHA256 Checksums.
-The PSGallery Release workflow installs that
-release from GitHub Packages, then runs this before Publish-PSResource.
-A publish to PSGallery can only be
-unlisted, never taken back, so it stops when the installed module isn't the one the release recorded.
+Build and Release writes the SHA256 of the module's .psd1, .psm1 and any other script beside them, as they are
+inside the package, at the end of each GitHub release's notes, under SHA256 Checksums.
+The PSGallery Release
+workflow installs that release from GitHub Packages, then runs this before Publish-PSResource.
+A publish to
+PSGallery can only be unlisted, never taken back, so it stops when the installed module isn't the one the
+release recorded.
 
 It finds the installed module by its exact version, prerelease label included, as a runner can have other
 copies of it, and gives the folder to publish.
 Each of these is a problem:
   - no installed copy at that version, or more than one
-  - the release notes have no checksum for the .psd1 or the .psm1, or two different ones
+  - the release notes have no checksum for the .psd1, the .psm1, or the .Types.ps1 and .Main.ps1 that the .psm1
+    of a module with validators loads, or two different ones for any file
   - an installed file whose SHA256 isn't the one in the release notes, or that is missing
 
 Manifests are read as data, so nothing in them runs.

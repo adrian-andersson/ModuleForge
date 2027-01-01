@@ -42,7 +42,8 @@ Reads a commit message as the changelog will, with the project's own prefixes fr
 where it ends up:
   - In the release notes, under its heading, or under Breaking Changes for a ! or a BREAKING CHANGE: line
   - Left out on purpose, for a prefix the project leaves out, such as chore:, or a skip-changelog: true line
-  - Left out, perhaps by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion
+  - Left out, perhaps by mistake, for no prefix, or a prefix the project doesn't know, with a suggestion.
+    A prefix with no colon after it, and a revert, each get a reason of their own
 
 Valid is $false only for a mistake.
 A subject over 120 characters is valid, with a note, as it reads poorly

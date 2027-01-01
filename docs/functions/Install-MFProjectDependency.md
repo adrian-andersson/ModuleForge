@@ -46,7 +46,7 @@ One that came from another repository than its entry names, or a
 
 It uses the repositories already registered on this machine.
 Nothing is registered or unregistered, as a
-pipeline's runner does under the SemiStrict and Strict policies, but the project's BuildRepositories.psd1 and
+pipeline's runner does under the Strict policy, but the project's BuildRepositories.psd1 and
 BuildDependencies.psd1 are still checked against the policy's rules, and breaking one stops it.
 
 The build tools, ModuleForge, Pester, PSScriptAnalyzer and the others Get-MFProject's Dependencies marks, are

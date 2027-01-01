@@ -43,12 +43,6 @@ See the workflow's header.
 A new project's
                                 scaffold already has it, so this is for a project made before that, or one
                                 that deleted it
-  SignRelease                   signs a copy of a release with the organisation's code signing certificate.
-It
-                                needs the certificate as secrets first.
-See the workflow's header.
-Most
-                                projects don't need it
   DetailedPullRequestTemplate   the longer pull request template, with a fuller checklist, in place of the short one
   PullRequestTemplate           the short pull request template, the default, to switch back from the detailed one
 
@@ -58,9 +52,10 @@ A workflow that's already there is left alone, unless it's an unchanged ModuleFo
 being swapped, such as the short pull request template for the detailed one.
 -Force replaces it anyway.
 
-Any of ModuleForge's scripts the workflow calls that the project hasn't got are added with it, such as the
-signing scripts for SignRelease, which no other workflow needs.
-To put back one that's been deleted, run it again.
+Any of ModuleForge's scripts the workflow calls that the project hasn't got are added with it.
+To put back one
+that's been deleted, run it again.
+Signing releases isn't one of these: use Update-MFProject -ReleaseBehaviour.
 
 On Azure DevOps, create a pipeline for each new file, as Azure DevOps doesn't pick them up by itself.
 Turning on DocsUpdate also pins Microsoft.PowerShell.PlatyPS, which only it needs, in BuildDependencies.psd1,
