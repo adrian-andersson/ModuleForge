@@ -143,6 +143,10 @@ Describe 'SimpleSign''s releaseModule.yml' {
         [regex]::Matches($signText, [regex]::Escape('ref: ${{ fromJSON(inputs.release).commit }}')).Count | Should -Be $checkouts
     }
 
+    It 'downloads no ModuleForge to test what was signed, as nothing in the job uses it' {
+        $jobs.test | Should -Match '-Bootstrap -Exclude ModuleForge'
+    }
+
     It 'only reports CLMCheck, and never fails for it' {
         $jobs.test | Should -Match ([regex]::Escape('clm_check: ${{ steps.clm.outputs.summary }}'))
         $jobs.test | Should -Match '(?m)- name: CLMCheck.*\n +id: clm\n +continue-on-error: true'

@@ -155,6 +155,11 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
     }
 
     Context 'The build job' {
+        It 'Should not download a second ModuleForge when one is already installed' {
+            $code = (& $getStep 'build' 'Install the build tools').ToString()
+            $code | Should -Match '-Bootstrap (-Exclude ModuleForge|@leaveOut)'
+        }
+
         It 'Should install the build tools, then save the dependencies, then build' {
             $bootstrap = $jobs.build.IndexOf('Install-MFBuildDependencies.ps1 -Bootstrap')
             $save = $jobs.build.IndexOf('Install-MFBuildDependencies.ps1 -SavePath')
@@ -468,6 +473,7 @@ Describe 'Build and Release jobs in the <Name>' -ForEach $pipelines {
         It 'Should build nothing, and load no ModuleForge' {
             $jobs.test | Should -Not -Match 'Build-MFProject'
             $jobs.test | Should -Not -Match 'import-module ModuleForge'
+            $jobs.test | Should -Match '-Bootstrap -Exclude ModuleForge' -Because 'nothing in this job uses it, so it isn''t downloaded'
         }
 
         It 'Should test the package that was handed over, with the saved dependencies ahead of the runner''s own' {
