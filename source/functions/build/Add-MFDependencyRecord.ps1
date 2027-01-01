@@ -15,8 +15,8 @@ function Add-MFDependencyRecord
               BuildToolDependencies  what built and tested it, such as Pester, and anything else that was saved
               Environment            the PowerShell version and edition, the OS and the runner image
 
-            Each list is flat, with one entry for each module at each version: Name, Version, Repository, RepositoryUri
-            for PSGallery and the Microsoft Artifact Registry only, Psd1SHA256, Psm1SHA256, ContentSHA256 over every
+            Each list is flat, with one entry for each module at each version: Name, Version, Author and LicenseUri where
+            its manifest has them, Repository, RepositoryUri for PSGallery and the Microsoft Artifact Registry only, Psd1SHA256, Psm1SHA256, ContentSHA256 over every
             file in the module, DependsOn, as 'Name@Version', Direct for a module the project names itself, and
             Installed. A list with nothing in it is written as @().
 

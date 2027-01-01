@@ -9,13 +9,22 @@
         format.
 
         It holds:
-          - the module: its name, version and author, the package's SHA256, and, as a property, ContentSHA256, the
-            one hash over every file that release.json and the release notes give
+          - the module: its name, version and author, the package's SHA256, and, as properties, the SHA256 of its .psd1 and
+            .psm1, and ContentSHA256, the one hash over every file that release.json and the release notes give
+          - how it was built, from the ModuleForge block in the module's manifest: when, the commit and run, and the
+            environment. Each is a property whose name is where it is in the block, such as
+            moduleforge:build:Source.Commit. What the block says of a dependency, a build tool or the ModuleForge that
+            built it is on that one's own entry, with its hashes. The project's sourceProvenance setting decides what the
+            block holds, so the SBOM says no more than the manifest does
+          - moduleforge:buildRecordSHA256, the SHA256 of that block. It's over the block's text, from its @{ to its }, as
+            UTF-8 with LF line endings, so a module has the same one before and after it's signed
           - what the module needs when it runs, with the scope 'required', and which module needs which
+          - the author and licence each of them, and the module itself, gives in its manifest, where it gives one. A
+            licence is its address, marked as declared, as nothing has read what's there
           - what only built and tested it, such as Pester and ModuleForge, with the scope 'excluded', which is CycloneDX's word for a
             component that isn't there at runtime. A scanner can leave them out by it
-          - each file under bin/, inside the module, with its SHA256. For a .NET assembly, its name and version, and
-            who its signature names, too. Nothing records where a binary came from, so its origin is 'unknown'
+          - each file in the module, with its SHA256. For a .NET assembly under bin/, its name and version, and who its
+            signature names, too. Nothing records where what's in bin/ came from, so its origin is 'unknown'
 
         A module from PSGallery has a package URL, which is how a scanner looks it up. One from another feed has only
         the feed's name, as its address can name an organisation. The released module has none either: a NuGet package
@@ -59,6 +68,16 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem, System.Reflection.Metad
 $hashOf = { param([byte[]]$Bytes) [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($Bytes)).ToLower() }
 #A property of ModuleForge's own. CycloneDX has names like these for what the format has no field for
 $property = { param([string]$Name, [string]$Value) [ordered]@{ name = "moduleforge:$Name"; value = $Value } }
+
+#A licence, as its manifest declares it. The address is its name too, as CycloneDX wants one and a manifest has none
+$toLicense = {
+    param([string]$Address)
+    $uri = $null
+    if([uri]::TryCreate($Address, [UriKind]::Absolute, [ref]$uri) -and $uri.Scheme -in 'https', 'http')
+    {
+        [ordered]@{ license = [ordered]@{ acknowledgement = 'declared'; name = $uri.AbsoluteUri; url = $uri.AbsoluteUri } }
+    }
+}
 
 function Get-MFAssemblyDetail
 {
@@ -107,10 +126,19 @@ try{
     $manifestPath = Join-Path -Path $working -ChildPath 'manifest.psd1'
     [IO.Compression.ZipFileExtensions]::ExtractToFile($manifestEntry, $manifestPath)
     $manifest = Import-PowerShellDataFile -LiteralPath $manifestPath
+    #The ModuleForge block as it's written, for its hash. Parsed, not run
+    $blockText = $null
+    $level = [Management.Automation.Language.Parser]::ParseFile($manifestPath, [ref]$null, [ref]$null).Find({ param($Ast) $Ast -is [Management.Automation.Language.HashtableAst] }, $false)
+    foreach($key in 'PrivateData', 'ModuleForge')
+    {
+        $pair = $level.KeyValuePairs | Where-Object { "$($_.Item1.Value)" -eq $key } | Select-Object -First 1
+        $level = if($pair){ $pair.Item2.Find({ param($Ast) $Ast -is [Management.Automation.Language.HashtableAst] }, $false) }
+    }
+    if($level){ $blockText = $level.Extent.Text -replace '\r\n', "`n" }
 
     #Every file of the module's, in the order and way New-MFReleaseIdentity.ps1 has them, so both give one ContentSHA256
     $files = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
-    $binFiles = [Collections.Generic.List[object]]::new()
+    $assemblies = @{}
     foreach($entry in $zip.Entries)
     {
         $name = $entry.FullName.Replace('\', '/')
@@ -121,7 +149,7 @@ try{
         $bytes = $memory.ToArray()
         $memory.Dispose()
         $files.Add($name, (& $hashOf $bytes))
-        if($name -like 'bin/*'){ $binFiles.Add([PSCustomObject]@{ Name = $name; SHA256 = $files[$name]; Assembly = Get-MFAssemblyDetail -Bytes $bytes }) }
+        if($name -like 'bin/*'){ $assemblies[$name] = Get-MFAssemblyDetail -Bytes $bytes }
     }
 }finally{
     $zip.Dispose()
@@ -136,7 +164,7 @@ $recorded = @($record.Dependencies | Where-Object { $_ })
 $tools = @($record.BuildToolDependencies | Where-Object { $_ })
 if($null -eq $record -or !$record.ContainsKey('Dependencies'))
 {
-    Write-Warning "$ModuleName's manifest has no record of what it was built with, so the SBOM lists only the module and its bin files. ModuleForge 1.6 and newer records it"
+    Write-Warning "$ModuleName's manifest has no record of what it was built with, so the SBOM lists only the module and its files. ModuleForge 1.6 and newer records it"
 }
 
 $toComponent = {
@@ -148,6 +176,9 @@ $toComponent = {
         version = "$($Entry.Version)"
         scope = $Scope
     }
+    if($Entry.Author){ $component.authors = @([ordered]@{ name = $Entry.Author }) }
+    $licenses = @(& $toLicense $Entry.LicenseUri)
+    if($licenses){ $component.licenses = $licenses }
     #PSGallery only: see the description
     if($Entry.RepositoryUri -like 'https://www.powershellgallery.com/*')
     {
@@ -156,13 +187,29 @@ $toComponent = {
     $component.properties = @(
         & $property 'role' $Role
         if($Entry.Repository){ & $property 'repository' $Entry.Repository }
-        if($Entry.ContentSHA256){ & $property 'contentSHA256' $Entry.ContentSHA256 }elseif($Entry.Psm1SHA256){ & $property 'psm1SHA256' $Entry.Psm1SHA256 }
+        if($Entry.RepositoryUri){ & $property 'repositoryUri' $Entry.RepositoryUri }
+        foreach($hash in 'psd1SHA256', 'psm1SHA256', 'contentSHA256'){ if($Entry[$hash]){ & $property $hash $Entry[$hash] } }
+        #Asked for by the project, or there because something it asked for needs it
+        if($null -ne $Entry.Direct){ & $property 'direct' "$([bool]$Entry.Direct)".ToLower() }
         if($Entry.ContainsKey('Installed') -and !$Entry.Installed){ & $property 'recorded' 'by name and version asked for, as it wasn''t installed where the module was built' }
     )
     $component
 }
 #ModuleForge built the module, so it's a build tool too. The manifest records it apart, with no repository, as it can't tell
-if($record.Version){ $tools += @{ Name = 'ModuleForge'; Version = $record.Version; Psm1SHA256 = $record.Psm1SHA256 } }
+if($record.Version){ $tools += @{ Name = 'ModuleForge'; Version = $record.Version; Psd1SHA256 = $record.Psd1SHA256; Psm1SHA256 = $record.Psm1SHA256 } }
+
+#The rest of the block, each value as a property named for where it is. The dependencies are components instead, and so is
+#ModuleForge, whose version and hashes would read as the module's own here
+$toBuildProperty = {
+    param([Collections.IDictionary]$Block, [string]$Prefix)
+    foreach($key in $Block.Keys | Where-Object { $Prefix -or $_ -notin 'Version', 'Psd1SHA256', 'Psm1SHA256', 'Dependencies', 'BuildToolDependencies' } | Sort-Object)
+    {
+        $value = $Block[$key]
+        if($value -is [Collections.IDictionary]){ & $toBuildProperty $value "$Prefix$key." }
+        elseif($null -ne $value -and "$value"){ & $property "build:$Prefix$key" ($value -join ', ') }
+    }
+}
+
 $components = [Collections.Generic.List[object]]::new()
 $graph = [Collections.Generic.List[object]]::new()
 $refs = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
@@ -196,26 +243,33 @@ $main = [ordered]@{
 }
 if($manifest.Author){ $main.authors = @([ordered]@{ name = "$($manifest.Author)" }) }
 if($manifest.Description){ $main.description = "$($manifest.Description)" }
+$licenses = @(& $toLicense $manifest.PrivateData.PSData.LicenseUri)
+if($licenses){ $main.licenses = $licenses }
 $main.hashes = @([ordered]@{ alg = 'SHA-256'; content = (Get-FileHash -LiteralPath $package.FullName -Algorithm SHA256).Hash.ToLower() })
 $main.properties = @(
     & $property 'package' $package.Name
+    & $property 'psd1SHA256' $files["$ModuleName.psd1"]
+    if($files.ContainsKey("$ModuleName.psm1")){ & $property 'psm1SHA256' $files["$ModuleName.psm1"] }
     & $property 'contentSHA256' $contentHash
+    if($blockText){ & $property 'buildRecordSHA256' (& $hashOf ([Text.Encoding]::UTF8.GetBytes($blockText))) }
+    if($record){ & $toBuildProperty $record }
 )
-if($binFiles.Count)
+$main.components = @(foreach($name in $files.Keys)
 {
-    $main.components = @(foreach($file in $binFiles)
+    $component = [ordered]@{ type = 'file'; 'bom-ref' = "$mainRef/$name"; name = $name }
+    $assembly = $assemblies[$name]
+    if($assembly){ $component.version = $assembly.Version }
+    $component.hashes = @([ordered]@{ alg = 'SHA-256'; content = $files[$name] })
+    if($assemblies.ContainsKey($name))
     {
-        $component = [ordered]@{ type = 'file'; 'bom-ref' = "$mainRef/$($file.Name)"; name = $file.Name }
-        if($file.Assembly){ $component.version = $file.Assembly.Version }
-        $component.hashes = @([ordered]@{ alg = 'SHA-256'; content = $file.SHA256 })
         $component.properties = @(
             & $property 'origin' 'unknown'
-            if($file.Assembly){ & $property 'assembly' $file.Assembly.Name }
-            if($file.Assembly.Signer){ & $property 'signedBy' "$($file.Assembly.Signer), as the signature says. Not verified" }
+            if($assembly){ & $property 'assembly' $assembly.Name }
+            if($assembly.Signer){ & $property 'signedBy' "$($assembly.Signer), as the signature says. Not verified" }
         )
-        $component
-    })
-}
+    }
+    $component
+})
 
 $bom = [ordered]@{
     '$schema' = 'http://cyclonedx.org/schema/bom-1.6.schema.json'
@@ -240,5 +294,5 @@ $null = New-Item -ItemType Directory -Path (Split-Path -Path $fullPath -Parent) 
     SHA256 = (Get-FileHash -LiteralPath $fullPath -Algorithm SHA256).Hash.ToLower()
     Dependencies = @($components | Where-Object { $_.scope -eq 'required' }).Count
     BuildTools = @($components | Where-Object { $_.scope -eq 'excluded' }).Count
-    BinFiles = $binFiles.Count
+    BinFiles = $assemblies.Count
 }

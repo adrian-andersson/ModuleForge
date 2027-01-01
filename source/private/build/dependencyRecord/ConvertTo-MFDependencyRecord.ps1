@@ -7,8 +7,8 @@ function ConvertTo-MFDependencyRecord
         .DESCRIPTION
             scripts/Install-MFBuildDependencies.ps1 -SavePath writes the build setup file, mfBuildSetup.json. This
             builds the record from it field by field, so nothing else in the file reaches a manifest, whatever the
-            file holds: each entry gets only Name, Version, Repository, RepositoryUri, Psd1SHA256, Psm1SHA256,
-            ContentSHA256, DependsOn, Direct and Installed, and the environment only PSVersion, PSEdition, OS,
+            file holds: each entry gets only Name, Version, Author, LicenseUri, Repository, RepositoryUri, Psd1SHA256,
+            Psm1SHA256, ContentSHA256, DependsOn, Direct and Installed, and the environment only PSVersion, PSEdition, OS,
             Platform, Architecture and RunnerImage.
 
             Every value is a string, a true or false, or a list of strings, as Format-MFManifestBlock writes them.
@@ -52,7 +52,7 @@ function ConvertTo-MFDependencyRecord
                 foreach($entry in $entries)
                 {
                     $written = [ordered]@{}
-                    foreach($field in 'Name', 'Version', 'Repository', 'RepositoryUri', 'Psd1SHA256', 'Psm1SHA256', 'ContentSHA256')
+                    foreach($field in 'Name', 'Version', 'Author', 'LicenseUri', 'Repository', 'RepositoryUri', 'Psd1SHA256', 'Psm1SHA256', 'ContentSHA256')
                     {
                         $value = & $clean $entry[$field]
                         if($value){ $written[$field] = $value }

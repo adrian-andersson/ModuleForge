@@ -32,7 +32,7 @@ Describe 'ConvertTo-MFDependencyRecord' {
         $setupFile = & $writeSetup ([ordered]@{
             SchemaVersion = 1
             Dependencies = @(
-                [ordered]@{ Installed = $true; Direct = $true; DependsOn = @('Left@1.0.0'); ContentSHA256 = 'c'; Psm1SHA256 = 'm'; Psd1SHA256 = 'd'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; Repository = 'PSGallery'; Version = '1.0.0'; Name = 'Top' }
+                [ordered]@{ Installed = $true; Direct = $true; DependsOn = @('Left@1.0.0'); ContentSHA256 = 'c'; Psm1SHA256 = 'm'; Psd1SHA256 = 'd'; RepositoryUri = 'https://www.powershellgallery.com/api/v2'; Repository = 'PSGallery'; LicenseUri = 'https://example.org/licence'; Author = 'A. Author'; Version = '1.0.0'; Name = 'Top' }
                 [ordered]@{ Name = 'Left'; Version = '1.0.0'; Repository = 'Vetted'; DependsOn = @(); Direct = $false; Installed = $true }
             )
             BuildToolDependencies = @([ordered]@{ Name = 'Pester'; Version = '6.3.0'; Direct = $true; Installed = $true })
@@ -40,7 +40,7 @@ Describe 'ConvertTo-MFDependencyRecord' {
         })
         $record = ConvertTo-MFDependencyRecord -SetupFile $setupFile
         @($record.Keys) | Should -Be @('Dependencies', 'BuildToolDependencies', 'Environment')
-        @($record.Dependencies[0].Keys) | Should -Be @('Name', 'Version', 'Repository', 'RepositoryUri', 'Psd1SHA256', 'Psm1SHA256', 'ContentSHA256', 'DependsOn', 'Direct', 'Installed')
+        @($record.Dependencies[0].Keys) | Should -Be @('Name', 'Version', 'Author', 'LicenseUri', 'Repository', 'RepositoryUri', 'Psd1SHA256', 'Psm1SHA256', 'ContentSHA256', 'DependsOn', 'Direct', 'Installed')
         $record.Dependencies[0].DependsOn | Should -Be @('Left@1.0.0')
         $record.Dependencies[0].Direct | Should -BeExactly $true
         @($record.Dependencies[1].Keys) | Should -Be @('Name', 'Version', 'Repository', 'DependsOn', 'Direct', 'Installed') -Because 'a field with no value is left out'

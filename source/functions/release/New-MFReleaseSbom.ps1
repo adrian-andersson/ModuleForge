@@ -12,13 +12,22 @@ function New-MFReleaseSbom
             format.
 
             It holds:
-              - the module: its name, version and author, the package's SHA256, and, as a property, ContentSHA256, the
-                one hash over every file that release.json and the release notes give
+              - the module: its name, version and author, the package's SHA256, and, as properties, the SHA256 of its .psd1 and
+                .psm1, and ContentSHA256, the one hash over every file that release.json and the release notes give
+              - how it was built, from the ModuleForge block in the module's manifest: when, the commit and run, and the
+                environment. Each is a property whose name is where it is in the block, such as
+                moduleforge:build:Source.Commit. What the block says of a dependency, a build tool or the ModuleForge that
+                built it is on that one's own entry, with its hashes. The project's sourceProvenance setting decides what the
+                block holds, so the SBOM says no more than the manifest does
+              - moduleforge:buildRecordSHA256, the SHA256 of that block. It's over the block's text, from its @{ to its }, as
+                UTF-8 with LF line endings, so a module has the same one before and after it's signed
               - what the module needs when it runs, with the scope 'required', and which module needs which
+              - the author and licence each of them, and the module itself, gives in its manifest, where it gives one. A
+                licence is its address, marked as declared, as nothing has read what's there
               - what only built and tested it, such as Pester and ModuleForge, with the scope 'excluded', which is CycloneDX's word for a
                 component that isn't there at runtime. A scanner can leave them out by it
-              - each file under bin/, inside the module, with its SHA256. For a .NET assembly, its name and version, and
-                who its signature names, too. Nothing records where a binary came from, so its origin is 'unknown'
+              - each file in the module, with its SHA256. For a .NET assembly under bin/, its name and version, and who its
+                signature names, too. Nothing records where what's in bin/ came from, so its origin is 'unknown'
 
             A module from PSGallery has a package URL, which is how a scanner looks it up. One from another feed has only
             the feed's name, as its address can name an organisation. The released module has none either: a NuGet package
