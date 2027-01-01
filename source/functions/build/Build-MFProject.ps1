@@ -20,6 +20,12 @@ function Build-MFProject
             through ScriptsToProcess, which stops a module importing under Constrained Language Mode, signed or not.
             -ExportEnums still builds it that way, for a module whose callers use its validators.
 
+            Classes and enums stay inside the module unless a comment directly ahead of one exports it, as a type accelerator.
+            It's a block comment, holding ModuleForgeTypeHelper: ExportAsTypeAccelerator=true; and is left out of the built
+            module. The name then works for whoever imports the module, wherever they import it from. It's shared by the whole
+            PowerShell process, so start it with the module's prefix. When something else already has the name, importing the
+            module warns, and leaves it alone.
+
             Records build provenance in the header of each code file and a ModuleForge section in the manifest PrivateData: the ModuleForge version and
             SHA256 hashes, and the build date. When the build runs in GitHub Actions or Azure Pipelines, it also
             records the commit, run ID and run attempt in a Source group, so an installed module can be traced back
@@ -201,6 +207,10 @@ function Build-MFProject
         if($exports.LoadsFiles)
         {
             Write-Information "$moduleFileShortname loads $($config.moduleName).Types.ps1, then $($config.moduleName).Main.ps1, as the module has validators, which must load before the code that uses them" -tags 'ModuleLayout'
+        }
+        if($exports.TypesToExport)
+        {
+            Write-Information "Exports $($exports.TypesToExport.ForEach{ "[$_]" } -join ', ') as type accelerators, as the comment ahead of each asks" -tags 'ModuleLayout'
         }
         write-verbose "`n`n`n==========================================`n`n"
 

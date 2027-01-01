@@ -5,6 +5,8 @@ BeforeAll{
     #Load This File
     $functionName = 'Write-MFBuildModuleContent'
     . ($PSCommandPath -replace '\.tests\.ps1$','.ps1')
+    . (Join-Path $PSScriptRoot 'Get-MFTypeHelper.ps1')
+    . (Join-Path $PSScriptRoot 'Get-MFTypeExportContent.ps1')
 
     #Source files as Get-MFFolderItemDetails returns them
     $newItem = {
@@ -136,6 +138,46 @@ Describe 'Write-MFBuildModuleContent' {
             $result.ScriptsToProcess | Should -BeNullOrEmpty
             @(Get-ChildItem -LiteralPath $build.ModuleOutputFolder -Filter '*.ps1').Count | Should -Be 0
             ($warnings -join ' ') | Should -BeLike '*NoExternalFiles*validationClasses*'
+        }
+    }
+
+    Context 'With types exported by a comment' {
+        BeforeAll{
+            $comment = '<#ModuleForgeTypeHelper: ExportAsTypeAccelerator=true; #>'
+            $helped = @($items | ForEach-Object { $_ | Select-Object * })
+            foreach($source in $helped.Where({ $_.group -in 'enums', 'classes' })){ $source.content = "$comment`n$($source.content)" }
+            $oneFile = $helped.Where({ $_.group -ne 'validationClasses' })
+        }
+
+        It 'Exports them at the end of the module file, after everything else, without the comments' {
+            $build = & $newBuild 'helped'
+            $result = Write-MFBuildModuleContent -Item $oneFile @build
+            $result.TypesToExport | Should -Be 'Colour', 'Thing'
+            $result.ScriptsToProcess | Should -BeNullOrEmpty
+            $module = Get-Content -LiteralPath $build.ModuleFile -Raw
+            $module | Should -Match '(?s)function Set-Thing.*foreach\(\$type in \[Colour\], \[Thing\]\)'
+            $module | Should -Not -BeLike "*$comment*"
+        }
+
+        It 'Exports them from the main file of a module with validators' {
+            $build = & $newBuild 'helpedValidators'
+            $null = Write-MFBuildModuleContent -Item $helped @build
+            Get-Content -LiteralPath (Join-Path $build.ModuleOutputFolder 'MyModule.Main.ps1') -Raw | Should -BeLike '*foreach($type in *Colour*Thing*)*'
+            Get-Content -LiteralPath (Join-Path $build.ModuleOutputFolder 'MyModule.Types.ps1') -Raw | Should -Not -BeLike '*TypeAccelerator*'
+        }
+
+        It 'Leaves one the switch already exports to the switch, with a warning' {
+            $build = & $newBuild 'helpedSwitch'
+            $result = Write-MFBuildModuleContent -Item $oneFile @build -ExportEnums -WarningVariable warnings -WarningAction SilentlyContinue
+            $result.TypesToExport | Should -Be 'Thing'
+            $warnings | Should -BeLike 'Colour.ps1 asks for Colour as a type accelerator, but -ExportEnums already exports it*'
+        }
+
+        It 'Adds nothing to a module with none' {
+            $build = & $newBuild 'unhelped'
+            $result = Write-MFBuildModuleContent -Item $withoutValidators @build
+            $result.TypesToExport | Should -BeNullOrEmpty
+            Get-Content -LiteralPath $build.ModuleFile -Raw | Should -Not -BeLike '*TypeAccelerator*'
         }
     }
 

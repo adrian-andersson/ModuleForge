@@ -29,6 +29,8 @@ BeforeAll{
         'Publish-MFStagedBuild.ps1'
         'Get-MFBuildProvenance.ps1'
         'Write-MFBuildModuleContent.ps1'
+        'Get-MFTypeHelper.ps1'
+        'Get-MFTypeExportContent.ps1'
         'Copy-MFBuildContent.ps1'
         'Write-MFManifestProvenance.ps1'
         'Get-MFFolderItems.ps1'
@@ -893,7 +895,7 @@ Describe 'Build-MFProject with a validator on a class property' {
         Set-Location $gateProject
         New-MFProject -ModuleName 'GateModule' -Description 'A validator on a property' -ModulePath $gateProject -PreferredPublicFolder Functions -MinimumPsVersion '5.1' 6>$null
         $code = @{
-            'enums/GateKind.ps1' = 'enum GateKind { Wood; Iron }'
+            'enums/GateKind.ps1' = "<#ModuleForgeTypeHelper: ExportAsTypeAccelerator=true; #>`nenum GateKind { Wood; Iron }"
             #Uses one of the module's own enums, which the types file puts before it
             'validationClasses/ValidateGateAttribute.ps1' = 'class ValidateGateAttribute : System.Management.Automation.ValidateArgumentsAttribute { [void] Validate([object]$value, [System.Management.Automation.EngineIntrinsics]$engine) { if($value -notin [enum]::GetNames([GateKind])){ throw "$value is no gate" } } }'
             'classes/Gate.ps1' = 'class Gate { [ValidateGateAttribute()][string]$Kind; [string] Describe() { return Get-GateText $this.Kind } }'
@@ -911,6 +913,7 @@ try{ "text: $((New-Gate -Kind Iron).Describe())" }catch{ "text: $($_.Exception.M
 try{ $null = New-Gate -Kind Jelly; 'parameter: allowed' }catch{ 'parameter: refused' }
 try{ $null = New-Gate -Kind Wood -Then Jelly; 'property: allowed' }catch{ 'property: refused' }
 "caller has the validator: $([bool]('ValidateGateAttribute' -as [type]))"
+"caller has the enum: $('GateKind' -as [type])"
 '@
         $tryIn = {
             param([string]$Shell)
@@ -925,16 +928,16 @@ try{ $null = New-Gate -Kind Wood -Then Jelly; 'property: allowed' }catch{ 'prope
 
     It 'Should import and check values, without giving the caller the validator' {
         $said = Build-MFProject -Version '1.0.0' -ModulePath $gateProject 6>&1
-        "$said" | Should -BeLike '*GateModule.psm1 loads GateModule.Types.ps1, then GateModule.Main.ps1, as the module has validators*'
-        $expected = $works + 'caller has the validator: False'
+        "$said" | Should -BeLike '*GateModule.psm1 loads GateModule.Types.ps1, then GateModule.Main.ps1, as the module has validators*Exports ?GateKind? as type accelerators*'
+        $expected = $works + 'caller has the validator: False' + 'caller has the enum: GateKind'
         & $tryIn 'pwsh' | Should -Be $expected
         if($IsWindows){ & $tryIn 'powershell' | Should -Be $expected }
     }
 
     It 'Should give the caller the validator with -ExportEnums, as before' {
-        $null = Build-MFProject -Version '1.0.0' -ModulePath $gateProject -ExportEnums 6>$null
+        $null = Build-MFProject -Version '1.0.0' -ModulePath $gateProject -ExportEnums 6>$null 3>$null
         Get-ChildItem -Path (Join-Path $gateProject 'build/GateModule') -Filter '*.ps1' | ForEach-Object Name | Sort-Object | Should -Be 'GateModule.Enums.ps1', 'GateModule.Validators.ps1'
-        $expected = $works + 'caller has the validator: True'
+        $expected = $works + 'caller has the validator: True' + 'caller has the enum: GateKind'
         & $tryIn 'pwsh' | Should -Be $expected
         if($IsWindows){ & $tryIn 'powershell' | Should -Be $expected }
     }
