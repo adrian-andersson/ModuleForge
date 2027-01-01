@@ -268,6 +268,18 @@ Describe 'Test-MFSignedLanguageMode, for what isn''t a problem' {
         $result.Files.Where({ $_.Name -eq 'SignModule.Main.ps1' }) | ForEach-Object { $_.Unsigned, $_.Signed } | Should -Be 1, 0
     }
 
+    It 'names the classes the module exports, without counting the code that does it, or naming its enums' {
+        . (Join-Path $PSScriptRoot '../source/private/build/buildProject/Get-MFTypeExportContent.ps1')
+        $export = Get-MFTypeExportContent -ModuleName SignModule -TypeName 'MFMood', 'MFKeeper'
+        $plain = & $checkMain "enum MFMood { Calm }`nclass MFKeeper { }`nclass MFHidden { }`n"
+        $result = & $checkMain "enum MFMood { Calm }`nclass MFKeeper { }`nclass MFHidden { }`n$export`n"
+        $result.Passes | Should -BeTrue
+        $result.Files.Unsigned | Should -Be $plain.Files.Unsigned
+        $result.ExportedClasses | Should -Be 'MFKeeper'
+        $result.Summary | Should -BeLike 'Pass, with * and none signed. It exports ?MFKeeper?, which a caller there can''t create*'
+        $plain.ExportedClasses | Should -BeNullOrEmpty
+    }
+
     It 'still counts a dot-source in the module''s own code, as the other file may not be trusted' {
         $result = & $checkMain "function Get-Thing { param([string]`$Path) . `$Path }`n"
         $result.Passes | Should -BeFalse
