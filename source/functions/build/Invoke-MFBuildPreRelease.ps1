@@ -15,8 +15,8 @@ function Invoke-MFBuildPreRelease
             version you choose instead.
 
             -Import removes the module from the session, if it's loaded, and imports the new build, so the session runs
-            what's in source/. Validators, which the build loads through ScriptsToProcess, are loaded into the session that
-            ran this, as a top-level Import-Module would, so functions using them work straight away.
+            what's in source/. Anything the build puts in ScriptsToProcess, as it does with a module's validators when an
+            export switch is used, is loaded into the session that ran this, as a top-level Import-Module would.
 
             PowerShell can't reload classes or enums in a session that has already loaded them, so
             importing again, into a session that had the module, warns when the project has classes, enums or validators:
@@ -113,7 +113,7 @@ function Invoke-MFBuildPreRelease
             $wasLoaded = [bool](Get-Module -Name $moduleName)
             #It may not be loaded, which is fine: this only makes sure no old copy is
             Remove-Module -Name $moduleName -ErrorAction SilentlyContinue
-            #ScriptsToProcess, which carry the validators, run in the scope that calls Import-Module. Here that's ModuleForge's
+            #ScriptsToProcess, in a module built with an export switch, run in the scope that calls Import-Module. Here that's ModuleForge's
             #own, where the session can't see them. So run them first in the caller's scope, as a top-level import would
             $manifestFolder = Split-Path -Path $manifest -Parent
             foreach($script in @((Import-PowerShellDataFile -LiteralPath $manifest).ScriptsToProcess | Where-Object { $_ }))

@@ -226,8 +226,11 @@ describe 'Build-MFProject' {
         (get-childItem -path 'build' -recurse -filter '*.txt').count |Should -be 1
     }
 
-    It 'Should have created a validators file' {
-        (get-childItem -path 'build' -recurse -filter '*.Validators.ps1').count |Should -be 1
+    It 'Should have put the validators in a file the module loads, each with the build''s header' {
+        $built = Get-ChildItem -Path 'build' -Recurse -File | Where-Object { $_.Extension -in '.ps1', '.psm1' }
+        $built.Name | Sort-Object | Should -Be 'TestModule.Main.ps1', 'TestModule.psm1', 'TestModule.Types.ps1'
+        foreach($file in $built){ Get-Content -LiteralPath $file.FullName -TotalCount 2 | Should -Be '<#', 'Module built with ModuleForge' }
+        (Import-PowerShellDataFile -Path (Get-ChildItem -Path 'build' -Recurse -Filter '*.psd1').FullName).ScriptsToProcess | Should -BeNullOrEmpty
     }
 
     It 'Should have written the module tags to the manifest' {
@@ -285,7 +288,6 @@ describe 'Build-MFProject' {
 
     It 'Should make script-level aliases available when the built module is imported' {
         $psd = (get-childItem -path 'build' -recurse -filter '*.psd1').fullname
-        #ScriptsToProcess (the validators file) is loaded as a module too, so -PassThru returns more than one
         $imported = Import-Module $psd -PassThru -Force
         try{
             $module = $imported | Where-Object { $_.Name -eq 'TestModule' }
@@ -419,7 +421,7 @@ describe 'Build-MFProject' {
         Build-MFProject -version '1.0.0-PREv002' -noExternalFiles
     }
     it 'Should rebuild the project as a single file ' {
-        (get-childItem -path 'build' -recurse -filter '*.Validators.ps1').count |Should -Be 0
+        Get-ChildItem -Path 'build' -Recurse -Filter '*.ps1' | Should -BeNullOrEmpty
     }
 }
 
@@ -880,6 +882,61 @@ Describe 'Build-MFProject in a folder whose name has brackets' {
 
     It 'Should copy a resource file whose name has brackets' {
         Test-Path -LiteralPath (Join-Path $builtFolder 'resource/data[1].txt') | Should -BeTrue
+    }
+}
+
+Describe 'Build-MFProject with a validator on a class property' {
+    BeforeAll {
+        #PowerShell can't read a class whose property uses a validator from the same file, so each build is imported for real
+        $gateProject = Join-Path $testPath 'validatorModule'
+        $null = New-Item -ItemType Directory -Path $gateProject -Force
+        Set-Location $gateProject
+        New-MFProject -ModuleName 'GateModule' -Description 'A validator on a property' -ModulePath $gateProject -PreferredPublicFolder Functions -MinimumPsVersion '5.1' 6>$null
+        $code = @{
+            'enums/GateKind.ps1' = 'enum GateKind { Wood; Iron }'
+            #Uses one of the module's own enums, which the types file puts before it
+            'validationClasses/ValidateGateAttribute.ps1' = 'class ValidateGateAttribute : System.Management.Automation.ValidateArgumentsAttribute { [void] Validate([object]$value, [System.Management.Automation.EngineIntrinsics]$engine) { if($value -notin [enum]::GetNames([GateKind])){ throw "$value is no gate" } } }'
+            'classes/Gate.ps1' = 'class Gate { [ValidateGateAttribute()][string]$Kind; [string] Describe() { return Get-GateText $this.Kind } }'
+            'private/Get-GateText.ps1' = 'function Get-GateText { param([string]$Kind) "a $Kind gate" }'
+            'functions/New-Gate.ps1' = 'function New-Gate { [CmdletBinding()] param([ValidateGateAttribute()][string]$Kind, [string]$Then) $gate = [Gate]@{ Kind = $Kind }; if($Then){ $gate.Kind = $Then }; $gate }'
+        }
+        foreach($name in $code.Keys){ Set-Content -Path (Join-Path $gateProject "source/$name") -Value $code[$name] }
+        #Writes one line for each thing tried, from a process that has never had these types
+        $probe = Join-Path $gateProject 'probe.ps1'
+        Set-Content -Path $probe -Value @'
+param([string]$Manifest)
+try{ Import-Module $Manifest -ErrorAction Stop }catch{ "import: $($_.Exception.Message)"; exit }
+try{ "describe: $((New-Gate -Kind Wood).Kind)" }catch{ "describe: $($_.Exception.Message)" }
+try{ "text: $((New-Gate -Kind Iron).Describe())" }catch{ "text: $($_.Exception.Message)" }
+try{ $null = New-Gate -Kind Jelly; 'parameter: allowed' }catch{ 'parameter: refused' }
+try{ $null = New-Gate -Kind Wood -Then Jelly; 'property: allowed' }catch{ 'property: refused' }
+"caller has the validator: $([bool]('ValidateGateAttribute' -as [type]))"
+'@
+        $tryIn = {
+            param([string]$Shell)
+            $policy = if($IsWindows){ '-ExecutionPolicy', 'Bypass' }
+            '' | & $Shell -NoProfile -NonInteractive @policy -File $probe -Manifest (Join-Path $gateProject 'build/GateModule/GateModule.psd1')
+        }
+        $works = 'describe: Wood', 'text: a Iron gate', 'parameter: refused', 'property: refused'
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should import and check values, without giving the caller the validator' {
+        $said = Build-MFProject -Version '1.0.0' -ModulePath $gateProject 6>&1
+        "$said" | Should -BeLike '*GateModule.psm1 loads GateModule.Types.ps1, then GateModule.Main.ps1, as the module has validators*'
+        $expected = $works + 'caller has the validator: False'
+        & $tryIn 'pwsh' | Should -Be $expected
+        if($IsWindows){ & $tryIn 'powershell' | Should -Be $expected }
+    }
+
+    It 'Should give the caller the validator with -ExportEnums, as before' {
+        $null = Build-MFProject -Version '1.0.0' -ModulePath $gateProject -ExportEnums 6>$null
+        Get-ChildItem -Path (Join-Path $gateProject 'build/GateModule') -Filter '*.ps1' | ForEach-Object Name | Sort-Object | Should -Be 'GateModule.Enums.ps1', 'GateModule.Validators.ps1'
+        $expected = $works + 'caller has the validator: True'
+        & $tryIn 'pwsh' | Should -Be $expected
+        if($IsWindows){ & $tryIn 'powershell' | Should -Be $expected }
     }
 }
 

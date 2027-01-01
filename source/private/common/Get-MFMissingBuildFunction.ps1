@@ -7,7 +7,7 @@ function Get-MFMissingBuildFunction
 
         .DESCRIPTION
             Parses every script the build takes from the source functions, public and private folders, separately from
-            the build's own analysis, and checks each top-level function is defined in the built .psm1. Public functions
+            the build's own analysis, and checks each top-level function is defined in the built module. Public functions
             (in the functions or public folder) must also be in FunctionsToExport.
 
             Returns one object per problem, so nothing returned means the build is complete.
@@ -34,9 +34,9 @@ function Get-MFMissingBuildFunction
         #Path to the source folder
         [Parameter(Mandatory)]
         [string]$SourcePath,
-        #Path to the built .psm1
+        #Path to the built .psm1, and to any file it loads that has functions in it
         [Parameter(Mandatory)]
-        [string]$ModuleFile,
+        [string[]]$ModuleFile,
         #The function names the manifest will export
         [Parameter()]
         [AllowEmptyCollection()]
@@ -56,12 +56,15 @@ function Get-MFMissingBuildFunction
         }
     }
     process{
-        if(!(Test-Path -LiteralPath $ModuleFile))
+        [array]$builtFunctions = foreach($builtFile in $ModuleFile)
         {
-            throw "Unable to find the built module at: $ModuleFile"
+            if(!(Test-Path -LiteralPath $builtFile))
+            {
+                throw "Unable to find the built module at: $builtFile"
+            }
+            write-verbose "Reading functions from the built module: $builtFile"
+            & $getTopLevelFunctionName $builtFile
         }
-        write-verbose "Reading functions from the built module: $ModuleFile"
-        [array]$builtFunctions = & $getTopLevelFunctionName $ModuleFile
 
         foreach($folder in 'functions','public','private')
         {

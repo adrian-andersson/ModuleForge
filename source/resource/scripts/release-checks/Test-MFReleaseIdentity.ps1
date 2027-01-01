@@ -16,7 +16,8 @@
           - release.json
           - the module's manifest: its version and prerelease, and the commit, run and repository its
             PrivateData.ModuleForge.Source records
-          - the .psm1's header comment: the same commit, run and repository
+          - the header comment of each code file the build writes, the .psm1 and any .Types.ps1 and .Main.ps1 it loads:
+            the same commit, run and repository
         and the SHA256 of the .psd1 and .psm1 against release.json. Where release.json records every file, as it does
         from ModuleForge 1.7, each one is checked, resource/ included, so a file that was changed, added or removed
         after the release is found by name. A project that doesn't record its source,
@@ -210,10 +211,11 @@ if($ModuleBase)
             $problems.Add("$($moduleFiles.psd1.Name) isn't a manifest this script can read: $($_.Exception.Message)")
         }
     }
-    if($moduleFiles.psm1)
+    #The header is the comment the build writes at the top of each code file. A module with validators has three
+    $codeFiles = @($moduleFiles.psm1) + @(Get-ChildItem -LiteralPath $ModuleBase -File -ErrorAction Ignore | Where-Object { $_.Name -in "$moduleName.Types.ps1", "$moduleName.Main.ps1" })
+    foreach($codeFile in $codeFiles | Where-Object { $_ })
     {
-        #The header is the comment the build writes at the top of the .psm1
-        $header = @(Get-Content -LiteralPath $moduleFiles.psm1.FullName -TotalCount 40)
+        $header = @(Get-Content -LiteralPath $codeFile.FullName -TotalCount 40)
         $end = [array]::FindIndex($header, [Predicate[string]]{ param($l) $l.Trim() -eq '#>' })
         $recorded = @{}
         if($header.Count -and $header[0].Trim() -eq '<#' -and $end -gt 0)
@@ -225,8 +227,8 @@ if($ModuleBase)
         }
         if($recorded.Count)
         {
-            $checked.Add('Header')
-            & $compare '.psm1 header' $recorded
+            if(!$checked.Contains('Header')){ $checked.Add('Header') }
+            & $compare "$($codeFile.Name.Substring($moduleName.Length)) header" $recorded
         }
     }
 }

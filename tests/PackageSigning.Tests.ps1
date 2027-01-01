@@ -72,6 +72,17 @@ BeforeAll{
         }
     }
     $filesSigned = 'SignModule.psd1', 'SignModule.psm1', 'SignModule.Validators.ps1', 'SignModule.Format.ps1xml'
+    #The same module as ModuleForge 1.7 builds it, with a .psm1 that loads the validators, then the rest
+    $loaderFiles = {
+        $files = & $moduleFiles
+        $files['SignModule.psd1'] = "@{`r`n    RootModule = 'SignModule.psm1'`r`n    ModuleVersion = '1.2.0'`r`n    FunctionsToExport = 'Get-Thing'`r`n}`r`n"
+        $files['SignModule.Types.ps1'] = $files['SignModule.Validators.ps1']
+        $files['SignModule.Main.ps1'] = $files['SignModule.psm1']
+        $files['SignModule.psm1'] = "<#`r`nModule built with ModuleForge`r`n#>`r`n#Types first`r`n. `"`$PSScriptRoot/SignModule.Types.ps1`"`r`n. `"`$PSScriptRoot/SignModule.Main.ps1`"`r`n"
+        $files.Remove('SignModule.Validators.ps1')
+        $files
+    }
+    $loaderSigned = 'SignModule.psd1', 'SignModule.psm1', 'SignModule.Types.ps1', 'SignModule.Main.ps1'
 }
 
 Describe 'Get-MFSigningFile' {
@@ -101,6 +112,30 @@ Describe 'Get-MFSigningFile' {
         $files['SignModule.psd1'] = "@{ RootModule = 'SignModule.psm1'; ModuleVersion = '1.2.0'; ScriptsToProcess = @('$Name') }"
         & $newPackage $package $files
         { & $listScript -PackagePath $package -ModuleName SignModule } | Should -Throw $Expected
+    }
+
+    It 'lists the files the root module loads after it, in order' {
+        & $newPackage $package (& $loaderFiles)
+        & $listScript -PackagePath $package -ModuleName SignModule | Should -Be $loaderSigned
+    }
+
+    It 'stops when the root module loads a file the package doesn''t have' {
+        $files = & $loaderFiles
+        $files.Remove('SignModule.Main.ps1')
+        & $newPackage $package $files
+        { & $listScript -PackagePath $package -ModuleName SignModule } | Should -Throw 'SignModule.psm1 loads SignModule.Main.ps1, but *doesn''t have it'
+    }
+
+    It 'doesn''t take <Name> for a file the root module loads' -ForEach @(
+        @{ Name = 'text in a string'; Code = "`$text = @'`n. `"`$PSScriptRoot/Missing.ps1`"`n'@" }
+        @{ Name = 'a comment'; Code = '#. "$PSScriptRoot/Missing.ps1"' }
+        @{ Name = 'a line inside a function'; Code = "function Get-Thing {`n. `"`$PSScriptRoot/Missing.ps1`"`n}" }
+        @{ Name = 'a script under resource'; Code = '. "$PSScriptRoot/resource/planted.ps1"' }
+    ) {
+        $files = & $loaderFiles
+        $files['SignModule.psm1'] = $Code
+        & $newPackage $package $files
+        & $listScript -PackagePath $package -ModuleName SignModule | Should -Be 'SignModule.psd1', 'SignModule.psm1'
     }
 
     It 'stops when the package has no manifest' {
@@ -164,10 +199,12 @@ Describe 'Test-MFSignedLanguageMode' {
         $result.Findings.Line | Should -Be 2
     }
 
-    It 'counts validators, which the manifest loads into the caller''s session' {
+    It 'says a module with ScriptsToProcess can''t be imported there, signed or not' {
         $result = & $compare "function Get-Thing { 'thing' }`n" (& $moduleFiles)['SignModule.psd1']
         $result.Passes | Should -BeFalse
-        $result.Findings.Message | Should -Match 'ScriptsToProcess'
+        $result.Summary | Should -BeLike 'Fail, with * unsigned and 1 signed. It can''t be imported there at all, because of ScriptsToProcess'
+        $result.StopsImport | Should -Be 'SignModule.Validators.ps1'
+        $result.Findings.Message | Should -BeLike 'The module can''t be imported in Constrained Language Mode, signed or not, as the manifest''s ScriptsToProcess has SignModule.Validators.ps1.*'
         $result.Files.Name | Should -Be 'SignModule.psd1', 'SignModule.psm1', 'SignModule.Validators.ps1'
     }
 
@@ -191,6 +228,51 @@ Describe 'Signing without Windows' -Skip:$IsWindows {
         $password = ConvertTo-SecureString -String 'x' -AsPlainText -Force
         { & $signScript -PackagePath 'x.nupkg' -ModuleName x -CertificatePath 'x.pfx' -CertificatePassword $password } | Should -Throw '*Run it on a Windows runner*'
         { & $checkScript -PackagePath 'x.nupkg' -UnsignedPackagePath 'y.nupkg' -ModuleName x -Thumbprint ('ab' * 32) } | Should -Throw '*Run it on a Windows runner*'
+    }
+}
+
+Describe 'Test-MFSignedLanguageMode, for what isn''t a problem' {
+    BeforeAll{
+        $block = "`r`n# SIG # Begin signature block`r`n# AAAA`r`n# SIG # End signature block`r`n"
+        $unsignedPackage = Join-Path $TestDrive 'fine-unsigned.nupkg'
+        $signedPackage = Join-Path $TestDrive 'fine-signed.nupkg'
+        $checkMain = {
+            param([string]$Code)
+            $files = & $loaderFiles
+            $files['SignModule.Main.ps1'] = $Code
+            & $newPackage $unsignedPackage $files
+            foreach($name in $loaderSigned){ $files[$name] += $block }
+            & $newPackage $signedPackage $files
+            & $languageScript -PackagePath $signedPackage -UnsignedPackagePath $unsignedPackage -ModuleName SignModule
+        }
+    }
+
+    It 'passes a module with validators, without counting the lines that load its own files' {
+        $result = & $checkMain "function Get-Thing { 'thing' }`n"
+        $result.Passes | Should -BeTrue
+        $result.Files.Where({ $_.Name -eq 'SignModule.psm1' }) | ForEach-Object { $_.Unsigned, $_.Signed } | Should -Be 0, 0
+        $result.StopsImport | Should -BeNullOrEmpty
+    }
+
+    It 'leaves out a type that''s in another file, which is an error of reading one file alone' {
+        $result = & $checkMain "class Gate { [ThingValidator()][string]`$Kind }`n"
+        $result.Passes | Should -BeTrue
+        #The class itself, and not the error
+        $result.Files.Where({ $_.Name -eq 'SignModule.Main.ps1' }).Unsigned | Should -Be 1
+    }
+
+    It 'counts a parameter''s type while the file is unsigned, and not once it''s signed' {
+        $result = & $checkMain "function Get-Thing { param([IO.FileInfo]`$File) `$File }`n"
+        $result.Passes | Should -BeTrue
+        $result.Summary | Should -BeLike 'Pass, with * unsigned and none signed'
+        $result.Files.Where({ $_.Name -eq 'SignModule.Main.ps1' }) | ForEach-Object { $_.Unsigned, $_.Signed } | Should -Be 1, 0
+    }
+
+    It 'still counts a dot-source in the module''s own code, as the other file may not be trusted' {
+        $result = & $checkMain "function Get-Thing { param([string]`$Path) . `$Path }`n"
+        $result.Passes | Should -BeFalse
+        $result.Findings | Should -HaveCount 1
+        $result.Findings.Name | Should -Be 'SignModule.Main.ps1'
     }
 }
 
@@ -260,6 +342,18 @@ Describe 'Signing a package' -Skip:(!$IsWindows) {
             & $readEntry $package 'resource/planted.ps1' | Should -Be "'not signed'"
             $result.LeftUnsigned | Should -Be @('resource/planted.ps1')
             & $readEntry $package '_rels/.rels' | Should -Be '<Relationships />'
+        }
+
+        It 'signs each file the module loads, and the check notices when one changes after' {
+            & $newPackage $built (& $loaderFiles)
+            Copy-Item -LiteralPath $built -Destination $package -Force
+            $result = & $signScript @sign
+            $result.Files.Name | Should -Be $loaderSigned
+            (& $checkScript @check).Passed | Should -BeTrue
+            & $setEntry $package 'SignModule.Main.ps1' ((& $readEntry $package 'SignModule.Main.ps1') -replace 'Get-Thing', 'Get-Other')
+            $changed = & $checkScript @check
+            $changed.Passed | Should -BeFalse
+            "$($changed.Problems)" | Should -BeLike '*SignModule.Main.ps1*'
         }
 
         It 'asks the timestamp server it is given' {

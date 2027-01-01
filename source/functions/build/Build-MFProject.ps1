@@ -9,11 +9,18 @@ function Build-MFProject
             Grab the content, functions, classes, validators etc from the .\source\ directory
             For all functions found in files in the .\source\functions directory, export them in the module manifest
             Add the contents of all scripts to a PSM1 file
-            Add the contents of any Validators to a separate external ps1 file as a module dependency
+            Put validators, and everything that uses them, in files of their own that the PSM1 loads: see below
             Create a new module manifest from the parameters saved with new-mfProject
             Tag as a pre-release if a semverPreRelease label is found
 
-            Records build provenance in the psm1 header and a ModuleForge section in the manifest PrivateData: the ModuleForge version and
+            A module with validators in source/validationClasses is built as three code files, as PowerShell can't use a
+            validator on a class property in the file that defines it. {ModuleName}.psm1 loads {ModuleName}.Types.ps1, with
+            the enums and validators, then {ModuleName}.Main.ps1, with everything else. The validators work in the module's
+            own functions and classes, and aren't loaded into the session that imports it. Before ModuleForge 1.7, they were,
+            through ScriptsToProcess, which stops a module importing under Constrained Language Mode, signed or not.
+            -ExportEnums still builds it that way, for a module whose callers use its validators.
+
+            Records build provenance in the header of each code file and a ModuleForge section in the manifest PrivateData: the ModuleForge version and
             SHA256 hashes, and the build date. When the build runs in GitHub Actions or Azure Pipelines, it also
             records the commit, run ID and run attempt in a Source group, so an installed module can be traced back
             to the exact source and run that built it. The repository, branch and run URL are added for a public
@@ -43,13 +50,15 @@ function Build-MFProject
         #Path to the ModuleForge config file. Defaults to 'moduleForgeConfig.xml' in the module root
         [Parameter(DontShow)]
         [string]$ConfigFile = 'moduleForgeConfig.xml',
-        #Use this flag to put any classes in ScriptsToProcess
+        #Use this flag to put any classes in ScriptsToProcess, for the importing session to use, and any validators with them
         [Parameter()]
         [switch]$ExportClasses,
-        #Use this flag to put any enums in ScriptsToProcess
+        #Use this flag to put any enums in ScriptsToProcess, for the importing session to use, and any validators with them,
+        #even when there are no enums
         [Parameter()]
         [switch]$ExportEnums,
-        #Use this to keep everything in a single module file. By default validators (and exported classes/enums) are written to separate scripts loaded via ScriptsToProcess so they resolve correctly; this switch inlines them into the module file instead
+        #Use this to keep everything in a single module file, validators and exported classes and enums included. A module
+        #with a validator on a class property won't import this way
         [Parameter()]
         [switch]$NoExternalFiles,
         #Release notes to include in the module manifest and GitHub release output
@@ -188,7 +197,11 @@ function Build-MFProject
         Write-Information "File Dependency Tree:`n`n$($(get-mfdependencyTree ($folderItemDetails|Select-Object relativePath,dependencies)) -join "`n")`n" -tags 'DependencyTree'
         #Start compiling the module file and associated content
         write-verbose "`n`n`n==========================================`n`n"
-        $exports = Write-MFBuildModuleContent -Item $folderItemDetails -ModuleFile $moduleFile -ModuleOutputFolder $moduleOutputFolder -ModuleName $config.moduleName -ExportClasses:$ExportClasses -ExportEnums:$ExportEnums -NoExternalFiles:$NoExternalFiles
+        $exports = Write-MFBuildModuleContent -Item $folderItemDetails -ModuleFile $moduleFile -ModuleOutputFolder $moduleOutputFolder -ModuleName $config.moduleName -ExportClasses:$ExportClasses -ExportEnums:$ExportEnums -NoExternalFiles:$NoExternalFiles -Header $buildProvenance.Header
+        if($exports.LoadsFiles)
+        {
+            Write-Information "$moduleFileShortname loads $($config.moduleName).Types.ps1, then $($config.moduleName).Main.ps1, as the module has validators, which must load before the code that uses them" -tags 'ModuleLayout'
+        }
         write-verbose "`n`n`n==========================================`n`n"
 
         Copy-MFBuildContent -SourceFolder $sourceFolder -ModuleOutputFolder $moduleOutputFolder
@@ -287,7 +300,7 @@ function Build-MFProject
         #Check the build against the source, read separately, so a file left out can't ship.
         #Pester has already passed by this point, so this is the last thing that can stop it
         write-verbose 'Checking every source function is in the module, and every public function is exported'
-        $missingFunctions = Get-MFMissingBuildFunction -SourcePath $sourceFolder -ModuleFile $moduleFile -FunctionsToExport $exports.FunctionsToExport
+        $missingFunctions = Get-MFMissingBuildFunction -SourcePath $sourceFolder -ModuleFile $exports.FunctionFile -FunctionsToExport $exports.FunctionsToExport
         if($missingFunctions)
         {
             $missingText = $missingFunctions.ForEach{ "  $($_.Function) ($($_.File)): $($_.Problem)" } -join "`n"

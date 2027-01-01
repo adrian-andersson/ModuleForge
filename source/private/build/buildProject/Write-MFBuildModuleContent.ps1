@@ -12,16 +12,26 @@ function Write-MFBuildModuleContent
             - private: the module file
             - classes and enums: the module file, or {ModuleName}.Classes.ps1 and {ModuleName}.Enums.ps1 with
               -ExportClasses and -ExportEnums
-            - validationClasses: {ModuleName}.Validators.ps1, as a validator only resolves once loaded through
-              ScriptsToProcess, or the module file with -NoExternalFiles
+            - validationClasses: see below
 
-            Returns the functions and aliases to export, and the scripts the manifest runs through ScriptsToProcess.
+            A class property can't use a validator from its own file, as PowerShell needs the validator to exist before it
+            reads the class. So a module with validators is built as three files: {ModuleName}.Types.ps1, with the enums and
+            validators, {ModuleName}.Main.ps1, with everything else, and a module file that loads one, then the other.
+            ScriptsToProcess would load them in order too, but PowerShell refuses it on a machine in Constrained Language
+            Mode, even for a signed file.
+
+            With -ExportClasses or -ExportEnums, the validators go in {ModuleName}.Validators.ps1, which the manifest loads
+            through ScriptsToProcess beside the classes or enums. With -NoExternalFiles, they stay in the module file.
+
+            Returns the functions and aliases to export, the scripts the manifest runs through ScriptsToProcess, the files
+            the module's functions are in, and whether the module file loads the others.
 
         .EXAMPLE
             $exports = Write-MFBuildModuleContent -Item $folderItemDetails -ModuleFile $moduleFile -ModuleOutputFolder $moduleOutputFolder -ModuleName 'MyModule'
 
             #### DESCRIPTION
-            Writes every source file into MyModule.psm1, and the validators into MyModule.Validators.ps1
+            Writes every source file into MyModule.psm1, or into MyModule.Types.ps1 and MyModule.Main.ps1 when there are
+            validators
 
         .NOTES
             Author: Adrian Andersson
@@ -51,7 +61,10 @@ function Write-MFBuildModuleContent
         [switch]$ExportEnums,
         #Keep everything in the module file
         [Parameter()]
-        [switch]$NoExternalFiles
+        [switch]$NoExternalFiles,
+        #The comment to start each other code file with, as the module file already starts
+        [Parameter()]
+        [string]$Header
     )
     process{
         $scriptsToProcess = [System.Collections.Generic.List[string]]::new()
@@ -67,6 +80,25 @@ function Write-MFBuildModuleContent
 
         $enumsFileShortname = "$ModuleName.Enums.ps1"
         $enumsFile = join-path -path $ModuleOutputFolder -ChildPath $enumsFileShortname
+
+        $loadsFiles = !$NoExternalFiles -and !$ExportClasses -and !$ExportEnums -and $Item.group -contains 'validationClasses'
+        $mainFile = $ModuleFile
+        if($loadsFiles)
+        {
+            write-verbose 'There are validators, so the module file loads the types, then everything that uses them'
+            $typesFile = Join-Path -Path $ModuleOutputFolder -ChildPath "$ModuleName.Types.ps1"
+            $mainFile = Join-Path -Path $ModuleOutputFolder -ChildPath "$ModuleName.Main.ps1"
+            foreach($codeFile in $typesFile, $mainFile)
+            {
+                if($Header){ $Header | Out-File -LiteralPath $codeFile -Force }else{ $null = New-Item -Path $codeFile -ItemType File -Force }
+            }
+            #Get-MFSigningFile.ps1 reads these two lines to find what else to sign
+            @(
+                '#Validators have to load before the code that uses them, so the types come first'
+                ". `"`$PSScriptRoot/$ModuleName.Types.ps1`""
+                ". `"`$PSScriptRoot/$ModuleName.Main.ps1`""
+            ) | Out-File -LiteralPath $ModuleFile -Append
+        }
 
         write-verbose 'Starting module Compile'
         write-debug 'Starting module Compile'
@@ -85,7 +117,7 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as a Function"
 
-                    $sourceItem.content|out-file -LiteralPath $ModuleFile -Append
+                    $sourceItem.content|out-file -LiteralPath $mainFile -Append
 
                     $sourceItem.functionDetails.functionName.forEach{
                         write-verbose "Adding $_ as functionToExport"
@@ -114,7 +146,10 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a Enum" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as an Enum"
 
-                    if($ExportEnums -and !$NoExternalFiles){
+                    if($loadsFiles){
+                        write-verbose 'Exporting enum content to types file'
+                        $sourceItem.content|out-file -LiteralPath $typesFile -Append
+                    }elseif($ExportEnums -and !$NoExternalFiles){
                         write-verbose 'Exporting enum content to external enum file'
                         $sourceItem.content|Out-file -LiteralPath $enumsFile -Append
 
@@ -133,8 +168,11 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a ValidationClass" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as ValidationClass"
 
-                    if($NoExternalFiles)
+                    if($loadsFiles)
                     {
+                        write-verbose 'Exporting validator content to types file'
+                        $sourceItem.content|out-file -LiteralPath $typesFile -Append
+                    }elseif($NoExternalFiles){
                         write-verbose 'No ExternalFiles flag set'
                         write-warning 'By setting NoExternalFiles with files in the validationClasses folder, you run the risk of your validator class objects not loading correctly.'
                         write-warning 'If your module has DSC Classes, the NoExternalFiles switch will be forced. Avoid using custom validators with DSC Modules for predictable results'
@@ -165,8 +203,8 @@ function Write-MFBuildModuleContent
                         }
 
                     }else{
-                        write-verbose 'Exporting classes content to external module file'
-                        $sourceItem.content|out-file -LiteralPath $ModuleFile -append
+                        write-verbose 'Exporting classes content to module file'
+                        $sourceItem.content|out-file -LiteralPath $mainFile -append
                     }
 
                 }
@@ -175,7 +213,7 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a Private (Non Exported) Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as a Private (Non Exported) Function"
 
-                    $sourceItem.content|out-file -LiteralPath $ModuleFile -Append
+                    $sourceItem.content|out-file -LiteralPath $mainFile -Append
                 }
 
                 Default {
@@ -190,6 +228,8 @@ function Write-MFBuildModuleContent
             FunctionsToExport = [string[]]$functionsToExport.ToArray()
             AliasesToExport   = [string[]]$aliasesToExport.ToArray()
             ScriptsToProcess  = [string[]]$scriptsToProcess.ToArray()
+            FunctionFile      = [string[]]@(@($ModuleFile, $mainFile) | Select-Object -Unique)
+            LoadsFiles        = [bool]$loadsFiles
         }
     }
 }

@@ -103,6 +103,41 @@ Describe 'Test-MFReleaseChecksum' {
         (Test-MFReleaseChecksum -ModuleName TestModule -Version '1.2.0' -ReleaseNotes $notes -ModulePath $root).Passed | Should -BeTrue
     }
 
+    Context 'for a module with validators, whose .psm1 loads two more files' {
+        BeforeEach{
+            $folder = & $install $root '1.2.0'
+            $notes = & $notesFor $folder
+            foreach($name in 'TestModule.Types.ps1', 'TestModule.Main.ps1')
+            {
+                Set-Content -LiteralPath (Join-Path $folder $name) -Value "#$name" -NoNewline
+                $notes += " `n$($name): $(& $hashOf (Join-Path $folder $name))"
+            }
+        }
+
+        It 'checks those files too' {
+            $result = Test-MFReleaseChecksum -ModuleName TestModule -Version '1.2.0' -ReleaseNotes $notes -ModulePath $root
+            $result.Problems | Should -BeNullOrEmpty
+            $result.Files.File | Should -Be 'TestModule.psd1', 'TestModule.psm1', 'TestModule.Main.ps1', 'TestModule.Types.ps1'
+        }
+
+        It 'fails when one <Name>' -ForEach @(
+            @{ Name = 'changed'; Do = { Set-Content -LiteralPath (Join-Path $folder 'TestModule.Main.ps1') -Value '#changed' }; Expected = 'TestModule.Main.ps1 has SHA256 *, but the release notes have *' }
+            @{ Name = 'is missing'; Do = { Remove-Item -LiteralPath (Join-Path $folder 'TestModule.Main.ps1') }; Expected = 'TestModule.Main.ps1 isn''t in *' }
+            @{ Name = 'has no checksum'; Do = { $notes = $notes -replace '(?m)^TestModule\.Main\.ps1.*$', '' }; Expected = 'The release notes have no SHA256 checksum for TestModule.Main.ps1' }
+        ) {
+            . $Do
+            $result = Test-MFReleaseChecksum -ModuleName TestModule -Version '1.2.0' -ReleaseNotes $notes -ModulePath $root
+            $result.Problems | Should -HaveCount 1
+            $result.Problems[0] | Should -BeLike $Expected
+        }
+    }
+
+    It 'passes a module from before ModuleForge 1.7, whose notes have no checksum for its validators' {
+        $folder = & $install $root '1.2.0'
+        Set-Content -LiteralPath (Join-Path $folder 'TestModule.Validators.ps1') -Value 'class Old {}'
+        (Test-MFReleaseChecksum -ModuleName TestModule -Version '1.2.0' -ReleaseNotes (& $notesFor $folder) -ModulePath $root).Passed | Should -BeTrue
+    }
+
     It 'fails when no copy is installed at that version' {
         $folder = & $install $root '1.2.0'
         $result = Test-MFReleaseChecksum -ModuleName TestModule -Version '1.3.0' -ReleaseNotes (& $notesFor $folder) -ModulePath $root

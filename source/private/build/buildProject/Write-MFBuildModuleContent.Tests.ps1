@@ -25,6 +25,7 @@ BeforeAll{
         & $newItem 'functions' 'Get-Thing.ps1' 'function Get-Thing {}' -Functions 'Get-Thing' -Aliases 'gt'
         & $newItem 'public' 'Set-Thing.ps1' 'function Set-Thing {}' -Functions 'Set-Thing' -ScriptAliases @([PSCustomObject]@{ Name = 'st'; Text = 'Set-Alias st Set-Thing' })
     )
+    $withoutValidators = $items.Where({ $_.group -ne 'validationClasses' })
     $newBuild = {
         param($Name)
         $folder = Join-Path $TestDrive $Name
@@ -42,10 +43,10 @@ Describe 'Check Clean Environment' {
 }
 
 Describe 'Write-MFBuildModuleContent' {
-    Context 'By default' {
+    Context 'With no validators' {
         BeforeAll{
             $build = & $newBuild 'default'
-            $result = Write-MFBuildModuleContent -Item $items @build
+            $result = Write-MFBuildModuleContent -Item $withoutValidators @build -Header '#header'
             $module = Get-Content -LiteralPath $build.ModuleFile -Raw
         }
 
@@ -53,10 +54,12 @@ Describe 'Write-MFBuildModuleContent' {
             $module | Should -Match '(?s)enum Colour.*class Thing \{\}.*function Get-Helper.*function Get-Thing.*function Set-Thing'
         }
 
-        It 'Writes validators into their own script, run through ScriptsToProcess' {
-            $module | Should -Not -BeLike '*ValidateThing*'
-            Get-Content -LiteralPath (Join-Path $build.ModuleOutputFolder 'MyModule.Validators.ps1') -Raw | Should -BeLike '*class ValidateThing*'
-            $result.ScriptsToProcess | Should -Be @('MyModule.Validators.ps1')
+        It 'Writes no other file, and leaves the module file''s start to what made it' {
+            (Get-ChildItem -LiteralPath $build.ModuleOutputFolder).Name | Should -Be 'MyModule.psm1'
+            $module | Should -Not -BeLike '*#header*'
+            $result.ScriptsToProcess | Should -BeNullOrEmpty
+            $result.LoadsFiles | Should -BeFalse
+            $result.FunctionFile | Should -Be $build.ModuleFile
         }
 
         It 'Exports the functions from functions and public, but not private ones' {
@@ -65,6 +68,47 @@ Describe 'Write-MFBuildModuleContent' {
 
         It 'Exports aliases from [Alias()] and from Set-Alias in the file' {
             $result.AliasesToExport | Should -Be @('gt', 'st')
+        }
+    }
+
+    Context 'With validators' {
+        BeforeAll{
+            $build = & $newBuild 'validators'
+            Set-Content -LiteralPath $build.ModuleFile -Value '#header'
+            $result = Write-MFBuildModuleContent -Item $items @build -Header '#header'
+            $types = Get-Content -LiteralPath (Join-Path $build.ModuleOutputFolder 'MyModule.Types.ps1') -Raw
+            $main = Get-Content -LiteralPath (Join-Path $build.ModuleOutputFolder 'MyModule.Main.ps1') -Raw
+        }
+
+        It 'Has the module file load the types, then the rest, and nothing more' {
+            Get-Content -LiteralPath $build.ModuleFile | Should -Be '#header', '#Validators have to load before the code that uses them, so the types come first', '. "$PSScriptRoot/MyModule.Types.ps1"', '. "$PSScriptRoot/MyModule.Main.ps1"'
+            $result.ScriptsToProcess | Should -BeNullOrEmpty
+            $result.LoadsFiles | Should -BeTrue
+        }
+
+        It 'Writes enums, then validators, into the types' {
+            $types | Should -Match '(?s)^#header\r?\nenum Colour.*class ValidateThing \{\}\s*$'
+        }
+
+        It 'Writes everything else into the main file, which the functions are checked in' {
+            $main | Should -Match '(?s)^#header\r?\nclass Thing \{\}.*function Get-Helper.*function Get-Thing.*function Set-Thing'
+            $main | Should -Not -Match 'Colour|ValidateThing'
+            $result.FunctionFile | Should -Contain (Join-Path $build.ModuleOutputFolder 'MyModule.Main.ps1')
+        }
+
+        It 'Exports the same functions and aliases' {
+            $result.FunctionsToExport | Should -Be @('Get-Thing', 'Set-Thing')
+            $result.AliasesToExport | Should -Be @('gt', 'st')
+        }
+
+        It 'Uses ScriptsToProcess for them with <_>, the way back to how they loaded before' -ForEach 'ExportEnums', 'ExportClasses' {
+            $build = & $newBuild "validators$_"
+            $switch = @{ $_ = $true }
+            $result = Write-MFBuildModuleContent -Item $items @build @switch
+            $result.ScriptsToProcess | Should -Contain 'MyModule.Validators.ps1'
+            $result.LoadsFiles | Should -BeFalse
+            Get-Content -LiteralPath $build.ModuleFile -Raw | Should -BeLike '*function Get-Thing*'
+            Join-Path $build.ModuleOutputFolder 'MyModule.Main.ps1' | Should -Not -Exist
         }
     }
 

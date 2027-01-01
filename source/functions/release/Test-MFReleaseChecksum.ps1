@@ -6,15 +6,17 @@ function Test-MFReleaseChecksum
             Checks an installed module against the SHA256 checksums in its release notes, before it's published to PSGallery.
 
         .DESCRIPTION
-            Build and Release writes the SHA256 of the module's .psd1 and .psm1, as they are inside the package, at the
-            end of each GitHub release's notes, under SHA256 Checksums. The PSGallery Release workflow installs that
-            release from GitHub Packages, then runs this before Publish-PSResource. A publish to PSGallery can only be
-            unlisted, never taken back, so it stops when the installed module isn't the one the release recorded.
+            Build and Release writes the SHA256 of the module's .psd1, .psm1 and any other script beside them, as they are
+            inside the package, at the end of each GitHub release's notes, under SHA256 Checksums. The PSGallery Release
+            workflow installs that release from GitHub Packages, then runs this before Publish-PSResource. A publish to
+            PSGallery can only be unlisted, never taken back, so it stops when the installed module isn't the one the
+            release recorded.
 
             It finds the installed module by its exact version, prerelease label included, as a runner can have other
             copies of it, and gives the folder to publish. Each of these is a problem:
               - no installed copy at that version, or more than one
-              - the release notes have no checksum for the .psd1 or the .psm1, or two different ones
+              - the release notes have no checksum for the .psd1, the .psm1, or the .Types.ps1 and .Main.ps1 that the .psm1
+                of a module with validators loads, or two different ones for any file
               - an installed file whose SHA256 isn't the one in the release notes, or that is missing
 
             Manifests are read as data, so nothing in them runs.
@@ -95,9 +97,16 @@ function Test-MFReleaseChecksum
             $moduleBase = $copies[0]
         }
 
-        $files = foreach($extension in 'psd1', 'psm1')
+        #Beside those two, every script the notes have a checksum for, and the two that hold the code of a module with
+        #validators, whether the notes have one or not, as the .psm1 alone then says nothing about the code. Any other
+        #script isn't a problem, as releases from before ModuleForge 1.7 recorded only the .psd1 and .psm1
+        $scriptPattern = '(?im)^[ \t]*(' + [regex]::Escape($ModuleName) + '\.[A-Za-z0-9_-]+\.ps1):'
+        $scripts = @(
+            [regex]::Matches($ReleaseNotes, $scriptPattern) | ForEach-Object { $_.Groups[1].Value }
+            if($moduleBase){ (Get-ChildItem -LiteralPath $moduleBase -File | Where-Object { $_.Name -in "$ModuleName.Types.ps1", "$ModuleName.Main.ps1" }).Name }
+        ) | Where-Object { $_ } | Sort-Object -Unique
+        $files = foreach($fileName in @("$ModuleName.psd1", "$ModuleName.psm1") + @($scripts))
         {
-            $fileName = "$ModuleName.$extension"
             Write-Verbose "Checking $fileName against the release notes"
             #Each checksum is on a line of its own, as Build and Release writes it: MyModule.psd1: <SHA256>
             $pattern = '(?im)^[ \t]*' + [regex]::Escape($fileName) + ':[ \t]*([0-9a-f]{64})[ \t]*$'
