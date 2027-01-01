@@ -39,7 +39,8 @@ pull request templates, and only the rule sets in its PSScriptAnalyzer folder.
 
 Each file has a Status:
   Current      the same as the template this ModuleForge has
-  Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely
+  Outdated     the same as a template an earlier ModuleForge had, named in Version, so it can be updated safely.
+               Also a releaseModule.yml for another ReleaseBehaviour than the project's setting, as Note says
   Customised   the same as no ModuleForge template, so it's been changed, or came from somewhere else.
 Every
                update keeps it as it is, so it can predate a setting.

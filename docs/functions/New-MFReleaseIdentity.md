@@ -23,9 +23,9 @@ Writes release.json: the exact identity of a release, for the workflows that run
 New-MFReleaseIdentity [-Path] <string> [-ModuleName] <string> [-Version] <string> [-Commit] <string>
  [-PackageName] <string> [-PackageSHA256] <string> [-Psd1SHA256] <string> [-Psm1SHA256] <string>
  [[-ChangeLogSHA256] <string>] [-Repository] <string> [-RunId] <string> [-RunAttempt] <string>
- [[-PackagePath] <string>] [[-SbomPath] <string>] [[-SigningThumbprint] <string>]
- [[-SignedFrom] <string>] [[-SignedFromRunId] <string>] [[-UnsignedPackageSHA256] <string>]
- [-Signed] [-WhatIf] [-Confirm] [<CommonParameters>]
+ [[-PackagePath] <string>] [[-SbomPath] <string>] [[-SigningSubject] <string>]
+ [[-SigningThumbprint] <string>] [[-SigningCertificatesPath] <string>]
+ [[-UnsignedPackageSHA256] <string>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ## ALIASES
@@ -62,16 +62,14 @@ own, such as its .nuspec, are left out, as they aren't the module's.
 
 With -SbomPath, it names the release's SBOM, from New-MFReleaseSbom.ps1, with its SHA256.
 
-Sign Release writes one for the signed copy it makes, whose tag ends +signed, such as v1.2.1+signed.
-Signature then
-holds the signing certificate's thumbprint, and what it's a copy of: the release's tag, the run that made it, and
-the SHA256 of its package.
-RunId is Sign Release's own run, and Commit is the one that was built.
+A signed release has the same tag and version as an unsigned one.
+Signature then holds who signed it, their
+certificate's thumbprint, the file with the public certificates, and the SHA256 of the package before it was signed.
 
 Each value is checked before anything is written, so a malformed value fails the release job rather than
 a later workflow.
-Sign Release runs the same code as a script, scripts/signing/New-MFReleaseIdentity.ps1, so
-nothing has to be installed beside the signing key.
+A release that's signed runs the same code as a script,
+scripts/signing/New-MFReleaseIdentity.ps1, so nothing has to be installed beside the signing key.
 
 ## EXAMPLES
 
@@ -379,52 +377,9 @@ AcceptedValues: []
 HelpMessage: ''
 ```
 
-### -Signed
+### -SigningCertificatesPath
 
-The package is a signed copy.
-Needs SigningThumbprint, SignedFrom, SignedFromRunId and UnsignedPackageSHA256
-
-```yaml
-Type: System.Management.Automation.SwitchParameter
-DefaultValue: False
-SupportsWildcards: false
-Aliases: []
-ParameterSets:
-- Name: (All)
-  Position: Named
-  IsRequired: false
-  ValueFromPipeline: false
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-DontShow: false
-AcceptedValues: []
-HelpMessage: ''
-```
-
-### -SignedFrom
-
-The tag of the release it's a copy of
-
-```yaml
-Type: System.String
-DefaultValue: ''
-SupportsWildcards: false
-Aliases: []
-ParameterSets:
-- Name: (All)
-  Position: 15
-  IsRequired: false
-  ValueFromPipeline: false
-  ValueFromPipelineByPropertyName: false
-  ValueFromRemainingArguments: false
-DontShow: false
-AcceptedValues: []
-HelpMessage: ''
-```
-
-### -SignedFromRunId
-
-The Build and Release run that made that release
+The public certificates released with it, signing-certificates.p7b, to name with their hash
 
 ```yaml
 Type: System.String
@@ -434,6 +389,28 @@ Aliases: []
 ParameterSets:
 - Name: (All)
   Position: 16
+  IsRequired: false
+  ValueFromPipeline: false
+  ValueFromPipelineByPropertyName: false
+  ValueFromRemainingArguments: false
+DontShow: false
+AcceptedValues: []
+HelpMessage: ''
+```
+
+### -SigningSubject
+
+Who signed the package: the certificate's subject.
+A signed release needs all four of these, and any other has none
+
+```yaml
+Type: System.String
+DefaultValue: ''
+SupportsWildcards: false
+Aliases: []
+ParameterSets:
+- Name: (All)
+  Position: 14
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -454,7 +431,7 @@ SupportsWildcards: false
 Aliases: []
 ParameterSets:
 - Name: (All)
-  Position: 14
+  Position: 15
   IsRequired: false
   ValueFromPipeline: false
   ValueFromPipelineByPropertyName: false
@@ -466,7 +443,7 @@ HelpMessage: ''
 
 ### -UnsignedPackageSHA256
 
-SHA256 of that release's package
+SHA256 of the package before it was signed
 
 ```yaml
 Type: System.String

@@ -66,7 +66,7 @@ Unknown when not run from the ModuleForge module
   its ignored outputs      in IgnoredOutputs: whether git ignores build/ and coverage.xml, which builds and test
                            runs write at the project's root.
 Empty when the project isn't a repository
-  its repositories         in Repositories: the repository policy, Default, SemiStrict or Strict, whether
+  its repositories         in Repositories: the repository policy, Default or Strict, whether
                            BuildRepositories.psd1 sets it, the repositories a build may take modules from,
                            and anything in BuildRepositories.psd1 or BuildDependencies.psd1 that breaks the
                            policy's rules, from ModuleForge's own copy of scripts/Get-MFBuildRepository.ps1
@@ -85,7 +85,7 @@ Empty
                            for a new project
   its audit, with -Audit   in Audit: files under source the build leaves out, and why, files with no test,
                            private functions nothing calls, commands the code calls that nothing
-                           provides, and, as hints, tests at least 5 times as long as the code they
+                           provides, names that clash, and, as hints, tests at least 5 times as long as the code they
                            test, and code repeated across functions, from ModuleForge's own copy of
                            scripts/Invoke-MFModuleAudit.ps1.
 Empty without -Audit, so an ordinary call
@@ -178,8 +178,8 @@ Every version tag, not only those since the last stable release.
 (Get-MFProject -Audit).Audit.Findings
 
 #### DESCRIPTION
-What the audit finds: files the build leaves out, files with no test, private functions nothing calls, and
-commands the code calls that nothing provides.
+What the audit finds: files the build leaves out, files with no test, private functions nothing calls,
+commands the code calls that nothing provides, and names that clash.
 
 #### OUTPUT
 Path                            Name          Reason
@@ -234,8 +234,8 @@ HelpMessage: ''
 
 ### -Audit
 
-Audit the source: files the build leaves out, files with no test, private functions nothing calls, and commands
-the code calls that nothing provides
+Audit the source: files the build leaves out, files with no test, private functions nothing calls, commands
+the code calls that nothing provides, and names that clash
 
 ```yaml
 Type: System.Management.Automation.SwitchParameter
