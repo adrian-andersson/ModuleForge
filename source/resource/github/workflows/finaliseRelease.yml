@@ -153,7 +153,9 @@ jobs:
           write-verbose 'Adding Module and Manifest SHAs to Release Notes for verification'
           $moduleName = $env:MODULE_NAME
           $markDownText = "$($markDownText)`n### 🔐 SHA256 Checksums`n$("$moduleName").psd1: $($env:PSD1_SHA256) `n$("$moduleName").psm1: $($env:PSM1_SHA256)"
-          #One hash over every file in the module, for all that the two above don't cover. release.json lists each file's
+          #The scripts beside them, which hold the code of a module with validators. What's in folders is in release.json
+          foreach($file in $identity.Files.PSObject.Properties | Where-Object { $_.Name -match '^[^/]+\.ps1$' }){ $markDownText = "$markDownText `n$($file.Name): $($file.Value)" }
+          #One hash over every file in the module, for all that those above don't cover. release.json lists each file's
           if($env:CONTENT_SHA256){ $markDownText = "$markDownText `nEvery file, as one hash: $($env:CONTENT_SHA256)" }
           if($identity.Signed)
           {

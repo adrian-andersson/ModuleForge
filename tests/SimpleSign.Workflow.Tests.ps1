@@ -327,6 +327,20 @@ Describe 'SimpleSign''s releaseModule.yml' {
                 $ghCalls | Where-Object { $_ -like 'release upload*' } | Should -BeNullOrEmpty
             }
 
+            It 'lists the checksum of each script beside the module file, and none in a folder' {
+                $path = Join-Path $handover 'release.json'
+                $before = [IO.File]::ReadAllBytes($path)
+                try{
+                    @{ Signed = $false; Files = [ordered]@{ 'SignModule.Main.ps1' = 'd1' * 32; 'SignModule.Types.ps1' = 'd2' * 32; 'SignModule.psm1' = 'd3' * 32; 'resource/other.ps1' = 'd4' * 32 } } | ConvertTo-Json | Set-Content -LiteralPath $path
+                    $null = & $runStep $releaseStep $releaseEnvironment
+                    $ghCalls[-1] | Should -Match "(?m)^SignModule\.Main\.ps1: $('d1' * 32)\s*$"
+                    $ghCalls[-1] | Should -Match "(?m)^SignModule\.Types\.ps1: $('d2' * 32)\s*$"
+                    $ghCalls[-1] | Should -Not -Match 'd3d3|other\.ps1'
+                }finally{
+                    [IO.File]::WriteAllBytes($path, $before)
+                }
+            }
+
             It 'says who signed it in the notes, and CLMCheck when it was checked' {
                 $null = & $runStep $releaseStep ($releaseEnvironment + @{ CLM_CHECK = 'Fail, with 14 findings unsigned and 1 signed' })
                 $ghCalls[-1] | Should -Match "By ``CN=Contoso \| Ltd``, whose certificate has the SHA-256 thumbprint ``$('a1' * 32)``"

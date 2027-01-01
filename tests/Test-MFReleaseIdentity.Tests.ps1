@@ -142,6 +142,18 @@ Describe 'Test-MFReleaseIdentity' {
         )
     }
 
+    It 'finds a <_> that records another run, in a module with validators' -ForEach 'TestModule.Types.ps1', 'TestModule.Main.ps1' {
+        $text = Get-Content -LiteralPath (Join-Path $moduleBase 'TestModule.psm1') -Raw
+        foreach($name in 'TestModule.Types.ps1', 'TestModule.Main.ps1'){ Set-Content -LiteralPath (Join-Path $moduleBase $name) -Value $text }
+        $path = & $identityFor $folder
+        $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+        $result.Passed | Should -BeTrue
+        @($result.Checked | Where-Object { $_ -eq 'Header' }) | Should -HaveCount 1
+        Set-Content -LiteralPath (Join-Path $moduleBase $_) -Value $text.Replace('Source RunId: 42', 'Source RunId: 41')
+        $result = & $scriptPath -Path $path -ModuleBase $moduleBase
+        $result.Problems | Should -Be "The $($_.Substring(10)) header records RunId 41, but release.json has 42"
+    }
+
     It 'finds a module of another version' {
         $path = & $identityFor $folder -Version '1.2.0-prev003'
         & $module $moduleBase -Version '1.2.0'
