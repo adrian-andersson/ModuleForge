@@ -233,9 +233,9 @@ Describe 'SimpleSign''s releaseModule.yml on Azure DevOps' {
         @{ Name = 'there is no certificate'; Change = @{ SIGNING_CERTIFICATE_PATH = '' }; Expected = '*moduleforge-signing.pfx wasn''t downloaded, so nothing was signed*' }
         @{ Name = 'the certificate wasn''t downloaded'; Change = @{ SIGNING_CERTIFICATE_PATH = '$(signingCertificate.secureFilePath)' }; Expected = '*moduleforge-signing.pfx wasn''t downloaded*' }
     ) {
-        #A fake key, as nothing gets as far as opening it
+        #Not a real certificate, as nothing gets as far as opening it
         $certificatePath = Join-Path $agentTemp 'moduleforge-signing.pfx'
-        [IO.File]::WriteAllBytes($certificatePath, [byte[]](1..20))
+        Set-Content -LiteralPath $certificatePath -Value 'not a real certificate'
         $environment = @{ PACKAGE_NAME = 'SignModule.1.7.1.nupkg'; SIGNING_CERTIFICATE_PATH = $certificatePath; SIGNING_CERTIFICATE_PASSWORD = [guid]::NewGuid().Guid }
         foreach($key in $Change.Keys){ $environment[$key] = $Change[$key] }
         { & $runStep (& $getStep $jobs.sign 'Sign the package') $environment } | Should -Throw $Expected
@@ -246,7 +246,7 @@ Describe 'SimpleSign''s releaseModule.yml on Azure DevOps' {
 
     It 'signs with the certificate that was downloaded, and deletes it' {
         $certificatePath = Join-Path $agentTemp 'moduleforge-signing.pfx'
-        [IO.File]::WriteAllBytes($certificatePath, [byte[]](1..20))
+        Set-Content -LiteralPath $certificatePath -Value 'not a real certificate'
         $environment = @{ PACKAGE_NAME = 'SignModule.1.7.1.nupkg'; MODULE_NAME = 'SignModule'; READY_SHA256 = '00' * 32; AGENT_ISSELFHOSTED = '1'; SIGNING_CERTIFICATE_PATH = $certificatePath; SIGNING_CERTIFICATE_PASSWORD = [guid]::NewGuid().Guid }
         #Stands in for Invoke-MFPackageSigning.ps1, and says what it was given
         $scripts = Join-Path $repo 'scripts/signing'
