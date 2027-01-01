@@ -55,6 +55,12 @@ Describe 'Get-MFMissingBuildFunction' {
         Get-MFMissingBuildFunction -SourcePath $testSource -ModuleFile $module -FunctionsToExport 'Get-Thing','Set-Thing' | Should -BeNullOrEmpty
     }
 
+    It 'Should look in every file it is given, and report what none of them has' {
+        $modules = @((& $writeModule 'Get-Thing'), (& $writeModule 'Set-Thing'))
+        $result = Get-MFMissingBuildFunction -SourcePath $testSource -ModuleFile $modules -FunctionsToExport 'Get-Thing','Set-Thing'
+        $result.Function | Should -Be 'Get-Helper'
+    }
+
     It 'Should check exported functions in source/public too' {
         $publicSource = Join-Path $TestDrive 'publicSource'
         $null = New-Item -ItemType Directory -Path (Join-Path $publicSource 'public') -Force
