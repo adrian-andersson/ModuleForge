@@ -157,16 +157,25 @@ Describe 'SimpleSign''s releaseModule.yml on Azure DevOps' {
         "$buildText$finaliseText" | Should -Not -Match 'windows-latest'
     }
 
-    It 'gives the key to one step, in a job that installs nothing and runs none of the module' {
-        foreach($name in 'SIGNING_CERTIFICATE', 'SIGNING_CERTIFICATE_PASSWORD'){ @([regex]::Matches($signText, "(?m)^        $($name): \`$\($name\)$")) | Should -HaveCount 1 }
+    It 'gives the key''s password to one step, in a job that installs nothing and runs none of the module' {
+        foreach($value in '$(SIGNING_CERTIFICATE_PASSWORD)', '$(signingCertificate.secureFilePath)'){ @([regex]::Matches($signText, [regex]::Escape($value))) | Should -HaveCount 1 }
         $step = $jobs.sign.Substring($jobs.sign.IndexOf('displayName: ''Sign the package'''))
-        $step.Substring(0, $step.IndexOf('- pwsh: |')) | Should -Match 'SIGNING_CERTIFICATE: '
-        #The variable group is for this job alone
+        $step = $step.Substring(0, $step.IndexOf('- pwsh: |'))
+        foreach($line in 'SIGNING_CERTIFICATE_PASSWORD: $(SIGNING_CERTIFICATE_PASSWORD)', 'SIGNING_CERTIFICATE_PATH: $(signingCertificate.secureFilePath)'){ $step.Contains("`n        $line`n") | Should -BeTrue -Because "the step needs $line" }
+        #The secure file and the variable group are for this job alone
+        @([regex]::Matches($signText, '(?m)^ *- task: DownloadSecureFile@1$')) | Should -HaveCount 1
+        $jobs.sign | Should -Match "\n    - task: DownloadSecureFile@1\n      name: signingCertificate\n      displayName: [^\n]+\n      inputs:\n        secureFile: 'moduleforge-signing\.pfx'\n"
         @([regex]::Matches($signText, '(?m)^ *- group: moduleforge-signing')) | Should -HaveCount 1
         $jobs.sign | Should -Match '- group: moduleforge-signing'
         $used = 'Get the package ready', 'Sign the package', 'Record the signed release' | ForEach-Object { (& $getStep $jobs.sign $_).Ast.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true) } | ForEach-Object { $_.GetCommandName() }
         $used | Should -Contain './scripts/signing/Invoke-MFPackageSigning.ps1'
         $used | Where-Object { $_ -match '^(Install-|Save-PSResource|Import-Module|Build-MFProject|Invoke-Pester)' } | Should -BeNullOrEmpty
+    }
+
+    #A variable group takes 4,096 characters at most. A 3072-bit certificate is 4,416 as base64 by itself, and more with the
+    #authority above it
+    It 'never asks for the certificate as a variable, as most are too long for one' {
+        $signText | Should -Not -Match '\$\(SIGNING_CERTIFICATE\)|FromBase64String|ToBase64String'
     }
 
     It 'keeps every token off disk' {
@@ -218,17 +227,39 @@ Describe 'SimpleSign''s releaseModule.yml on Azure DevOps' {
     }
 
     It 'stops before signing when <Name>' -ForEach @(
-        @{ Name = 'there is no certificate'; Change = @{ SIGNING_CERTIFICATE = '' }; Expected = '*secret variable is missing or empty, so nothing was signed*' }
+        @{ Name = 'there is no password'; Change = @{ SIGNING_CERTIFICATE_PASSWORD = '' }; Expected = '*SIGNING_CERTIFICATE_PASSWORD secret variable is missing or empty, so nothing was signed*' }
         #What Azure DevOps leaves when there's no such variable
-        @{ Name = 'the certificate''s variable isn''t there'; Change = @{ SIGNING_CERTIFICATE = '$(SIGNING_CERTIFICATE)' }; Expected = '*secret variable is missing or empty*' }
         @{ Name = 'the password''s variable isn''t there'; Change = @{ SIGNING_CERTIFICATE_PASSWORD = '$(SIGNING_CERTIFICATE_PASSWORD)' }; Expected = '*secret variable is missing or empty*' }
-        @{ Name = 'the certificate isn''t base64'; Change = @{ SIGNING_CERTIFICATE = 'not base64!' }; Expected = '*isn''t a .pfx file as base64*' }
+        @{ Name = 'there is no certificate'; Change = @{ SIGNING_CERTIFICATE_PATH = '' }; Expected = '*moduleforge-signing.pfx wasn''t downloaded, so nothing was signed*' }
+        @{ Name = 'the certificate wasn''t downloaded'; Change = @{ SIGNING_CERTIFICATE_PATH = '$(signingCertificate.secureFilePath)' }; Expected = '*moduleforge-signing.pfx wasn''t downloaded*' }
     ) {
         #A fake key, as nothing gets as far as opening it
-        $environment = @{ PACKAGE_NAME = 'SignModule.1.7.1.nupkg'; SIGNING_CERTIFICATE = [Convert]::ToBase64String([byte[]](1..20)); SIGNING_CERTIFICATE_PASSWORD = [guid]::NewGuid().Guid }
+        $certificatePath = Join-Path $agentTemp 'moduleforge-signing.pfx'
+        [IO.File]::WriteAllBytes($certificatePath, [byte[]](1..20))
+        $environment = @{ PACKAGE_NAME = 'SignModule.1.7.1.nupkg'; SIGNING_CERTIFICATE_PATH = $certificatePath; SIGNING_CERTIFICATE_PASSWORD = [guid]::NewGuid().Guid }
         foreach($key in $Change.Keys){ $environment[$key] = $Change[$key] }
         { & $runStep (& $getStep $jobs.sign 'Sign the package') $environment } | Should -Throw $Expected
-        Get-ChildItem -Path $agentTemp -Filter '*.pfx' | Should -BeNullOrEmpty
+        #Where it knows where the certificate is, it's deleted however the step ends
+        Test-Path -LiteralPath $certificatePath | Should -Be ($environment.SIGNING_CERTIFICATE_PATH -ne $certificatePath)
+        Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'signs with the certificate that was downloaded, and deletes it' {
+        $certificatePath = Join-Path $agentTemp 'moduleforge-signing.pfx'
+        [IO.File]::WriteAllBytes($certificatePath, [byte[]](1..20))
+        $environment = @{ PACKAGE_NAME = 'SignModule.1.7.1.nupkg'; MODULE_NAME = 'SignModule'; READY_SHA256 = '00' * 32; AGENT_ISSELFHOSTED = '1'; SIGNING_CERTIFICATE_PATH = $certificatePath; SIGNING_CERTIFICATE_PASSWORD = [guid]::NewGuid().Guid }
+        #Stands in for Invoke-MFPackageSigning.ps1, and says what it was given
+        $scripts = Join-Path $repo 'scripts/signing'
+        $null = New-Item -ItemType Directory -Path $scripts -Force
+        $standIn = 'param($PackagePath, $ModuleName, $ExpectedSHA256, $PublicCertificatePath, $TrustOnHostedRunner, $CertificatePath, [securestring]$CertificatePassword)
+            [PSCustomObject]@{ Files = @(); There = Test-Path -LiteralPath $CertificatePath; CertificatePath = $CertificatePath; Password = [Net.NetworkCredential]::new("", $CertificatePassword).Password }'
+        Set-Content -LiteralPath (Join-Path $scripts 'Invoke-MFPackageSigning.ps1') -Value $standIn
+        try{ $null = & $runStep (& $getStep $jobs.sign 'Sign the package') $environment }finally{ Remove-Item -LiteralPath (Join-Path $repo 'scripts') -Recurse -Force }
+        $given = Get-Content -LiteralPath (Join-Path $agentTemp 'signed.json') -Raw | ConvertFrom-Json
+        $given.There | Should -BeTrue
+        $given.CertificatePath | Should -Be $certificatePath
+        $given.Password | Should -BeExactly $environment.SIGNING_CERTIFICATE_PASSWORD
+        Test-Path -LiteralPath $certificatePath | Should -BeFalse
     }
 
     It 'stops before signing when it isn''t the package, or the commit, that was built' {

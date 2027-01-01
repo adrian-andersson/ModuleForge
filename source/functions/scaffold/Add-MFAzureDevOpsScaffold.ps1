@@ -149,7 +149,7 @@ function Add-MFAzureDevOpsScaffold
             }else{
                 write-verbose "Copying $($sourcePath) to $destinationPath"
                 copy-item -Path $sourcePath -Destination $destinationPath
-                if($sourcePath -ne $_.FullName){ write-warning "This project signs its releases, which needs the signing certificate as secrets before Build and Release can run. The top of $destinationPath says how to add them" }
+                if($sourcePath -ne $_.FullName){ write-warning "This project signs its releases, which needs the signing certificate before Build and Release can run. The top of $destinationPath says how to add it" }
             }
         }
         #Pipeline templates call the project scripts, and existing projects may not have them. Skips existing files

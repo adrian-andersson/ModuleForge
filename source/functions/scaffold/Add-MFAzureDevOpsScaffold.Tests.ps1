@@ -303,7 +303,7 @@ Describe 'Add-MFAzureDevOpsScaffold for a project that signs its releases' {
         Get-MFTemplateHash -Path $release | Should -Be (Get-MFTemplateHash -Path $template)
         @(Get-ChildItem -Path (Split-Path $release -Parent) -Filter 'releaseModule*') | Should -HaveCount 1
         Join-Path $signPath 'scripts/signing/Invoke-MFPackageSigning.ps1' | Should -Exist
-        "$warned" | Should -BeLike '*signing certificate as secrets*'
+        "$warned" | Should -BeLike '*needs the signing certificate before*'
     }
 
     It 'Should keep a changed one, and replace it with -Force' {
