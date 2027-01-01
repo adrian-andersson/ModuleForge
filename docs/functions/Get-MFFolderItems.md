@@ -13,7 +13,7 @@ PlatyPS schema version: 2024-05-01
 
 ## SYNOPSIS
 
-Retrieves a filtered list of files from a specified folder, processing '.mfignore' and '.mforder' rules.
+Retrieves a filtered list of files from a specified folder, leaving out what '.mfignore' lists.
 
 ## SYNTAX
 
