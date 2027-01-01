@@ -16,6 +16,7 @@ BeforeAll{
     #Dependencies by filename anywhere under source/, loaded in this order. Throws if a name is missing or found more than once
     $dependencies = & (join-path -path $sourcePath -childPath 'resource' -AdditionalChildPath 'scripts','Get-MFTestDependency.ps1') -SourcePath $sourcePath -Name @(
         'Get-MFFolderItems.ps1'
+        'Get-MFTypeFileOrder.ps1'
     )
     $dependencies.ForEach{ . $_ }
 
@@ -51,7 +52,7 @@ Describe 'Get-MFFolderItemDetails' {
         $folderItemDetails.FunctionDetails.functionName | Should -contain 'Add-MFFilesAndFolders'
     }
     It 'Should return appropriate dependencies' {
-        $folderItemDetails.where{$_.name -eq 'Get-MFFolderItemDetails.ps1'}.Dependencies.Reference | Should -be 'Get-MFFolderItems'
+        $folderItemDetails.where{$_.name -eq 'Get-MFFolderItemDetails.ps1'}.Dependencies.Reference | Should -Be 'Get-MFFolderItems', 'Get-MFTypeFileOrder'
     }
 
 }
@@ -182,6 +183,15 @@ Describe 'Get-MFFolderItemDetails - reads in a runspace of its own' {
         $result = Get-MFFolderItemDetails -Path $root -WarningVariable warned -WarningAction SilentlyContinue
         "$warned" | Should -BeLike '*LoudBadger.ps1*not today*'
         $result.ClassDetails.className | Should -Contain 'LoudBadger'
+    }
+    It 'Should list a parent before its child, and load both, for <_>' -ForEach 'classes', 'validationClasses' {
+        $family = Join-Path $TestDrive "family$([System.IO.Path]::GetRandomFileName())"
+        [void][IO.Directory]::CreateDirectory((Join-Path $family $_))
+        'class AntOtter : ZooOtter { }' | Set-Content (Join-Path $family $_ 'AntOtter.ps1')
+        'class ZooOtter { }' | Set-Content (Join-Path $family $_ 'ZooOtter.ps1')
+        $result = Get-MFFolderItemDetails -Path $family -WarningVariable warned -WarningAction SilentlyContinue
+        $result.Name | Should -Be 'ZooOtter.ps1', 'AntOtter.ps1'
+        $warned -match 'Unable to load types' | Should -BeNullOrEmpty
     }
     It 'Should throw, with the message, when a type file writes an error without stopping' {
         $loud = Join-Path $TestDrive "loud$([System.IO.Path]::GetRandomFileName())"
