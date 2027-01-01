@@ -2,7 +2,7 @@
 #
 # How this project releases. This one is SimpleSign: the package is signed, tested again, then released. It's for a module
 # used on machines that only run signed code, or by an organisation that signs what it installs. Simple, as the certificate
-# and its key are one .pfx file, kept as a secret.
+# and its key are one .pfx file, kept as a secure file.
 #
 # Update-MFProject -ReleaseBehaviour chooses which version of this file a project has. Build and Release reads the line at
 # the top, and stops when it isn't the one the project's settings ask for. The other is NoSign, which releases the package
@@ -16,14 +16,16 @@
 #   1. Get a code signing certificate with its private key as a .pfx file, with the authorities above it. One from your
 #      organisation's own certificate authority works wherever that authority is trusted. A public one often can't be
 #      had as a file any more: for one in a vault or a signing service, change the marked block in the sign job instead,
-#      and leave out the two secrets below
-#   2. In Pipelines, Library, make a variable group named moduleforge-signing, with these two variables, both secret:
-#        SIGNING_CERTIFICATE             the .pfx file as base64: [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
-#        SIGNING_CERTIFICATE_PASSWORD    its password
-#   3. In the group's Pipeline permissions, allow only Build and Release. In its Approvals and checks, add a Branch control
-#      check that allows only the branches you release from, as refs/heads/main. Without both, anyone who can push a branch
-#      can read the certificate, with a changed copy of this file
-#   4. Try it: run Build and Release on main with dry_run ticked. It does everything but release
+#      and leave out the secure file and the variable group below
+#   2. In Pipelines, Library, Secure files, upload it as moduleforge-signing.pfx. It isn't a secret variable, as one in
+#      a variable group can have 4,096 characters at most, and a certificate is usually longer
+#   3. In Pipelines, Library, make a variable group named moduleforge-signing, with one variable, made secret:
+#        SIGNING_CERTIFICATE_PASSWORD    its password, a long random one
+#   4. On the secure file and on the group: in Pipeline permissions, allow only Build and Release. In Approvals and checks,
+#      add a Branch control check that allows only the branches you release from, as refs/heads/main. Without both, on each,
+#      anyone who can push a branch can read the certificate, with a changed copy of this file
+#   5. Try it: run Build and Release on main with dry_run ticked. It does everything but release
+# A secure file can't be changed. To renew the certificate, delete it, upload the new one with the same name, and do 4 again.
 #
 # WHAT GETS SIGNED: each stable release. Update-MFProject -SignPrereleases $true signs prereleases too. A release that
 # isn't to be signed skips the sign and test_signed jobs, and goes out as it was built. There's one package for each version,
@@ -31,9 +33,9 @@
 #   Find-PSResource -Repository <feed> -Name <module> -Version '*' -Prerelease | Where-Object Tags -contains Signed
 #
 # WHERE FROM: a branch in limitReleasesToBranches, or the default branch when that isn't set. So protect those branches: a
-# signature vouches for what was merged to them. Azure DevOps checks the group before the run starts, signed or not, so
-# every release has to come from a branch its check allows. A dry run signs on main or master, and leaves signing out
-# anywhere else, so it still works from any branch.
+# signature vouches for what was merged to them. Azure DevOps looks for the secure file and the group before the run starts,
+# signed or not, so every release has to come from a branch their checks allow. A dry run signs on main or master, and leaves
+# signing out anywhere else, so it still works from any branch.
 #
 # WHAT IT SIGNS: the manifest, the module, and the scripts the manifest loads. Nothing under resource/ or bin/.
 
@@ -44,8 +46,8 @@ parameters:
     type: boolean
 
 # Three jobs, so the signing key and the module's code never share a machine, and neither is on the one that releases.
-#   sign         on Windows. It's the only job with the key, in one step. It installs nothing and runs none of the module's
-#                code.
+#   sign         on Windows. It's the only job with the key, and only the step that signs has its password. It installs
+#                nothing and runs none of the module's code.
 #   test_signed  on Windows, with no key. It makes the built package ready to sign again itself, and checks the signed one is
 #                that and signatures, nothing else. Then it runs buildTest/ against it.
 #   release      in finaliseRelease.yml, which releases the package the sign job handed over.
@@ -61,8 +63,9 @@ jobs:
       name: 'Azure Pipelines'
       vmImage: 'windows-latest' #Only Windows can sign PowerShell scripts
     variables:
-    #The group keeps the key to this job, to Build and Release, and to the branches its Branch control check allows. The run
-    #doesn't start without it. Leave this out when the marked block below signs with something that needs no secret
+    #The key's password. The group keeps it to this job, to Build and Release, and to the branches its Branch control check
+    #allows. The run doesn't start without it. Leave this out when the marked block below signs with something that needs no
+    #secret
     - group: moduleforge-signing
     - name: MODULE_NAME
       value: $[ dependencies.build.outputs['handover.module_name'] ]
@@ -75,6 +78,14 @@ jobs:
     - name: PACKAGE_SHA256
       value: $[ dependencies.build.outputs['handover.package_sha256'] ]
     steps:
+    #The certificate and its private key, locked with the password. Azure DevOps downloads it before the job's first step,
+    #wherever this is, and the step that signs deletes it. Leave this out too when that signs with something else
+    - task: DownloadSecureFile@1
+      name: signingCertificate
+      displayName: 'Get the signing certificate'
+      inputs:
+        secureFile: 'moduleforge-signing.pfx'
+
     #For the scripts alone. Nothing is installed in this job
     - checkout: self
       displayName: 'Checkout repository'
@@ -99,7 +110,6 @@ jobs:
     - pwsh: |
         $VerbosePreference = 'Continue'
         $handover = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'handover'
-        $certificatePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath "$([guid]::NewGuid().ToString('n')).pfx"
         try{
           # ==== What signs the files. To use a vault or a signing service instead, change only this block ==============
           # It has to leave $signer. With Signer, it's anything that signs the files it's given, where they are, with a
@@ -109,12 +119,10 @@ jobs:
           #     SignerCertificatePath = './scripts/signing-certificate.cer' #Its public certificate, as no other is accepted
           #   }
           #Azure DevOps leaves the name of a variable that isn't there as it's written, so that counts as missing too
-          foreach($secret in $env:SIGNING_CERTIFICATE, $env:SIGNING_CERTIFICATE_PASSWORD)
-          {
-            if(!$secret -or $secret.StartsWith('$' + '(SIGNING_')){ throw '❌ The SIGNING_CERTIFICATE or SIGNING_CERTIFICATE_PASSWORD secret variable is missing or empty, so nothing was signed. The top of releaseModule.yml says how to make them' }
-          }
-          try{ [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:SIGNING_CERTIFICATE)) }catch{ throw '❌ The SIGNING_CERTIFICATE secret variable isn''t a .pfx file as base64. Nothing was signed' }
-          $signer = @{ CertificatePath = $certificatePath; CertificatePassword = ConvertTo-SecureString -String $env:SIGNING_CERTIFICATE_PASSWORD -AsPlainText -Force }
+          $password = $env:SIGNING_CERTIFICATE_PASSWORD
+          if(!$password -or $password.StartsWith('$' + '(SIGNING_')){ throw '❌ The SIGNING_CERTIFICATE_PASSWORD secret variable is missing or empty, so nothing was signed. The top of releaseModule.yml says how to add it' }
+          if(!$env:SIGNING_CERTIFICATE_PATH -or !(Test-Path -LiteralPath $env:SIGNING_CERTIFICATE_PATH -PathType Leaf)){ throw '❌ The secure file moduleforge-signing.pfx wasn''t downloaded, so nothing was signed. The top of releaseModule.yml says how to add it' }
+          $signer = @{ CertificatePath = $env:SIGNING_CERTIFICATE_PATH; CertificatePassword = ConvertTo-SecureString -String $password -AsPlainText -Force }
           # ==== End of what signs the files ============================================================================
           $signSplat = @{
             PackagePath = Join-Path -Path $handover -ChildPath $env:PACKAGE_NAME
@@ -126,16 +134,16 @@ jobs:
           }
           $signed = ./scripts/signing/Invoke-MFPackageSigning.ps1 @signSplat @signer
         }finally{
-          Remove-Item -LiteralPath $certificatePath -Force -ErrorAction SilentlyContinue
+          if($env:SIGNING_CERTIFICATE_PATH){ Remove-Item -LiteralPath $env:SIGNING_CERTIFICATE_PATH -Force -ErrorAction SilentlyContinue }
         }
         $signed.Files | Format-Table -AutoSize | Out-String -Width 200 | write-host
         $signed | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'signed.json')
       #Signs the scripts inside it, and packs it again
       displayName: 'Sign the package'
       env:
-        #The certificate and its private key, a .pfx file as base64, and its password. Azure DevOps gives a script a secret
-        #only when it's named here, so only this step has them
-        SIGNING_CERTIFICATE: $(SIGNING_CERTIFICATE)
+        #Where the .pfx file is, and its password. Azure DevOps gives a script a secret only when it's named here, so only this
+        #step can open it
+        SIGNING_CERTIFICATE_PATH: $(signingCertificate.secureFilePath)
         SIGNING_CERTIFICATE_PASSWORD: $(SIGNING_CERTIFICATE_PASSWORD)
 
     - pwsh: |

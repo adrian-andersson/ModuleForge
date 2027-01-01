@@ -67,7 +67,7 @@ Describe 'Update-MFReleaseModule' {
         Update-MFReleaseModule -ModulePath $path -WarningVariable warned -WarningAction SilentlyContinue
         foreach($platform in 'GitHub', 'AzureDevOps'){ & $behaviourOf (& $releaseOf $path $platform) | Should -BeExactly 'SimpleSign' }
         foreach($name in 'Initialize-MFPackageSigning', 'Invoke-MFPackageSigning', 'Test-MFPackageSignature', 'Get-MFSigningFile'){ Join-Path $path "scripts/signing/$name.ps1" | Should -Exist }
-        @("$warned" | Select-String -Pattern 'needs the signing certificate as secrets' -AllMatches).Matches | Should -HaveCount 2
+        @("$warned" | Select-String -Pattern 'needs the signing certificate before' -AllMatches).Matches | Should -HaveCount 2
         "$warned" | Should -Not -BeLike '*may not be signed*' -Because 'this project''s Build and Release reads the setting'
     }
 

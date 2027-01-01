@@ -57,7 +57,7 @@ function Update-MFReleaseModule
                 Copy-Item -LiteralPath $release.Source -Destination $release.FullPath -Force
                 write-verbose "$($release.Path) is now the one for $behaviour"
             }
-            if($behaviour -eq 'SimpleSign'){ Write-Warning "$($release.Path) needs the signing certificate as secrets before Build and Release can run. The top of the file says how to add them" }
+            if($behaviour -eq 'SimpleSign'){ Write-Warning "$($release.Path) needs the signing certificate before Build and Release can run. The top of the file says how to add it" }
         }
 
         #Only the scripts in a folder of their own, as those are the ones a project has just for what calls them
