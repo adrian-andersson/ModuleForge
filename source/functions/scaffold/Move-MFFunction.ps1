@@ -160,9 +160,5 @@ function Move-MFFunction
             $file = if($newPath[$check.File]){ $newPath[$check.File] }else{ $check.File }
             [PSCustomObject]@{ Action = 'Check'; File = $file; Line = $check.Line; Detail = "$($check.Reason): $($check.Text)" }
         }
-        if($found.Kind -eq 'Class' -and $found.Folder -eq 'classes')
-        {
-            [PSCustomObject]@{ Action = 'Check'; File = "$target/$base.ps1"; Line = $null; Detail = 'Classes load in the order of their files, so one that uses another has to come after it. Build the module to check' }
-        }
     }
 }

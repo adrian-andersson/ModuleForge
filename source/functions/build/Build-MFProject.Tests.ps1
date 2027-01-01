@@ -32,7 +32,9 @@ BeforeAll{
         'Copy-MFBuildContent.ps1'
         'Write-MFManifestProvenance.ps1'
         'Get-MFFolderItems.ps1'
+        'Get-MFTypeFileOrder.ps1'
         'Get-MFDependencyTree.ps1'
+        'printTree.ps1'
         'Get-MFFolderItemDetails.ps1'
         'Get-MFMissingBuildFunction.ps1'
         'Get-MFLicenseUri.ps1'
@@ -878,6 +880,35 @@ Describe 'Build-MFProject in a folder whose name has brackets' {
 
     It 'Should copy a resource file whose name has brackets' {
         Test-Path -LiteralPath (Join-Path $builtFolder 'resource/data[1].txt') | Should -BeTrue
+    }
+}
+
+Describe 'Build-MFProject with a class whose parent is in a later file' {
+    BeforeAll {
+        #By name, the child comes first, and a module like that doesn't import
+        $parentProject = Join-Path $testPath 'parentClass'
+        $null = New-Item -ItemType Directory -Path $parentProject -Force
+        Set-Location $parentProject
+        New-MFProject -ModuleName 'ParentModule' -Description 'A class with a parent' -ModulePath $parentProject -PreferredPublicFolder Functions 6>$null
+        'class AntBadger : ZooBadger { }' | Set-Content -Path (Join-Path $parentProject 'source/classes/AntBadger.ps1')
+        'class ZooBadger { [string]$Home = ''sett'' }' | Set-Content -Path (Join-Path $parentProject 'source/classes/ZooBadger.ps1')
+        'function Get-AntBadger { [CmdletBinding()] param() [AntBadger]::new().Home }' | Set-Content -Path (Join-Path $parentProject 'source/functions/Get-AntBadger.ps1')
+    }
+    AfterEach {
+        Remove-Module -Name ParentModule -Force -ErrorAction SilentlyContinue
+    }
+    AfterAll {
+        Set-Location $testPath
+    }
+
+    It 'Should build a module that imports<With>' -ForEach @(
+        @{ With = ''; Switches = @{} }
+        @{ With = ', with -ExportClasses'; Switches = @{ ExportClasses = $true } }
+    ) {
+        Build-MFProject -Version '1.0.0' -ModulePath $parentProject -NoBuildProvenance @Switches -WarningVariable warnings -WarningAction SilentlyContinue 6>$null
+        Import-Module (Join-Path $parentProject 'build/ParentModule/ParentModule.psd1') -Force -ErrorAction Stop
+        Get-AntBadger | Should -Be 'sett'
+        $warnings -match 'Unable to load types|inherit' | Should -BeNullOrEmpty
     }
 }
 

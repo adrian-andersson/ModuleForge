@@ -396,7 +396,7 @@ To make more of it binding, change the settings, such as `Update-MFProject -Cove
 ## Gotchas
 
 - **Classes and enums aren't reloaded** in a session that has already imported the module. Start a new session to try changes to them.
-- **Classes and load order.** Classes are built into the module before functions, in file order. A class that uses one in another file can show `TypeNotFound` in your editor, and in the build's notes, even when it works. Classes that depend on each other load most reliably in one file.
+- **Classes and load order.** Classes are built into the module before functions, each parent class before the classes that inherit from it. A class that uses one in another file can show `TypeNotFound` in your editor, and in the build's notes, even when it works. Two files whose classes inherit from each other can't load in any order, so put those classes in one file.
 - **Pester discovery runs before `BeforeAll`.** Variables set at the top of a test file aren't there when the tests run.
 - **`.Add()` returns a value.** Use `$null = $list.Add($item)`.
 - **`Write-Host` can't be captured or silenced** the way the other streams can, which is why the [Rules](#rules) avoid it.

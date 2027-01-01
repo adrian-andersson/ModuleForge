@@ -14,6 +14,9 @@ function Get-MFFolderItemDetails
             It loads the project's types in a runspace of its own, so they can be reflected correctly without having to load the module,
             So it works without having to build the manifest etc
 
+            Files come back in the order the build puts them in the module: by folder, then by name, with a parent class
+            before the classes that inherit from it
+
             This function is primary used to build dependency trees and during build to get file contents
 
         ------------
@@ -94,7 +97,9 @@ function Get-MFFolderItemDetails
                 write-verbose "$folderPath not found. Skipping"
             }else{
                 write-verbose "Getting items from $folderPath"
-                get-mfFolderItems -path $folderPath -psScriptsOnly
+                $items = @(get-mfFolderItems -path $folderPath -psScriptsOnly)
+                #A validator can inherit from another, as a class can
+                if($_ -in 'classes','validationClasses'){ Get-MFTypeFileOrder -Item $items }else{ $items }
             }
         }
 

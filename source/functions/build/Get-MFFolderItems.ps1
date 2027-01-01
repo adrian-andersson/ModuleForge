@@ -2,7 +2,7 @@ function Get-MFFolderItems
 {
     <#
         .SYNOPSIS
-            Retrieves a filtered list of files from a specified folder, processing '.mfignore' and '.mforder' rules.
+            Retrieves a filtered list of files from a specified folder, leaving out what '.mfignore' lists.
             
         .DESCRIPTION
             The 'Get-MFFolderItems' function scans a folder and applies filtering rules to return a curated list of files. It offers additional filtering logic, such as:
