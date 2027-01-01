@@ -23,8 +23,12 @@ function Write-MFBuildModuleContent
             With -ExportClasses or -ExportEnums, the validators go in {ModuleName}.Validators.ps1, which the manifest loads
             through ScriptsToProcess beside the classes or enums. With -NoExternalFiles, they stay in the module file.
 
+            A class or enum with a ModuleForgeTypeHelper comment that asks for it is exported by code at the end of the
+            module: see Get-MFTypeHelper and Get-MFTypeExportContent. One that -ExportClasses or -ExportEnums already puts in
+            ScriptsToProcess isn't, with a warning.
+
             Returns the functions and aliases to export, the scripts the manifest runs through ScriptsToProcess, the files
-            the module's functions are in, and whether the module file loads the others.
+            the module's functions are in, whether the module file loads the others, and the types it exports.
 
         .EXAMPLE
             $exports = Write-MFBuildModuleContent -Item $folderItemDetails -ModuleFile $moduleFile -ModuleOutputFolder $moduleOutputFolder -ModuleName 'MyModule'
@@ -70,6 +74,7 @@ function Write-MFBuildModuleContent
         $scriptsToProcess = [System.Collections.Generic.List[string]]::new()
         $functionsToExport = [System.Collections.Generic.List[string]]::new()
         $aliasesToExport = [System.Collections.Generic.List[string]]::new()
+        $typesToExport = [System.Collections.Generic.List[string]]::new()
 
         #References for external files, if needed
         $classesFileShortname = "$ModuleName.Classes.ps1"
@@ -104,6 +109,16 @@ function Write-MFBuildModuleContent
         write-debug 'Starting module Compile'
         foreach($sourceItem in $Item)
         {
+            $typeHelper = Get-MFTypeHelper -Item $sourceItem
+            $content = $typeHelper.Content
+            $exportSwitch = @{ classes = 'ExportClasses'; enums = 'ExportEnums' }[$sourceItem.group]
+            if($typeHelper.ExportedTypes -and $PSBoundParameters[$exportSwitch] -and !$NoExternalFiles)
+            {
+                write-warning "$($sourceItem.name) asks for $($typeHelper.ExportedTypes -join ', ') as a type accelerator, but -$exportSwitch already exports it, through ScriptsToProcess. Leave out -$exportSwitch to use the type accelerator"
+            }else{
+                foreach($typeName in $typeHelper.ExportedTypes){ $typesToExport.Add($typeName) }
+            }
+
             switch($sourceItem.group)
             {
                 'dscClasses' {
@@ -117,7 +132,7 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as a Function"
 
-                    $sourceItem.content|out-file -LiteralPath $mainFile -Append
+                    $content|out-file -LiteralPath $mainFile -Append
 
                     $sourceItem.functionDetails.functionName.forEach{
                         write-verbose "Adding $_ as functionToExport"
@@ -148,10 +163,10 @@ function Write-MFBuildModuleContent
 
                     if($loadsFiles){
                         write-verbose 'Exporting enum content to types file'
-                        $sourceItem.content|out-file -LiteralPath $typesFile -Append
+                        $content|out-file -LiteralPath $typesFile -Append
                     }elseif($ExportEnums -and !$NoExternalFiles){
                         write-verbose 'Exporting enum content to external enum file'
-                        $sourceItem.content|Out-file -LiteralPath $enumsFile -Append
+                        $content|Out-file -LiteralPath $enumsFile -Append
 
                         if($enumsFileShortname -notIn $scriptsToProcess)
                         {
@@ -159,7 +174,7 @@ function Write-MFBuildModuleContent
                         }
                     }else{
                         write-verbose 'Exporting enum content to module file'
-                        $sourceItem.content|out-file -LiteralPath $ModuleFile -Append
+                        $content|out-file -LiteralPath $ModuleFile -Append
 
                     }
                 }
@@ -171,16 +186,16 @@ function Write-MFBuildModuleContent
                     if($loadsFiles)
                     {
                         write-verbose 'Exporting validator content to types file'
-                        $sourceItem.content|out-file -LiteralPath $typesFile -Append
+                        $content|out-file -LiteralPath $typesFile -Append
                     }elseif($NoExternalFiles){
                         write-verbose 'No ExternalFiles flag set'
                         write-warning 'By setting NoExternalFiles with files in the validationClasses folder, you run the risk of your validator class objects not loading correctly.'
                         write-warning 'If your module has DSC Classes, the NoExternalFiles switch will be forced. Avoid using custom validators with DSC Modules for predictable results'
                         write-verbose 'Exporting validator content to external module file'
-                        $sourceItem.content|out-file -LiteralPath $ModuleFile -append
+                        $content|out-file -LiteralPath $ModuleFile -append
                     }else{
                         write-verbose 'Exporting validator content to external validators file'
-                        $sourceItem.content|Out-file -LiteralPath $validatorsFile -Append
+                        $content|Out-file -LiteralPath $validatorsFile -Append
                         if($validatorsFileShortname -notIn $scriptsToProcess)
                         {
                             $scriptsToProcess.Add($validatorsFileShortname)
@@ -195,7 +210,7 @@ function Write-MFBuildModuleContent
 
                     if($ExportClasses -and !$NoExternalFiles){
                         write-verbose 'Exporting classes content to external classes file'
-                        $sourceItem.content|Out-file -LiteralPath $classesFile -Append
+                        $content|Out-file -LiteralPath $classesFile -Append
 
                         if($classesFileShortname -notIn $scriptsToProcess)
                         {
@@ -204,7 +219,7 @@ function Write-MFBuildModuleContent
 
                     }else{
                         write-verbose 'Exporting classes content to module file'
-                        $sourceItem.content|out-file -LiteralPath $mainFile -append
+                        $content|out-file -LiteralPath $mainFile -append
                     }
 
                 }
@@ -213,7 +228,7 @@ function Write-MFBuildModuleContent
                     Write-Information "Processing $($sourceItem.name) as a Private (Non Exported) Function" -tags 'FilesProcessed'
                     write-verbose "Processing $($sourceItem.name) as a Private (Non Exported) Function"
 
-                    $sourceItem.content|out-file -LiteralPath $mainFile -Append
+                    $content|out-file -LiteralPath $mainFile -Append
                 }
 
                 Default {
@@ -221,6 +236,11 @@ function Write-MFBuildModuleContent
                 }
 
             }
+        }
+        if($typesToExport.Count -ge 1)
+        {
+            write-verbose "Exporting as type accelerators: $($typesToExport -join ', ')"
+            Get-MFTypeExportContent -ModuleName $ModuleName -TypeName $typesToExport | Out-File -LiteralPath $mainFile -Append
         }
         write-verbose 'Finished compiling module file'
 
@@ -230,6 +250,7 @@ function Write-MFBuildModuleContent
             ScriptsToProcess  = [string[]]$scriptsToProcess.ToArray()
             FunctionFile      = [string[]]@(@($ModuleFile, $mainFile) | Select-Object -Unique)
             LoadsFiles        = [bool]$loadsFiles
+            TypesToExport     = [string[]]$typesToExport.ToArray()
         }
     }
 }
