@@ -93,8 +93,8 @@ Describe 'Move-MFFunction' {
             & $has 'source/functions/all/Get-ThingName.ps1' | Should -BeTrue
         }
 
-        It 'Should say a class may load in another order' {
-            (Move-MFFunction -Name 'Thing' -Folder 'base' -ModulePath $root | Where-Object Action -EQ 'Check').Detail | Should -BeLike 'Classes load in the order of their files*'
+        It 'Should move a class with nothing to check, as the build works out the order' {
+            (Move-MFFunction -Name 'Thing' -Folder 'base' -ModulePath $root).Action | Should -Be 'Move'
         }
 
         It 'Should only warn when it is there already' {
