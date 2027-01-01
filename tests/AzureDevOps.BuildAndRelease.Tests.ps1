@@ -124,8 +124,15 @@ Describe 'Azure DevOps Build and Release: the build job''s tools, dependencies a
         $code = & $getStep build 'Install the build tools'
         $code.IndexOf('-Source $source -Name ModuleForge') | Should -BeGreaterThan 0
         $code.IndexOf('-Bootstrap') | Should -BeGreaterThan $code.IndexOf('-Source $source -Name ModuleForge')
+        $code | Should -Match ([regex]::Escape('$leaveOut = if($fromGallery){ @{ Exclude = ''ModuleForge'' } }else{ @{} }'))
+        $code | Should -Match '-Bootstrap @leaveOut'
         $code | Should -Match ([regex]::Escape('$installed = if($fromGallery){ $fromGallery }else{ $tools | Where-Object Name -eq ''ModuleForge'' }'))
         $code | Should -Match ([regex]::Escape('##vso[task.setvariable variable=MODULEFORGE_VERSION]$moduleForgeVersion'))
+    }
+
+    It 'downloads no ModuleForge in the test job, which builds nothing' {
+        $jobs.test | Should -Match '-Bootstrap -Exclude ModuleForge'
+        $jobs.test | Should -Not -Match 'import-module ModuleForge'
     }
 
     It 'saves into the job''s own folder, and tells later steps where' {

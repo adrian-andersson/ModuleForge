@@ -295,7 +295,7 @@ jobs:
           MF_FEED_TOKEN_5: ${{ secrets.MF_FEED_TOKEN_5 }}
         run: |
           $VerbosePreference = 'Continue'
-          $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+          $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap -Exclude ModuleForge
           $tools|Format-Table
           "PESTER_VERSION=$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)" >> $env:GITHUB_ENV
           $savePath = Join-Path -Path $env:RUNNER_TEMP -ChildPath 'mfModules'

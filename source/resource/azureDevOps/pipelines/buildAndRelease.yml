@@ -259,8 +259,10 @@ jobs:
       #dependency_source chooses ModuleForge only. When it isn't the file, that install goes first, as the bootstrap
       #unregisters PSGallery where the repository policy says nothing else in the job may come from it
       $fromGallery = if($source -ne 'RequiredResourceFile'){ ./scripts/Install-MFBuildDependencies.ps1 -Source $source -Name ModuleForge }
-      #The build tools BuildDependencies.psd1 lists, at their pins. Installing runs none of their code
-      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+      #The build tools BuildDependencies.psd1 lists, at their pins, without a second ModuleForge when there's one already.
+      #Installing runs none of their code
+      $leaveOut = if($fromGallery){ @{ Exclude = 'ModuleForge' } }else{ @{} }
+      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap @leaveOut
       $tools|Format-Table
       $installed = if($fromGallery){ $fromGallery }else{ $tools | Where-Object Name -eq 'ModuleForge' }
       $installed|Format-Table
@@ -821,8 +823,8 @@ jobs:
 
   - pwsh: |
       $VerbosePreference = 'Continue'
-      #Installing runs none of their code. Only the build test does
-      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+      #Without ModuleForge, as this job builds nothing. Installing runs none of their code. Only the build test does
+      $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap -Exclude ModuleForge
       $tools|Format-Table
       Write-Output "##vso[task.setvariable variable=PESTER_VERSION]$(($tools | Where-Object Name -eq 'Pester').ModuleVersion)"
     #The bootstrap, as in the build job: Pester and the other build tools, at their pins. Then the repository policy in BuildRepositories.psd1 applies

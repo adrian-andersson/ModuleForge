@@ -272,7 +272,7 @@ jobs:
 
     - pwsh: |
         $VerbosePreference = 'Continue'
-        $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap
+        $tools = ./scripts/Install-MFBuildDependencies.ps1 -Bootstrap -Exclude ModuleForge
         $tools|Format-Table
         $savePath = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'mfModules'
         $saved = ./scripts/Install-MFBuildDependencies.ps1 -SavePath $savePath

@@ -178,6 +178,10 @@ Describe 'SimpleSign''s releaseModule.yml on Azure DevOps' {
         $signText | Should -Not -Match '\$\(SIGNING_CERTIFICATE\)|FromBase64String|ToBase64String'
     }
 
+    It 'downloads no ModuleForge to test what was signed, as nothing in the job uses it' {
+        $jobs.test_signed | Should -Match '-Bootstrap -Exclude ModuleForge'
+    }
+
     It 'keeps every token off disk' {
         $checkouts = [regex]::Matches($signText, '- checkout: self').Count
         $checkouts | Should -Be 2
